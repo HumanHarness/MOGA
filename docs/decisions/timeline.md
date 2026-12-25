@@ -110,7 +110,9 @@ Track compositions:
 - `I7` No operation changes an element on a `locked` track.
 
 Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a layer group
-are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element; a track
+composition's clip locked itself keeps it too, written in TSX as in JSON ([#1844](https://github.com/HumanHarness/MOGA/issues/1844);
+`test/tsx-tracks-monkey.test.ts` and `test/tsx-ops-monkey.test.ts` check it after every step).
 
 ## 4. Actions
 
@@ -251,7 +253,10 @@ over that stretch once they are gone, else on a new track right above it (answer
 what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
 would cover it. What it costs: a clip of an unpicked track between the lowest and the highest picked one, at the same
 time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
-change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
+change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The clip
+is placed by the middle of its frame (`x`, `y`, `anchorX` and `anchorY` are half its size), so nothing moves when it is
+nested and it is scaled and turned about that middle, as a picture or a film is (#2727); `add_elements` places a
+composition the same way. A placed composition written without them keeps the format's own rule, its top left corner. The
 Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
 the clip alone) and on a track's (all of its clips), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
 clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks
@@ -295,7 +300,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
   not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
   and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
-  landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
+  landed and its keyframes' times have been read, never at a time worked out from where they were, though they still
+  show until rows that have it are shown with their values: in a keyframe row and in the values panel alike, and a
+  value set again meanwhile is written after it, so the file keeps the later one ([#2434](https://github.com/HumanHarness/MOGA/issues/2434)). Modelled in
   `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
@@ -581,7 +588,9 @@ an element moved on the frame ([§7.19](#transform-box)).
 <a id="drop"></a>
 
 - **What drops.** From the library: videos, pictures, sounds, compositions, project components. Not skills, rules,
-  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3).
+  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3). A subtitle file
+  (from the library or the computer) becomes captions (`add_captions { subtitles }`, [captions](media.md#captions)):
+  let go on a clip that is heard, its lines follow that clip's cut; elsewhere they start at the drop time.
 - **Where.** On a track or row: at the drop time, with a marker showing the exact frame and track while dragging. On
   the frame: at the playhead, placed where it was dropped.
 - **Several at once.** Track composition: end to end on the target track, in the order they were picked; with Alt, all
@@ -1102,7 +1111,7 @@ as [§6](#held) and written once.
   solo, lock and mute. Each switch shows mixed values and acts on the applicable members when pressed.
 - **TSX contract.** A `<Group>` can hold layers and other layer groups. Its own fields are `id`, `label` and the
   switches `off`, `solo`, `locked` and `muted`. It contributes no time, transform, effect or place in the stack.
-  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for the pending migration of visual uses.
+  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for what older visual uses became.
 - **JSON documents.** A composition records `layer_groups: [{ id, name, label? }]` and each member records
   `layer_group: <id>`. Membership is flat in this representation. I9 requires adjacent members.
 - **Operations.** `group_elements { elements, name? }` makes the selected layers adjacent above the topmost

@@ -35,7 +35,8 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   const ctx = project(graph + '<Rect id="private" w={20} h={20}/>');
   const pkg = await run(ctx, 'pack_layer', spec);
   assert.deepEqual([pkg.start, pkg.duration, pkg.fps], [1, 4, 24]);
-  assert.deepEqual(pkg.files, ['badge.tsx']);
+  // the component, and the layer it places in a file of its own
+  assert.deepEqual([...pkg.files].sort(), ['badge.tsx', 'badge/placement.tsx']);
   const published = await run(ctx, 'hub_publish', spec);
   assert.equal(published.hash, pkg.hash);
   const user = createContext(tmpProject());
@@ -48,18 +49,19 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   const file = path.join(user.project.dir, rel);
   assert.ok(!fs.existsSync(file));
   await run(user, 'hub_import', { name: spec.name });
-  const text = fs.readFileSync(file, 'utf8');
-  assert.ok(Object.values(source.files).includes(text));
+  const top = fs.readFileSync(file, 'utf8');
+  assert.ok(Object.values(source.files).includes(top));
+  const text = fs.readFileSync(file.replace('badge.tsx', 'badge/placement.tsx'), 'utf8');
   assert.doesNotMatch(text, /private/);
   assert.match(text, /ref\("circle"\)/);
   assert.match(text, /198/);
   const opened = await run(user, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
-  assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), text);
+  assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), top);
   assert.match(fs.readFileSync(path.join(opened.dir, 'compositions/badge.tsx'), 'utf8'), /duration=\{4\} fps=\{24\}/);
 });
 test('a linked layer brings only the reviewed dependencies, including component files', async () => {
   const ctx = project(
-    `<Group id="cards" start={1}><Null id="rig" x={4}/><Card id="badge" parent="rig" duration={2}/></Group>`,
+    `<Group id="cards"><Null id="rig" start={1} x={4}/><Card id="badge" parent="rig" start={1} duration={2}/></Group>`,
     'import Card from "../components/card.tsx";\n',
   );
   const f = path.join(ctx.project.dir, 'components/card.tsx');
@@ -71,7 +73,10 @@ test('a linked layer brings only the reviewed dependencies, including component 
   await assert.rejects(run(ctx, 'pack_layer', spec), /layer_dependencies/);
   const args = { ...spec, expected: plan.revision };
   const pkg = await run(ctx, 'pack_layer', args);
-  assert.equal(pkg.files.length, 2);
+  assert.deepEqual(
+    pkg.files.filter((f: string) => !f.startsWith('badge')),
+    ['deps/components/card.tsx'],
+  );
   await run(ctx, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('70', '71'));
   await assert.rejects(run(ctx, 'hub_publish', args), /changed/);
@@ -89,7 +94,7 @@ test('a track clip starts at zero and keeps its original placement and graph lay
   const pkg = await run(ctx, 'pack_layer', spec);
   const opened = await run(ctx, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
   const base = path.join(opened.dir, 'packages/@demo/badge');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(base, 'badge.graph.json'), 'utf8')), { layers: { badge: layout } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(base, 'badge/placement.graph.json'), 'utf8')), { layers: { badge: layout } });
   assert.match(fs.readFileSync(path.join(base, 'badge.tsx'), 'utf8'), /"start":1/);
   const times = Array.from({ length: 96 }, (_, i) => i / 24);
   const original = await tsxBoxesAt(
@@ -125,7 +130,9 @@ test('the mask and linked control survive, with two independent clocks in anothe
     at.frames[0]!.filter((n) => n.id.endsWith('/badge')).map((n) => n.w),
     [65, 30],
   );
-  const masked = project('<Group id="g" mask="alpha"><Rect id="cut" w={50} h={50}/><Rect id="badge" w={80} h={80}/><Rect id="other" w={30} h={30}/></Group>');
+  const masked = project(
+    '<Group id="g"><Rect id="cut" off={true} w={50} h={50}/><Rect id="badge" matte={ref("cut")} w={80} h={80}/><Rect id="other" w={30} h={30}/></Group>',
+  );
   const mask = await run(masked, 'layer_dependencies', pick);
   assert.deepEqual(mask.layers, ['cut', 'badge']);
   await run(masked, 'pack_layer', { ...spec, expected: mask.revision });
@@ -142,7 +149,7 @@ test('a local image follows the package name and stale or linked media is refuse
   const opened = await run(ctx, 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
   const rel = 'packages/@demo/picture/deps/media/pic.png';
   assert.deepEqual(fs.readFileSync(path.join(opened.dir, rel)), fs.readFileSync(asset));
-  assert.ok(fs.readFileSync(path.join(opened.dir, 'packages/@demo/picture/badge.tsx'), 'utf8').includes(rel));
+  assert.ok(fs.readFileSync(path.join(opened.dir, 'packages/@demo/picture/badge/placement.tsx'), 'utf8').includes(rel));
   fs.appendFileSync(asset, 'changed');
   await assert.rejects(run(ctx, 'pack_layer', args), /changed/);
   if (process.platform !== 'win32') {
@@ -214,7 +221,7 @@ test('a layer with its video travels to the Hub in pieces and comes back whole',
   await run(user, 'hub_import', { name: '@demo/clip' });
   const rel = 'packages/@demo/clip/media/clip.mp4';
   assert.deepEqual(fs.readFileSync(path.join(user.project.dir, rel)), fs.readFileSync(clip));
-  assert.ok(fs.readFileSync(path.join(user.project.dir, 'packages/@demo/clip/badge.tsx'), 'utf8').includes(rel));
+  assert.ok(fs.readFileSync(path.join(user.project.dir, 'packages/@demo/clip/badge/placement.tsx'), 'utf8').includes(rel));
 });
 test('the Marketplace lists a published layer under 图层 with its length, and only there', async () => {
   const ctx = project(graph);
@@ -257,4 +264,12 @@ test("a pack's layer shows its own cover on its card", async () => {
   await setItemCover(sent.hash, 'layer', 'badge', 'light', png);
   const { items } = await run(createContext(tmpProject()), 'hub_items', { kind: 'layer', query: 'covered' });
   assert.match(items[0].previews.light, new RegExp(`/v1/items/${sent.hash}/layer/badge/light\\.png$`));
+});
+test('a packed layer takes the keys of a const its file shares with it', async () => {
+  const ctx = project(graph.replace('<Layer id="badge"', '<Layer id="badge" opacity={fade}'), 'const fade = [{ at: 0, value: 0 }, { at: 2, value: 1 }];\n');
+  const pkg = await run(ctx, 'pack_layer', { ...spec, name: '@demo/shared-badge' });
+  const opened = await run(createContext(tmpProject()), 'open_pack', { data: fs.readFileSync(pkg.file).toString('base64') });
+  const text = fs.readFileSync(path.join(opened.dir, 'packages/@demo/shared-badge/badge/placement.tsx'), 'utf8');
+  assert.doesNotMatch(text, /\{fade\}/);
+  assert.match(text, /opacity=\{\[\{ ?at: 0, value: 0 ?\}, \{ ?at: 2, value: 1 ?\}\]\}/);
 });

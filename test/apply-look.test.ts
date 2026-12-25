@@ -126,3 +126,22 @@ test("each text keeps its own switches and parent: the source's are not given, t
   assert.deepEqual([p.attrs('c2').off, p.attrs('c2').label], ['{true}', '"blue"']);
   assert.deepEqual([p.attrs('c3').off, p.attrs('c3').label, p.attrs('c3').parent], [undefined, undefined, undefined]);
 });
+
+test('a look with a shared value: shared in its own file, written out in another, and texts outside the scope keep theirs', async () => {
+  const p = project(
+    `const fade = 0.1;\n${OTHER.replace('size={36}', 'size={36} opacity={fade}')}`,
+    `const fade = [{ at: 0, value: 0 }, { at: 1, value: 1 }];\nconst big = 80;\n${FILM.replace('size={30}', 'size={30} opacity={fade}')
+      .replace('y={60} size={48}', 'y={60} size={big}')
+      .replace('text="Second" x={320} y={320} size={24}', 'text="Second" x={320} y={320} size={big}')}`,
+  );
+  // c2 names a value the title shares: c2 alone takes the look's
+  await p.run('apply_look', { from: 'c1', elements: ['c2'] });
+  assert.equal(p.attrs('c2').size, p.attrs('c1').size);
+  assert.equal(p.attrs('c2').opacity, '{fade}');
+  assert.equal(p.attrs('title').size, '{big}');
+  assert.match(p.read(), /const big = 80;/);
+  // the other file has a `fade` of its own
+  await p.run('apply_look', { from: 'c1', scope: 'project', attrs: ['opacity'] });
+  assert.match(p.read('other'), /const fade = 0\.1;/);
+  assert.match(p.attrs('hello', 'other').opacity!, /at: 1, value: 1/);
+});

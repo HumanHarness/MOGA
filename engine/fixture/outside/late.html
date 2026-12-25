@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- A page slower than the film: 50 ms of work a frame. Its white bar is a pixel wide for each frame
+     (tests/outside_cef.rs). -->
+<html>
+  <body style="margin: 0; background: #000">
+    <canvas id="c" width="320" height="180" style="display: block"></canvas>
+    <script>
+      const g = document.getElementById('c').getContext('2d');
+      // the page's clocks are MOGA's, and stand still while it works: the time is another realm's
+      const real = document.body.appendChild(document.createElement('iframe'));
+      real.hidden = true;
+      const clock = real.contentWindow.performance;
+      window.seek = (t) => {
+        const until = clock.now() + 50;
+        while (clock.now() < until);
+        g.clearRect(0, 0, 320, 180);
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, Math.round(t * 30), 180);
+      };
+    </script>
+  </body>
+</html>

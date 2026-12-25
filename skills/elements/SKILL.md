@@ -23,10 +23,11 @@ export const meta = { title: '钱，去哪了？' };
 
 export default (
   <Composition id="film" width={1920} height={1080} fps={30} duration={12} background="{md.sys.color.surface}" theme="dark">
-    <Group id="s1" start={0} duration={4}>
-      <Ellipse id="glow" x={960} y={540} w={1400} h={1400} fill="{md.sys.color.primary-container}" opacity={0.35} />
+    <Group id="s1" label="blue">
+      <Ellipse id="glow" duration={4} x={960} y={540} w={1400} h={1400} fill="{md.sys.color.primary-container}" opacity={0.35} />
       <Text
         id="title"
+        duration={4}
         text="钱，去哪了？"
         x={960}
         y={500}
@@ -47,6 +48,7 @@ export default (
       />
       <Rect
         id="rule"
+        duration={4}
         x={960}
         y={620}
         h={8}
@@ -58,9 +60,10 @@ export default (
         ]}
       />
     </Group>
-    <Group id="s2" start={4} duration={8}>
+    <Group id="s2">
       <Rect
         id="card"
+        start={4}
         x={960}
         y={560}
         w={900}
@@ -72,9 +75,10 @@ export default (
           { at: 0.8, value: 1, ease: 'out(3)' },
         ]}
       />
-      <Text id="amount" text="¥2,520" x={960} y={520} size={120} weight={700} color="{md.sys.color.primary}" />
+      <Text id="amount" start={4} text="¥2,520" x={960} y={520} size={120} weight={700} color="{md.sys.color.primary}" />
       <Rect
         id="spin"
+        start={4}
         x={1500}
         y={300}
         w={120}
@@ -92,20 +96,22 @@ export default (
 ```
 
 - **The file** holds imports (default imports of the project's own files and packages), `export const meta` (title, label, icon, description) and `export default` one `<Composition>` with its format: `width`, `height`, `fps`, `duration`, `background`, `theme`, `blend`. No other code runs: no `let`, loops, `.map`, React or `<div>`. Repetition is `<Repeat count>`; a choice is `? :` in a value.
-- `<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer or Group, `blend` selects `normal`, `multiply`, `screen`, `add`, `overlay`, `softLight`, `hardLight`, `difference`, `exclusion`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `subtract`, `divide`, `hue`, `saturation`, `color` or `luminosity`. Overlay multiplies over dark channels and screens over light ones. Soft light uses the top colour to darken or lighten the backdrop more gently. The rest follow the W3C Compositing and Blending definitions (subtract and divide as After Effects has them); hue, saturation, color and luminosity mix the top's hue, saturation or luminance with the backdrop's.
+- `<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer or an instance, `blend` selects `normal`, `multiply`, `screen`, `add`, `overlay`, `softLight`, `hardLight`, `difference`, `exclusion`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `subtract`, `divide`, `hue`, `saturation`, `color` or `luminosity`. Overlay multiplies over dark channels and screens over light ones. Soft light uses the top colour to darken or lighten the backdrop more gently. The rest follow the W3C Compositing and Blending definitions (subtract and divide as After Effects has them); hue, saturation, color and luminosity mix the top's hue, saturation or luminance with the backdrop's.
 - **Every element has an `id`**, unique among its siblings. Tools name an element by its id, or where ids repeat by the ids from the root joined with `/` (`s2/card`).
-- **Times.** Write a composition’s `duration`, a layer’s `start` and `duration`, and keyframe or marker `at` in seconds or whole frames. For `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life from 0 to 1. At 30 fps, `start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A layer defaults to its parent’s start and end. A node inside a `<Layer>` uses its layer’s time. A `<Group>` with no time spans what it holds.
-- **Placement.** `x`, `y` place the element's anchor point in its parent's pixels (y down); `scale`, `scaleX`/`scaleY`/`scaleZ` (a stretch of one axis on top of `scale`; `scaleZ` spreads the depth of what follows the element or is in a group with no place of its own), `rotate` (clockwise degrees), `opacity` (0 to 1), `z` (depth, under a `<Camera>`), `blur`. `element_params { composition, element, t }` lists the values an element takes and what each is at a moment.
+- **Times.** Write a composition’s `duration`, a layer’s `start` and `duration`, and keyframe or marker `at` in seconds or whole frames. For `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life from 0 to 1. At 30 fps, `start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A layer defaults to its parent’s start and end. A node inside a `<Layer>` uses its layer’s time. A `<Group>` has no time: its bar spans what it holds.
+- **Groups and parts.** A `<Group>` is a timeline folder: it folds layers and other groups under one row and takes only `id`, `displayName`, `label`, `off`, `solo`, `muted` and `locked`. To fade, move, scale, blur, clip or retime several elements as one, write them in a file of their own beside the composition, in the folder named after it (`compositions/film/card.tsx`, `export default () => (<Group id="root">…</Group>)`), and place it: `import Card from './film/card.tsx'`, then `<Card id="card" start={4} duration={3} opacity={…} scale={…} />`. An instance takes the placement, `start`, `duration`, `speed`, `offset`, `blend`, `matte`, and `clip` with `w`, `h` and `radius`; times inside it count from its start. Shapes and text that only share a look go in one `<Layer>` (below) instead. A component of the project (`components/`) is written the same way.
+- **Placement.** `x`, `y` place the element's anchor point in its parent's pixels (y down); `scale`, `scaleX`/`scaleY`/`scaleZ` (a stretch of one axis on top of `scale`; `scaleZ` spreads the depth of what follows the element or is inside an instance), `rotate` (clockwise degrees), `opacity` (0 to 1), `z` (depth, under a `<Camera>`), `blur`. `element_params { composition, element, t }` lists the values an element takes and what each is at a moment.
 - **Motion blur.** Use `motionBlur={180}` on a moving element or `shutter={180}` on a `Camera` for half a frame of travel. A spinning bar blurs at the ends, scaling and camera zoom blur away from the centre, and a camera tracking a particle can cancel its trail. Use `motionBlurOff` for a sharp element. Straight trails stop at 300 screen pixels.
-- **Camera framing.** A flat or perspective `<Camera>` centres its view in the nearest enclosing `<Group>` with both `w` and `h` positive. An unsized group inherits that frame. With no such group the camera uses the composition. For a 400 × 300 group at (100, 100), the centre is (200, 150) locally and (300, 250) in the composition. `clip` only cuts off what lies outside the box.
+- **Camera framing.** A flat or perspective `<Camera>` centres its view in the nearest instance around it with both `w` and `h` positive. An unsized instance inherits that frame. With none the camera uses the composition. In a 400 × 300 instance at (100, 100), the centre is (200, 150) locally and (300, 250) in the composition. `clip` only cuts off what lies outside the box.
 - **Camera zoom.** Positive `zoom` keys multiply after easing, so a linear 1× to 4× zoom reaches 2× halfway. A segment touching zero uses ordinary numeric interpolation. Key times are local to the camera.
 - **Follow focus.** Set `aperture` above zero and use `focusOn={ref("subject")}` for a moving subject in the camera's container. The distance follows its centre along the view axis without changing aim. Use either `focusOn` or `focusDistance`. To pull focus between subjects, key `focusDistance` with `depthOf("a")` and `depthOf("b")`. To switch without losing a keyed distance, call `move_camera { composition, camera, focus: "subject" }` (`null` brings the parked distance back, a number sets it) instead of editing both attributes; `camera_rig { composition, cuts: true, camera, at }` reads `focus.px`, the distance in focus at that moment, and `notes` (aperture 0 shows no focus).
 - **Follow a layer.** `<Camera follow={ref("carrier")} followSpring={{ bounce: 0, duration: 0.5 }} />` makes the camera's eye follow the layer's centre through a spring the engine works out every frame (scrubbing draws what playing draws). Its own `x`, `y`, `z` are then an offset from the layer (default `0, 0, lens`: centred at life size). Not with `parent` or `orient`. Never bake a follow into dense keys; switch with `move_camera { composition, camera, follow: "carrier" | { on, bounce, duration, offset } | null }`, which keeps the place it had and brings it back on `null`.
 - **Motion** is keyframes on the attribute itself: `[{ at, value, ease | spring }]`, `at` counts from the element’s own start (`{ at: "30f", value: 100 }`). The expression argument `t` is always in seconds. `ease` is a curve (`'linear'`, `'out(3)'`, `'outBack(1.4)'`) or an ease token; `spring` is a spring token (`'{md.sys.motion.spring.expressive.spatial.fast}'`). An expression of time works too: `opacity={(t) => clamp((t - 2) * 2, 0, 1)}`.
 - **Loop numeric keys.** `y={{keys:[{at:0,value:0},{at:0.5,value:80}],loop:"pingpong"}}` goes from 0 to 80 and back every second. `"cycle"` restarts after the last key. Each mode uses the whole span like `loopOut`. Use either `loop` or `expr`. Plain keys keep their usual end behaviour.
 - **Stagger copies.** On `<Repeat count={4} gap={90} stagger={0.1} rotateEach={20} scaleEach={0.9} opacityEach={0.75}>`, copy `i` appears `i * 0.1` seconds after the Repeat starts. Its children play from their own starts and turn together by `i * 20` degrees around the grid point. Scale and opacity multiply by `0.9 ** i` and `0.75 ** i`. Copy 0 is unchanged. Defaults are zero delay and rotation, and factors of 1.
-- **Follow a Path.** Given `<Path id="route" d="M20 180 Q120 0 600 180" stroke="#888" />`, use `<Rect id="box" w={32} h={32} fill="#fff" motionPath={ref("route")} motionProgress={[{at:0,value:0},{at:2,value:1,ease:"linear"}]} />` beside it. Progress is a fraction of arc length, from 0 (default) to 1, clamped when a spring or expression goes beyond either end. Key it on the moving element's clock. MOGA samples the sibling Path's current geometry and 2D transform before the camera, even with `off={true}`. The moving element keeps its own rotation, scale and depth. Leave `position`, `x`, `y` and `parent` off it. Put a shared transform on the Path or a containing Group.
+- **Follow a Path.** Given `<Path id="route" d="M20 180 Q120 0 600 180" stroke="#888" />`, use `<Rect id="box" w={32} h={32} fill="#fff" motionPath={ref("route")} motionProgress={[{at:0,value:0},{at:2,value:1,ease:"linear"}]} />` beside it. Progress is a fraction of arc length, from 0 (default) to 1, clamped when a spring or expression goes beyond either end. Key it on the moving element's clock. MOGA samples the sibling Path's current geometry and 2D transform before the camera, even with `off={true}`. The moving element keeps its own rotation, scale and depth. Leave `position`, `x`, `y` and `parent` off it. Put a shared transform on the Path or on the instance both are in.
 - **Physical springs.** On the destination key, `spring:{stiffness:400,damping:1}` starts at rest at the previous key's time. TSX `damping` is the damping ratio (above 0 through 10). For stiffness k, mass m and damping coefficient c, use `stiffness: k/m` and `damping: c/(2√(km))`. With m=1, k=400 and c=40 the ratio is 1 (critical damping). TSX has no separate mass or initial velocity field.
+- **Shared keys.** Several elements can use one set of keys: write `const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 1 }];` at the top of the file (not exported) and `opacity={fade}` on each. A colour, number or `{ keys, loop }` object works the same. It is one definition: a key edited on any of them is written back into the const and changes all of them. To give one element its own, write its keys inline. A `const` function is not a value; call it from an expression instead (`opacity={(t) => grow(t)}`).
 - **Path tangents.** A position key bends the path with `path: { out: [40, 0] }` or `path: { in: [-40, 0] }` in pixels. Top-level `in` and `out` are timing handles for a segment ending with `ease: "bezier"`. Unknown keyframe fields fail compilation. Use the suggested spelling, including for tags such as `<Grade>`, `<Glow>` and `<Emitter>`.
 - **Standalone rendering.** Run `moga-gpu --source film.tsx --check` first. For frames 0 through 29 use `--from 0 --to 29`. The alternative input `--frames` takes a JSONL display list. If `no-fonts` warns that text may be blank, declare the family in `fonts/fonts.css` under `--media <project>` and set `font` on `<Text>`, or use `--device-fonts` locally. For CPU rendering on Linux install lavapipe (`sudo apt install mesa-vulkan-drivers` on Debian or Ubuntu).
 - **Text colours.** In `<Text text="red and blue" marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]} />`, each entry colours the first match. Repeat a word in the array to colour its next occurrence. Earlier entries win overlaps. Keep `mark`, `markColor` and `markProgress` for one animated highlight. Array colours take precedence on shared glyphs. Use `typed` for a character count.
@@ -132,7 +138,7 @@ To show a layer only where another is drawn (a photo inside words), write `matte
 | `Image`                           | `src` (`media/<file>`), `w`, `h`, `fit`, `radius`                                                                                                                                              |
 | `Video`                           | `src`, `w`, `h`, `fit`, `radius`, `offset` (seconds into the file), `speed`, `time` (seconds into the file, keyed: a remap)                                                                    |
 | `Audio`                           | `src`, `volume`, `offset`, `fadeIn`, `fadeOut`                                                                                                                                                 |
-| `Group`                           | `start`, `duration`, `speed`, `blend`, `mask`; `clip` with `w`, `h` and optional `radius`                                                                                                      |
+| `Group`                           | a timeline folder: `label` and the switches only                                                                                                                                               |
 | `Row`, `Column`                   | lay out what they hold: `gap`, `padding`, `justify`, `align`, `w`, `h`, `radius`, `clip`, `transition`                                                                                         |
 | `Repeat`                          | `count`, `columns`, `gap`, `gapY`, `stagger` (seconds), `rotateEach`, `scaleEach`, `opacityEach`. Inside, `i` is the copy index                                                                |
 | `Camera`                          | a depth space: `lens`, `zoom`, `roll`, `aperture`, `focusOn` or `focusDistance`, `target`; what it holds is drawn at its `z`                                                                   |
@@ -164,17 +170,19 @@ On a `Row` or `Column`, use `transition={{ duration: 0.3, ease: 'inOut' }}` or `
 ### Fills, rounded clips and anchor points
 
 ```tsx
-<Group id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
+<Layer id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
   <Path id="ring" d="M0 0H240V240H0Z M60 60H180V180H60Z" fill="#fff" fillRule="evenodd" />
   <Rect id="bar" x={180} y={60} w={120} h={12} anchorX={0} anchorY={0} rotate={45} fill="#f00" />
-</Group>
+  <Draw id="draw" in={[ref('ring'), ref('bar')]} />
+  <Output id="out" in={ref('draw')} />
+</Layer>
 ```
 
 - A shape or path operation defaults to `fillRule="nonzero"`. The two contours above run in the same direction, so the default fills both. Use `fillRule="evenodd"` to leave the inner square empty. The rule applies only to the fill.
-- On a `Group` with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, a group's radius has no effect.
-- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a group). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path or group.
+- On a `Layer` or an instance with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, it has no effect.
+- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a layer or an instance). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path, a layer or an instance.
 - A `Row` or `Column` also supports `originX` and `originY` as fractions of its laid-out width and height (default 0.5). These keep the untransformed box centred at `x`, `y` and move only the pivot. Choose either pixel anchors or proportional origins for the whole element. Mixing the two, even on different axes, is a compile error.
-- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Wrap the component in a `Group` to set the same attribute on the group.
+- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Place it in a file of its own to set the same attribute on that file's instance.
 
 ### Shape strokes
 
@@ -249,6 +257,7 @@ A `<Layer>` holds nodes, not a tree: shapes and texts first, then `<Draw in={[re
 ```
 
 - Effects and what they take: `Blur` (`radius`), `Glow` (`radius`, `color`, `opacity`), `Shadow` (`blur`, `color`, `x`, `y`, `opacity`), `Grade` with `in` (`exposure`, `contrast`, `saturation`, `temperature`, `tint`, `blur`, `lut`, `lutMix`; on display values 0–1 After Effects' Levels `inputBlack`, `inputWhite`, `gamma`, `outputBlack`, `outputWhite`, a master `curve={[[0, 0], [0.5, 0.6], [1, 1]]}`, a `threshold` that leaves black and white, and `gradientMap="linear-gradient(#0b1026, #ff5a1f 60%, #fff4d6)"` whose stops luma 0 to 1 picks from; applied in that order, before the LUT), `Displace` (`map={ref(node)}`, `x`, `y`). Each value takes keyframes or `(t) => …`.
+- Procedural noise: `<Noise id="n" w={1920} h={1080} />` draws a box of noise, a node like a Rect. `type` is `fractal` (default, smooth clouds), `turbulent` (ridges), `cells` (Worley) or `grain` (new random cells `rate` times a second, default 24); `size` is how many px a feature spans (80; a grain's 2), `octaves` (4) and `roughness` (0.5) add finer layers, `seed` picks another pattern, `evolution` (keyed) plus `speed` units a second morph it in place, `contrast` and `brightness` work about mid grey, `color="rgb"` gives each channel its own pattern. As a displacement map, leave it out of Draw: `<Displace in={ref("draw")} map={ref("n")} x={40} y={40} />` with `color="rgb"` moves both ways. As grain over a picture, draw it last with `blend="overlay"` and a low `opacity`. Every frame is a pure function of time and seed.
 - An effect of your own is a `<Shader in={ref("draw")}>` with GLSL in `frag`, reading the layer's picture as `uniform sampler2D uIn;`. One that needs several passes (a glow, a wide blur) holds `<Step>`s, drawn in order, each reading only those above it: `<Step id="soft" resolution={0.25} uFrom={ref('bright')} frag={…} />` draws into a picture of its own, and a later step or the shader itself reads it by `uLight={ref('soft')}` and `uniform sampler2D uLight;`. On the Shader, `reach={radius}` lets it draw that many px outside the picture, and `linear` works in linear light. Declare `uniform float uPx;` and multiply every size in px by it. Copy `engine/library/shaders/bloom.tsx` to start.
 - To add an effect, write it after the last one with `in={ref("<that one>")}` and point Output at it; to take one out, point what took it at its `in`. A shape goes inside Draw. The chain stays whole: every effect takes the picture before it.
 - A node another node takes is not in Draw: `<Union in={[ref("a"), ref("b")]}>` (or `Subtract`, `Intersect`, `Xor`), `<Trim in={ref("p")}>`, `<Outline in={ref("t")}>`; a side input (`path`, `of`, `from`, `map`) leaves it where it is.

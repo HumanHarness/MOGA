@@ -19,8 +19,10 @@ pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
 
+use crate::memory::{Charge, Class, Ledger};
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long the engine waits for a page's frame.
@@ -69,8 +71,98 @@ pub use moga_format::outside::ParamValue;
 /// The virtual clock and `window.moga`, run in each page before its scripts (docs/decisions/html-pages.md, sections 1
 /// and 3): by CEF ([`cef`]) and by a browser that draws pages itself with HTML-in-Canvas.
 pub const SHIM: &str = include_str!("shim.js");
+/// The version of MOGA's own style sheets (own_sheets.rs, by build.rs). They are in no page's folder.
+const OWN_SHEETS: &str = env!("MOGA_SHEETS");
 /// How long an export waits for a frame's promises before the page shows `LATE`.
 pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
+
+/// MOGA's own style sheets (its faces and tokens), for the pages converted from a project's components: such a page
+/// links them by the path they had where it was written, which is no file here once the project is on another computer
+/// or in another folder. Known by the end of that path, as in the browser version (runtime/page-files.ts).
+#[cfg(any(feature = "cef", test))]
+pub(crate) struct OwnSheets {
+    /// each sheet's URL here
+    sheets: Vec<String>,
+    /// the project's folder, as a URL
+    project: Option<String>,
+}
+
+#[cfg(any(feature = "cef", test))]
+impl OwnSheets {
+    pub(crate) fn new(sheets: impl IntoIterator<Item = String>, project: Option<String>) -> Self {
+        OwnSheets {
+            sheets: sheets.into_iter().collect(),
+            project,
+        }
+    }
+
+    /// What a sheet of MOGA's is known by: `node_modules/@fontsource/roboto/400.css`, `runtime/m3e.css`.
+    fn name(file: &str) -> Option<&str> {
+        let from = |folder: &str| file.rfind(folder).map(|i| &file[i + 1..]);
+        from("/node_modules/@fontsource/")
+            .or_else(|| from("/runtime/").filter(|n| *n == "runtime/m3e.css"))
+            .filter(|n| n.ends_with(".css"))
+    }
+
+    /// The sheet to read instead of the file at `url`, when that names one of MOGA's: always for a face's, and for the
+    /// tokens' unless the project has a file of its own there.
+    pub(crate) fn instead_of(&self, url: &str) -> Option<&str> {
+        let file = file_of(url)?;
+        let name = Self::name(&file)?;
+        let own = self
+            .sheets
+            .iter()
+            .find(|s| file_of(s).is_some_and(|s| Self::name(&s) == Some(name)))?;
+        let theirs = name.starts_with("runtime/")
+            && self
+                .project
+                .as_deref()
+                .and_then(file_of)
+                .is_some_and(|p| within(&file, &p))
+            && std::path::Path::new(&file).exists();
+        (file_of(own)? != file && !theirs).then_some(own)
+    }
+
+    /// Whether the file at `url` comes with MOGA: a sheet of its own, or what one of them names (a face's file).
+    pub(crate) fn holds(&self, url: &str) -> bool {
+        file_of(url).is_some_and(|file| {
+            self.sheets.iter().any(|s| {
+                file_of(s)
+                    .and_then(|s| Some(within(&file, s.rsplit_once('/')?.0)))
+                    .unwrap_or(false)
+            })
+        })
+    }
+}
+
+#[cfg(any(feature = "cef", test))]
+fn within(file: &str, folder: &str) -> bool {
+    file.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The file a `file://` URL names, with forward slashes: two spellings of one address (`@`, `%40`) are one file.
+#[cfg(any(feature = "cef", test))]
+fn file_of(url: &str) -> Option<String> {
+    let path = url.strip_prefix("file://")?.split(['?', '#']).next()?;
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| {
+                path.get(i + 1..i + 3)
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+            })
+            .flatten();
+        out.push(hex.unwrap_or(bytes[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    let path = String::from_utf8(out).ok()?;
+    // file:///D:/code: the drive has no slash before it
+    let drive = path.strip_prefix('/').filter(|p| p.get(1..2) == Some(":"));
+    Some(drive.unwrap_or(&path).to_owned())
+}
 
 /// What a page reads at the frame asked for (html-pages.md, section 3), as the shim's `window.__moga.goto(n, fps,
 /// state)` takes it: its time, length and mode, its parameters, and those as CSS variables with the element's own size.
@@ -91,27 +183,88 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 }
 
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
-const FRAME_VERSION: &str = "moga-page-frame-1";
+/// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
+/// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
+/// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
+const RENDERER: &str = "158.1.1";
 
 /// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
-/// MOGA knowing.
+/// MOGA knowing, nor one in the project's own out/ (a component's page made for one picture), whose files the folder
+/// hash leaves out. In any letter case, as Windows and macOS find the folder. The web's host says the same
+/// (ops/page-frames.ts `pageKept`).
 pub fn kept(src: &str) -> bool {
-    !(src.starts_with("http://") || src.starts_with("https://"))
+    let src = src.to_ascii_lowercase();
+    !["http:", "https:", "out/"]
+        .iter()
+        .any(|p| src.trim_start_matches("./").starts_with(p))
+}
+
+/// Whether what is at this address never changes: a published version of a package, at a host that never changes one.
+/// It is written in the page's own files, so their hash says what it is. The same rule as `fixedAddress` in
+/// runtime/page-files.ts (fixture/outside/addresses.json holds both to it).
+pub fn fixed_address(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let version = |v: &str| {
+        let v = v.split(['-', '+']).next().unwrap_or("");
+        let parts: Vec<_> = v.split('.').collect();
+        parts.len() == 3
+            && (parts.iter()).all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    // name@version or @scope/name@version, then its file
+    let package = |path: &str| {
+        let path = path.split(['?', '#']).next().unwrap_or("");
+        let path = match path.strip_prefix('@') {
+            Some(scoped) => scoped.split_once('/').map_or("", |(_, name)| name),
+            None => path,
+        };
+        let name = path.split('/').next().unwrap_or("");
+        name.split_once('@')
+            .is_some_and(|(name, v)| !name.is_empty() && version(v))
+    };
+    if let Some(path) = rest.strip_prefix("cdn.jsdelivr.net/npm/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("unpkg.com/") {
+        return package(path);
+    }
+    if let Some(path) = rest.strip_prefix("cdnjs.cloudflare.com/ajax/libs/") {
+        return path.split('/').nth(1).is_some_and(version);
+    }
+    false
 }
 
 /// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
 /// kept"): an XXH3-128 over what decides its pixels. `folder` is the hash of every file in the page's own folder
 /// ([`folder_hash`] over them); then its src, CSS size, scale, frame rate, frame, length, its parameters at that
-/// frame, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
-/// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
+/// frame, the browser that draws them, the clock shim, MOGA's own style sheets, and whether it is an export's frame or
+/// a preview's. The same on every host: the desktop's kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
+    name(request, folder, export, false, OWN_SHEETS)
+}
+
+/// Native sequence previews include exact local seconds as read by the page.
+/// Web and export names retain their original encoding.
+pub fn preview_name(request: &Request, folder: u128) -> String {
+    name(request, folder, false, true, OWN_SHEETS)
+}
+
+fn name(request: &Request, folder: u128, export: bool, exact: bool, sheets: &str) -> String {
     use xxhash_rust::xxh3::Xxh3Default;
     let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
     // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
     let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
     let mut h = Xxh3Default::new();
     h.update(FRAME_VERSION.as_bytes());
+    if exact {
+        // The page reads local seconds as well as the integer frame.
+        h.update(&request.t.to_bits().to_le_bytes());
+    }
+    h.update(RENDERER.as_bytes());
     h.update(SHIM.as_bytes());
+    h.update(sheets.as_bytes());
     h.update(&folder.to_le_bytes());
     h.update(request.src.as_bytes());
     h.update(&[0]);
@@ -177,14 +330,22 @@ pub struct Pixels(Rc<Picture>);
 struct Picture {
     size: (u32, u32),
     rgba: RefCell<Vec<u8>>,
+    /// it is what is shown or being drawn: held whatever the budget, and frames kept for later give way to it
+    _charge: Charge,
 }
 
 impl Pixels {
-    /// A transparent picture.
+    /// A transparent picture, counted in the process's memory for as long as a clone of it lives.
     pub fn new(width: u32, height: u32) -> Self {
+        Self::counted(&Ledger::shared(), width, height)
+    }
+
+    fn counted(ledger: &Arc<Ledger>, width: u32, height: u32) -> Self {
+        let bytes = u64::from(width) * u64::from(height) * 4;
         Self(Rc::new(Picture {
             size: (width, height),
             rgba: RefCell::new(vec![0; width as usize * height as usize * 4]),
+            _charge: ledger.charge(Class::Now, bytes),
         }))
     }
 
@@ -245,16 +406,33 @@ pub trait OutsideRenderer {
 
     /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
     /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
-    fn pump(&mut self, budget: Duration) {
-        let _ = budget;
+    /// `first`, for a host that asks each page for a frame of its own: only until one page has given its frame, so
+    /// that it is sent on to its next at once and no page holds up another.
+    fn pump(&mut self, budget: Duration, first: bool) {
+        let _ = (budget, first);
     }
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
 
+    /// A native preview uses only its own mode, and transient edits bypass the persistent store.
+    fn preview_cache(&mut self, _persistent: bool) {}
+
+    /// The content name actually held by a texture, when backed by a versioned local page.
+    fn page_name(&self, _target: &Target) -> Option<&str> {
+        None
+    }
+
     /// The files of the page `src` are others now: one kept open is loaded again before it draws its next frame.
     fn edited(&mut self, src: &str) {
         let _ = src;
+    }
+
+    /// What the page `src`, as it is open now, was seen doing that its clock does not reach (it loads from the network,
+    /// it starts a worker): its frames may be others the next time they are drawn.
+    fn live(&self, src: &str) -> Option<String> {
+        let _ = src;
+        None
     }
 
     /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
@@ -266,6 +444,14 @@ pub trait OutsideRenderer {
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}
 
+    /// `target` was written by someone else: what the renderer drew there is gone.
+    fn overwritten(&mut self, _target: &Target) {}
+
+    /// How many browsers were opened.
+    fn opened(&self) -> usize {
+        0
+    }
+
     /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
     fn reloads(&self) -> usize {
         0
@@ -275,6 +461,82 @@ pub trait OutsideRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_reads_mogas_own_sheets_from_this_moga_wherever_it_was_written() {
+        let face =
+            "file:///opt/moga/node_modules/.pnpm/r/node_modules/%40fontsource/roboto/400.css";
+        let tokens = "file:///opt/moga/runtime/m3e.css";
+        let project = std::env::temp_dir().join(format!("moga own {}", std::process::id()));
+        std::fs::create_dir_all(project.join("runtime")).unwrap();
+        let at = format!(
+            "file://{}",
+            project
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace(' ', "%20")
+        );
+        let own = OwnSheets::new([face.into(), tokens.into()], Some(at.clone()));
+        for written in [
+            "file:///Users/someone/moga/node_modules/@fontsource/roboto/400.css",
+            &format!("{at}/node_modules/@fontsource/roboto/400.css"),
+        ] {
+            assert_eq!(own.instead_of(written), Some(face), "{written}");
+        }
+        let near = format!("{at}/runtime/m3e.css");
+        assert_eq!(own.instead_of(&near), Some(tokens));
+        // the project's own file of that name is the project's
+        std::fs::write(project.join("runtime/m3e.css"), "").unwrap();
+        #[cfg(not(windows))]
+        assert_eq!(own.instead_of(&near), None);
+        for other in [
+            face,
+            "file:///p/pages/runtime/style.css",
+            "file:///p/node_modules/@fontsource/inter/400.css",
+            "https://a.example/runtime/m3e.css",
+        ] {
+            assert_eq!(own.instead_of(other), None, "{other}");
+        }
+        assert!(own.holds(
+            "file:///opt/moga/node_modules/.pnpm/r/node_modules/@fontsource/roboto/files/a.woff2"
+        ));
+        assert!(!own.holds("file:///opt/mogador/runtime/m3e.css"));
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn a_picture_counts_as_shown_until_its_last_clone_goes() {
+        let ledger = Arc::new(Ledger::default());
+        let held = |n: u64| assert_eq!(ledger.held(Class::Now), n * 40 * 20 * 4);
+        let first = Pixels::counted(&ledger, 40, 20);
+        let same = first.clone();
+        let other = Pixels::counted(&ledger, 40, 20);
+        held(2);
+        drop(first);
+        held(2);
+        drop(same);
+        held(1);
+        drop(other);
+        held(0);
+    }
+
+    #[test]
+    fn page_frames_are_named_by_the_browser_the_engine_is_built_with() {
+        let pinned = format!("cef = {{ version = \"={RENDERER}\"");
+        assert!(
+            include_str!("../../Cargo.toml").contains(&pinned),
+            "engine/Cargo.toml pins another cef: change RENDERER with it, or old pictures are shown for the new one's"
+        );
+    }
+
+    #[test]
+    fn an_address_that_never_changes_is_told_from_one_that_may() {
+        let cases: std::collections::BTreeMap<String, bool> =
+            serde_json::from_str(include_str!("../../fixture/outside/addresses.json")).unwrap();
+        for (url, fixed) in cases {
+            assert_eq!(fixed_address(&url), fixed, "{url}");
+        }
+    }
 
     #[test]
     fn a_browsers_picture_is_taken_from_where_the_page_lies_in_it() {
@@ -299,6 +561,24 @@ mod tests {
         pixels.take_bgra(&bgra[..16], 16, [0, 0]);
         let rgba = [[200, 0, 0, 255], [200, 0, 1, 255], [0; 4], [0; 4]];
         assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+    }
+
+    #[test]
+    fn a_page_on_the_web_or_in_out_is_not_kept() {
+        // the same pages as test/page-frames.test.ts asks the web's host about
+        for (src, want) in [
+            ("sites/card/index.html", true),
+            ("./sites/card/index.html", true),
+            ("sites/out/index.html", true),
+            ("output/index.html", true),
+            ("out/card/index.html", false),
+            ("Out/card/index.html", false),
+            ("./out/card/index.html", false),
+            ("https://example.com/", false),
+            ("HTTP://example.com/", false),
+        ] {
+            assert_eq!(kept(src), want, "{src}");
+        }
     }
 
     #[test]
@@ -380,8 +660,51 @@ export default (
 }
 
 #[cfg(test)]
+mod own_sheets;
+
+#[cfg(test)]
 mod names {
     use super::*;
+
+    /// A page converted from a component reads MOGA's tokens and faces, which are in no folder of its own: a frame
+    /// kept before they changed is not taken for the page as it is now, on the desktop or where pages are handed in.
+    #[test]
+    fn a_kept_frame_is_of_mogas_own_sheets_as_they_are() {
+        let request = Request {
+            src: "pages/card/index.html",
+            t: 0.5,
+            fps: 30.0,
+            css: [320, 180],
+            scale: 1.0,
+            params: &[],
+            duration: 2.0,
+            mode: Mode::Export,
+        };
+        let (tokens, lock) = (
+            include_str!("../../../runtime/m3e.css"),
+            include_str!("../../../pnpm-lock.yaml"),
+        );
+        assert_eq!(own_sheets::version(tokens, lock), OWN_SHEETS);
+        assert_eq!(
+            own_sheets::version(&tokens.replace('\n', "\r\n"), lock),
+            OWN_SHEETS
+        );
+        let recoloured = own_sheets::version(&tokens.replace("--md-sys", "--md-was"), lock);
+        let refaced = own_sheets::version(
+            tokens,
+            &lock.replace("fontsource/roboto@", "fontsource/roboto@1"),
+        );
+        for (export, exact) in [(true, false), (false, false), (false, true)] {
+            let now = match exact {
+                true => preview_name(&request, 7),
+                false => frame_name(&request, 7, export),
+            };
+            let with = |sheets: &str| name(&request, 7, export, exact, sheets);
+            assert_eq!(with(OWN_SHEETS), now);
+            assert_ne!(with(&recoloured), now);
+            assert_ne!(with(&refaced), now);
+        }
+    }
 
     /// The same files hash the same on every host: ops/page-frames.ts checks this value too.
     #[test]

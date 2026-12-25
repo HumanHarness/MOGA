@@ -9,7 +9,7 @@ import path from 'node:path';
 import { engineMemoryArgs } from '../ops/engine-render.ts';
 import { home } from '../ops/projects.ts';
 import { countedMiB, forgetOthers, others, othersMiB, STALE_MS } from '../ops/memory-ledger.ts';
-import { holdPages, poolState } from '../ops/memory-lease.ts';
+import { holdPages, memoryInUse, poolState } from '../ops/memory-lease.ts';
 
 const BUDGET = 1.5 + 2; // a 2 GiB pool: 1.5 GiB stays with the Studio
 const dir = () => path.join(home(), 'memory');
@@ -94,6 +94,24 @@ test("the Studio's window counts only past what every pool keeps for it, and nob
   assert.equal(countedMiB([h('window', 2560, 1024)]), 0);
   // another Node process counts whole, less what it holds for later
   assert.equal(countedMiB([h('node', 500), h('node', 300, 100), h('window', 2048)]), 500 + 200 + 512);
+});
+
+test('what every process holds is told by what it is for, and gone once the process is', async () => {
+  const [window, engine, mcp] = [another(), another(), another()];
+  const say = (pid: number, what: string, gib: number, later = 0) =>
+    fs.writeFileSync(path.join(dir(), `${pid}.json`), JSON.stringify({ pid, what, mib: gib * 1024, later: later * 1024, at: Date.now() }));
+  fs.mkdirSync(dir(), { recursive: true });
+  const before = memoryInUse();
+  try {
+    say(window.pid, 'window', 2, 1.5);
+    say(engine.pid, 'engine', 1);
+    say(mcp.pid, 'node', 0.5);
+    const now = memoryInUse();
+    assert.deepEqual(now, { preview: 2, engines: 1, rest: before.rest + 0.5, spare: 1.5, total: before.rest + 3.5 });
+  } finally {
+    await Promise.all([window, engine, mcp].map((p) => p.stop()));
+  }
+  assert.deepEqual(memoryInUse(), before);
 });
 
 test('Node and engine agree on the remaining pool in MiB', () => {

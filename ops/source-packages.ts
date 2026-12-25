@@ -5,7 +5,8 @@
 // can never be (a tag has no @):
 //   { "@moga/callouts": { name, version, hash, url? } }
 // The copy is pinned by its hash: a render never fetches it, and a copy changed here is the project's from then on
-// (an import over it needs replace).
+// (an import over it needs replace). A package of an earlier format is here in today's, so its record also says what
+// MOGA wrote (written): `hash` is which package it is, copyHash what an unchanged copy of it holds.
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkFileType, contentHash, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
@@ -14,22 +15,41 @@ import { folderFiles, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 
 // the format version source packages are written in today (moga.json "format")
-import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
+import { behind, FORMAT } from '../core/format-version.ts';
+import { upgrade, type TsxFile } from '../core/tsx-upgrade.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
-/** A component file written in today's format; one that does not parse is left for the engine's check to name. */
-function migrated(bytes: Uint8Array): Uint8Array {
+/** A package's files with its components in today's format; one that does not parse is left for the engine's check to
+ * name. */
+export function upgradedFiles(files: Record<string, Uint8Array>, said: unknown): Record<string, Uint8Array> {
+  if (!behind(said)) return files;
   const reader = tsxReader();
-  let tree;
-  try {
-    tree = reader.tree(new TextDecoder().decode(bytes));
-  } catch {
-    return bytes;
+  const read: TsxFile[] = [];
+  for (const [path, bytes] of Object.entries(files)) {
+    if (!path.endsWith('.tsx')) continue;
+    try {
+      read.push({ path, tree: reader.tree(new TextDecoder().decode(bytes)) });
+    } catch {}
   }
-  const m = migrateTree(tree);
-  return JSON.stringify(m.tree) === JSON.stringify(tree) ? bytes : new TextEncoder().encode(printTree(m.tree));
+  const was = new Map(read.map((f) => [f.path, JSON.stringify(f.tree)]));
+  const out = { ...files };
+  for (const f of upgrade(read, said, Object.keys(files)).files)
+    if (was.get(f.path) !== JSON.stringify(f.tree)) out[f.path] = new TextEncoder().encode(printTree(f.tree));
+  return out;
+}
+
+/** What an unchanged copy of a package holds here. */
+export const copyHash = (r: Pick<PackageRecord, 'hash' | 'written'>) => r.written ?? r.hash;
+
+const hashOf = (files: Record<string, Uint8Array>) => contentHash(Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, sha(b)])));
+
+/** A record of the package it names, whose copy here holds `written`. */
+function recorded(rec: PackageRecord, written: string): PackageRecord {
+  const { written: _, ...r } = rec;
+  return written === r.hash ? r : { ...r, written };
 }
 
 /** Where a source package lives in a project: packages/@scope/name/. */
@@ -49,7 +69,7 @@ function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefine
   else delete all[name];
   if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, jsonText('moga.json', json));
+  writeFileAtomic(file, jsonText('moga.json', json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 
@@ -57,15 +77,29 @@ function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefine
 export function sourceHash(projectDir: string, name: string): string | null {
   const dir = sourceDir(projectDir, name);
   if (!fs.existsSync(dir)) return null;
-  return contentHash(Object.fromEntries(Object.entries(folderFiles(dir)).map(([rel, b]) => [rel, sha(b)])));
+  return hashOf(folderFiles(dir));
 }
+
+type Packages = Record<string, PackageRecord>;
+
+/** Before MOGA rewrites the packages in place (a conversion of the project): answers their records as they are after
+ * it. A copy that was changed here before it still is one that was. */
+export function rewriting(projectDir: string, packages: Packages = {}): () => Packages {
+  const whole = Object.keys(packages).filter((name) => isSource(name) && sourceHash(projectDir, name) === copyHash(packages[name]!));
+  return () => ({ ...packages, ...Object.fromEntries(whole.map((name) => [name, recorded(packages[name]!, sourceHash(projectDir, name)!)])) });
+}
+
+/** The records of another version of the project, for the copies here: history keeps no package's files, so what a copy
+ * of the same package holds is what the project says now. */
+export const heldNow = (then: Packages, now: Packages): Packages =>
+  Object.fromEntries(Object.entries(then).map(([name, r]) => [name, now[name]?.hash === r.hash ? recorded(r, copyHash(now[name])) : r]));
 
 export type SourceStatus = PackageRecord & { modified: boolean; missing: boolean };
 /** Every source package here: what it is and whether it was changed here since (modified) or its folder is gone. */
 export function sourceStatus(p: Project): SourceStatus[] {
   return Object.values(sourceRecords(p)).map((r) => {
     const now = sourceHash(p.dir, r.name);
-    return { ...r, modified: now !== null && now !== r.hash, missing: now === null };
+    return { ...r, modified: now !== null && now !== copyHash(r), missing: now === null };
   });
 }
 
@@ -132,14 +166,18 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   const dir = sourceDir(p.dir, m.name);
   const rec = sourceRecords(p)[m.name];
   const base = { name: m.name, version: m.version, hash: m.hash, folder: path.relative(p.dir, dir).split(path.sep).join('/'), components: m.components };
+  // written in a format before today's: its components come in written in today's (core/tsx-upgrade.ts)
+  const today = upgradedFiles(files, m.engine);
+  const copy = recorded({ name: m.name, version: m.version, hash: m.hash }, hashOf(today));
   let replaced: SourceImport['replaced'];
   if (fs.existsSync(dir)) {
     const now = sourceHash(p.dir, m.name);
-    if (now === m.hash) {
-      if (!rec || rec.version !== m.version || rec.hash !== m.hash) setSourceRecord(p, m.name, { ...rec, name: m.name, version: m.version, hash: m.hash });
+    if (now === copyHash(copy)) {
+      if (!rec || rec.version !== m.version || rec.hash !== m.hash || copyHash(rec) !== now)
+        setSourceRecord(p, m.name, { ...copy, ...(rec?.url ? { url: rec.url } : {}) });
       return { ...base, already: true };
     }
-    const modified = !rec || now !== rec.hash;
+    const modified = now !== m.hash && (!rec || now !== copyHash(rec));
     if (modified && !o.replace)
       throw new Error(
         rec
@@ -151,16 +189,13 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   // write beside, then swap, so a failure leaves the folder as it was
   const next = `${dir}.importing-${process.pid}`;
   fs.rmSync(next, { recursive: true, force: true });
-  // written in a format before today's: its components come in written in today's (core/tsx-migrate.ts)
-  const behind = m.engine !== FORMAT && before2(formatOf(m.engine));
-  for (const [rel, written] of Object.entries(files)) {
-    const b = behind && rel.endsWith('.tsx') ? migrated(written) : written;
+  for (const [rel, b] of Object.entries(today)) {
     const f = path.join(next, ...rel.split('/'));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, b);
   }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(next, dir);
-  setSourceRecord(p, m.name, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
+  setSourceRecord(p, m.name, { ...copy, ...(o.url ? { url: o.url } : {}) });
   return { ...base, ...(replaced ? { replaced } : {}) };
 }

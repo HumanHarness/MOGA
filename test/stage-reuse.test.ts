@@ -12,9 +12,9 @@ import { chromium } from 'playwright';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { frame as previewFrame } from '../studio/features/preview-view.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const dir = tmpProject('product-ui');
+const dir = jsonProject('product-ui');
 // a component that styles its own element once, when it first draws (as most do: <pill-headline> centres its words so)
 fs.mkdirSync(path.join(dir, 'components/host-style'), { recursive: true });
 fs.writeFileSync(

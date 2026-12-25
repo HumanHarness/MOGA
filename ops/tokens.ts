@@ -7,6 +7,8 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { tracked } from './history.ts';
 
+import { mapTokens, tokensNamed } from '../core/own-tokens.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 import { namedEase } from '../core/eases.ts';
 import { TOKEN_TYPES, type TokenType } from '../core/types.ts';
 export { TOKEN_TYPES, type TokenType };
@@ -52,13 +54,13 @@ export function setTokenNode(p: Project, name: string, node: Node): void {
 }
 function writeOwn(p: Project, tree: Node) {
   const rel = ownFile(p);
-  fs.writeFileSync(path.resolve(p.dir, rel), JSON.stringify(tree, null, 2) + '\n');
+  writeFileAtomic(path.resolve(p.dir, rel), JSON.stringify(tree, null, 2) + '\n');
   if (!p.config.tokens) {
     // named in moga.json, so the project reads it and the history keeps it
     const file = path.join(p.dir, 'moga.json');
     const json = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
     json.tokens = rel;
-    fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+    writeFileAtomic(file, JSON.stringify(json, null, 2) + '\n');
     p.config.tokens = rel;
   }
 }
@@ -72,20 +74,20 @@ export function at(tree: Node, parts: string[]): Node | undefined {
 /** Whether the project's own file holds this token. */
 export const isOwn = (p: Project, ref: string) => !!at(readOwn(p), pathOf(ref));
 
-/** The documents a token can be used in: compositions, assets, templates (the history's own list of them). */
-const docs = (p: Project) => tracked(p).filter((f) => /^(compositions|assets|library\/templates)\/[^/]+\.json$/.test(f));
+/** The documents a token can be used in: compositions, their components, assets, templates (the history's own list). */
+const docs = (p: Project) => tracked(p).filter((f) => /^(compositions|assets|library\/templates)\/[^/]+\.json$|^(compositions|components)\/.+\.tsx$/.test(f));
+const named = (p: Project, file: string) => tokensNamed(fs.readFileSync(path.join(p.dir, file), 'utf8'));
 /** Where a token is used: each document with how many times. */
 export function usesOf(p: Project, ref: string): { file: string; count: number }[] {
-  const needle = JSON.stringify(ref);
+  const name = pathOf(ref).join('.');
   return docs(p)
-    .map((file) => ({ file, count: fs.readFileSync(path.join(p.dir, file), 'utf8').split(needle).length - 1 }))
+    .map((file) => ({ file, count: named(p, file).filter((n) => n === name).length }))
     .filter((u) => u.count > 0);
 }
 /** How many times every token is used, in one pass over the documents. */
 export function useCounts(p: Project): Map<string, number> {
   const out = new Map<string, number>();
-  for (const file of docs(p))
-    for (const m of fs.readFileSync(path.join(p.dir, file), 'utf8').matchAll(/"(\{[A-Za-z0-9_.-]+\})"/g)) out.set(m[1]!, (out.get(m[1]!) ?? 0) + 1);
+  for (const file of docs(p)) for (const n of named(p, file)) out.set(`{${n}}`, (out.get(`{${n}}`) ?? 0) + 1);
   return out;
 }
 
@@ -166,12 +168,16 @@ export function deleteToken(p: Project, ref: string, replace: string | undefined
   if (uses.length && replace === undefined) {
     const n = uses.reduce((s, u) => s + u.count, 0);
     throw new Error(
-      `${ref} is used in ${n} place${n === 1 ? '' : 's'} (${uses.map((u) => path.basename(u.file, '.json')).join(', ')}): give replace, the token to put there instead`,
+      `${ref} is used in ${n} place${n === 1 ? '' : 's'} (${uses.map((u) => path.basename(u.file, path.extname(u.file))).join(', ')}): give replace, the token to put there instead`,
     );
   }
   for (const u of uses) {
     const f = path.join(p.dir, u.file);
-    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(JSON.stringify(ref)).join(JSON.stringify(replace)));
+    const to = pathOf(replace!).join('.');
+    writeFileAtomic(
+      f,
+      mapTokens(fs.readFileSync(f, 'utf8'), (n) => (n === parts.join('.') ? to : n)),
+    );
   }
   // the token, then every group it leaves empty
   const chain: Node[] = [tree];

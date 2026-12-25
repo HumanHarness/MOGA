@@ -64,17 +64,14 @@ test('add_adjustment puts a <Grade> with no children where it grades what is dra
   assert.match(text, /<Rect id="ground"[^\n]*\n\s*<Grade id="grade" exposure=\{0.5\} lut="media\/luts\/look.cube" saturation=\{1.2\} \/>/);
   assert.ok(fs.existsSync(path.join(dir, 'media', 'luts', 'look.cube')));
   await assert.rejects(run('add_adjustment', { composition: 'film' }), /has an element "grade" already/);
-  await assert.rejects(
-    run('add_adjustment', {
-      composition: 'film',
-      id: 'g2',
-      curve: [
-        [0, 0],
-        [1, 1],
-      ],
-    }),
-    /has no curve/,
-  );
+  const curve = [
+    [0, 0.04],
+    [0.5, 0.5],
+    [1, 0.96],
+  ];
+  await run('add_adjustment', { composition: 'film', id: 'g2', curve });
+  assert.match(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), /<Grade id="g2" curve=\{\[\[0,0\.04\],\[0\.5,0\.5\],\[1,0\.96\]\]\} \/>/);
+  assert.equal((await run('lint', { composition: 'film' })).errors, 0);
   await assert.rejects(run('add_adjustment', { composition: 'film', id: 'g3', exposure: 99 }));
 });
 

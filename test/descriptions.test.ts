@@ -11,9 +11,9 @@ import { createHandler, listen } from '../server/http.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const dir = tmpProject('sample');
+const dir = jsonProject('sample');
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -141,7 +141,7 @@ test('a picked moment or stretch says what its pictures show and which spans of 
 });
 
 test('HTTP saves and clears a description with its media ref and no history entry', async (t) => {
-  const local = createContext(tmpProject('sample'));
+  const local = createContext(jsonProject('sample'));
   await registry.run('snapshot', { name: 'Before describing' }, local);
   const before = head(local.project)!.id;
   const server = await listen(createHandler(local.project, { registry, ctx: local }));

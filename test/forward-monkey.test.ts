@@ -147,7 +147,7 @@ test('no edit is lost or made twice, whenever the serve dies', { timeout: 300_00
       notes.push(text);
       return a.call('note', { composition, t: i / 10, text });
     });
-    if (cuts < 25 && random() < 0.7) calls.push(pick(agents).call('split_element', { composition, element: 'intro-world', at: `${28 - cuts++}f` }));
+    if (cuts < 25 && random() < 0.7) calls.push(pick(agents).call('split_element', { composition, element: 'intro', at: `${28 - cuts++}f` }));
     const how = pick(['write', 'write', 'moment', 'handover', 'none']);
     // a conversation of MOGA's own is answering when it is asked to hand over
     const own = how === 'handover' && random() < 0.5 ? agent(dir, await turn(dir)) : null;

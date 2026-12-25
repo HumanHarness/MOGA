@@ -19,8 +19,8 @@ import type { TimelineRows } from '../core/timeline-edit-rpc.ts';
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
     <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
   </Composition>
 );
@@ -62,8 +62,8 @@ test('timeline without a time lists every element with when it is on screen', as
   const o = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;
   assert.deepEqual([o.width, o.height, o.fps, o.duration], [1280, 720, 30, 4]);
   const parts = Object.fromEntries(o.tracks.map((t) => [t.track, t.parts[0]]));
-  assert.deepEqual(parts.card, { in: '', element: 'card', start: 1, end: 3 });
-  assert.equal(parts.plate!.in, 'card');
+  assert.deepEqual(parts.card, { in: '', element: 'card', start: 0, end: 4 }, 'a group has no time of its own');
+  assert.deepEqual(parts.plate, { in: 'card', element: 'plate', start: 1, end: 3 });
   assert.equal(parts.ground!.end, 4);
 });
 
@@ -143,7 +143,7 @@ test('near ranks each copy by its own box and accepts a picked child path', asyn
   const { ctx } = project(`export default (
     <Composition id="film" width={640} height={360} duration={4} fps={30}>
       <Rect id="pick" x={30} y={50} w={20} h={20} />
-      <Group id="far" start={1}><Rect id="face" x={240} y={50} w={20} h={20} /></Group>
+      <Group id="far"><Rect id="face" start={1} x={240} y={50} w={20} h={20} /></Group>
       <Group id="close"><Rect id="face" x={80} y={50} w={20} h={20} /></Group>
     </Composition>
   );`);
@@ -206,7 +206,7 @@ test('element_params lists the attributes written, with their type, value and ke
   assert.deepEqual([p.start, p.end], [1, 3]);
   assert.deepEqual(
     p.params.map((x) => x.name),
-    ['w', 'h', 'x', 'y', 'fill', 'scale', 'rotate', 'opacity', 'scaleX', 'scaleY'],
+    ['start', 'duration', 'w', 'h', 'x', 'y', 'fill', 'scale', 'rotate', 'opacity', 'scaleX', 'scaleY'],
     'in the order written, then unwritten transform values',
   );
   const x = p.params.find((q) => q.name === 'x')!;
@@ -230,7 +230,7 @@ test('read_item gives the composition as written and one element printed alone',
   assert.equal(whole.path, 'compositions/film.tsx');
   const one = (await registry.run('read_item', { kind: 'element', name: 'film#card' }, ctx)) as ItemText;
   assert.ok(one.text.startsWith('<Group id="card"'), one.text);
-  assert.ok(one.text.includes('  <Rect id="plate"'), one.text);
+  assert.ok(/\n  <Rect\s+id="plate"/.test(one.text), one.text);
   assert.equal(one.path, 'compositions/film.tsx · film/card');
 });
 
@@ -253,8 +253,36 @@ test('used_in finds the TSX compositions that place this one', async () => {
     ),
   );
   const uses = await registry.run('used_in', { composition: 'badge' }, ctx);
-  assert.deepEqual(uses, [{ composition: 'compositions/film.tsx', element: 'b1', in: 'card', start: 1.5, end: 2.5 }]);
+  assert.deepEqual(uses, [{ composition: 'compositions/film.tsx', element: 'card/b1', in: 'card', start: 0.5, end: 1.5 }]);
   assert.deepEqual(await registry.run('used_in', { composition: 'film' }, ctx), []);
+});
+
+test('used_in says when a time of a TSX composition plays in the one that places it, twice under the same id too', async () => {
+  const { dir, ctx } = project();
+  const write = (name: string, body: string, head = '') =>
+    fs.writeFileSync(
+      path.join(dir, 'compositions', `${name}.tsx`),
+      `${head}export default (\n  <Composition id="${name}" width={200} height={200} fps={30} duration={10}>\n${body}\n  </Composition>\n);\n`,
+    );
+  write('badge', '    <Rect id="dot" w={20} h={20} fill="#fff" />');
+  // on a clock of its own: 0.5 s in at double speed from 3 s; then plainly, from 7 s
+  const placed = (id: string, clock: string) => `    <Group id="${id}">\n      <Badge id="c" ${clock} />\n    </Group>`;
+  write(
+    'film',
+    `${placed('a', 'start={3} duration={3} time={[{ at: 0, value: 0.5 }, { at: 3, value: 6.5 }]}')}\n${placed('b', 'start={7} duration={2}')}`,
+    'import Badge from "./badge.tsx";\n\n',
+  );
+  const at = async (t: number) =>
+    ((await registry.run('used_in', { composition: 'badge', t }, ctx)) as { element: string; at: number }[]).map((u) => [u.element, u.at]);
+  assert.deepEqual(await at(1.5), [
+    ['a/c', 3.5],
+    ['b/c', 8.5],
+  ]);
+  // past the stretch it is held inside it
+  assert.deepEqual(await at(99), [
+    ['a/c', 6 - 1 / 30],
+    ['b/c', 9 - 1 / 30],
+  ]);
 });
 
 test('timeline_rows gives the markers, and Notes and Markers are not rows', async () => {
@@ -272,7 +300,7 @@ test("timeline_rows gives a row per element, top first, each group's children na
   assert.deepEqual(
     r.rows.map((x) => [x.id, x.layer?.group ?? null, x.clips[0]!.start, x.clips[0]!.end]),
     [
-      ['card', null, 1, 3],
+      ['card', null, 0, 4],
       ['card/plate', 'card', 1, 3],
       ['ground', null, 0, 4],
     ],
@@ -281,7 +309,7 @@ test("timeline_rows gives a row per element, top first, each group's children na
   assert.deepEqual(
     r.rows.map((x) => x.tsx),
     [
-      { path: 'film/card', depth: 'flat', tag: 'Group', children: ['plate'], keyed: false },
+      { path: 'film/card', tag: 'Group', children: ['plate'], keyed: false },
       { path: 'film/card/plate', depth: 'flat', tag: 'Rect', children: [], keyed: true },
       { path: 'film/ground', depth: 'flat', tag: 'Rect', children: [], keyed: false },
     ],

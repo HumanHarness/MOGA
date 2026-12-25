@@ -553,3 +553,20 @@ test('a run that deploys nothing warns so, with why; one that deploys, or a dry 
   assert.equal(warned({ DECISION: 'unverified' }), `Nothing deployed: its push CI run, or its place on feature/wgpu, could not be verified${end}`);
   assert.equal(warned({ DECISION: '' }), `Nothing deployed: the decision was missing${end}`);
 });
+
+test('the site is made of what the push CI built: every part it needs is in the artifact, and kept from a push only', () => {
+  type Step = { if?: string; run?: string; with?: Record<string, string> };
+  const steps = (file: string, job: string): Step[] => parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows', file), 'utf8')).jobs[job].steps;
+  const kept = steps('ci.yml', 'ui-perf').find((s) => s.with?.name === 'web-parts');
+  assert.ok(steps('deploy-uat.yml', 'build-web').some((s) => s.with?.name === 'web-parts'));
+  assert.equal(kept?.if, "github.event_name == 'push'");
+  const folders = kept!.with!.path!.trim().split(/\s+/);
+  const script = fs.readFileSync(path.join(REPO, 'scripts/uat-deploy.ts'), 'utf8');
+  const parts = [...script.match(/WEB_PARTS = \[(.*)\]/)![1]!.matchAll(/'(.*?)'/g)].map((m) => m[1]!);
+  assert.ok(parts.length);
+  for (const part of parts)
+    assert.ok(
+      folders.some((f) => part.startsWith(f)),
+      `ci.yml's web-parts has no ${part}`,
+    );
+});

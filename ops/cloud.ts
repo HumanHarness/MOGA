@@ -30,6 +30,7 @@ import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from '
 import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
 import { hubTime, inParallel, openTuning, spaceFull, Transient, withRetry } from './cloud-parallel.ts';
+import { FORMAT } from '../core/format-version.ts';
 import { byBytes, sealable, written, type Cached, type ManifestFile } from './cloud-files.ts';
 import { coded } from '../core/error-code.ts';
 export { byBytes, inParallel, openTuning, sealable };
@@ -204,7 +205,7 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
   const refs = (config.references as string[] | undefined) ?? [];
   const bases = (config.codebases as { name: string; path: string }[] | undefined) ?? [];
-  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => b.path)];
+  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => (path.isAbsolute(b.path) ? b.path : b.name))];
   return { entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)), outside };
 }
 
@@ -445,7 +446,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
   for (let again = 0; ; again++) {
     const r = await raw(`/v1/projects/${project}/snapshots`, {
       method: 'POST',
-      body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
+      body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, reads: FORMAT, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
       headers: { 'content-type': 'application/json' },
     });
     if (r.status === 201)
@@ -535,7 +536,7 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
   const message = b.error ?? `the online library answered ${res.status}`;
   if (res.status === 413) throw spaceFull(message, b);
-  throw hubAnswer(res.status, message);
+  throw hubAnswer(res.status, message, res);
 }
 
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk); sealed, in a sealed
@@ -658,7 +659,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
     const cfg = path.join(dir, 'moga.json');
     const m = JSON.parse(fs.readFileSync(cfg, 'utf8'));
     m.from = { hub: hubUrl(), project: id, snapshot: sid, title: p.title, license: p.license, ...(p.publisher ? { publisher: p.publisher.name } : {}) };
-    fs.writeFileSync(cfg, JSON.stringify(m, null, 2) + '\n');
+    writeFileAtomic(cfg, JSON.stringify(m, null, 2) + '\n');
   }
   if (later.length)
     addLater(

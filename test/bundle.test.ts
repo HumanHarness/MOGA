@@ -45,18 +45,20 @@ test('the app bundles every program as ASCII; its CLI reads what it rarely uses 
 
   ascii(dist);
 
-  // what a start reads: the program and, on from there, every file imported outright
+  // what a file reads as it loads: itself and, on from there, every file imported outright
   const files = new Map(Object.entries(made!.outputs).map(([f, o]) => [path.basename(f), o]));
-  const start = new Set<string>();
-  const follow = (f: string) => {
+  const loads = (f: string, read = new Set<string>()) => {
     const o = files.get(f);
-    if (!o || start.has(f)) return;
-    start.add(f);
-    for (const i of o.imports) if (i.kind === 'import-statement') follow(path.basename(i.path));
+    if (!o || read.has(f)) return read;
+    read.add(f);
+    for (const i of o.imports) if (i.kind === 'import-statement') loads(path.basename(i.path), read);
+    return read;
   };
-  // moga.js only chooses: every command but `moga mcp` goes on in the file of cli/run.ts
-  follow('moga.js');
-  for (const [f, o] of files) if (o.entryPoint === 'cli/run.ts') follow(f);
+  const size = (read: Set<string>) => [...read].reduce((n, f) => n + files.get(f)!.bytes, 0);
+  // moga.js only chooses: every command but `moga mcp` and `serve --background` goes on in the file of cli/run.ts
+  const start = loads([...files.keys()].find((f) => files.get(f)!.entryPoint === 'cli/run.ts')!);
+  // the program that only finds or starts a serve leaves the rest of MOGA unread (#2788)
+  assert.ok(size(loads('moga.js')) < size(start) / 10, `the starter reads ${size(loads('moga.js'))} of ${size(start)} bytes`);
   const inputs = [...start].flatMap((f) => Object.keys(files.get(f)!.inputs));
   assert.ok(inputs.includes('ops/registry.ts'), 'the operations are read at start');
   for (const rare of [/node_modules\/unpdf\//, /moga_format_bytes/, /quickjs-singlefile/])
@@ -71,14 +73,26 @@ test('the app bundles every program as ASCII; its CLI reads what it rarely uses 
     path.join(dir, 'compositions', 'one.tsx'),
     'export default (<Composition id="one" width={1280} height={720} fps={30} duration={1}><Rect id="card" w={60} h={60}/></Composition>);',
   );
+  // with what V8 compiled kept in the MOGA home, of the last builds only
+  const compiled = path.join(pkg, 'home', 'compiled');
+  for (const n of ['a', 'b', 'c', 'd']) fs.mkdirSync(path.join(compiled, n), { recursive: true });
+  const { NODE_COMPILE_CACHE: _tests, ...env } = process.env;
   for (const args of [
     ['read-tsx', 'compositions/one.tsx'],
     ['timeline', 'one'],
   ]) {
-    const r = spawnSync(process.execPath, [path.join(dist, 'moga.js'), ...args, '--project', dir, '--json'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(dist, 'moga.js'), ...args, '--project', dir, '--json'], {
+      encoding: 'utf8',
+      env: { ...env, MOGA_HOME: path.join(pkg, 'home') },
+    });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     assert.match(r.stdout, /"card"/, `${args[0]} answers from the bundle`);
   }
+  const builds = fs.readdirSync(compiled);
+  const ours = builds.filter((n) => n.length > 1);
+  assert.equal(ours.length, 1, 'both ran from one build');
+  assert.ok(fs.readdirSync(path.join(compiled, ours[0]!), { recursive: true }).length > 1, 'its code is kept');
+  assert.ok(builds.length < 5, 'older builds go');
 });
 
 test(

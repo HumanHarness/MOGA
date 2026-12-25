@@ -8,6 +8,7 @@ import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt } from './tsx-attr.ts';
 import { numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
 import type { Refusal } from './error-code.ts';
+import { inlineShared } from './tsx-shared.ts';
 
 /** The longest hold, in seconds. */
 export const MAX_HOLD = 3600;
@@ -66,7 +67,9 @@ export function freezeFrame(tree: TsxTree, element: string, at: number, duration
   }
   // named as a cut is (core/tsx-time.ts split), after the cut has taken its own name
   const id = freeId(f.el.id, new Set(siblings(tree.root).map((s) => s.id)));
-  const shown = playedIn(f.el, shiftKeys(f.el, -cut), cut) as Record<string, string>;
+  // the held copy plays from the cut: keys shared from a file's const are its own, moved with the rest
+  const own = inlineShared(tree, f.el);
+  const shown = playedIn(own, shiftKeys(own, -cut), cut) as Record<string, string>;
   const held: TsxEl = { ...f.el, id, attrs: { ...shown, start: num(from - w.parentStart), duration: num(duration), speed: '{0}' } };
   // in after the clip it is cut from, before what comes on later
   const before = where === 'first' ? null : f.el.id;

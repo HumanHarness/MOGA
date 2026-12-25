@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { keyEdit, keyCounts, editParamKeys, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
+import { keyEdit, keyCounts, editParamKeys, paramsWithin, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
 import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
@@ -23,6 +23,17 @@ const FILE = `export default (
   </Composition>
 );
 `;
+
+test("one layer's values bring only its own keyframes", () => {
+  const two = FILE.replace('  </Composition>', `    <Layer id="title" opacity={[{ at: 0.25, value: 0 }, { at: 3, value: 1 }]} />\n  </Composition>`);
+  const all = tsxParams('compositions/keys.tsx', parseTsx(two), true);
+  const card = paramsWithin(all, new Set(['card', 'bar', 'dot', 'draw', 'out']));
+  const title = paramsWithin(all, new Set(['title']));
+  assert.ok(card.keys.length > 0 && title.keys.length > 0);
+  assert.equal(card.keys.length + title.keys.length, all.keys.length);
+  assert.ok(title.params.every((x) => !x.node || !('layer' in x.node)));
+  assert.equal(paramsWithin(all, new Set(['none'])).keys.length, 0);
+});
 
 test("the file's node values with keyframes are the row's values, by node/attr", () => {
   const p = tsxParams('compositions/keys.tsx', parseTsx(FILE));

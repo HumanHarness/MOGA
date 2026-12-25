@@ -34,6 +34,10 @@ pub struct PreviewBox {
     /// whether it is drawn at all (not fully transparent), on the frame or off it: the Studio's canvas outlines and
     /// picks what lies outside the frame (studio/features/preview-view.ts)
     pub drawn: bool,
+    /// whether it may paint outside `quad`: a shadow, a glow, a blur or a stroke on it or on what holds it, its other
+    /// copies in a `<Repeat>`, or words, whose ink only the renderer knows
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub spills: bool,
     /// the elements holding it (its groups, the components placing it), innermost first
     pub within: Vec<String>,
     /// a split text's units as drawn (moved and scaled by their looks), each one's corners in frame pixels as `quad`
@@ -340,6 +344,54 @@ fn effect_items(frame: &Frame, marks: &[Mark]) -> Vec<bool> {
     extra
 }
 
+/// Whether what `m` drew may paint outside the box measured for it ([`PreviewBox::spills`]).
+fn spills(frame: &Frame, marks: &[Mark], m: &Mark) -> bool {
+    // a space that keeps what is drawn in it to where it is
+    let keeps = |item: &Item| match item {
+        Item::Push {
+            streak,
+            blur,
+            filter,
+            displace,
+            ..
+        } => streak.is_none() && *blur == 0.0 && filter.is_none() && displace.is_none(),
+        _ => true,
+    };
+    let within = |item: &Item| match item {
+        Item::Box {
+            shadows, stroke, ..
+        } => shadows.is_none() && stroke.is_none(),
+        Item::Shape {
+            rotation, stroke, ..
+        } => *rotation == 0.0 && stroke.is_none(),
+        Item::Geometry { stroke, .. }
+        | Item::Path { stroke, .. }
+        | Item::Image { stroke, .. }
+        | Item::Video { stroke, .. } => stroke.is_none(),
+        Item::Shader { .. } | Item::Outside { .. } | Item::MaskEnd | Item::Pop => true,
+        Item::Push { .. } => keeps(item),
+        Item::Text { .. } | Item::Steady { .. } | Item::Backdrop | Item::Ground => false,
+    };
+    let mut around: Vec<&Item> = vec![];
+    for item in &frame.items[..m.start] {
+        match item {
+            Item::Push { .. } => around.push(item),
+            Item::Pop => {
+                around.pop();
+            }
+            _ => {}
+        }
+    }
+    let run = m.start..m.end;
+    !around.into_iter().all(keeps)
+        || !frame.items[run.clone()].iter().all(within)
+        || marks.iter().any(|o| {
+            // drawn again elsewhere, or an effect's own drawing on the way
+            (o.id == m.id && o.start != m.start)
+                || (o.effect_pass && run.contains(&o.start) && o.start < o.end)
+        })
+}
+
 /// Where the elements named are drawn in `frame`, from the marks sampling it left; one not drawn is left out. An
 /// element drawn more than once (inside a `<Repeat>`) is given where its first copy is. `units` gives a split text's
 /// units at rest, each one's [x, y, w, h] in the text's own box.
@@ -419,6 +471,7 @@ pub fn boxes(
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
                         drawn: opacity > 0.0,
+                        spills: false,
                         within: vec![],
                         units: vec![],
                         depth: None,
@@ -450,6 +503,7 @@ pub fn boxes(
                     flat: !warped,
                     visible: opacity * place.opacity > 0.0 && seen(&q, screen),
                     drawn: opacity * place.opacity > 0.0,
+                    spills: false,
                     within: vec![],
                     depth: None,
                 })
@@ -475,7 +529,12 @@ pub fn boxes(
                     turn: s.turn.clone(),
                 })
             });
-        out.push(PreviewBox { within, depth, ..b });
+        out.push(PreviewBox {
+            within,
+            depth,
+            spills: spills(frame, every, m),
+            ..b
+        });
     }
     out
 }
@@ -808,7 +867,7 @@ fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bo
                 Item::Pop => {
                     masking.pop();
                 }
-                Item::Backdrop => {}
+                Item::Backdrop | Item::Ground => {}
                 _ => {
                     if !soloed[k] && !masking.iter().any(|&m| m) {
                         keep[k] = false;
@@ -822,14 +881,14 @@ fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bo
 
 #[cfg(test)]
 mod tests {
-    use crate::format::compile;
+    use crate::format::compile_parts as compile;
 
     const SRC: &str = r##"export default (
   <Composition id="c" width={400} height={200} fps={30} duration={2}>
     <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
-    <Group id="card" x={100} y={100} rotate={90}>
+    <Part id="card" x={100} y={100} rotate={90}>
       <Rect id="face" x={0} y={0} w={60} h={20} fill="#000" />
-    </Group>
+    </Part>
     <Ellipse id="dot" x={300} y={100} w={40} h={40} fill="#f00" />
     <Rect id="ghost" x={300} y={100} w={40} h={40} opacity={0} fill="#00f" />
     <Rect id="above" x={200} y={-60} w={80} h={40} fill="#0f0" />
@@ -868,15 +927,77 @@ mod tests {
     }
 
     #[test]
+    fn a_box_says_when_the_element_paints_outside_it() {
+        let spills = |inside: &str, id: &str| {
+            let comp = compile(&format!(
+                r##"export default <Composition id="c" width={{640}} height={{480}} duration={{2}} fps={{30}}>{inside}</Composition>"##
+            ));
+            let comp = comp
+                .comp
+                .unwrap_or_else(|| panic!("{inside}: {:#?}", comp.diagnostics));
+            let boxes = comp.boxes(0.0, &[id], None);
+            assert_eq!(boxes.len(), 1, "{inside}");
+            boxes[0].spills
+        };
+        let face = r##"<Rect id="r" x={100} y={100} w={40} h={40} fill="#fff" />"##;
+        assert!(!spills(face, "r"));
+        assert!(!spills(
+            &format!(
+                r#"<Group id="g">{}</Group>"#,
+                face.replace("x={100}", "x={120} rotate={20}")
+            ),
+            "g"
+        ));
+        assert!(!spills(
+            r##"<Path id="p" d="M0 0 L20 20 L0 20 Z" fill="#000" />"##,
+            "p"
+        ));
+        let layer = |node: &str| {
+            format!(
+                r#"<Layer id="card">{face}<Draw id="draw" in={{[ref("r")]}} />{node}<Output id="out" in={{ref("fx")}} /></Layer>"#
+            )
+        };
+        for (inside, id) in [
+            (
+                layer(r#"<Shadow id="fx" in={ref("draw")} x={70} y={40} blur={6} />"#),
+                "card",
+            ),
+            (
+                layer(r#"<Shadow id="fx" in={ref("draw")} x={70} y={40} blur={6} />"#),
+                "r",
+            ),
+            (
+                layer(r#"<Glow id="fx" in={ref("draw")} radius={8} />"#),
+                "card",
+            ),
+            (
+                layer(r#"<Blur id="fx" in={ref("draw")} radius={8} />"#),
+                "card",
+            ),
+            (
+                format!(r#"<Repeat id="many" count={{3}} x={{80}}>{face}</Repeat>"#),
+                "r",
+            ),
+            (
+                r##"<Path id="p" d="M0 0 L20 20" stroke="#000" strokeWidth={8} />"##.into(),
+                "p",
+            ),
+            (r#"<Text id="t" text="Hi" size={40} />"#.into(), "t"),
+        ] {
+            assert!(spills(&inside, id), "{inside}");
+        }
+    }
+
+    #[test]
     fn a_box_is_where_the_element_is_drawn() {
         let comp = compile(SRC).comp.unwrap();
         let got = comp.boxes(
             0.0,
-            &["face", "card", "dot", "ghost", "above", "nope"],
+            &["card/face", "card", "dot", "ghost", "above", "nope"],
             None,
         );
         let ids: Vec<&str> = got.iter().map(|b| b.id.as_str()).collect();
-        assert_eq!(ids, ["card", "face", "dot", "ghost", "above"]);
+        assert_eq!(ids, ["card", "card/face", "dot", "ghost", "above"]);
         let face = &got[1];
         assert_eq!(
             (face.w, face.h, face.anchor_x, face.anchor_y),
@@ -938,13 +1059,13 @@ mod tests {
   <Composition id="c" width={400} height={200} fps={30} duration={2}>
     <Rect id="lead" x={100} y={100} w={40} h={20} fill="#000" />
     <Rect id="tail" x={20} y={0} w={10} h={10} parent="lead" fill="#f00" />
-    <Group id="g" x={0} y={0}>
+    <Part id="g" x={0} y={0}>
       <Rect id="inner" x={[{ at: 0, value: 50 }, { at: 1, value: 150 }]} y={50} w={20} h={20} fill="#00f" />
-    </Group>
+    </Part>
   </Composition>
 );"##;
         let mut comp = compile(src).comp.unwrap();
-        let ids = ["lead", "tail", "inner", "g"];
+        let ids = ["lead", "tail", "g/inner", "g"];
         let quads = |c: &crate::format::Comp| -> Vec<[[f64; 2]; 4]> {
             c.boxes(0.0, &ids, None).iter().map(|b| b.quad).collect()
         };
@@ -959,7 +1080,7 @@ mod tests {
         let (ten, three, wide, red) = (json!(10), json!(3), json!(40), json!("#ff0000"));
         let inner = comp
             .tune(
-                "inner",
+                "g/inner",
                 &[
                     ("x", &ten),
                     ("scaleX", &three),
@@ -1171,7 +1292,7 @@ mod tests {
         // inside the turned card, not where it would be unturned; the ground beneath it is under the point too
         assert_eq!(
             under(&comp, 100.0, 125.0, &[]),
-            [vec!["face", "card"], vec!["back"]]
+            [vec!["card/face", "card"], vec!["back"]]
         );
         assert_eq!(under(&comp, 125.0, 100.0, &[]), [vec!["back"]]);
         // an ellipse by its outline: its box's corner misses it; a transparent element is not hit
@@ -1187,13 +1308,11 @@ mod tests {
     <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
     <Text id="title" x={200} y={100} text="Hi" size={40} color="#000" />
     <Rect id="frame" x={200} y={100} w={100} h={60} stroke="#000" strokeWidth={4} />
-    <Group id="grain" opacity={0.14}>
+    <Part id="grain" opacity={0.14}>
       <Rect id="noise" x={200} y={100} w={400} h={200} fill="#888" />
-    </Group>
-    <Group id="cutout" mask="inverse">
-      <Rect id="hole" x={40} y={40} w={20} h={20} fill="#fff" />
-      <Rect id="plate" x={40} y={40} w={60} h={60} fill="#00f" />
-    </Group>
+    </Part>
+    <Rect id="hole" x={40} y={40} w={20} h={20} fill="#fff" off />
+    <Rect id="plate" x={40} y={40} w={60} h={60} fill="#00f" matte={ref("hole")} matteMode="inverse" />
   </Composition>
 );"##;
 
@@ -1203,14 +1322,14 @@ mod tests {
         let got = comp.hit(0.0, 200.0, 100.0, &[], &[], None);
         let ids: Vec<&str> = got.iter().map(|u| u.ids[0].as_str()).collect();
         // a grain over everything at 0.14 is in front, then the title, then the ground; the frame's empty middle is not
-        assert_eq!(ids, ["noise", "title", "back"]);
+        assert_eq!(ids, ["grain/noise", "title", "back"]);
         assert!((got[0].alpha - 0.14).abs() < 1e-9, "{got:?}");
-        assert_eq!(got[0].ids, ["noise", "grain"]);
+        assert_eq!(got[0].ids, ["grain/noise", "grain"]);
         assert_eq!(got[1].alpha, 1.0);
         // a box with no fill is under a point only on its stroke
         let edge = comp.hit(0.0, 151.0, 100.0, &[], &[], None);
         assert!(edge.iter().any(|u| u.ids[0] == "frame"), "{edge:?}");
-        // a mask's own shape is not seen: what it masks is
+        // a matte's own shape is not seen: what it cuts is
         let masked = comp.hit(0.0, 20.0, 20.0, &[], &[], None);
         assert!(!masked.iter().any(|u| u.ids[0] == "hole"), "{masked:?}");
         assert!(masked.iter().any(|u| u.ids[0] == "plate"), "{masked:?}");
@@ -1270,7 +1389,7 @@ export default (
         let hidden = super::shown(f, &marks, &[], &["dot"]);
         assert_eq!(count(&hidden), drawn - 1);
         let (f, _) = comp.marked(0.0, None);
-        let solo = super::shown(f, &marks, &["face"], &[]);
+        let solo = super::shown(f, &marks, &["card/face"], &[]);
         // the card's push and pop stay around the face: it is placed as before
         assert_eq!(count(&solo), 1);
         let pushes = |f: &crate::scene::Frame| {

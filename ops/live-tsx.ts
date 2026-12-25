@@ -25,6 +25,7 @@ import {
   type Files,
   type Moved,
 } from '../core/sync-patch.ts';
+import { byMeaning } from '../core/sync-names.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { unsound, type HeldWhy } from '../core/unsound.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -43,6 +44,12 @@ export class TsxFiles {
   /** per file that does not parse now: elements this copy added that went in under another id meanwhile, in the order
    * they did (formal/tsx/Tsx.tla, hmoves) */
   private moves = new Map<string, Moved[][]>();
+
+  /** n of the edits held in a file have no place once it parses: what they were made to is gone, or in another file */
+  private readonly lost: (f: string, n: number) => void;
+  constructor(lost: (f: string, n: number) => void = () => {}) {
+    this.lost = lost;
+  }
 
   /** Resolves once TSX files can be read as trees (the web version loads its parser when a project's sync starts). */
   ready(): Promise<void> {
@@ -93,15 +100,15 @@ export class TsxFiles {
    * on disk (local). An element that change added which is under another id with the room's change (next) than in base
    * (it went in beside another under a free id, core/sync-patch.ts `add`, or back) has its new id in both first, so
    * what was changed in it since goes to it, not to the other (formal/tsx/Tsx.tla, Move); a file held meanwhile keeps
-   * the move for when it parses again. */
-  measure(base: Files, local: Files, here: Set<string>, next: Files, sent: Change[]): Change[] {
-    const moves = movedAdds(base, next, sent);
+   * the move for when it parses again. went: that change as it is in next. */
+  measure(base: Files, local: Files, here: Set<string>, next: Files, sent: Change[], went: Change[]): Change[] {
+    const moves = movedAdds(base, next, sent, went);
     if (moves.length) {
       relabel(local, moves, base);
       relabel(base, moves);
       this.moved(moves);
     }
-    return diffFiles(base, local, here);
+    return byMeaning(base, local, diffFiles(base, local, here));
   }
 
   /** What sync takes a file on disk to be. v: the file read (a tree, or its text when it does not parse); room: the
@@ -144,7 +151,9 @@ export class TsxFiles {
       }
       // an element added meanwhile under an id the tree took meanwhile goes in beside it (`add`), not over it
       const files = { [f]: structuredClone(last) };
-      applyAll(files, diff(f, was[f], now[f]));
+      const edits = diff(f, was[f], now[f]);
+      const landed = applyAll(files, edits).length;
+      if (landed < edits.length) this.lost(f, edits.length - landed);
       value = files[f];
     }
     this.from.delete(f);

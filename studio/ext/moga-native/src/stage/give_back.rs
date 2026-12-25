@@ -4,7 +4,7 @@ use moga_gpu::memory::{Class, Ledger, device::Device};
 use nsh_gpu::GpuFrameParts;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub(super) struct Rig {
     pub(super) device: wgpu::Device,
@@ -60,11 +60,13 @@ impl Rig {
         }
     }
 
-    /// Draws once if the view was woken, as the host does.
-    fn draw_if_woken(&mut self) {
-        if self.woken.swap(false, Ordering::SeqCst) {
+    /// Draws once if the view was woken, as the host does; whether it was.
+    pub(super) fn draw_if_woken(&mut self) -> bool {
+        let woken = self.woken.swap(false, Ordering::SeqCst);
+        if woken {
             self.draw();
         }
+        woken
     }
 
     /// Lets the host draw what it is woken for until `done`.
@@ -120,7 +122,7 @@ impl Rig {
     }
 }
 
-fn frames(stage: &Stage) -> usize {
+pub(super) fn frames(stage: &Stage) -> usize {
     open(&stage.shelf)
         .frames
         .as_ref()
@@ -183,10 +185,15 @@ fn a_preview_that_gave_back_the_frame_it_rests_on_fills_again_by_itself() {
     assert!(rests_on(&rig.stage));
     // another process asks: what is past the budget goes, and the view is woken
     ledger.set_budget(8 * FRAME);
-    rig.stage.shed.as_ref().unwrap()();
+    let word = Arc::new(());
+    let done = Arc::downgrade(&word);
+    let shed = rig.stage.shed.clone().unwrap();
+    shed(Some(word));
     let quiet = Instant::now() + Duration::from_millis(1500);
     rig.host("", |_| Instant::now() > quiet);
     assert!(!rests_on(&rig.stage) && frames(&rig.stage) <= 7);
+    shed(None);
+    assert_eq!(done.strong_count(), 0, "it never said the GPU was done");
     ledger.set_budget(80 * FRAME);
     rig.host("it stopped filling for good", |s| frames(s) == 60);
     assert!(rests_on(&rig.stage));
@@ -242,7 +249,7 @@ fn a_preview_nobody_draws_gives_back_what_another_process_waits_for() {
 }
 
 /// A 4K preview beside real processes: they ask for memory and are timed. Drawn when it
-/// is woken, and not at all while `hidden` is there; until `stop` is.
+/// is woken, and not at all while `hidden` is there; until `stop` is. Says every ten seconds how often it was.
 /// `MOGA_HOME=<empty> POOL_GIB=4 cargo test --release --lib a_full_4k_preview -- --ignored --nocapture`
 #[test]
 #[ignore = "needs gigabytes of video memory and another process"]
@@ -252,9 +259,14 @@ fn a_full_4k_preview_beside_other_processes() {
     // as many pixels as 3840x2160: a film of 32 MiB frames that no 8 GB machine holds whole
     let mut rig = Rig::new(2880, 6);
     let account = Device::start(Ledger::shared(), &home, pool, "window");
+    let (mut draws, mut said) = (0, Instant::now());
     while !home.join("stop").exists() {
         if !home.join("hidden").exists() {
-            rig.draw_if_woken();
+            draws += u32::from(rig.draw_if_woken());
+        }
+        if said.elapsed() > Duration::from_secs(10) {
+            println!("{draws} draws, {} frames kept", frames(&rig.stage));
+            (draws, said) = (0, Instant::now());
         }
         std::thread::sleep(Duration::from_millis(2));
     }

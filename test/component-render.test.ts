@@ -9,41 +9,12 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { seedComponent, tmpProject } from './helpers.ts';
+import { differ, RING, RING_SCHEMA } from './ring-component.ts';
 
 const ctx = createContext(tmpProject());
 const { PNG } = await import('pngjs');
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
-
-// A ring that fills to `value`, its number in the middle: SVG in a shadow root, drawn only from t and props.
-export const RING = `export default class ProgressRing extends HTMLElement {
-  connectedCallback() {
-    if (this.shadowRoot) return;
-    this.attachShadow({ mode: 'open' }).innerHTML = \`<style>
-      :host { display: block; position: relative; }
-      svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-      b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 64px/1 var(--md-sys-typeface-brand, sans-serif); }
-    </style><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke-width="10" opacity=".2"/>
-    <circle class="arc" cx="50" cy="50" r="42" fill="none" stroke-width="10" pathLength="1" stroke-linecap="round"/></svg><b></b>\`;
-  }
-  renderAt(t, props) {
-    if (!this.shadowRoot) this.connectedCallback();
-    const root = this.shadowRoot;
-    for (const c of root.querySelectorAll('circle')) c.setAttribute('stroke', props.color);
-    root.querySelector('.arc').setAttribute('stroke-dasharray', props.value + ' 2');
-    root.querySelector('b').textContent = Math.round(props.value * 100) + '%';
-    root.querySelector('b').style.color = props.color;
-  }
-}
-`;
-export const RING_SCHEMA = {
-  title: 'Progress ring',
-  description: 'A ring that fills to a value, its percentage in the middle',
-  properties: {
-    value: { type: 'number', default: 0, minimum: 0, maximum: 1, 'x-m3e-animatable': true },
-    color: { type: 'string', default: '{md.sys.color.primary}' },
-  },
-};
 
 seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
 await run('put_asset', {
@@ -61,16 +32,6 @@ const stills = async (t: number[], theme?: string) =>
   Object.fromEntries(
     (await run('still', { asset: 'ring', t, ...(theme ? { theme } : {}) })).map((x: any) => [x.t, fs.readFileSync(path.join(ctx.project.dir, x.file))]),
   );
-// the share of pixels in the ring's box that differ between two frames
-function differ(a: Buffer, b: Buffer) {
-  const A = PNG.sync.read(a),
-    B = PNG.sync.read(b);
-  let n = 0;
-  for (let i = 0; i < A.data.length; i += 4)
-    if (Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]) > 48) n++;
-  return n / (A.width * A.height);
-}
-
 test('the keyframed prop reaches renderAt, typed, with tokens resolved', async () => {
   const p = await ctx.renderer.page({ asset: 'ring' });
   try {
@@ -132,77 +93,6 @@ test('a component that throws is a page error, and the frame still renders', asy
   } finally {
     await p.close();
   }
-});
-
-test('standalone 0.x frames keep their animation, both themes and script diagnostics', async () => {
-  for (const theme of ['light', 'dark']) {
-    const frames = await run('still', { component: 'progress-ring', t: [0, 1.5], theme });
-    const first = fs.readFileSync(path.join(ctx.project.dir, frames[0].file));
-    const last = fs.readFileSync(path.join(ctx.project.dir, frames[1].file));
-    assert.ok(differ(first, last) > 0.002, 'the default keyframes did not move it');
-  }
-  await assert.rejects(run('still', { component: 'bad-thing', t: [0] }), /<bad-thing>: boom/);
-  await assert.rejects(run('look', { component: 'progress-ring', attrs: { nope: 1 } }), /no prop "nope"/);
-});
-
-test('an installed original and a local edit render through isolated TSX placements in caller order', async () => {
-  const dir = tmpProject('components');
-  const local = createContext(dir);
-  const schema = path.join(dir, 'components/stat-tile/schema.json');
-  const manifest = fs.readFileSync(path.join(dir, 'moga.json'));
-  const sources = () =>
-    ['compositions', 'pages', 'packages', 'history'].map((folder) => {
-      const root = path.join(dir, folder);
-      return fs.existsSync(root) ? fs.readdirSync(root, { recursive: true }).sort() : null;
-    });
-  const before = sources();
-  const placements: string[] = [];
-  const draw = local.renderer.stills.bind(local.renderer);
-  local.renderer.stills = (target, frames, options) => {
-    assert.ok(target.composition?.endsWith('.tsx'));
-    placements.push(fs.readFileSync(path.join(dir, target.composition!), 'utf8'));
-    return draw(target, frames, options);
-  };
-  try {
-    const preview = async () => {
-      const frames = (await registry.run('still', { component: 'stat-tile', t: [1, 0, 1] }, local)) as { frame: number; file: string }[];
-      assert.deepEqual(
-        frames.map((f) => f.frame),
-        [30, 0, 30],
-      );
-      assert.equal(frames[0]!.file, frames[2]!.file);
-      assert.ok(fs.existsSync(path.join(dir, frames[1]!.file)));
-    };
-    await preview();
-    assert.ok(placements[0]?.includes('@moga/components/stat-tile.tsx'));
-    const edited = JSON.parse(fs.readFileSync(schema, 'utf8'));
-    edited.properties.target.default = 533312;
-    fs.writeFileSync(schema, JSON.stringify(edited));
-    await preview();
-    assert.match(placements[1]!, /<Html\s/);
-    assert.deepEqual(sources(), before);
-    assert.deepEqual(fs.readFileSync(path.join(dir, 'moga.json')), manifest);
-    assert.deepEqual(fs.readdirSync(path.join(dir, 'out/tmp')), []);
-  } finally {
-    await local.renderer.close();
-  }
-});
-
-test('a TSX component draws on the stage like a plain one', async () => {
-  const tsx = `export default class Bar extends HTMLElement {
-  renderAt(t: number, props: { value: number; color: string }) {
-    if (!this.firstChild) this.append(<div class="bar" style={{ height: '100%', transformOrigin: 'left' }} />);
-    const bar = this.firstChild as HTMLElement;
-    bar.style.background = props.color;
-    bar.style.transform = \`scaleX(\${props.value})\`;
-  }
-}
-`;
-  seedComponent(ctx.project.dir, { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
-  const frames = await run('still', { component: 'tsx-bar', t: [0, 1, 1.9], theme: 'light' });
-  const a = fs.readFileSync(path.join(ctx.project.dir, frames[0].file));
-  const b = fs.readFileSync(path.join(ctx.project.dir, frames[2].file));
-  assert.ok(differ(a, b) > 0.01, 'the bar did not grow');
 });
 
 test('ctx gives a component M3E motion and tokens: ease, tween, token and a seeded random', async () => {
@@ -317,19 +207,4 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
   assert.deepEqual(await spills('Monthlyactiveusersacrosseveryplatform', 2.5, { overflow: 'the word slides behind the card' }), []);
   // the rising word is partly under its mask before t = 2, which is its move, not a spill
   assert.ok(!(await spills('Users', 1)).some((x: any) => x.t < 2 && /Rise/.test(x.message)));
-});
-
-test("a component's Hub cover is cut to what it draws, as the library's card is, and drawn again sharp, so a small one fills the market's card", async () => {
-  const { coverOf } = await import('../ops/item-covers.ts');
-  seedComponent(ctx.project.dir, { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
-  const warnings: string[] = [];
-  const covers = await coverOf(ctx, 'small-ring', warnings);
-  assert.deepEqual(warnings, []);
-  assert.deepEqual(Object.keys(covers ?? {}).sort(), ['dark.png', 'light.png']);
-  for (const png of Object.values(covers!)) {
-    const p = PNG.sync.read(Buffer.from(png));
-    // its part of the frame is about 530 px wide: drawn at about 2.4 pixels a CSS pixel, not enlarged afterwards
-    assert.ok(p.width >= 1200 && p.width <= 1300, `a 240 px ring's cover is ${p.width} wide, not cut and drawn sharp`);
-    assert.ok(Math.abs(p.width / p.height - 16 / 9) < 0.02, `not 16:9: ${p.width}×${p.height}`);
-  }
 });

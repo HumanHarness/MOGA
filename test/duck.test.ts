@@ -13,7 +13,7 @@ import { createContext } from '../ops/context.ts';
 import { idOf } from '../ops/media-ids.ts';
 import { registry } from '../ops/registry.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const SHAPE = { by: -12, attack: 0.15, release: 0.4, hold: 0.3 };
 const DOWN = 10 ** (-12 / 20);
@@ -90,7 +90,7 @@ test('loud stretches join across short pauses and leave out clicks', () => {
 
 // duck_music on a composition: speech found from the voice's level or its transcript, the dip written into the music's
 // volume, again from where it started, and taken away
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 after(() => ctx.renderer.close());
 const dir = ctx.project.dir;
 const run = (name: string, input: object) => registry.run(name, input, ctx) as Promise<any>;
@@ -139,14 +139,14 @@ test('music is ducked where the voice is loud, from where it started each time, 
 });
 
 test('keys land on the clock the music is placed on, and a transcript says where speech is', async () => {
-  await run('put_composition', { name: 'film', tsx: film('<Group id="g" start={1}><Audio id="music" src="/media/music.wav" /></Group>') });
+  await run('put_composition', { name: 'film', tsx: film('<Audio id="music" src="/media/music.wav" start={1} />') });
   const id = idOf(dir, path.join(dir, 'media', 'voice.wav'))!;
   fs.mkdirSync(path.join(dir, 'transcripts'), { recursive: true });
   const transcript = { version: 1, media: id, hash: '', duration: 8, lang: 'en', by: 'test', made: '2026-01-01T00:00:00Z', words: [] };
   fs.writeFileSync(path.join(dir, transcriptPath(id)), JSON.stringify({ ...transcript, segments: [{ start: 2, end: 4 }] }));
   const said = await run('duck_music', { composition: 'film', voice: ['voice'] });
   assert.deepEqual(said.from, ['transcript']);
-  // speech from film second 2 to 4 is the group's 1 to 3
+  // speech from film second 2 to 4 is the music's 1 to 3
   near(level(0.8), 1);
   near(level(1), DOWN);
   near(level(3.2), DOWN);

@@ -83,6 +83,19 @@ test('a nested composition is picked whole: by a click, by Ctrl/⌘, in 选择�
   assert.deepEqual(stacked(shot), ['s', 'back', 'act']);
 });
 
+test('a click passes what a locked element drew, and does not pick the group that holds it instead', () => {
+  const group: Under[] = [
+    { ids: ['cover', 'card'], alpha: 1 },
+    { ids: ['title', 'card'], alpha: 1 },
+    { ids: ['ground'], alpha: 1 },
+  ];
+  const free = (locked: string[]) => pickableUnder(group, () => true, locked);
+  assert.equal(clicked(free(['cover']), [], true), 'title');
+  assert.ok(!stacked(free(['cover'])).includes('cover'));
+  // the group locked: nothing in it is in the way
+  assert.equal(clicked(free(['cover', 'title', 'card']), []), 'ground');
+});
+
 test('a stage answers a pick with the stack, its boxes and what holds each element picked', async () => {
   const box = { x: 0, y: 0, w: 10, h: 10 };
   const owners = Object.fromEntries(['intro-grain', 'headline', 'intro-ground', ...chain].map((id) => [id, 'teaser']));

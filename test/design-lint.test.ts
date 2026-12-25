@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { contrastRatio, deltaE, hueFamily, oklch } from '../core/design-features.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 // a code rule is a file the agent writes with its own tools
 const writeRule = async (id: string, code: string) => {
   const fs = await import('node:fs');

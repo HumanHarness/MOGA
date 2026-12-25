@@ -8,16 +8,18 @@ import { ContextMenu, MenuItem as MenuRow, MenuSeparator, Submenu } from 'nsh/ba
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { Icon } from './icon';
 import { ICONS, type IconName } from './icons';
+import { labelDot } from './label-dots';
+import { LOOK, type Label } from './labels';
 
 /** One item: a separator, a submenu, or something to do. Every item has an icon, drawn in a column of its own before
  * the label, so labels line up in every menu and submenu; a checkable item shows a check in place of its icon while it
- * is checked. `testID` names its drawn row on the web (the desktop's menu is the system's, which tests cannot press).
+ * is checked. A colour label has its own dot there (`{ dot: 'blue' }`), which keeps its colour with the check in it. `testID` names its drawn row on the web (the desktop's menu is the system's, which tests cannot press).
  * `shortcut` is the key that does the same, as `nsh/keymap` writes it, shown at the row's end. */
 export type MenuEntry =
   | { type: 'separator' }
   | {
       label: string;
-      icon: IconName;
+      icon: IconName | { dot: Label };
       onSelect?: () => void;
       disabled?: boolean;
       /** Checkable: the check takes the icon's place while true. */
@@ -65,8 +67,8 @@ function native(items: MenuEntries): MenuItem[] {
       ? m
       : {
           label: m.label,
-          // an SVG is a template there: drawn in the menu's text colour
-          icon: ICONS[m.checked ? 'check' : m.icon],
+          // an SVG is a template there: drawn in the menu's text colour, so a label's dot is a bitmap
+          icon: typeof m.icon === 'object' ? labelDot(m.icon.dot, m.checked) : ICONS[m.checked ? 'check' : m.icon],
           disabled: m.disabled,
           onSelect: m.onSelect,
           destructive: m.destructive,
@@ -102,9 +104,16 @@ const KEY = 'pl-(--space-4) text-(length:--type-label-medium) leading-(--type-la
 
 /** The leading column: every row's icon (or its check) in the same width, so the labels start at one edge. */
 function Lead(props: { m: Extract<MenuEntry, { label: string }> }) {
+  const { icon, checked, destructive } = props.m;
   return (
     <View class="w-5 items-center">
-      <Icon name={props.m.checked ? 'check' : props.m.icon} size={18} tone={props.m.destructive ? 'destructive' : 'muted-foreground'} />
+      {typeof icon === 'object' ? (
+        <View class={`h-3.5 w-3.5 items-center justify-center rounded-(--radius-full) ${LOOK[icon.dot].solid}`}>
+          {checked ? <Icon name="check" size={10} tone="background" /> : null}
+        </View>
+      ) : (
+        <Icon name={checked ? 'check' : icon} size={18} tone={destructive ? 'destructive' : 'muted-foreground'} />
+      )}
     </View>
   );
 }
@@ -117,13 +126,16 @@ function Rows(props: { items: MenuEntries }) {
         'type' in m ? (
           <MenuSeparator class="h-(--space-2)" />
         ) : m.submenu ? (
+          // the trigger is a plain row: the Submenu makes a menu item of it. A MenuItem inside took the pointer for itself,
+          // so the submenu never opened, and a press chose it and closed the menu
           <Submenu
+            disabled={m.disabled}
             trigger={
-              <MenuRow disabled={m.disabled} class={ROW} testID={m.testID}>
+              <View class={`${ROW} ${m.disabled ? 'opacity-40' : ''}`} testID={m.testID}>
                 <Lead m={m} />
                 <Text class={`${WORD} text-foreground`}>{m.label}</Text>
                 <Icon name="chevron-right" size={16} tone="muted-foreground" />
-              </MenuRow>
+              </View>
             }
           >
             <Rows items={m.submenu} />

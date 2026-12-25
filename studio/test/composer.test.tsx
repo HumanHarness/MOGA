@@ -1,24 +1,26 @@
 // The composer: one rounded box, the words on top and a row under them of @, /, the model that answers, and send.
 // The buttons open the same lists typing @ or / would; the model can be switched for the next message.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`composer (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
     await app.waitFor('id:composer-box');
+    // the server has answered what the Studio asks as it opens, so the @ list's rows come soon after they are asked for
+    await app.waitFor('id:messages', { timeout: 20000 });
     expect(app.shows('id:engine-pick')).toBe(true);
     await app.screenshot(out(`composer-${colorScheme}`));
     // @ from the button: the sign goes in, its list opens
@@ -34,7 +36,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:suggestions', { timeout: 5000 });
     // the model: the list of engines, ones not ready greyed out
     await app.press('id:engine-pick');
+    await app.waitUntil(() => app.texts().includes('DeepSeek'), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`composer-model-${colorScheme}`));
-    expect(app.texts().includes('DeepSeek')).toBe(true);
   }, 90000);

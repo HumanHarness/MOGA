@@ -1,264 +1,1382 @@
 // Converted by engine/convert.ts from examples/sample, composition "el-panel-taste". Do not edit; edit the source and convert again.
-import ElReelPromo from "./el-reel-promo.tsx";
-import ElReelEndcard from "./el-reel-endcard.tsx";
-import ElReelIntro from "./el-reel-intro.tsx";
-import ElReelTeaser from "./el-reel-teaser.tsx";
-import SoftBurst from "../../../library/m3e/soft-burst.tsx";
-import Cookie9 from "../../../library/m3e/cookie-9.tsx";
-import Pentagon from "../../../library/m3e/pentagon.tsx";
-import Pill from "../../../library/m3e/pill.tsx";
-import Sunny from "../../../library/m3e/sunny.tsx";
-import Cookie4 from "../../../library/m3e/cookie-4.tsx";
-import Oval from "../../../library/m3e/oval.tsx";
+import ElPanelTasteF3 from "./el-panel-taste/f3.tsx";
+import ElPanelTasteF2 from "./el-panel-taste/f2.tsx";
+import ElPanelTasteF1 from "./el-panel-taste/f1.tsx";
+import ElPanelTasteF0 from "./el-panel-taste/f0.tsx";
+import ElPanelTasteFbUp from "./el-panel-taste/fb-up.tsx";
+import ElPanelTasteFbDown from "./el-panel-taste/fb-down.tsx";
+import ElPanelTasteRl0 from "./el-panel-taste/rl0.tsx";
+import ElPanelTasteRl1 from "./el-panel-taste/rl1.tsx";
+import ElPanelTasteRl2 from "./el-panel-taste/rl2.tsx";
+import ElPanelTasteRl3 from "./el-panel-taste/rl3.tsx";
 
 export default (
-  <Composition id="el-panel-taste" width={1920} height={1080} fps={60} duration={12.5} background="transparent" seed="classic-blue" variant="tonal-spot">
-    <Group id="f3" x={[{ at: 6.666667, value: 830 }, { at: 7.103667, value: 790, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 790 }, { at: 8.2, value: 735, ease: "inOutCubic" }, { at: 8.9, value: 735 }, { at: 9.4, value: 660, ease: "inOutCubic" }, { at: 10.1, value: 660 }, { at: 10.6, value: 560, ease: "inOutCubic" }]} y={[{ at: 6.666667, value: 155 }, { at: 7.103667, value: 195, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 195 }, { at: 8.2, value: 290, ease: "inOutCubic" }, { at: 8.9, value: 290 }, { at: 9.4, value: 410, ease: "inOutCubic" }, { at: 10.1, value: 410 }, { at: 10.6, value: 560, ease: "inOutCubic" }]} scale={[{ at: 6.666667, value: 0.468 }, { at: 7.103667, value: 0.52, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 0.52 }, { at: 8.2, value: 0.64, ease: "inOutCubic" }, { at: 8.9, value: 0.64 }, { at: 9.4, value: 0.8, ease: "inOutCubic" }, { at: 10.1, value: 0.8 }, { at: 10.6, value: 1, ease: "inOutCubic" }]} opacity={[{ at: 6.666667, value: 0 }, { at: 6.899667, value: 0.45, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 7.7, value: 0.45 }, { at: 8.2, value: 0.65, ease: "inOutSine" }, { at: 8.9, value: 0.65 }, { at: 9.4, value: 0.85, ease: "inOutSine" }, { at: 10.1, value: 0.85 }, { at: 10.6, value: 1, ease: "inOutSine" }]} blur={[{ at: 7.7, value: 9 }, { at: 8.2, value: 6, ease: "inOutSine" }, { at: 8.9, value: 6 }, { at: 9.4, value: 3, ease: "inOutSine" }, { at: 10.1, value: 3 }, { at: 10.6, value: 0, ease: "inOutSine" }]} motionBlur={360} time={[{ at: 0, value: 0 }, { at: 12.483333, value: 12.483333 }]}>
-      <ElReelPromo id="c" x={-390} y={-220} />
+  <Composition
+    id="el-panel-taste"
+    background="transparent"
+    duration={12.5}
+    fps={60}
+    height={1080}
+    seed="classic-blue"
+    variant="tonal-spot"
+    width={1920}
+  >
+    <ElPanelTasteF3
+      id="f3"
+      blur={[{at: 7.7, value: 9}, {at: 8.2, value: 6, ease: "inOutSine"}, {at: 8.9, value: 6}, {at: 9.4, value: 3, ease: "inOutSine"}, {at: 10.1, value: 3}, {at: 10.6, value: 0, ease: "inOutSine"}]}
+      motionBlur={360}
+      opacity={[{at: 6.666667, value: 0}, {at: 6.899667, value: 0.45, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 7.7, value: 0.45}, {at: 8.2, value: 0.65, ease: "inOutSine"}, {at: 8.9, value: 0.65}, {at: 9.4, value: 0.85, ease: "inOutSine"}, {at: 10.1, value: 0.85}, {at: 10.6, value: 1, ease: "inOutSine"}]}
+      scale={[{at: 6.666667, value: 0.468}, {at: 7.103667, value: 0.52, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 0.52}, {at: 8.2, value: 0.64, ease: "inOutCubic"}, {at: 8.9, value: 0.64}, {at: 9.4, value: 0.8, ease: "inOutCubic"}, {at: 10.1, value: 0.8}, {at: 10.6, value: 1, ease: "inOutCubic"}]}
+      time={[{at: 0, value: 0}, {at: 12.483333, value: 12.483333}]}
+      x={[{at: 6.666667, value: 830}, {at: 7.103667, value: 790, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 790}, {at: 8.2, value: 735, ease: "inOutCubic"}, {at: 8.9, value: 735}, {at: 9.4, value: 660, ease: "inOutCubic"}, {at: 10.1, value: 660}, {at: 10.6, value: 560, ease: "inOutCubic"}]}
+      y={[{at: 6.666667, value: 155}, {at: 7.103667, value: 195, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 195}, {at: 8.2, value: 290, ease: "inOutCubic"}, {at: 8.9, value: 290}, {at: 9.4, value: 410, ease: "inOutCubic"}, {at: 10.1, value: 410}, {at: 10.6, value: 560, ease: "inOutCubic"}]}
+    />
+    <ElPanelTasteF2
+      id="f2"
+      blur={[{at: 7.7, value: 6}, {at: 8.2, value: 3, ease: "inOutSine"}, {at: 8.9, value: 3}, {at: 9.4, value: 0, ease: "inOutSine"}]}
+      motionBlur={360}
+      opacity={[{at: 6.533333, value: 0}, {at: 6.766333, value: 0.65, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 7.7, value: 0.65}, {at: 8.2, value: 0.85, ease: "inOutSine"}, {at: 8.9, value: 0.85}, {at: 9.4, value: 1, ease: "inOutSine"}, {at: 10.1, value: 1}, {at: 10.6, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 6.533333, value: 0.576}, {at: 6.970333, value: 0.64, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 0.64}, {at: 8.2, value: 0.8, ease: "inOutCubic"}, {at: 8.9, value: 0.8}, {at: 9.4, value: 1, ease: "inOutCubic"}, {at: 10.1, value: 1}, {at: 10.6, value: 0.86, ease: "inOutCubic"}]}
+      time={[{at: 0, value: 0}, {at: 12.483333, value: 12.483333}]}
+      x={[{at: 6.533333, value: 775}, {at: 6.970333, value: 735, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 735}, {at: 8.2, value: 660, ease: "inOutCubic"}, {at: 8.9, value: 660}, {at: 9.4, value: 560, ease: "inOutCubic"}, {at: 10.1, value: 560}, {at: 10.6, value: 300, ease: "inOutCubic"}]}
+      y={[{at: 6.533333, value: 250}, {at: 6.970333, value: 290, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 290}, {at: 8.2, value: 410, ease: "inOutCubic"}, {at: 8.9, value: 410}, {at: 9.4, value: 560, ease: "inOutCubic"}, {at: 10.1, value: 560}, {at: 10.6, value: 600, ease: "inOutCubic"}]}
+    />
+    <ElPanelTasteF1
+      id="f1"
+      blur={[{at: 7.7, value: 3}, {at: 8.2, value: 0, ease: "inOutSine"}]}
+      motionBlur={360}
+      opacity={[{at: 6.416667, value: 0}, {at: 6.649667, value: 0.85, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 7.7, value: 0.85}, {at: 8.2, value: 1, ease: "inOutSine"}, {at: 8.9, value: 1}, {at: 9.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 6.416667, value: 0.72}, {at: 6.853667, value: 0.8, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 0.8}, {at: 8.2, value: 1, ease: "inOutCubic"}, {at: 8.9, value: 1}, {at: 9.4, value: 0.86, ease: "inOutCubic"}]}
+      time={[{at: 0, value: 0}, {at: 12.483333, value: 12.483333}]}
+      x={[{at: 6.416667, value: 700}, {at: 6.853667, value: 660, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 660}, {at: 8.2, value: 560, ease: "inOutCubic"}, {at: 8.9, value: 560}, {at: 9.4, value: 300, ease: "inOutCubic"}]}
+      y={[{at: 6.416667, value: 370}, {at: 6.853667, value: 410, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 7.7, value: 410}, {at: 8.2, value: 560, ease: "inOutCubic"}, {at: 8.9, value: 560}, {at: 9.4, value: 600, ease: "inOutCubic"}]}
+    />
+    <ElPanelTasteF0
+      id="f0"
+      motionBlur={360}
+      opacity={[{at: 0.1, value: 0}, {at: 0.6, value: 1, ease: "out(2)"}, {at: 7.7, value: 1}, {at: 8.2, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 7.7, value: 1}, {at: 8.2, value: 0.86, ease: "inOutCubic"}]}
+      time={[{at: 0, value: 0}, {at: 12.483333, value: 12.483333}]}
+      x={[{at: 7.7, value: 560}, {at: 8.2, value: 300, ease: "inOutCubic"}]}
+      y={[{at: 7.7, value: 560}, {at: 8.2, value: 600, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="slot"
+      fill="{md.sys.color.primary}"
+      h={140}
+      opacity={[{at: 6.3, value: 0}, {at: 6.8, value: 1, ease: "out(2)"}]}
+      radius={9999}
+      scale={[{at: 6.3, value: 0.6}, {at: 6.9, value: 1, ease: "outBack(1.4)"}]}
+      w={12}
+      x={136}
+      y={540}
+    />
+    <Rect
+      id="fb-card"
+      fill="{md.sys.color.surface-container-low}"
+      h={780}
+      opacity={[{at: 0.5, value: 0}, {at: 0.733, value: 1, spring: "{md.sys.motion.spring.expressive.effects.default}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={32}
+      scale={[{at: 0.5, value: 0.85}, {at: 0.937, value: 1, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      w={760}
+      x={1400}
+      y={[{at: 5, value: 540}, {at: 5.4, value: 564, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-c0"
+      fill="{md.sys.color.secondary-container}"
+      h={48}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={14}
+      scale={[{at: 0.616667, value: 0}, {at: 1.216667, value: 1, ease: "outBack(1.4)"}]}
+      w={223}
+      x={1167.5}
+      y={[{at: 5, value: 206}, {at: 5.4, value: 230, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-c0t"
+      align="center"
+      color="{md.sys.color.on-secondary-container}"
+      font="flex"
+      opacity={[{at: 0.616667, value: 0}, {at: 1.116667, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={26}
+      text="组件 headline"
+      weight={600}
+      x={1167.5}
+      y={[{at: 5, value: 206}, {at: 5.4, value: 230, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-c1"
+      align="left"
+      color="{md.sys.color.on-surface-variant}"
+      font="flex"
+      opacity={[{at: 0.683333, value: 0}, {at: 1.183333, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={26}
+      text="›  场景 team  ›  整段 teaser"
+      w={405}
+      weight={500}
+      x={1497.5}
+      y={[{at: 5, value: 206}, {at: 5.4, value: 230, ease: "inOutCubic"}]}
+    />
+    <Layer
+      id="fb-x"
+      opacity={[{at: 0.683333, value: 0}, {at: 1.183333, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      x={1732}
+      y={[{at: 5, value: 206}, {at: 5.4, value: 230, ease: "inOutCubic"}]}
+    >
+      <Path
+        id="path"
+        d="M6 6 L22 22 M22 6 L6 22"
+        stroke="{md.sys.color.on-surface-variant}"
+        strokeWidth={4}
+        x={-14}
+        y={-14}
+      />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Text
+      id="fb-t"
+      align="left"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 0.733333, value: 0}, {at: 1.233333, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={32}
+      text="▣  4.10 s · f123"
+      w={320}
+      weight={600}
+      x={1216}
+      y={[{at: 5, value: 268}, {at: 5.4, value: 292, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-tr"
+      fill="{md.sys.color.surface-container-highest}"
+      h={24}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={12}
+      w={[{at: 0.8, value: 0}, {at: 1.162, value: 688, spring: "{md.sys.motion.spring.expressive.spatial.fast}"}]}
+      x={1400}
+      y={[{at: 5, value: 326}, {at: 5.4, value: 350, ease: "inOutCubic"}]}
+    />
+    <Group id="fb-tr2@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 0.01}, {at: 1.65, value: 0.01}, {at: 1.666667, value: 100000}, {at: 12.483333, value: 100000}]}
+        off={true}
+        w={[{at: 0, value: 0.01}, {at: 1.65, value: 0.01}, {at: 1.666667, value: 100000}, {at: 12.483333, value: 100000}]}
+        x={[{at: 0, value: -99999}, {at: 1.65, value: -99999}, {at: 1.666667, value: 0}, {at: 12.483333, value: 0}]}
+        y={[{at: 0, value: -99999}, {at: 1.65, value: -99999}, {at: 1.666667, value: 0}, {at: 12.483333, value: 0}]}
+      />
+      <Rect
+        id="fb-tr2"
+        fill="{md.sys.color.primary}"
+        h={24}
+        matte={ref("box")}
+        opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+        radius={12}
+        scale={[{at: 0.866667, value: 0}, {at: 1.466667, value: 1, ease: "outBack(1.4)"}]}
+        w={90}
+        x={1339.2}
+        y={[{at: 5, value: 326}, {at: 5.4, value: 350, ease: "inOutCubic"}]}
+      />
     </Group>
-    <Group id="f2" x={[{ at: 6.533333, value: 775 }, { at: 6.970333, value: 735, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 735 }, { at: 8.2, value: 660, ease: "inOutCubic" }, { at: 8.9, value: 660 }, { at: 9.4, value: 560, ease: "inOutCubic" }, { at: 10.1, value: 560 }, { at: 10.6, value: 300, ease: "inOutCubic" }]} y={[{ at: 6.533333, value: 250 }, { at: 6.970333, value: 290, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 290 }, { at: 8.2, value: 410, ease: "inOutCubic" }, { at: 8.9, value: 410 }, { at: 9.4, value: 560, ease: "inOutCubic" }, { at: 10.1, value: 560 }, { at: 10.6, value: 600, ease: "inOutCubic" }]} scale={[{ at: 6.533333, value: 0.576 }, { at: 6.970333, value: 0.64, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 0.64 }, { at: 8.2, value: 0.8, ease: "inOutCubic" }, { at: 8.9, value: 0.8 }, { at: 9.4, value: 1, ease: "inOutCubic" }, { at: 10.1, value: 1 }, { at: 10.6, value: 0.86, ease: "inOutCubic" }]} opacity={[{ at: 6.533333, value: 0 }, { at: 6.766333, value: 0.65, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 7.7, value: 0.65 }, { at: 8.2, value: 0.85, ease: "inOutSine" }, { at: 8.9, value: 0.85 }, { at: 9.4, value: 1, ease: "inOutSine" }, { at: 10.1, value: 1 }, { at: 10.6, value: 0, ease: "inOutSine" }]} blur={[{ at: 7.7, value: 6 }, { at: 8.2, value: 3, ease: "inOutSine" }, { at: 8.9, value: 3 }, { at: 9.4, value: 0, ease: "inOutSine" }]} motionBlur={360} time={[{ at: 0, value: 0 }, { at: 12.483333, value: 12.483333 }]}>
-      <ElReelEndcard id="c" x={-390} y={-220} />
+    <Rect
+      id="fb-hd"
+      fill="{md.sys.color.primary}"
+      h={52}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={4}
+      scale={[{at: 0.866667, value: 0}, {at: 1.466667, value: 1, ease: "outBack(1.4)"}]}
+      w={8}
+      x={1285.2}
+      y={[{at: 5, value: 326}, {at: 5.4, value: 350, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-b0"
+      fill="{md.sys.color.surface-container-high}"
+      h={64}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={9999}
+      scale={[{at: 0.916667, value: 0}, {at: 1.516667, value: 1, ease: "outBack(1.4)"}]}
+      w={206}
+      x={1159}
+      y={[{at: 5, value: 400}, {at: 5.4, value: 424, ease: "inOutCubic"}]}
+    />
+    <Layer
+      id="fb-b0i"
+      opacity={[{at: 0.916667, value: 0}, {at: 1.416667, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      x={1098}
+      y={[{at: 5, value: 400}, {at: 5.4, value: 424, ease: "inOutCubic"}]}
+    >
+      <Path
+        id="path"
+        d="M4 10 V4 H10 M18 4 H24 V10 M24 18 V24 H18 M10 24 H4 V18"
+        stroke="{md.sys.color.on-surface}"
+        strokeWidth={3}
+        x={-14}
+        y={-14}
+      />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Text
+      id="fb-b0t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 0.916667, value: 0}, {at: 1.416667, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={26}
+      text="只看这个"
+      weight={500}
+      x={1178}
+      y={[{at: 5, value: 400}, {at: 5.4, value: 424, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-b1"
+      fill="{md.sys.color.surface-container-high}"
+      h={64}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={9999}
+      scale={[{at: 0.983333, value: 0}, {at: 1.583333, value: 1, ease: "outBack(1.4)"}]}
+      w={232}
+      x={1628}
+      y={[{at: 5, value: 400}, {at: 5.4, value: 424, ease: "inOutCubic"}]}
+    />
+    <Layer
+      id="fb-b1i"
+      opacity={[{at: 0.983333, value: 0}, {at: 1.483333, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      x={1554}
+      y={[{at: 5, value: 400}, {at: 5.4, value: 424, ease: "inOutCubic"}]}
+    >
+      <Path
+        id="path"
+        d="M4 8 H12 V16 L8 22 M16 8 H24 V16 L20 22"
+        stroke="{md.sys.color.on-surface}"
+        strokeWidth={3}
+        x={-14}
+        y={-14}
+      />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Text
+      id="fb-b1t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 0.983333, value: 0}, {at: 1.483333, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={26}
+      text="引用到对话"
+      weight={500}
+      x={1647}
+      y={[{at: 5, value: 400}, {at: 5.4, value: 424, ease: "inOutCubic"}]}
+    />
+    <ElPanelTasteFbUp
+      id="fb-up"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.033333, value: 0}, {at: 1.633333, value: 1.7, ease: "outBack(1.4)"}]}
+      x={1096}
+      y={[{at: 5, value: 490}, {at: 5.4, value: 514, ease: "inOutCubic"}]}
+    />
+    <ElPanelTasteFbDown
+      id="fb-down"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.1, value: 0}, {at: 1.7, value: 1.7, ease: "outBack(1.4)"}]}
+      x={1188}
+      y={[{at: 5, value: 490}, {at: 5.4, value: 514, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-fo"
+      fill="{md.sys.color.primary}"
+      h={78}
+      opacity={[{at: 1.7, value: 0}, {at: 1.85, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={22}
+      w={694}
+      x={1400}
+      y={[{at: 5, value: 582}, {at: 5.4, value: 606, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-f"
+      fill="{md.sys.color.surface-container-high}"
+      h={72}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={20}
+      scale={[{at: 1.166667, value: 0}, {at: 1.766667, value: 1, ease: "outBack(1.4)"}]}
+      w={688}
+      x={1400}
+      y={[{at: 5, value: 582}, {at: 5.4, value: 606, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-fph"
+      align="left"
+      color="{md.sys.color.on-surface-variant}"
+      font="flex"
+      opacity={[{at: 1.166667, value: 0}, {at: 1.666667, value: 1, ease: "out(2)"}, {at: 1.85, value: 1}, {at: 1.95, value: 0, ease: "outQuad"}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={26}
+      text="说说哪里好、哪里不好"
+      w={300}
+      weight={400}
+      x={1230}
+      y={[{at: 5, value: 582}, {at: 5.4, value: 606, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-fn"
+      align="left"
+      caret={[{at: 0, value: 1}, {at: 0.483333, value: 1}, {at: 0.5, value: 0}, {at: 0.983333, value: 0}, {at: 1, value: 1}, {at: 1.483333, value: 1}, {at: 1.5, value: 0}, {at: 1.9, value: 0}, {at: 1.916667, value: 1}, {at: 2.566667, value: 1}, {at: 2.583333, value: 0}, {at: 2.983333, value: 0}, {at: 3, value: 1}, {at: 3.483333, value: 1}, {at: 3.5, value: 0}, {at: 3.983333, value: 0}, {at: 4, value: 1}, {at: 4.483333, value: 1}, {at: 4.5, value: 0}, {at: 4.983333, value: 0}, {at: 5, value: 1}, {at: 5.483333, value: 1}, {at: 5.5, value: 0}, {at: 5.983333, value: 0}, {at: 6, value: 1}, {at: 6.483333, value: 1}, {at: 6.5, value: 0}, {at: 6.983333, value: 0}, {at: 7, value: 1}, {at: 7.483333, value: 1}, {at: 7.5, value: 0}, {at: 7.983333, value: 0}, {at: 8, value: 1}, {at: 8.483333, value: 1}, {at: 8.5, value: 0}, {at: 8.983333, value: 0}, {at: 9, value: 1}, {at: 9.483333, value: 1}, {at: 9.5, value: 0}, {at: 9.983333, value: 0}, {at: 10, value: 1}, {at: 10.483333, value: 1}, {at: 10.5, value: 0}, {at: 10.983333, value: 0}, {at: 11, value: 1}, {at: 11.483333, value: 1}, {at: 11.5, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: 1}, {at: 12.483333, value: 1}]}
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 1.8, value: 0}, {at: 1.83, value: 1}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={28}
+      text="标题挤成了两行"
+      typed={[{at: 0, value: 0}, {at: 1.9, value: 0}, {at: 1.95, value: 1}, {at: 2.016667, value: 1}, {at: 2.033333, value: 1.1111}, {at: 2.066667, value: 1.7778}, {at: 2.083333, value: 2}, {at: 2.116667, value: 2}, {at: 2.133333, value: 2.2222}, {at: 2.166667, value: 2.8889}, {at: 2.183333, value: 3}, {at: 2.216667, value: 3}, {at: 2.266667, value: 4}, {at: 2.35, value: 4}, {at: 2.366667, value: 4.1111}, {at: 2.4, value: 4.7778}, {at: 2.416667, value: 5}, {at: 2.45, value: 5}, {at: 2.466667, value: 5.2222}, {at: 2.5, value: 5.8889}, {at: 2.516667, value: 6}, {at: 2.55, value: 6}, {at: 2.6, value: 7}, {at: 12.483333, value: 7}]}
+      w={640}
+      weight={500}
+      x={1400}
+      y={[{at: 5, value: 582}, {at: 5.4, value: 606, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-save"
+      fill="{md.sys.color.primary}"
+      h={72}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={9999}
+      scale={[{at: 0, value: 0}, {at: 1.216667, value: 0}, {at: 1.233333, value: 0.1178}, {at: 1.25, value: 0.227}, {at: 1.266667, value: 0.3278}, {at: 1.283333, value: 0.4206}, {at: 1.3, value: 0.5057}, {at: 1.316667, value: 0.5833}, {at: 1.333333, value: 0.6539}, {at: 1.35, value: 0.7177}, {at: 1.366667, value: 0.775}, {at: 1.383333, value: 0.8261}, {at: 1.4, value: 0.8714}, {at: 1.416667, value: 0.9111}, {at: 1.433333, value: 0.9456}, {at: 1.45, value: 0.9751}, {at: 1.466667, value: 1}, {at: 1.483333, value: 1.0206}, {at: 1.5, value: 1.0371}, {at: 1.516667, value: 1.05}, {at: 1.533333, value: 1.0595}, {at: 1.55, value: 1.0658}, {at: 1.566667, value: 1.0694}, {at: 1.583333, value: 1.0706}, {at: 1.6, value: 1.0695}, {at: 1.616667, value: 1.0667}, {at: 1.633333, value: 1.0622}, {at: 1.666667, value: 1.05}, {at: 1.716667, value: 1.0278}, {at: 1.75, value: 1.014}, {at: 1.766667, value: 1.0083}, {at: 1.783333, value: 1.0039}, {at: 1.8, value: 1.001}, {at: 1.816667, value: 1}, {at: 4.4, value: 1}, {at: 4.416667, value: 0.9933}, {at: 4.45, value: 0.9703}, {at: 4.466667, value: 0.9621}, {at: 4.483333, value: 0.9567}, {at: 4.5, value: 0.9597}, {at: 4.533333, value: 0.9799}, {at: 4.55, value: 0.9879}, {at: 4.566667, value: 0.9933}, {at: 4.583333, value: 0.9965}, {at: 4.6, value: 0.9984}, {at: 4.65, value: 1}, {at: 12.483333, value: 1}]}
+      w={140}
+      x={1674}
+      y={[{at: 5, value: 490}, {at: 5.4, value: 514, ease: "inOutCubic"}]}
+    />
+    <Group id="fb-save-r@clip">
+      <Rect id="box" fill="#fff" h={72} off={true} radius={36} w={140} x={1674} y={490} />
+      <Rect
+        id="fb-save-r"
+        fill="{md.sys.color.on-primary}"
+        h={320}
+        matte={ref("box")}
+        opacity={[{at: 4.4, value: 0}, {at: 4.55, value: 0.24, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 4.6, value: 0.24}, {at: 4.929, value: 0, spring: "{md.sys.motion.spring.standard.effects.slow}"}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+        radius={160}
+        scale={[{at: 4.4, value: 0.08}, {at: 4.887, value: 1, spring: "{md.sys.motion.spring.standard.spatial.slow}"}]}
+        w={320}
+        x={1694}
+        y={[{at: 5, value: 495}, {at: 5.4, value: 519, ease: "inOutCubic"}]}
+      />
     </Group>
-    <Group id="f1" x={[{ at: 6.416667, value: 700 }, { at: 6.853667, value: 660, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 660 }, { at: 8.2, value: 560, ease: "inOutCubic" }, { at: 8.9, value: 560 }, { at: 9.4, value: 300, ease: "inOutCubic" }]} y={[{ at: 6.416667, value: 370 }, { at: 6.853667, value: 410, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 410 }, { at: 8.2, value: 560, ease: "inOutCubic" }, { at: 8.9, value: 560 }, { at: 9.4, value: 600, ease: "inOutCubic" }]} scale={[{ at: 6.416667, value: 0.72 }, { at: 6.853667, value: 0.8, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 7.7, value: 0.8 }, { at: 8.2, value: 1, ease: "inOutCubic" }, { at: 8.9, value: 1 }, { at: 9.4, value: 0.86, ease: "inOutCubic" }]} opacity={[{ at: 6.416667, value: 0 }, { at: 6.649667, value: 0.85, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 7.7, value: 0.85 }, { at: 8.2, value: 1, ease: "inOutSine" }, { at: 8.9, value: 1 }, { at: 9.4, value: 0, ease: "inOutSine" }]} blur={[{ at: 7.7, value: 3 }, { at: 8.2, value: 0, ease: "inOutSine" }]} motionBlur={360} time={[{ at: 0, value: 0 }, { at: 12.483333, value: 12.483333 }]}>
-      <ElReelIntro id="c" x={-390} y={-220} />
+    <Layer
+      id="fb-save-i"
+      opacity={[{at: 1.216667, value: 0}, {at: 1.716667, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      x={1636}
+      y={[{at: 5, value: 490}, {at: 5.4, value: 514, ease: "inOutCubic"}]}
+    >
+      <Path id="path" d="M4 15 L11 22 L24 7" stroke="{md.sys.color.on-primary}" strokeWidth={4} x={-14} y={-14} />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Text
+      id="fb-save-t"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 1.216667, value: 0}, {at: 1.716667, value: 1, ease: "out(2)"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      size={28}
+      text="记下"
+      weight={600}
+      x={1688}
+      y={[{at: 5, value: 490}, {at: 5.4, value: 514, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr0"
+      fill="{md.sys.color.surface-container-high}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.283333, value: 0}, {at: 1.883333, value: 1, ease: "outBack(1.4)"}]}
+      w={56}
+      x={1084}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Layer
+      id="fb-dr0i"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.283333, value: 0}, {at: 1.883333, value: 1, ease: "outBack(1.4)"}]}
+      x={1084}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    >
+      <Path id="path" d="M12 2 V22 M2 12 H22" stroke="{md.sys.color.on-surface}" strokeWidth={3.5} x={-12} y={-12} />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Rect
+      id="fb-dr1"
+      fill="{md.sys.color.surface-container-highest}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={[{at: 0, value: 110}, {at: 3.033333, value: 110}, {at: 3.05, value: 114.7}, {at: 3.066667, value: 125.76}, {at: 3.083333, value: 139.7}, {at: 3.1, value: 154.21}, {at: 3.116667, value: 167.89}, {at: 3.133333, value: 179.94}, {at: 3.15, value: 190.05}, {at: 3.166667, value: 198.18}, {at: 3.183333, value: 204.47}, {at: 3.2, value: 209.15}, {at: 3.216667, value: 212.49}, {at: 3.233333, value: 214.76}, {at: 3.25, value: 216.22}, {at: 3.266667, value: 217.06}, {at: 3.283333, value: 217.48}, {at: 3.3, value: 217.61}, {at: 3.316667, value: 217.55}, {at: 3.333333, value: 217.39}, {at: 3.416667, value: 216.41}, {at: 3.466667, value: 216.11}, {at: 3.533333, value: 215.98}, {at: 3.733333, value: 216}, {at: 3.75, value: 212.81}, {at: 3.766667, value: 205.3}, {at: 3.783333, value: 195.83}, {at: 3.8, value: 185.97}, {at: 3.816667, value: 176.68}, {at: 3.833333, value: 168.49}, {at: 3.85, value: 161.62}, {at: 3.866667, value: 156.1}, {at: 3.883333, value: 151.83}, {at: 3.9, value: 148.65}, {at: 3.916667, value: 146.38}, {at: 3.933333, value: 144.84}, {at: 3.95, value: 143.85}, {at: 3.966667, value: 143.28}, {at: 3.983333, value: 143}, {at: 4, value: 142.91}, {at: 4.016667, value: 142.95}, {at: 4.1, value: 143.62}, {at: 4.15, value: 143.87}, {at: 4.25, value: 144.01}, {at: 12.483333, value: 144}]}
+      x={[{at: 3.033333, value: 1179}, {at: 3.470333, value: 1232, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 3.733333, value: 1232}, {at: 4.170333, value: 1196, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 3.033333, value: 1}, {at: 3.183333, value: 0, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="可读性"
+      weight={500}
+      x={1179}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1d"
+      fill="{md.sys.color.primary}"
+      h={56}
+      opacity={[{at: 3.033333, value: 0}, {at: 3.183333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 3.733333, value: 1}, {at: 3.883333, value: 0, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={[{at: 0, value: 110}, {at: 3.033333, value: 110}, {at: 3.05, value: 114.7}, {at: 3.066667, value: 125.76}, {at: 3.083333, value: 139.7}, {at: 3.1, value: 154.21}, {at: 3.116667, value: 167.89}, {at: 3.133333, value: 179.94}, {at: 3.15, value: 190.05}, {at: 3.166667, value: 198.18}, {at: 3.183333, value: 204.47}, {at: 3.2, value: 209.15}, {at: 3.216667, value: 212.49}, {at: 3.233333, value: 214.76}, {at: 3.25, value: 216.22}, {at: 3.266667, value: 217.06}, {at: 3.283333, value: 217.48}, {at: 3.3, value: 217.61}, {at: 3.316667, value: 217.55}, {at: 3.333333, value: 217.39}, {at: 3.416667, value: 216.41}, {at: 3.466667, value: 216.11}, {at: 3.533333, value: 215.98}, {at: 3.733333, value: 216}, {at: 3.75, value: 212.81}, {at: 3.766667, value: 205.3}, {at: 3.783333, value: 195.83}, {at: 3.8, value: 185.97}, {at: 3.816667, value: 176.68}, {at: 3.833333, value: 168.49}, {at: 3.85, value: 161.62}, {at: 3.866667, value: 156.1}, {at: 3.883333, value: 151.83}, {at: 3.9, value: 148.65}, {at: 3.916667, value: 146.38}, {at: 3.933333, value: 144.84}, {at: 3.95, value: 143.85}, {at: 3.966667, value: 143.28}, {at: 3.983333, value: 143}, {at: 4, value: 142.91}, {at: 4.016667, value: 142.95}, {at: 4.1, value: 143.62}, {at: 4.15, value: 143.87}, {at: 4.25, value: 144.01}, {at: 12.483333, value: 144}]}
+      x={[{at: 3.033333, value: 1179}, {at: 3.470333, value: 1232, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 3.733333, value: 1232}, {at: 4.170333, value: 1196, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1s"
+      fill="{md.sys.color.primary-container}"
+      h={56}
+      opacity={[{at: 3.733333, value: 0}, {at: 3.883333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 0, value: 0}, {at: 1.333333, value: 0}, {at: 1.35, value: 0.1178}, {at: 1.366667, value: 0.227}, {at: 1.383333, value: 0.3278}, {at: 1.4, value: 0.4206}, {at: 1.416667, value: 0.5057}, {at: 1.433333, value: 0.5833}, {at: 1.45, value: 0.6539}, {at: 1.466667, value: 0.7177}, {at: 1.483333, value: 0.775}, {at: 1.5, value: 0.8261}, {at: 1.516667, value: 0.8714}, {at: 1.533333, value: 0.9111}, {at: 1.55, value: 0.9456}, {at: 1.566667, value: 0.9751}, {at: 1.583333, value: 1}, {at: 1.6, value: 1.0206}, {at: 1.616667, value: 1.0371}, {at: 1.633333, value: 1.05}, {at: 1.65, value: 1.0595}, {at: 1.666667, value: 1.0658}, {at: 1.683333, value: 1.0694}, {at: 1.7, value: 1.0706}, {at: 1.716667, value: 1.0695}, {at: 1.733333, value: 1.0667}, {at: 1.75, value: 1.0622}, {at: 1.783333, value: 1.05}, {at: 1.833333, value: 1.0278}, {at: 1.866667, value: 1.014}, {at: 1.883333, value: 1.0083}, {at: 1.9, value: 1.0039}, {at: 1.916667, value: 1.001}, {at: 1.933333, value: 1}, {at: 3.733333, value: 1}, {at: 3.75, value: 0.9933}, {at: 3.783333, value: 0.9703}, {at: 3.8, value: 0.9621}, {at: 3.816667, value: 0.9567}, {at: 3.833333, value: 0.9597}, {at: 3.866667, value: 0.9799}, {at: 3.883333, value: 0.9879}, {at: 3.9, value: 0.9933}, {at: 3.916667, value: 0.9965}, {at: 3.933333, value: 0.9984}, {at: 3.983333, value: 1}, {at: 12.483333, value: 1}]}
+      w={[{at: 0, value: 110}, {at: 3.033333, value: 110}, {at: 3.05, value: 114.7}, {at: 3.066667, value: 125.76}, {at: 3.083333, value: 139.7}, {at: 3.1, value: 154.21}, {at: 3.116667, value: 167.89}, {at: 3.133333, value: 179.94}, {at: 3.15, value: 190.05}, {at: 3.166667, value: 198.18}, {at: 3.183333, value: 204.47}, {at: 3.2, value: 209.15}, {at: 3.216667, value: 212.49}, {at: 3.233333, value: 214.76}, {at: 3.25, value: 216.22}, {at: 3.266667, value: 217.06}, {at: 3.283333, value: 217.48}, {at: 3.3, value: 217.61}, {at: 3.316667, value: 217.55}, {at: 3.333333, value: 217.39}, {at: 3.416667, value: 216.41}, {at: 3.466667, value: 216.11}, {at: 3.533333, value: 215.98}, {at: 3.733333, value: 216}, {at: 3.75, value: 212.81}, {at: 3.766667, value: 205.3}, {at: 3.783333, value: 195.83}, {at: 3.8, value: 185.97}, {at: 3.816667, value: 176.68}, {at: 3.833333, value: 168.49}, {at: 3.85, value: 161.62}, {at: 3.866667, value: 156.1}, {at: 3.883333, value: 151.83}, {at: 3.9, value: 148.65}, {at: 3.916667, value: 146.38}, {at: 3.933333, value: 144.84}, {at: 3.95, value: 143.85}, {at: 3.966667, value: 143.28}, {at: 3.983333, value: 143}, {at: 4, value: 142.91}, {at: 4.016667, value: 142.95}, {at: 4.1, value: 143.62}, {at: 4.15, value: 143.87}, {at: 4.25, value: 144.01}, {at: 12.483333, value: 144}]}
+      x={[{at: 3.033333, value: 1179}, {at: 3.470333, value: 1232, spring: "{md.sys.motion.spring.expressive.spatial.default}"}, {at: 3.733333, value: 1232}, {at: 4.170333, value: 1196, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1td"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 3.033333, value: 0}, {at: 3.183333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 3.733333, value: 1}, {at: 3.883333, value: 0, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="可读性"
+      weight={500}
+      x={1179}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1ts"
+      align="center"
+      color="{md.sys.color.on-primary-container}"
+      font="flex"
+      opacity={[{at: 3.733333, value: 0}, {at: 3.883333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="可读性"
+      weight={500}
+      x={1179}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1k0"
+      fill="{md.sys.color.on-primary}"
+      h={22}
+      opacity={[{at: 0, value: 0}, {at: 3.066667, value: 0}, {at: 3.083333, value: 0.0823}, {at: 3.1, value: 0.1826}, {at: 3.116667, value: 0.2438}, {at: 3.133333, value: 0.4738}, {at: 3.15, value: 0.7218}, {at: 3.166667, value: 0.8681}, {at: 3.183333, value: 0.9411}, {at: 3.2, value: 0.9747}, {at: 3.216667, value: 0.9894}, {at: 3.233333, value: 0.9957}, {at: 3.283333, value: 0.9997}, {at: 3.533333, value: 1}, {at: 3.733333, value: 1}, {at: 3.75, value: 0.7257}, {at: 3.766667, value: 0.3914}, {at: 3.783333, value: 0.1872}, {at: 3.8, value: 0.0839}, {at: 3.816667, value: 0.0361}, {at: 3.833333, value: 0.0151}, {at: 3.85, value: 0.0062}, {at: 3.866667, value: 0.0025}, {at: 3.983333, value: 0}, {at: 12.483333, value: 0}]}
+      radius={3}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={6}
+      x={1235}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1k1"
+      fill="{md.sys.color.on-primary}"
+      h={22}
+      opacity={[{at: 0, value: 0}, {at: 3.066667, value: 0}, {at: 3.083333, value: 0.0823}, {at: 3.1, value: 0.1826}, {at: 3.116667, value: 0.2438}, {at: 3.133333, value: 0.4738}, {at: 3.15, value: 0.7218}, {at: 3.166667, value: 0.8681}, {at: 3.183333, value: 0.9411}, {at: 3.2, value: 0.9747}, {at: 3.216667, value: 0.9894}, {at: 3.233333, value: 0.9957}, {at: 3.283333, value: 0.9997}, {at: 3.433333, value: 1}, {at: 3.45, value: 0.808}, {at: 3.466667, value: 0.574}, {at: 3.483333, value: 0.431}, {at: 3.5, value: 0.3587}, {at: 3.516667, value: 0.3252}, {at: 3.533333, value: 0.3105}, {at: 3.55, value: 0.3043}, {at: 3.6, value: 0.3003}, {at: 3.733333, value: 0.3}, {at: 3.75, value: 0.2177}, {at: 3.766667, value: 0.1174}, {at: 3.783333, value: 0.0562}, {at: 3.8, value: 0.0252}, {at: 3.816667, value: 0.0108}, {at: 3.85, value: 0.0018}, {at: 12.483333, value: 0}]}
+      radius={3}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={6}
+      x={1247}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1k2"
+      fill="{md.sys.color.on-primary}"
+      h={22}
+      opacity={[{at: 0, value: 0}, {at: 3.066667, value: 0}, {at: 3.083333, value: 0.0823}, {at: 3.1, value: 0.1826}, {at: 3.116667, value: 0.2438}, {at: 3.133333, value: 0.4738}, {at: 3.15, value: 0.7218}, {at: 3.166667, value: 0.8681}, {at: 3.183333, value: 0.9411}, {at: 3.2, value: 0.9747}, {at: 3.216667, value: 0.9894}, {at: 3.233333, value: 0.9957}, {at: 3.283333, value: 0.9997}, {at: 3.3, value: 0.8079}, {at: 3.316667, value: 0.5739}, {at: 3.333333, value: 0.431}, {at: 3.35, value: 0.3587}, {at: 3.366667, value: 0.3252}, {at: 3.383333, value: 0.3105}, {at: 3.416667, value: 0.3017}, {at: 3.733333, value: 0.3}, {at: 3.75, value: 0.2177}, {at: 3.766667, value: 0.1174}, {at: 3.783333, value: 0.0562}, {at: 3.8, value: 0.0252}, {at: 3.816667, value: 0.0108}, {at: 3.85, value: 0.0018}, {at: 12.483333, value: 0}]}
+      radius={3}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={6}
+      x={1259}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1k3"
+      fill="{md.sys.color.on-primary}"
+      h={22}
+      opacity={[{at: 0, value: 0}, {at: 3.066667, value: 0}, {at: 3.083333, value: 0.0823}, {at: 3.1, value: 0.1826}, {at: 3.116667, value: 0.2438}, {at: 3.133333, value: 0.2817}, {at: 3.15, value: 0.2958}, {at: 3.166667, value: 0.2992}, {at: 3.4, value: 0.3}, {at: 3.733333, value: 0.3}, {at: 3.75, value: 0.2177}, {at: 3.766667, value: 0.1174}, {at: 3.783333, value: 0.0562}, {at: 3.8, value: 0.0252}, {at: 3.816667, value: 0.0108}, {at: 3.833333, value: 0.0045}, {at: 3.866667, value: 0.0007}, {at: 12.483333, value: 0}]}
+      radius={3}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={6}
+      x={1271}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr1k4"
+      fill="{md.sys.color.on-primary}"
+      h={22}
+      opacity={[{at: 0, value: 0}, {at: 3.066667, value: 0}, {at: 3.083333, value: 0.0823}, {at: 3.1, value: 0.1826}, {at: 3.116667, value: 0.2438}, {at: 3.133333, value: 0.2817}, {at: 3.15, value: 0.2958}, {at: 3.166667, value: 0.2992}, {at: 3.4, value: 0.3}, {at: 3.733333, value: 0.3}, {at: 3.75, value: 0.2177}, {at: 3.766667, value: 0.1174}, {at: 3.783333, value: 0.0562}, {at: 3.8, value: 0.0252}, {at: 3.816667, value: 0.0108}, {at: 3.833333, value: 0.0045}, {at: 3.866667, value: 0.0007}, {at: 12.483333, value: 0}]}
+      radius={3}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      w={6}
+      x={1283}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1n0"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 3.116667, value: 0}, {at: 3.146667, value: 1}, {at: 3.283333, value: 1}, {at: 3.313333, value: 0}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={28}
+      text="3"
+      weight={700}
+      x={1304}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1n1"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 3.283333, value: 0}, {at: 3.313333, value: 1}, {at: 3.433333, value: 1}, {at: 3.463333, value: 0}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={28}
+      text="2"
+      weight={700}
+      x={1304}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1n2"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 3.433333, value: 0}, {at: 3.463333, value: 1}, {at: 3.733333, value: 1}, {at: 3.763333, value: 0}, {at: 5, value: 0}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={28}
+      text="1"
+      weight={700}
+      x={1304}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr1nf"
+      align="center"
+      color="{md.sys.color.on-primary-container}"
+      font="flex"
+      opacity={[{at: 3.733333, value: 0}, {at: 3.883333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.333333, value: 0}, {at: 1.933333, value: 1, ease: "outBack(1.4)"}]}
+      size={28}
+      text="1"
+      weight={700}
+      x={1240}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr2"
+      fill="{md.sys.color.surface-container-highest}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.383333, value: 0}, {at: 1.983333, value: 1, ease: "outBack(1.4)"}]}
+      w={84}
+      x={[{at: 0, value: 1288}, {at: 3.033333, value: 1288}, {at: 3.05, value: 1292.7}, {at: 3.066667, value: 1303.76}, {at: 3.083333, value: 1317.7}, {at: 3.1, value: 1332.21}, {at: 3.116667, value: 1345.89}, {at: 3.133333, value: 1357.94}, {at: 3.15, value: 1368.05}, {at: 3.166667, value: 1376.18}, {at: 3.183333, value: 1382.47}, {at: 3.2, value: 1387.15}, {at: 3.216667, value: 1390.49}, {at: 3.233333, value: 1392.76}, {at: 3.25, value: 1394.22}, {at: 3.266667, value: 1395.06}, {at: 3.283333, value: 1395.48}, {at: 3.3, value: 1395.61}, {at: 3.316667, value: 1395.55}, {at: 3.333333, value: 1395.39}, {at: 3.416667, value: 1394.41}, {at: 3.466667, value: 1394.11}, {at: 3.533333, value: 1393.98}, {at: 3.733333, value: 1394}, {at: 3.75, value: 1390.81}, {at: 3.766667, value: 1383.3}, {at: 3.783333, value: 1373.83}, {at: 3.8, value: 1363.97}, {at: 3.816667, value: 1354.68}, {at: 3.833333, value: 1346.49}, {at: 3.85, value: 1339.62}, {at: 3.866667, value: 1334.1}, {at: 3.883333, value: 1329.83}, {at: 3.9, value: 1326.65}, {at: 3.916667, value: 1324.38}, {at: 3.933333, value: 1322.84}, {at: 3.95, value: 1321.85}, {at: 3.966667, value: 1321.28}, {at: 3.983333, value: 1321}, {at: 4, value: 1320.91}, {at: 4.016667, value: 1320.95}, {at: 4.1, value: 1321.62}, {at: 4.15, value: 1321.87}, {at: 4.25, value: 1322.01}, {at: 12.483333, value: 1322}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr2t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.383333, value: 0}, {at: 1.983333, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="节奏"
+      weight={500}
+      x={[{at: 0, value: 1288}, {at: 3.033333, value: 1288}, {at: 3.05, value: 1292.7}, {at: 3.066667, value: 1303.76}, {at: 3.083333, value: 1317.7}, {at: 3.1, value: 1332.21}, {at: 3.116667, value: 1345.89}, {at: 3.133333, value: 1357.94}, {at: 3.15, value: 1368.05}, {at: 3.166667, value: 1376.18}, {at: 3.183333, value: 1382.47}, {at: 3.2, value: 1387.15}, {at: 3.216667, value: 1390.49}, {at: 3.233333, value: 1392.76}, {at: 3.25, value: 1394.22}, {at: 3.266667, value: 1395.06}, {at: 3.283333, value: 1395.48}, {at: 3.3, value: 1395.61}, {at: 3.316667, value: 1395.55}, {at: 3.333333, value: 1395.39}, {at: 3.416667, value: 1394.41}, {at: 3.466667, value: 1394.11}, {at: 3.533333, value: 1393.98}, {at: 3.733333, value: 1394}, {at: 3.75, value: 1390.81}, {at: 3.766667, value: 1383.3}, {at: 3.783333, value: 1373.83}, {at: 3.8, value: 1363.97}, {at: 3.816667, value: 1354.68}, {at: 3.833333, value: 1346.49}, {at: 3.85, value: 1339.62}, {at: 3.866667, value: 1334.1}, {at: 3.883333, value: 1329.83}, {at: 3.9, value: 1326.65}, {at: 3.916667, value: 1324.38}, {at: 3.933333, value: 1322.84}, {at: 3.95, value: 1321.85}, {at: 3.966667, value: 1321.28}, {at: 3.983333, value: 1321}, {at: 4, value: 1320.91}, {at: 4.016667, value: 1320.95}, {at: 4.1, value: 1321.62}, {at: 4.15, value: 1321.87}, {at: 4.25, value: 1322.01}, {at: 12.483333, value: 1322}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-dr3"
+      fill="{md.sys.color.surface-container-highest}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.433333, value: 0}, {at: 2.033333, value: 1, ease: "outBack(1.4)"}]}
+      w={110}
+      x={[{at: 0, value: 1397}, {at: 3.033333, value: 1397}, {at: 3.05, value: 1401.7}, {at: 3.066667, value: 1412.76}, {at: 3.083333, value: 1426.7}, {at: 3.1, value: 1441.21}, {at: 3.116667, value: 1454.89}, {at: 3.133333, value: 1466.94}, {at: 3.15, value: 1477.05}, {at: 3.166667, value: 1485.18}, {at: 3.183333, value: 1491.47}, {at: 3.2, value: 1496.15}, {at: 3.216667, value: 1499.49}, {at: 3.233333, value: 1501.76}, {at: 3.25, value: 1503.22}, {at: 3.266667, value: 1504.06}, {at: 3.283333, value: 1504.48}, {at: 3.3, value: 1504.61}, {at: 3.316667, value: 1504.55}, {at: 3.333333, value: 1504.39}, {at: 3.416667, value: 1503.41}, {at: 3.466667, value: 1503.11}, {at: 3.533333, value: 1502.98}, {at: 3.733333, value: 1503}, {at: 3.75, value: 1499.81}, {at: 3.766667, value: 1492.3}, {at: 3.783333, value: 1482.83}, {at: 3.8, value: 1472.97}, {at: 3.816667, value: 1463.68}, {at: 3.833333, value: 1455.49}, {at: 3.85, value: 1448.62}, {at: 3.866667, value: 1443.1}, {at: 3.883333, value: 1438.83}, {at: 3.9, value: 1435.65}, {at: 3.916667, value: 1433.38}, {at: 3.933333, value: 1431.84}, {at: 3.95, value: 1430.85}, {at: 3.966667, value: 1430.28}, {at: 3.983333, value: 1430}, {at: 4, value: 1429.91}, {at: 4.016667, value: 1429.95}, {at: 4.1, value: 1430.62}, {at: 4.15, value: 1430.87}, {at: 4.25, value: 1431.01}, {at: 12.483333, value: 1431}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-dr3t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.433333, value: 0}, {at: 2.033333, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="品牌感"
+      weight={500}
+      x={[{at: 0, value: 1397}, {at: 3.033333, value: 1397}, {at: 3.05, value: 1401.7}, {at: 3.066667, value: 1412.76}, {at: 3.083333, value: 1426.7}, {at: 3.1, value: 1441.21}, {at: 3.116667, value: 1454.89}, {at: 3.133333, value: 1466.94}, {at: 3.15, value: 1477.05}, {at: 3.166667, value: 1485.18}, {at: 3.183333, value: 1491.47}, {at: 3.2, value: 1496.15}, {at: 3.216667, value: 1499.49}, {at: 3.233333, value: 1501.76}, {at: 3.25, value: 1503.22}, {at: 3.266667, value: 1504.06}, {at: 3.283333, value: 1504.48}, {at: 3.3, value: 1504.61}, {at: 3.316667, value: 1504.55}, {at: 3.333333, value: 1504.39}, {at: 3.416667, value: 1503.41}, {at: 3.466667, value: 1503.11}, {at: 3.533333, value: 1502.98}, {at: 3.733333, value: 1503}, {at: 3.75, value: 1499.81}, {at: 3.766667, value: 1492.3}, {at: 3.783333, value: 1482.83}, {at: 3.8, value: 1472.97}, {at: 3.816667, value: 1463.68}, {at: 3.833333, value: 1455.49}, {at: 3.85, value: 1448.62}, {at: 3.866667, value: 1443.1}, {at: 3.883333, value: 1438.83}, {at: 3.9, value: 1435.65}, {at: 3.916667, value: 1433.38}, {at: 3.933333, value: 1431.84}, {at: 3.95, value: 1430.85}, {at: 3.966667, value: 1430.28}, {at: 3.983333, value: 1430}, {at: 4, value: 1429.91}, {at: 4.016667, value: 1429.95}, {at: 4.1, value: 1430.62}, {at: 4.15, value: 1430.87}, {at: 4.25, value: 1431.01}, {at: 12.483333, value: 1431}]}
+      y={[{at: 5, value: 676}, {at: 5.4, value: 700, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-gr0"
+      fill="{md.sys.color.surface-container-high}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.4, value: 0}, {at: 2, value: 1, ease: "outBack(1.4)"}]}
+      w={[{at: 4, value: 131.5}, {at: 4.437, value: 161.5, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      x={[{at: 4, value: 1121.8}, {at: 4.437, value: 1136.8, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-gr0on"
+      fill="{md.sys.color.secondary-container}"
+      h={56}
+      opacity={[{at: 4, value: 0}, {at: 4.15, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 0, value: 0}, {at: 1.4, value: 0}, {at: 1.416667, value: 0.1178}, {at: 1.433333, value: 0.227}, {at: 1.45, value: 0.3278}, {at: 1.466667, value: 0.4206}, {at: 1.483333, value: 0.5057}, {at: 1.5, value: 0.5833}, {at: 1.516667, value: 0.6539}, {at: 1.533333, value: 0.7177}, {at: 1.55, value: 0.775}, {at: 1.566667, value: 0.8261}, {at: 1.583333, value: 0.8714}, {at: 1.6, value: 0.9111}, {at: 1.616667, value: 0.9456}, {at: 1.633333, value: 0.9751}, {at: 1.65, value: 1}, {at: 1.666667, value: 1.0206}, {at: 1.683333, value: 1.0371}, {at: 1.7, value: 1.05}, {at: 1.716667, value: 1.0595}, {at: 1.733333, value: 1.0658}, {at: 1.75, value: 1.0694}, {at: 1.766667, value: 1.0706}, {at: 1.783333, value: 1.0695}, {at: 1.8, value: 1.0667}, {at: 1.816667, value: 1.0622}, {at: 1.85, value: 1.05}, {at: 1.9, value: 1.0278}, {at: 1.933333, value: 1.014}, {at: 1.95, value: 1.0083}, {at: 1.966667, value: 1.0039}, {at: 1.983333, value: 1.001}, {at: 2, value: 1}, {at: 3.95, value: 1}, {at: 3.966667, value: 0.9933}, {at: 4, value: 0.9703}, {at: 4.016667, value: 0.9621}, {at: 4.033333, value: 0.9567}, {at: 4.05, value: 0.9597}, {at: 4.083333, value: 0.9799}, {at: 4.1, value: 0.9879}, {at: 4.116667, value: 0.9933}, {at: 4.133333, value: 0.9965}, {at: 4.15, value: 0.9984}, {at: 4.2, value: 1}, {at: 12.483333, value: 1}]}
+      w={[{at: 4, value: 131.5}, {at: 4.437, value: 161.5, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      x={[{at: 4, value: 1121.8}, {at: 4.437, value: 1136.8, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-gr0t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.4, value: 0}, {at: 2, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="# title"
+      weight={500}
+      x={1126.2}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Layer
+      id="fb-gr0x"
+      opacity={[{at: 4.05, value: 0}, {at: 4.2, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}"}, {at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.4, value: 0}, {at: 2, value: 1, ease: "outBack(1.4)"}]}
+      x={1195.5}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    >
+      <Path
+        id="path"
+        d="M3 3 L15 15 M15 3 L3 15"
+        stroke="{md.sys.color.on-secondary-container}"
+        strokeWidth={3}
+        x={-9}
+        y={-9}
+      />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Rect
+      id="fb-gr1"
+      fill="{md.sys.color.surface-container-high}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.45, value: 0}, {at: 2.05, value: 1, ease: "outBack(1.4)"}]}
+      w={116}
+      x={[{at: 4, value: 1257.5}, {at: 4.437, value: 1287.5, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-gr1t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.45, value: 0}, {at: 2.05, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="# logo"
+      weight={500}
+      x={[{at: 4, value: 1262}, {at: 4.437, value: 1292, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Rect
+      id="fb-gr2"
+      fill="{md.sys.color.surface-container-high}"
+      h={56}
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      radius={16}
+      scale={[{at: 1.5, value: 0}, {at: 2.1, value: 1, ease: "outBack(1.4)"}]}
+      w={131.5}
+      x={[{at: 4, value: 1393.2}, {at: 4.437, value: 1423.2, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Text
+      id="fb-gr2t"
+      align="center"
+      color="{md.sys.color.on-surface}"
+      font="flex"
+      opacity={[{at: 5, value: 1}, {at: 5.4, value: 0, ease: "inOutSine"}]}
+      scale={[{at: 1.5, value: 0}, {at: 2.1, value: 1, ease: "outBack(1.4)"}]}
+      size={26}
+      text="# cards"
+      weight={500}
+      x={[{at: 4, value: 1397.8}, {at: 4.437, value: 1427.8, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+      y={[{at: 5, value: 746}, {at: 5.4, value: 770, ease: "inOutCubic"}]}
+    />
+    <Group id="rule@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Rect
+        id="rule"
+        fill="{md.sys.color.primary-container}"
+        h={640}
+        matte={ref("box")}
+        opacity={[{at: 5.3, value: 0}, {at: 5.533, value: 1, spring: "{md.sys.motion.spring.expressive.effects.default}"}]}
+        radius={36}
+        scale={[{at: 5.3, value: 0.85}, {at: 5.737, value: 1, spring: "{md.sys.motion.spring.expressive.spatial.default}"}]}
+        w={720}
+        x={1400}
+        y={540}
+      />
     </Group>
-    <Group id="f0" x={[{ at: 7.7, value: 560 }, { at: 8.2, value: 300, ease: "inOutCubic" }]} y={[{ at: 7.7, value: 560 }, { at: 8.2, value: 600, ease: "inOutCubic" }]} scale={[{ at: 7.7, value: 1 }, { at: 8.2, value: 0.86, ease: "inOutCubic" }]} opacity={[{ at: 0.1, value: 0 }, { at: 0.6, value: 1, ease: "out(2)" }, { at: 7.7, value: 1 }, { at: 8.2, value: 0, ease: "inOutSine" }]} motionBlur={360} time={[{ at: 0, value: 0 }, { at: 12.483333, value: 12.483333 }]}>
-      <ElReelTeaser id="c" x={-390} y={-220} />
+    <Group id="rule-k@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rule-k"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 5.45, value: 0}, {at: 5.95, value: 1, ease: "out(2)"}, {at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={26}
+        text="品味规则 · 来自 3 条反馈"
+        w={640}
+        weight={500}
+        x={1400}
+        y={280}
+      />
     </Group>
-    <Rect id="slot" x={136} y={540} scale={[{ at: 6.3, value: 0.6 }, { at: 6.9, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 6.3, value: 0 }, { at: 6.8, value: 1, ease: "out(2)" }]} w={12} h={140} radius={9999} fill="{md.sys.color.primary}"  />
-    <Rect id="fb-card" x={1400} y={[{ at: 5, value: 540 }, { at: 5.4, value: 564, ease: "inOutCubic" }]} scale={[{ at: 0.5, value: 0.85 }, { at: 0.937, value: 1, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} opacity={[{ at: 0.5, value: 0 }, { at: 0.733, value: 1, spring: "{md.sys.motion.spring.expressive.effects.default}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={760} h={780} radius={32} fill="{md.sys.color.surface-container-low}"  />
-    <Rect id="fb-c0" x={1167.5} y={[{ at: 5, value: 206 }, { at: 5.4, value: 230, ease: "inOutCubic" }]} scale={[{ at: 0.616667, value: 0 }, { at: 1.216667, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={223} h={48} radius={14} fill="{md.sys.color.secondary-container}"  />
-    <Text id="fb-c0t" text="组件 headline" x={1167.5} y={[{ at: 5, value: 206 }, { at: 5.4, value: 230, ease: "inOutCubic" }]} opacity={[{ at: 0.616667, value: 0 }, { at: 1.116667, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={600} color="{md.sys.color.on-secondary-container}" align="center" font="flex" />
-    <Text id="fb-c1" text="›  场景 team  ›  整段 teaser" x={1497.5} y={[{ at: 5, value: 206 }, { at: 5.4, value: 230, ease: "inOutCubic" }]} opacity={[{ at: 0.683333, value: 0 }, { at: 1.183333, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface-variant}" align="left" w={405} font="flex" />
-    <Group id="fb-x" x={1732} y={[{ at: 5, value: 206 }, { at: 5.4, value: 230, ease: "inOutCubic" }]} opacity={[{ at: 0.683333, value: 0 }, { at: 1.183333, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Path id="path" x={-14} y={-14} d="M6 6 L22 22 M22 6 L6 22" stroke="{md.sys.color.on-surface-variant}" strokeWidth={4}  />
+    <Group id="rule-t@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rule-t"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={60}
+        split="chars"
+        stagger={0.04}
+        text="标题只占一行"
+        unitOpacity={[{at: 5.55, value: 0}, {at: 5.95, value: 1, ease: "out(3)"}]}
+        unitY={[{at: 5.55, value: 24}, {at: 5.95, value: 0, ease: "out(3)"}]}
+        w={640}
+        weight={700}
+        x={1400}
+        y={350}
+      />
     </Group>
-    <Text id="fb-t" text="▣  4.10 s · f123" x={1216} y={[{ at: 5, value: 268 }, { at: 5.4, value: 292, ease: "inOutCubic" }]} opacity={[{ at: 0.733333, value: 0 }, { at: 1.233333, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={32} weight={600} color="{md.sys.color.on-surface}" align="left" w={320} font="flex" />
-    <Rect id="fb-tr" x={1400} y={[{ at: 5, value: 326 }, { at: 5.4, value: 350, ease: "inOutCubic" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={[{ at: 0.8, value: 0 }, { at: 1.162, value: 688, spring: "{md.sys.motion.spring.expressive.spatial.fast}" }]} h={24} radius={12} fill="{md.sys.color.surface-container-highest}"  />
-    <Group id="fb-tr2@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: -99999 }, { at: 1.65, value: -99999 }, { at: 1.666667, value: 0 }, { at: 12.483333, value: 0 }]} y={[{ at: 0, value: -99999 }, { at: 1.65, value: -99999 }, { at: 1.666667, value: 0 }, { at: 12.483333, value: 0 }]} w={[{ at: 0, value: 0.01 }, { at: 1.65, value: 0.01 }, { at: 1.666667, value: 100000 }, { at: 12.483333, value: 100000 }]} h={[{ at: 0, value: 0.01 }, { at: 1.65, value: 0.01 }, { at: 1.666667, value: 100000 }, { at: 12.483333, value: 100000 }]} fill="#fff" />
-      <Rect id="fb-tr2" x={1339.2} y={[{ at: 5, value: 326 }, { at: 5.4, value: 350, ease: "inOutCubic" }]} scale={[{ at: 0.866667, value: 0 }, { at: 1.466667, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={90} h={24} radius={12} fill="{md.sys.color.primary}"  />
+    <Group id="rule-d@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rule-d"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 5.8, value: 0}, {at: 6.3, value: 1, ease: "out(2)"}, {at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={28}
+        text="对整个工程生效，每个合成都按它检查"
+        w={640}
+        weight={400}
+        x={1400}
+        y={420}
+      />
     </Group>
-    <Rect id="fb-hd" x={1285.2} y={[{ at: 5, value: 326 }, { at: 5.4, value: 350, ease: "inOutCubic" }]} scale={[{ at: 0.866667, value: 0 }, { at: 1.466667, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={8} h={52} radius={4} fill="{md.sys.color.primary}"  />
-    <Rect id="fb-b0" x={1159} y={[{ at: 5, value: 400 }, { at: 5.4, value: 424, ease: "inOutCubic" }]} scale={[{ at: 0.916667, value: 0 }, { at: 1.516667, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={206} h={64} radius={9999} fill="{md.sys.color.surface-container-high}"  />
-    <Group id="fb-b0i" x={1098} y={[{ at: 5, value: 400 }, { at: 5.4, value: 424, ease: "inOutCubic" }]} opacity={[{ at: 0.916667, value: 0 }, { at: 1.416667, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Path id="path" x={-14} y={-14} d="M4 10 V4 H10 M18 4 H24 V10 M24 18 V24 H18 M10 24 H4 V18" stroke="{md.sys.color.on-surface}" strokeWidth={3}  />
+    <Group id="rule-l@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Rect
+        id="rule-l"
+        fill="{md.sys.color.on-primary-container}"
+        h={3}
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        radius={9999}
+        w={[{at: 5.9, value: 0}, {at: 6.262, value: 640, spring: "{md.sys.motion.spring.expressive.spatial.fast}"}]}
+        x={1400}
+        y={470}
+      />
     </Group>
-    <Text id="fb-b0t" text="只看这个" x={1178} y={[{ at: 5, value: 400 }, { at: 5.4, value: 424, ease: "inOutCubic" }]} opacity={[{ at: 0.916667, value: 0 }, { at: 1.416667, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Rect id="fb-b1" x={1628} y={[{ at: 5, value: 400 }, { at: 5.4, value: 424, ease: "inOutCubic" }]} scale={[{ at: 0.983333, value: 0 }, { at: 1.583333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={232} h={64} radius={9999} fill="{md.sys.color.surface-container-high}"  />
-    <Group id="fb-b1i" x={1554} y={[{ at: 5, value: 400 }, { at: 5.4, value: 424, ease: "inOutCubic" }]} opacity={[{ at: 0.983333, value: 0 }, { at: 1.483333, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Path id="path" x={-14} y={-14} d="M4 8 H12 V16 L8 22 M16 8 H24 V16 L20 22" stroke="{md.sys.color.on-surface}" strokeWidth={3}  />
+    <Group id="rr0@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rr0"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 6.1, value: 0}, {at: 6.6, value: 1, ease: "out(2)"}, {at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={30}
+        text="teaser"
+        w={320}
+        weight={500}
+        x={1240}
+        y={530}
+      />
     </Group>
-    <Text id="fb-b1t" text="引用到对话" x={1647} y={[{ at: 5, value: 400 }, { at: 5.4, value: 424, ease: "inOutCubic" }]} opacity={[{ at: 0.983333, value: 0 }, { at: 1.483333, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Group id="fb-up" x={1096} y={[{ at: 5, value: 490 }, { at: 5.4, value: 514, ease: "inOutCubic" }]} scale={[{ at: 1.033333, value: 0 }, { at: 1.633333, value: 1.7, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Rect id="face" w={40} h={40} radius={12} fill="rgba(221, 225, 249, 1)" />
-      <Group id="icon" scale={0.8333}>
-        <Path id="p0" x={-12} y={-12} d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" stroke="rgba(76, 81, 100, 1)" strokeWidth={2} />
-        <Path id="p1" x={-12} y={-12} d="M7 10v12" stroke="rgba(76, 81, 100, 1)" strokeWidth={2} />
-      </Group>
+    <Group id="rl0@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <ElPanelTasteRl0
+        id="rl0"
+        matte={ref("box")}
+        opacity={[{at: 6.1, value: 0}, {at: 6.6, value: 1, ease: "out(2)"}, {at: 7, value: 1}, {at: 7.4, value: 0, ease: "inOutSine"}, {at: 11.733333, value: 0}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={530}
+      />
     </Group>
-    <Group id="fb-down" x={1188} y={[{ at: 5, value: 490 }, { at: 5.4, value: 514, ease: "inOutCubic" }]} scale={[{ at: 1.1, value: 0 }, { at: 1.7, value: 1.7, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Rect id="face" w={40} h={40} radius={[{ at: 0, value: 12 }, { at: 1.5, value: 12 }, { at: 1.516667, value: 10.9 }, { at: 1.533333, value: 9.5655 }, { at: 1.55, value: 8.7488 }, { at: 1.566667, value: 8.3355 }, { at: 1.583333, value: 8.1442 }, { at: 1.633333, value: 8.022 }, { at: 1.65, value: 9.4183 }, { at: 1.666667, value: 12.24 }, { at: 1.683333, value: 14.95 }, { at: 1.7, value: 16.99 }, { at: 1.716667, value: 18.34 }, { at: 1.733333, value: 19.15 }, { at: 1.75, value: 19.61 }, { at: 1.766667, value: 19.84 }, { at: 1.783333, value: 19.96 }, { at: 1.816667, value: 20.02 }, { at: 12.483333, value: 20 }]} fill={[{ at: 0, value: "rgba(221, 225, 249, 1)" }, { at: 1.5, value: "rgba(221, 225, 249, 1)" }, { at: 1.55, value: "rgba(209, 213, 237, 1)" }, { at: 1.6, value: "rgba(207, 211, 234, 1)" }, { at: 1.616667, value: "rgba(179, 183, 205, 1)" }, { at: 1.633333, value: "rgba(145, 149, 170, 1)" }, { at: 1.65, value: "rgba(123, 127, 147, 1)" }, { at: 1.666667, value: "rgba(108, 113, 132, 1)" }, { at: 1.683333, value: "rgba(100, 105, 124, 1)" }, { at: 1.7, value: "rgba(95, 100, 119, 1)" }, { at: 1.716667, value: "rgba(92, 97, 117, 1)" }, { at: 1.733333, value: "rgba(90, 95, 115, 1)" }, { at: 1.75, value: "rgba(90, 94, 114, 1)" }, { at: 1.766667, value: "rgba(89, 94, 114, 1)" }, { at: 12.483333, value: "rgba(89, 94, 114, 1)" }]} />
-      <Group id="icon" scale={0.8333}>
-        <Path id="p0" x={-12} y={-12} d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" stroke={[{ at: 0, value: "rgba(76, 81, 100, 1)" }, { at: 1.6, value: "rgba(76, 81, 100, 1)" }, { at: 1.616667, value: "rgba(123, 127, 143, 1)" }, { at: 1.633333, value: "rgba(181, 183, 194, 1)" }, { at: 1.65, value: "rgba(217, 217, 226, 1)" }, { at: 1.666667, value: "rgba(234, 234, 242, 1)" }, { at: 1.683333, value: "rgba(243, 242, 249, 1)" }, { at: 1.7, value: "rgba(246, 245, 253, 1)" }, { at: 1.716667, value: "rgba(248, 247, 254, 1)" }, { at: 1.733333, value: "rgba(249, 248, 255, 1)" }, { at: 12.483333, value: "rgba(249, 248, 255, 1)" }]} strokeWidth={2} />
-        <Path id="p1" x={-12} y={-12} d="M17 14V2" stroke={[{ at: 0, value: "rgba(76, 81, 100, 1)" }, { at: 1.6, value: "rgba(76, 81, 100, 1)" }, { at: 1.616667, value: "rgba(123, 127, 143, 1)" }, { at: 1.633333, value: "rgba(181, 183, 194, 1)" }, { at: 1.65, value: "rgba(217, 217, 226, 1)" }, { at: 1.666667, value: "rgba(234, 234, 242, 1)" }, { at: 1.683333, value: "rgba(243, 242, 249, 1)" }, { at: 1.7, value: "rgba(246, 245, 253, 1)" }, { at: 1.716667, value: "rgba(248, 247, 254, 1)" }, { at: 1.733333, value: "rgba(249, 248, 255, 1)" }, { at: 12.483333, value: "rgba(249, 248, 255, 1)" }]} strokeWidth={2} />
-      </Group>
+    <Group id="rc0@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Rect
+        id="rc0"
+        fill="{md.sys.color.primary}"
+        h={52}
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        radius={9999}
+        scale={[{at: 7.05, value: 0}, {at: 7.65, value: 1, ease: "outBack(1.4)"}]}
+        w={52}
+        x={1700}
+        y={530}
+      />
     </Group>
-    <Rect id="fb-fo" x={1400} y={[{ at: 5, value: 582 }, { at: 5.4, value: 606, ease: "inOutCubic" }]} opacity={[{ at: 1.7, value: 0 }, { at: 1.85, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={694} h={78} radius={22} fill="{md.sys.color.primary}"  />
-    <Rect id="fb-f" x={1400} y={[{ at: 5, value: 582 }, { at: 5.4, value: 606, ease: "inOutCubic" }]} scale={[{ at: 1.166667, value: 0 }, { at: 1.766667, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={688} h={72} radius={20} fill="{md.sys.color.surface-container-high}"  />
-    <Text id="fb-fph" text="说说哪里好、哪里不好" x={1230} y={[{ at: 5, value: 582 }, { at: 5.4, value: 606, ease: "inOutCubic" }]} opacity={[{ at: 1.166667, value: 0 }, { at: 1.666667, value: 1, ease: "out(2)" }, { at: 1.85, value: 1 }, { at: 1.95, value: 0, ease: "outQuad" }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={400} color="{md.sys.color.on-surface-variant}" align="left" w={300} font="flex" />
-    <Text id="fb-fn" text="标题挤成了两行" x={1400} y={[{ at: 5, value: 582 }, { at: 5.4, value: 606, ease: "inOutCubic" }]} opacity={[{ at: 1.8, value: 0 }, { at: 1.83, value: 1 }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={28} weight={500} color="{md.sys.color.on-surface}" align="left" w={640} font="flex" typed={[{ at: 0, value: 0 }, { at: 1.9, value: 0 }, { at: 1.95, value: 1 }, { at: 2.016667, value: 1 }, { at: 2.033333, value: 1.1111 }, { at: 2.066667, value: 1.7778 }, { at: 2.083333, value: 2 }, { at: 2.116667, value: 2 }, { at: 2.133333, value: 2.2222 }, { at: 2.166667, value: 2.8889 }, { at: 2.183333, value: 3 }, { at: 2.216667, value: 3 }, { at: 2.266667, value: 4 }, { at: 2.35, value: 4 }, { at: 2.366667, value: 4.1111 }, { at: 2.4, value: 4.7778 }, { at: 2.416667, value: 5 }, { at: 2.45, value: 5 }, { at: 2.466667, value: 5.2222 }, { at: 2.5, value: 5.8889 }, { at: 2.516667, value: 6 }, { at: 2.55, value: 6 }, { at: 2.6, value: 7 }, { at: 12.483333, value: 7 }]} caret={[{ at: 0, value: 1 }, { at: 0.483333, value: 1 }, { at: 0.5, value: 0 }, { at: 0.983333, value: 0 }, { at: 1, value: 1 }, { at: 1.483333, value: 1 }, { at: 1.5, value: 0 }, { at: 1.9, value: 0 }, { at: 1.916667, value: 1 }, { at: 2.566667, value: 1 }, { at: 2.583333, value: 0 }, { at: 2.983333, value: 0 }, { at: 3, value: 1 }, { at: 3.483333, value: 1 }, { at: 3.5, value: 0 }, { at: 3.983333, value: 0 }, { at: 4, value: 1 }, { at: 4.483333, value: 1 }, { at: 4.5, value: 0 }, { at: 4.983333, value: 0 }, { at: 5, value: 1 }, { at: 5.483333, value: 1 }, { at: 5.5, value: 0 }, { at: 5.983333, value: 0 }, { at: 6, value: 1 }, { at: 6.483333, value: 1 }, { at: 6.5, value: 0 }, { at: 6.983333, value: 0 }, { at: 7, value: 1 }, { at: 7.483333, value: 1 }, { at: 7.5, value: 0 }, { at: 7.983333, value: 0 }, { at: 8, value: 1 }, { at: 8.483333, value: 1 }, { at: 8.5, value: 0 }, { at: 8.983333, value: 0 }, { at: 9, value: 1 }, { at: 9.483333, value: 1 }, { at: 9.5, value: 0 }, { at: 9.983333, value: 0 }, { at: 10, value: 1 }, { at: 10.483333, value: 1 }, { at: 10.5, value: 0 }, { at: 10.983333, value: 0 }, { at: 11, value: 1 }, { at: 11.483333, value: 1 }, { at: 11.5, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: 1 }, { at: 12.483333, value: 1 }]} />
-    <Rect id="fb-save" x={1674} y={[{ at: 5, value: 490 }, { at: 5.4, value: 514, ease: "inOutCubic" }]} scale={[{ at: 0, value: 0 }, { at: 1.216667, value: 0 }, { at: 1.233333, value: 0.1178 }, { at: 1.25, value: 0.227 }, { at: 1.266667, value: 0.3278 }, { at: 1.283333, value: 0.4206 }, { at: 1.3, value: 0.5057 }, { at: 1.316667, value: 0.5833 }, { at: 1.333333, value: 0.6539 }, { at: 1.35, value: 0.7177 }, { at: 1.366667, value: 0.775 }, { at: 1.383333, value: 0.8261 }, { at: 1.4, value: 0.8714 }, { at: 1.416667, value: 0.9111 }, { at: 1.433333, value: 0.9456 }, { at: 1.45, value: 0.9751 }, { at: 1.466667, value: 1 }, { at: 1.483333, value: 1.0206 }, { at: 1.5, value: 1.0371 }, { at: 1.516667, value: 1.05 }, { at: 1.533333, value: 1.0595 }, { at: 1.55, value: 1.0658 }, { at: 1.566667, value: 1.0694 }, { at: 1.583333, value: 1.0706 }, { at: 1.6, value: 1.0695 }, { at: 1.616667, value: 1.0667 }, { at: 1.633333, value: 1.0622 }, { at: 1.666667, value: 1.05 }, { at: 1.716667, value: 1.0278 }, { at: 1.75, value: 1.014 }, { at: 1.766667, value: 1.0083 }, { at: 1.783333, value: 1.0039 }, { at: 1.8, value: 1.001 }, { at: 1.816667, value: 1 }, { at: 4.4, value: 1 }, { at: 4.416667, value: 0.9933 }, { at: 4.45, value: 0.9703 }, { at: 4.466667, value: 0.9621 }, { at: 4.483333, value: 0.9567 }, { at: 4.5, value: 0.9597 }, { at: 4.533333, value: 0.9799 }, { at: 4.55, value: 0.9879 }, { at: 4.566667, value: 0.9933 }, { at: 4.583333, value: 0.9965 }, { at: 4.6, value: 0.9984 }, { at: 4.65, value: 1 }, { at: 12.483333, value: 1 }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={140} h={72} radius={9999} fill="{md.sys.color.primary}"  />
-    <Group id="fb-save-r@clip" mask="alpha">
-      <Rect id="box" x={1674} y={490} w={140} h={72} radius={36} fill="#fff" />
-      <Rect id="fb-save-r" x={1694} y={[{ at: 5, value: 495 }, { at: 5.4, value: 519, ease: "inOutCubic" }]} scale={[{ at: 4.4, value: 0.08 }, { at: 4.887, value: 1, spring: "{md.sys.motion.spring.standard.spatial.slow}" }]} opacity={[{ at: 4.4, value: 0 }, { at: 4.55, value: 0.24, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 4.6, value: 0.24 }, { at: 4.929, value: 0, spring: "{md.sys.motion.spring.standard.effects.slow}" }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={320} h={320} radius={160} fill="{md.sys.color.on-primary}"  />
+    <Group id="rk0@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Layer
+        id="rk0"
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={530}
+      >
+        <Path
+          id="path"
+          d="M13 27 L23 37 L40 17"
+          stroke="{md.sys.color.on-primary}"
+          strokeWidth={6}
+          trimEnd={[{at: 7.15, value: 0}, {at: 7.4, value: 1, ease: "outQuad"}]}
+          x={-26}
+          y={-26}
+        />
+        <Draw id="draw" in={[ref("path")]} />
+        <Output id="out" in={ref("draw")} />
+      </Layer>
     </Group>
-    <Group id="fb-save-i" x={1636} y={[{ at: 5, value: 490 }, { at: 5.4, value: 514, ease: "inOutCubic" }]} opacity={[{ at: 1.216667, value: 0 }, { at: 1.716667, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Path id="path" x={-14} y={-14} d="M4 15 L11 22 L24 7" stroke="{md.sys.color.on-primary}" strokeWidth={4}  />
+    <Group id="rf0@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rf0"
+        align="center"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 7.2, value: 0}, {at: 7.433, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 11.733333, value: 0.7}, {at: 11.983333, value: 0}]}
+        size={24}
+        text="改了 1 处"
+        weight={500}
+        x={1560}
+        y={530}
+      />
     </Group>
-    <Text id="fb-save-t" text="记下" x={1688} y={[{ at: 5, value: 490 }, { at: 5.4, value: 514, ease: "inOutCubic" }]} opacity={[{ at: 1.216667, value: 0 }, { at: 1.716667, value: 1, ease: "out(2)" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={28} weight={600} color="{md.sys.color.on-primary}" align="center" font="flex" />
-    <Rect id="fb-dr0" x={1084} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.283333, value: 0 }, { at: 1.883333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={56} h={56} radius={16} fill="{md.sys.color.surface-container-high}"  />
-    <Group id="fb-dr0i" x={1084} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.283333, value: 0 }, { at: 1.883333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Path id="path" x={-12} y={-12} d="M12 2 V22 M2 12 H22" stroke="{md.sys.color.on-surface}" strokeWidth={3.5}  />
+    <Group id="rr1@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rr1"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 6.216667, value: 0}, {at: 6.716667, value: 1, ease: "out(2)"}, {at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={30}
+        text="intro"
+        w={320}
+        weight={500}
+        x={1240}
+        y={602}
+      />
     </Group>
-    <Rect id="fb-dr1" x={[{ at: 3.033333, value: 1179 }, { at: 3.470333, value: 1232, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 3.733333, value: 1232 }, { at: 4.170333, value: 1196, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={[{ at: 0, value: 110 }, { at: 3.033333, value: 110 }, { at: 3.05, value: 114.7 }, { at: 3.066667, value: 125.76 }, { at: 3.083333, value: 139.7 }, { at: 3.1, value: 154.21 }, { at: 3.116667, value: 167.89 }, { at: 3.133333, value: 179.94 }, { at: 3.15, value: 190.05 }, { at: 3.166667, value: 198.18 }, { at: 3.183333, value: 204.47 }, { at: 3.2, value: 209.15 }, { at: 3.216667, value: 212.49 }, { at: 3.233333, value: 214.76 }, { at: 3.25, value: 216.22 }, { at: 3.266667, value: 217.06 }, { at: 3.283333, value: 217.48 }, { at: 3.3, value: 217.61 }, { at: 3.316667, value: 217.55 }, { at: 3.333333, value: 217.39 }, { at: 3.416667, value: 216.41 }, { at: 3.466667, value: 216.11 }, { at: 3.533333, value: 215.98 }, { at: 3.733333, value: 216 }, { at: 3.75, value: 212.81 }, { at: 3.766667, value: 205.3 }, { at: 3.783333, value: 195.83 }, { at: 3.8, value: 185.97 }, { at: 3.816667, value: 176.68 }, { at: 3.833333, value: 168.49 }, { at: 3.85, value: 161.62 }, { at: 3.866667, value: 156.1 }, { at: 3.883333, value: 151.83 }, { at: 3.9, value: 148.65 }, { at: 3.916667, value: 146.38 }, { at: 3.933333, value: 144.84 }, { at: 3.95, value: 143.85 }, { at: 3.966667, value: 143.28 }, { at: 3.983333, value: 143 }, { at: 4, value: 142.91 }, { at: 4.016667, value: 142.95 }, { at: 4.1, value: 143.62 }, { at: 4.15, value: 143.87 }, { at: 4.25, value: 144.01 }, { at: 12.483333, value: 144 }]} h={56} radius={16} fill="{md.sys.color.surface-container-highest}"  />
-    <Text id="fb-dr1t" text="可读性" x={1179} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.033333, value: 1 }, { at: 3.183333, value: 0, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Rect id="fb-dr1d" x={[{ at: 3.033333, value: 1179 }, { at: 3.470333, value: 1232, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 3.733333, value: 1232 }, { at: 4.170333, value: 1196, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.033333, value: 0 }, { at: 3.183333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 3.733333, value: 1 }, { at: 3.883333, value: 0, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={[{ at: 0, value: 110 }, { at: 3.033333, value: 110 }, { at: 3.05, value: 114.7 }, { at: 3.066667, value: 125.76 }, { at: 3.083333, value: 139.7 }, { at: 3.1, value: 154.21 }, { at: 3.116667, value: 167.89 }, { at: 3.133333, value: 179.94 }, { at: 3.15, value: 190.05 }, { at: 3.166667, value: 198.18 }, { at: 3.183333, value: 204.47 }, { at: 3.2, value: 209.15 }, { at: 3.216667, value: 212.49 }, { at: 3.233333, value: 214.76 }, { at: 3.25, value: 216.22 }, { at: 3.266667, value: 217.06 }, { at: 3.283333, value: 217.48 }, { at: 3.3, value: 217.61 }, { at: 3.316667, value: 217.55 }, { at: 3.333333, value: 217.39 }, { at: 3.416667, value: 216.41 }, { at: 3.466667, value: 216.11 }, { at: 3.533333, value: 215.98 }, { at: 3.733333, value: 216 }, { at: 3.75, value: 212.81 }, { at: 3.766667, value: 205.3 }, { at: 3.783333, value: 195.83 }, { at: 3.8, value: 185.97 }, { at: 3.816667, value: 176.68 }, { at: 3.833333, value: 168.49 }, { at: 3.85, value: 161.62 }, { at: 3.866667, value: 156.1 }, { at: 3.883333, value: 151.83 }, { at: 3.9, value: 148.65 }, { at: 3.916667, value: 146.38 }, { at: 3.933333, value: 144.84 }, { at: 3.95, value: 143.85 }, { at: 3.966667, value: 143.28 }, { at: 3.983333, value: 143 }, { at: 4, value: 142.91 }, { at: 4.016667, value: 142.95 }, { at: 4.1, value: 143.62 }, { at: 4.15, value: 143.87 }, { at: 4.25, value: 144.01 }, { at: 12.483333, value: 144 }]} h={56} radius={16} fill="{md.sys.color.primary}"  />
-    <Rect id="fb-dr1s" x={[{ at: 3.033333, value: 1179 }, { at: 3.470333, value: 1232, spring: "{md.sys.motion.spring.expressive.spatial.default}" }, { at: 3.733333, value: 1232 }, { at: 4.170333, value: 1196, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 0, value: 0 }, { at: 1.333333, value: 0 }, { at: 1.35, value: 0.1178 }, { at: 1.366667, value: 0.227 }, { at: 1.383333, value: 0.3278 }, { at: 1.4, value: 0.4206 }, { at: 1.416667, value: 0.5057 }, { at: 1.433333, value: 0.5833 }, { at: 1.45, value: 0.6539 }, { at: 1.466667, value: 0.7177 }, { at: 1.483333, value: 0.775 }, { at: 1.5, value: 0.8261 }, { at: 1.516667, value: 0.8714 }, { at: 1.533333, value: 0.9111 }, { at: 1.55, value: 0.9456 }, { at: 1.566667, value: 0.9751 }, { at: 1.583333, value: 1 }, { at: 1.6, value: 1.0206 }, { at: 1.616667, value: 1.0371 }, { at: 1.633333, value: 1.05 }, { at: 1.65, value: 1.0595 }, { at: 1.666667, value: 1.0658 }, { at: 1.683333, value: 1.0694 }, { at: 1.7, value: 1.0706 }, { at: 1.716667, value: 1.0695 }, { at: 1.733333, value: 1.0667 }, { at: 1.75, value: 1.0622 }, { at: 1.783333, value: 1.05 }, { at: 1.833333, value: 1.0278 }, { at: 1.866667, value: 1.014 }, { at: 1.883333, value: 1.0083 }, { at: 1.9, value: 1.0039 }, { at: 1.916667, value: 1.001 }, { at: 1.933333, value: 1 }, { at: 3.733333, value: 1 }, { at: 3.75, value: 0.9933 }, { at: 3.783333, value: 0.9703 }, { at: 3.8, value: 0.9621 }, { at: 3.816667, value: 0.9567 }, { at: 3.833333, value: 0.9597 }, { at: 3.866667, value: 0.9799 }, { at: 3.883333, value: 0.9879 }, { at: 3.9, value: 0.9933 }, { at: 3.916667, value: 0.9965 }, { at: 3.933333, value: 0.9984 }, { at: 3.983333, value: 1 }, { at: 12.483333, value: 1 }]} opacity={[{ at: 3.733333, value: 0 }, { at: 3.883333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={[{ at: 0, value: 110 }, { at: 3.033333, value: 110 }, { at: 3.05, value: 114.7 }, { at: 3.066667, value: 125.76 }, { at: 3.083333, value: 139.7 }, { at: 3.1, value: 154.21 }, { at: 3.116667, value: 167.89 }, { at: 3.133333, value: 179.94 }, { at: 3.15, value: 190.05 }, { at: 3.166667, value: 198.18 }, { at: 3.183333, value: 204.47 }, { at: 3.2, value: 209.15 }, { at: 3.216667, value: 212.49 }, { at: 3.233333, value: 214.76 }, { at: 3.25, value: 216.22 }, { at: 3.266667, value: 217.06 }, { at: 3.283333, value: 217.48 }, { at: 3.3, value: 217.61 }, { at: 3.316667, value: 217.55 }, { at: 3.333333, value: 217.39 }, { at: 3.416667, value: 216.41 }, { at: 3.466667, value: 216.11 }, { at: 3.533333, value: 215.98 }, { at: 3.733333, value: 216 }, { at: 3.75, value: 212.81 }, { at: 3.766667, value: 205.3 }, { at: 3.783333, value: 195.83 }, { at: 3.8, value: 185.97 }, { at: 3.816667, value: 176.68 }, { at: 3.833333, value: 168.49 }, { at: 3.85, value: 161.62 }, { at: 3.866667, value: 156.1 }, { at: 3.883333, value: 151.83 }, { at: 3.9, value: 148.65 }, { at: 3.916667, value: 146.38 }, { at: 3.933333, value: 144.84 }, { at: 3.95, value: 143.85 }, { at: 3.966667, value: 143.28 }, { at: 3.983333, value: 143 }, { at: 4, value: 142.91 }, { at: 4.016667, value: 142.95 }, { at: 4.1, value: 143.62 }, { at: 4.15, value: 143.87 }, { at: 4.25, value: 144.01 }, { at: 12.483333, value: 144 }]} h={56} radius={16} fill="{md.sys.color.primary-container}"  />
-    <Text id="fb-dr1td" text="可读性" x={1179} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.033333, value: 0 }, { at: 3.183333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 3.733333, value: 1 }, { at: 3.883333, value: 0, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-primary}" align="center" font="flex" />
-    <Text id="fb-dr1ts" text="可读性" x={1179} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.733333, value: 0 }, { at: 3.883333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    <Rect id="fb-dr1k0" x={1235} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 0, value: 0 }, { at: 3.066667, value: 0 }, { at: 3.083333, value: 0.0823 }, { at: 3.1, value: 0.1826 }, { at: 3.116667, value: 0.2438 }, { at: 3.133333, value: 0.4738 }, { at: 3.15, value: 0.7218 }, { at: 3.166667, value: 0.8681 }, { at: 3.183333, value: 0.9411 }, { at: 3.2, value: 0.9747 }, { at: 3.216667, value: 0.9894 }, { at: 3.233333, value: 0.9957 }, { at: 3.283333, value: 0.9997 }, { at: 3.533333, value: 1 }, { at: 3.733333, value: 1 }, { at: 3.75, value: 0.7257 }, { at: 3.766667, value: 0.3914 }, { at: 3.783333, value: 0.1872 }, { at: 3.8, value: 0.0839 }, { at: 3.816667, value: 0.0361 }, { at: 3.833333, value: 0.0151 }, { at: 3.85, value: 0.0062 }, { at: 3.866667, value: 0.0025 }, { at: 3.983333, value: 0 }, { at: 12.483333, value: 0 }]} w={6} h={22} radius={3} fill="{md.sys.color.on-primary}"  />
-    <Rect id="fb-dr1k1" x={1247} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 0, value: 0 }, { at: 3.066667, value: 0 }, { at: 3.083333, value: 0.0823 }, { at: 3.1, value: 0.1826 }, { at: 3.116667, value: 0.2438 }, { at: 3.133333, value: 0.4738 }, { at: 3.15, value: 0.7218 }, { at: 3.166667, value: 0.8681 }, { at: 3.183333, value: 0.9411 }, { at: 3.2, value: 0.9747 }, { at: 3.216667, value: 0.9894 }, { at: 3.233333, value: 0.9957 }, { at: 3.283333, value: 0.9997 }, { at: 3.433333, value: 1 }, { at: 3.45, value: 0.808 }, { at: 3.466667, value: 0.574 }, { at: 3.483333, value: 0.431 }, { at: 3.5, value: 0.3587 }, { at: 3.516667, value: 0.3252 }, { at: 3.533333, value: 0.3105 }, { at: 3.55, value: 0.3043 }, { at: 3.6, value: 0.3003 }, { at: 3.733333, value: 0.3 }, { at: 3.75, value: 0.2177 }, { at: 3.766667, value: 0.1174 }, { at: 3.783333, value: 0.0562 }, { at: 3.8, value: 0.0252 }, { at: 3.816667, value: 0.0108 }, { at: 3.85, value: 0.0018 }, { at: 12.483333, value: 0 }]} w={6} h={22} radius={3} fill="{md.sys.color.on-primary}"  />
-    <Rect id="fb-dr1k2" x={1259} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 0, value: 0 }, { at: 3.066667, value: 0 }, { at: 3.083333, value: 0.0823 }, { at: 3.1, value: 0.1826 }, { at: 3.116667, value: 0.2438 }, { at: 3.133333, value: 0.4738 }, { at: 3.15, value: 0.7218 }, { at: 3.166667, value: 0.8681 }, { at: 3.183333, value: 0.9411 }, { at: 3.2, value: 0.9747 }, { at: 3.216667, value: 0.9894 }, { at: 3.233333, value: 0.9957 }, { at: 3.283333, value: 0.9997 }, { at: 3.3, value: 0.8079 }, { at: 3.316667, value: 0.5739 }, { at: 3.333333, value: 0.431 }, { at: 3.35, value: 0.3587 }, { at: 3.366667, value: 0.3252 }, { at: 3.383333, value: 0.3105 }, { at: 3.416667, value: 0.3017 }, { at: 3.733333, value: 0.3 }, { at: 3.75, value: 0.2177 }, { at: 3.766667, value: 0.1174 }, { at: 3.783333, value: 0.0562 }, { at: 3.8, value: 0.0252 }, { at: 3.816667, value: 0.0108 }, { at: 3.85, value: 0.0018 }, { at: 12.483333, value: 0 }]} w={6} h={22} radius={3} fill="{md.sys.color.on-primary}"  />
-    <Rect id="fb-dr1k3" x={1271} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 0, value: 0 }, { at: 3.066667, value: 0 }, { at: 3.083333, value: 0.0823 }, { at: 3.1, value: 0.1826 }, { at: 3.116667, value: 0.2438 }, { at: 3.133333, value: 0.2817 }, { at: 3.15, value: 0.2958 }, { at: 3.166667, value: 0.2992 }, { at: 3.4, value: 0.3 }, { at: 3.733333, value: 0.3 }, { at: 3.75, value: 0.2177 }, { at: 3.766667, value: 0.1174 }, { at: 3.783333, value: 0.0562 }, { at: 3.8, value: 0.0252 }, { at: 3.816667, value: 0.0108 }, { at: 3.833333, value: 0.0045 }, { at: 3.866667, value: 0.0007 }, { at: 12.483333, value: 0 }]} w={6} h={22} radius={3} fill="{md.sys.color.on-primary}"  />
-    <Rect id="fb-dr1k4" x={1283} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 0, value: 0 }, { at: 3.066667, value: 0 }, { at: 3.083333, value: 0.0823 }, { at: 3.1, value: 0.1826 }, { at: 3.116667, value: 0.2438 }, { at: 3.133333, value: 0.2817 }, { at: 3.15, value: 0.2958 }, { at: 3.166667, value: 0.2992 }, { at: 3.4, value: 0.3 }, { at: 3.733333, value: 0.3 }, { at: 3.75, value: 0.2177 }, { at: 3.766667, value: 0.1174 }, { at: 3.783333, value: 0.0562 }, { at: 3.8, value: 0.0252 }, { at: 3.816667, value: 0.0108 }, { at: 3.833333, value: 0.0045 }, { at: 3.866667, value: 0.0007 }, { at: 12.483333, value: 0 }]} w={6} h={22} radius={3} fill="{md.sys.color.on-primary}"  />
-    <Text id="fb-dr1n0" text="3" x={1304} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.116667, value: 0 }, { at: 3.146667, value: 1 }, { at: 3.283333, value: 1 }, { at: 3.313333, value: 0 }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={28} weight={700} color="{md.sys.color.on-primary}" align="center" font="flex" />
-    <Text id="fb-dr1n1" text="2" x={1304} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.283333, value: 0 }, { at: 3.313333, value: 1 }, { at: 3.433333, value: 1 }, { at: 3.463333, value: 0 }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={28} weight={700} color="{md.sys.color.on-primary}" align="center" font="flex" />
-    <Text id="fb-dr1n2" text="1" x={1304} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.433333, value: 0 }, { at: 3.463333, value: 1 }, { at: 3.733333, value: 1 }, { at: 3.763333, value: 0 }, { at: 5, value: 0 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={28} weight={700} color="{md.sys.color.on-primary}" align="center" font="flex" />
-    <Text id="fb-dr1nf" text="1" x={1240} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.333333, value: 0 }, { at: 1.933333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 3.733333, value: 0 }, { at: 3.883333, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={28} weight={700} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    <Rect id="fb-dr2" x={[{ at: 0, value: 1288 }, { at: 3.033333, value: 1288 }, { at: 3.05, value: 1292.7 }, { at: 3.066667, value: 1303.76 }, { at: 3.083333, value: 1317.7 }, { at: 3.1, value: 1332.21 }, { at: 3.116667, value: 1345.89 }, { at: 3.133333, value: 1357.94 }, { at: 3.15, value: 1368.05 }, { at: 3.166667, value: 1376.18 }, { at: 3.183333, value: 1382.47 }, { at: 3.2, value: 1387.15 }, { at: 3.216667, value: 1390.49 }, { at: 3.233333, value: 1392.76 }, { at: 3.25, value: 1394.22 }, { at: 3.266667, value: 1395.06 }, { at: 3.283333, value: 1395.48 }, { at: 3.3, value: 1395.61 }, { at: 3.316667, value: 1395.55 }, { at: 3.333333, value: 1395.39 }, { at: 3.416667, value: 1394.41 }, { at: 3.466667, value: 1394.11 }, { at: 3.533333, value: 1393.98 }, { at: 3.733333, value: 1394 }, { at: 3.75, value: 1390.81 }, { at: 3.766667, value: 1383.3 }, { at: 3.783333, value: 1373.83 }, { at: 3.8, value: 1363.97 }, { at: 3.816667, value: 1354.68 }, { at: 3.833333, value: 1346.49 }, { at: 3.85, value: 1339.62 }, { at: 3.866667, value: 1334.1 }, { at: 3.883333, value: 1329.83 }, { at: 3.9, value: 1326.65 }, { at: 3.916667, value: 1324.38 }, { at: 3.933333, value: 1322.84 }, { at: 3.95, value: 1321.85 }, { at: 3.966667, value: 1321.28 }, { at: 3.983333, value: 1321 }, { at: 4, value: 1320.91 }, { at: 4.016667, value: 1320.95 }, { at: 4.1, value: 1321.62 }, { at: 4.15, value: 1321.87 }, { at: 4.25, value: 1322.01 }, { at: 12.483333, value: 1322 }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.383333, value: 0 }, { at: 1.983333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={84} h={56} radius={16} fill="{md.sys.color.surface-container-highest}"  />
-    <Text id="fb-dr2t" text="节奏" x={[{ at: 0, value: 1288 }, { at: 3.033333, value: 1288 }, { at: 3.05, value: 1292.7 }, { at: 3.066667, value: 1303.76 }, { at: 3.083333, value: 1317.7 }, { at: 3.1, value: 1332.21 }, { at: 3.116667, value: 1345.89 }, { at: 3.133333, value: 1357.94 }, { at: 3.15, value: 1368.05 }, { at: 3.166667, value: 1376.18 }, { at: 3.183333, value: 1382.47 }, { at: 3.2, value: 1387.15 }, { at: 3.216667, value: 1390.49 }, { at: 3.233333, value: 1392.76 }, { at: 3.25, value: 1394.22 }, { at: 3.266667, value: 1395.06 }, { at: 3.283333, value: 1395.48 }, { at: 3.3, value: 1395.61 }, { at: 3.316667, value: 1395.55 }, { at: 3.333333, value: 1395.39 }, { at: 3.416667, value: 1394.41 }, { at: 3.466667, value: 1394.11 }, { at: 3.533333, value: 1393.98 }, { at: 3.733333, value: 1394 }, { at: 3.75, value: 1390.81 }, { at: 3.766667, value: 1383.3 }, { at: 3.783333, value: 1373.83 }, { at: 3.8, value: 1363.97 }, { at: 3.816667, value: 1354.68 }, { at: 3.833333, value: 1346.49 }, { at: 3.85, value: 1339.62 }, { at: 3.866667, value: 1334.1 }, { at: 3.883333, value: 1329.83 }, { at: 3.9, value: 1326.65 }, { at: 3.916667, value: 1324.38 }, { at: 3.933333, value: 1322.84 }, { at: 3.95, value: 1321.85 }, { at: 3.966667, value: 1321.28 }, { at: 3.983333, value: 1321 }, { at: 4, value: 1320.91 }, { at: 4.016667, value: 1320.95 }, { at: 4.1, value: 1321.62 }, { at: 4.15, value: 1321.87 }, { at: 4.25, value: 1322.01 }, { at: 12.483333, value: 1322 }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.383333, value: 0 }, { at: 1.983333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Rect id="fb-dr3" x={[{ at: 0, value: 1397 }, { at: 3.033333, value: 1397 }, { at: 3.05, value: 1401.7 }, { at: 3.066667, value: 1412.76 }, { at: 3.083333, value: 1426.7 }, { at: 3.1, value: 1441.21 }, { at: 3.116667, value: 1454.89 }, { at: 3.133333, value: 1466.94 }, { at: 3.15, value: 1477.05 }, { at: 3.166667, value: 1485.18 }, { at: 3.183333, value: 1491.47 }, { at: 3.2, value: 1496.15 }, { at: 3.216667, value: 1499.49 }, { at: 3.233333, value: 1501.76 }, { at: 3.25, value: 1503.22 }, { at: 3.266667, value: 1504.06 }, { at: 3.283333, value: 1504.48 }, { at: 3.3, value: 1504.61 }, { at: 3.316667, value: 1504.55 }, { at: 3.333333, value: 1504.39 }, { at: 3.416667, value: 1503.41 }, { at: 3.466667, value: 1503.11 }, { at: 3.533333, value: 1502.98 }, { at: 3.733333, value: 1503 }, { at: 3.75, value: 1499.81 }, { at: 3.766667, value: 1492.3 }, { at: 3.783333, value: 1482.83 }, { at: 3.8, value: 1472.97 }, { at: 3.816667, value: 1463.68 }, { at: 3.833333, value: 1455.49 }, { at: 3.85, value: 1448.62 }, { at: 3.866667, value: 1443.1 }, { at: 3.883333, value: 1438.83 }, { at: 3.9, value: 1435.65 }, { at: 3.916667, value: 1433.38 }, { at: 3.933333, value: 1431.84 }, { at: 3.95, value: 1430.85 }, { at: 3.966667, value: 1430.28 }, { at: 3.983333, value: 1430 }, { at: 4, value: 1429.91 }, { at: 4.016667, value: 1429.95 }, { at: 4.1, value: 1430.62 }, { at: 4.15, value: 1430.87 }, { at: 4.25, value: 1431.01 }, { at: 12.483333, value: 1431 }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.433333, value: 0 }, { at: 2.033333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={110} h={56} radius={16} fill="{md.sys.color.surface-container-highest}"  />
-    <Text id="fb-dr3t" text="品牌感" x={[{ at: 0, value: 1397 }, { at: 3.033333, value: 1397 }, { at: 3.05, value: 1401.7 }, { at: 3.066667, value: 1412.76 }, { at: 3.083333, value: 1426.7 }, { at: 3.1, value: 1441.21 }, { at: 3.116667, value: 1454.89 }, { at: 3.133333, value: 1466.94 }, { at: 3.15, value: 1477.05 }, { at: 3.166667, value: 1485.18 }, { at: 3.183333, value: 1491.47 }, { at: 3.2, value: 1496.15 }, { at: 3.216667, value: 1499.49 }, { at: 3.233333, value: 1501.76 }, { at: 3.25, value: 1503.22 }, { at: 3.266667, value: 1504.06 }, { at: 3.283333, value: 1504.48 }, { at: 3.3, value: 1504.61 }, { at: 3.316667, value: 1504.55 }, { at: 3.333333, value: 1504.39 }, { at: 3.416667, value: 1503.41 }, { at: 3.466667, value: 1503.11 }, { at: 3.533333, value: 1502.98 }, { at: 3.733333, value: 1503 }, { at: 3.75, value: 1499.81 }, { at: 3.766667, value: 1492.3 }, { at: 3.783333, value: 1482.83 }, { at: 3.8, value: 1472.97 }, { at: 3.816667, value: 1463.68 }, { at: 3.833333, value: 1455.49 }, { at: 3.85, value: 1448.62 }, { at: 3.866667, value: 1443.1 }, { at: 3.883333, value: 1438.83 }, { at: 3.9, value: 1435.65 }, { at: 3.916667, value: 1433.38 }, { at: 3.933333, value: 1431.84 }, { at: 3.95, value: 1430.85 }, { at: 3.966667, value: 1430.28 }, { at: 3.983333, value: 1430 }, { at: 4, value: 1429.91 }, { at: 4.016667, value: 1429.95 }, { at: 4.1, value: 1430.62 }, { at: 4.15, value: 1430.87 }, { at: 4.25, value: 1431.01 }, { at: 12.483333, value: 1431 }]} y={[{ at: 5, value: 676 }, { at: 5.4, value: 700, ease: "inOutCubic" }]} scale={[{ at: 1.433333, value: 0 }, { at: 2.033333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Rect id="fb-gr0" x={[{ at: 4, value: 1121.8 }, { at: 4.437, value: 1136.8, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.4, value: 0 }, { at: 2, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={[{ at: 4, value: 131.5 }, { at: 4.437, value: 161.5, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} h={56} radius={16} fill="{md.sys.color.surface-container-high}"  />
-    <Rect id="fb-gr0on" x={[{ at: 4, value: 1121.8 }, { at: 4.437, value: 1136.8, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 0, value: 0 }, { at: 1.4, value: 0 }, { at: 1.416667, value: 0.1178 }, { at: 1.433333, value: 0.227 }, { at: 1.45, value: 0.3278 }, { at: 1.466667, value: 0.4206 }, { at: 1.483333, value: 0.5057 }, { at: 1.5, value: 0.5833 }, { at: 1.516667, value: 0.6539 }, { at: 1.533333, value: 0.7177 }, { at: 1.55, value: 0.775 }, { at: 1.566667, value: 0.8261 }, { at: 1.583333, value: 0.8714 }, { at: 1.6, value: 0.9111 }, { at: 1.616667, value: 0.9456 }, { at: 1.633333, value: 0.9751 }, { at: 1.65, value: 1 }, { at: 1.666667, value: 1.0206 }, { at: 1.683333, value: 1.0371 }, { at: 1.7, value: 1.05 }, { at: 1.716667, value: 1.0595 }, { at: 1.733333, value: 1.0658 }, { at: 1.75, value: 1.0694 }, { at: 1.766667, value: 1.0706 }, { at: 1.783333, value: 1.0695 }, { at: 1.8, value: 1.0667 }, { at: 1.816667, value: 1.0622 }, { at: 1.85, value: 1.05 }, { at: 1.9, value: 1.0278 }, { at: 1.933333, value: 1.014 }, { at: 1.95, value: 1.0083 }, { at: 1.966667, value: 1.0039 }, { at: 1.983333, value: 1.001 }, { at: 2, value: 1 }, { at: 3.95, value: 1 }, { at: 3.966667, value: 0.9933 }, { at: 4, value: 0.9703 }, { at: 4.016667, value: 0.9621 }, { at: 4.033333, value: 0.9567 }, { at: 4.05, value: 0.9597 }, { at: 4.083333, value: 0.9799 }, { at: 4.1, value: 0.9879 }, { at: 4.116667, value: 0.9933 }, { at: 4.133333, value: 0.9965 }, { at: 4.15, value: 0.9984 }, { at: 4.2, value: 1 }, { at: 12.483333, value: 1 }]} opacity={[{ at: 4, value: 0 }, { at: 4.15, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={[{ at: 4, value: 131.5 }, { at: 4.437, value: 161.5, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} h={56} radius={16} fill="{md.sys.color.secondary-container}"  />
-    <Text id="fb-gr0t" text="# title" x={1126.2} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.4, value: 0 }, { at: 2, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Group id="fb-gr0x" x={1195.5} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.4, value: 0 }, { at: 2, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 4.05, value: 0 }, { at: 4.2, value: 1, spring: "{md.sys.motion.spring.standard.effects.fast}" }, { at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]}>
-      <Path id="path" x={-9} y={-9} d="M3 3 L15 15 M15 3 L3 15" stroke="{md.sys.color.on-secondary-container}" strokeWidth={3}  />
+    <Group id="rl1@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <ElPanelTasteRl1
+        id="rl1"
+        matte={ref("box")}
+        opacity={[{at: 6.216667, value: 0}, {at: 6.716667, value: 1, ease: "out(2)"}, {at: 8.25, value: 1}, {at: 8.65, value: 0, ease: "inOutSine"}, {at: 11.733333, value: 0}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={602}
+      />
     </Group>
-    <Rect id="fb-gr1" x={[{ at: 4, value: 1257.5 }, { at: 4.437, value: 1287.5, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.45, value: 0 }, { at: 2.05, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={116} h={56} radius={16} fill="{md.sys.color.surface-container-high}"  />
-    <Text id="fb-gr1t" text="# logo" x={[{ at: 4, value: 1262 }, { at: 4.437, value: 1292, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.45, value: 0 }, { at: 2.05, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Rect id="fb-gr2" x={[{ at: 4, value: 1393.2 }, { at: 4.437, value: 1423.2, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.5, value: 0 }, { at: 2.1, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} w={131.5} h={56} radius={16} fill="{md.sys.color.surface-container-high}"  />
-    <Text id="fb-gr2t" text="# cards" x={[{ at: 4, value: 1397.8 }, { at: 4.437, value: 1427.8, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} y={[{ at: 5, value: 746 }, { at: 5.4, value: 770, ease: "inOutCubic" }]} scale={[{ at: 1.5, value: 0 }, { at: 2.1, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 5, value: 1 }, { at: 5.4, value: 0, ease: "inOutSine" }]} size={26} weight={500} color="{md.sys.color.on-surface}" align="center" font="flex" />
-    <Group id="rule@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Rect id="rule" x={1400} y={540} scale={[{ at: 5.3, value: 0.85 }, { at: 5.737, value: 1, spring: "{md.sys.motion.spring.expressive.spatial.default}" }]} opacity={[{ at: 5.3, value: 0 }, { at: 5.533, value: 1, spring: "{md.sys.motion.spring.expressive.effects.default}" }]} w={720} h={640} radius={36} fill="{md.sys.color.primary-container}"  />
+    <Group id="rc1@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Rect
+        id="rc1"
+        fill="{md.sys.color.primary}"
+        h={52}
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        radius={9999}
+        scale={[{at: 8.3, value: 0}, {at: 8.9, value: 1, ease: "outBack(1.4)"}]}
+        w={52}
+        x={1700}
+        y={602}
+      />
     </Group>
-    <Group id="rule-k@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rule-k" text="品味规则 · 来自 3 条反馈" x={1400} y={280} opacity={[{ at: 5.45, value: 0 }, { at: 5.95, value: 1, ease: "out(2)" }, { at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={26} weight={500} color="{md.sys.color.on-primary-container}" align="left" w={640} font="flex" />
+    <Group id="rk1@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Layer
+        id="rk1"
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={602}
+      >
+        <Path
+          id="path"
+          d="M13 27 L23 37 L40 17"
+          stroke="{md.sys.color.on-primary}"
+          strokeWidth={6}
+          trimEnd={[{at: 8.4, value: 0}, {at: 8.65, value: 1, ease: "outQuad"}]}
+          x={-26}
+          y={-26}
+        />
+        <Draw id="draw" in={[ref("path")]} />
+        <Output id="out" in={ref("draw")} />
+      </Layer>
     </Group>
-    <Group id="rule-t@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rule-t" text="标题只占一行" x={1400} y={350} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={60} weight={700} color="{md.sys.color.on-primary-container}" align="left" w={640} font="flex" split="chars" stagger={0.04} unitOpacity={[{ at: 5.55, value: 0 }, { at: 5.95, value: 1, ease: "out(3)" }]} unitY={[{ at: 5.55, value: 24 }, { at: 5.95, value: 0, ease: "out(3)" }]} />
+    <Group id="rf1@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rf1"
+        align="center"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 8.45, value: 0}, {at: 8.683, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 11.733333, value: 0.7}, {at: 11.983333, value: 0}]}
+        size={24}
+        text="改了 1 处"
+        weight={500}
+        x={1560}
+        y={602}
+      />
     </Group>
-    <Group id="rule-d@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rule-d" text="对整个工程生效，每个合成都按它检查" x={1400} y={420} opacity={[{ at: 5.8, value: 0 }, { at: 6.3, value: 1, ease: "out(2)" }, { at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={28} weight={400} color="{md.sys.color.on-primary-container}" align="left" w={640} font="flex" />
+    <Group id="rr2@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rr2"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 6.333333, value: 0}, {at: 6.833333, value: 1, ease: "out(2)"}, {at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={30}
+        text="endcard"
+        w={320}
+        weight={500}
+        x={1240}
+        y={674}
+      />
     </Group>
-    <Group id="rule-l@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Rect id="rule-l" x={1400} y={470} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} w={[{ at: 5.9, value: 0 }, { at: 6.262, value: 640, spring: "{md.sys.motion.spring.expressive.spatial.fast}" }]} h={3} radius={9999} fill="{md.sys.color.on-primary-container}"  />
+    <Group id="rl2@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <ElPanelTasteRl2
+        id="rl2"
+        matte={ref("box")}
+        opacity={[{at: 6.333333, value: 0}, {at: 6.833333, value: 1, ease: "out(2)"}, {at: 9.45, value: 1}, {at: 9.85, value: 0, ease: "inOutSine"}, {at: 11.733333, value: 0}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={674}
+      />
     </Group>
-    <Group id="rr0@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rr0" text="teaser" x={1240} y={530} opacity={[{ at: 6.1, value: 0 }, { at: 6.6, value: 1, ease: "out(2)" }, { at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={30} weight={500} color="{md.sys.color.on-primary-container}" align="left" w={320} font="flex" />
+    <Group id="rc2@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Rect
+        id="rc2"
+        fill="{md.sys.color.primary}"
+        h={52}
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        radius={9999}
+        scale={[{at: 9.5, value: 0}, {at: 10.1, value: 1, ease: "outBack(1.4)"}]}
+        w={52}
+        x={1700}
+        y={674}
+      />
     </Group>
-    <Group id="rl0@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rl0" x={1700} y={530} opacity={[{ at: 6.1, value: 0 }, { at: 6.6, value: 1, ease: "out(2)" }, { at: 7, value: 1 }, { at: 7.4, value: 0, ease: "inOutSine" }, { at: 11.733333, value: 0 }, { at: 11.983333, value: 0 }]}>
-        <Morph id="shape" scale={0.4108} progress={[{ at: 0, value: 0 }, { at: 6.1, value: 0 }, { at: 6.116667, value: 0.0252 }, { at: 6.133333, value: 0.0912 }, { at: 6.15, value: 0.1847 }, { at: 6.166667, value: 0.2944 }, { at: 6.2, value: 0.5274 }, { at: 6.216667, value: 0.6378 }, { at: 6.233333, value: 0.7384 }, { at: 6.25, value: 0.8269 }, { at: 6.266667, value: 0.9019 }, { at: 6.283333, value: 0.9632 }, { at: 6.3, value: 1.0111 }, { at: 6.316667, value: 1.0467 }, { at: 6.333333, value: 1.0713 }, { at: 6.35, value: 1.0863 }, { at: 6.366667, value: 1.0936 }, { at: 6.383333, value: 1.0945 }, { at: 6.416667, value: 1.0834 }, { at: 6.516667, value: 1.0218 }, { at: 6.566667, value: 1.0018 }, { at: 6.633333, value: 0.9915 }, { at: 6.75, value: 0.9954 }, { at: 6.766667, value: 1.0217 }, { at: 6.783333, value: 1.0885 }, { at: 6.8, value: 1.1829 }, { at: 6.816667, value: 1.2933 }, { at: 6.85, value: 1.5273 }, { at: 6.866667, value: 1.6381 }, { at: 6.883333, value: 1.739 }, { at: 6.9, value: 1.8276 }, { at: 6.916667, value: 1.9027 }, { at: 6.933333, value: 1.964 }, { at: 6.95, value: 2.0119 }, { at: 6.966667, value: 2.0475 }, { at: 6.983333, value: 2.072 }, { at: 7, value: 2.0869 }, { at: 12.483333, value: 2.0869 }]} rotate={[{ at: 0, value: 0 }, { at: 6.1, value: 0 }, { at: 6.116667, value: 3.5518 }, { at: 6.133333, value: 10.77 }, { at: 6.15, value: 20.47 }, { at: 6.166667, value: 31.62 }, { at: 6.2, value: 55.16 }, { at: 6.216667, value: 66.37 }, { at: 6.233333, value: 76.72 }, { at: 6.25, value: 85.96 }, { at: 6.266667, value: 93.99 }, { at: 6.283333, value: 100.79 }, { at: 6.3, value: 106.38 }, { at: 6.316667, value: 110.87 }, { at: 6.333333, value: 114.36 }, { at: 6.35, value: 117 }, { at: 6.366667, value: 118.93 }, { at: 6.383333, value: 120.3 }, { at: 6.4, value: 121.23 }, { at: 6.416667, value: 121.86 }, { at: 6.433333, value: 122.29 }, { at: 6.483333, value: 123.19 }, { at: 6.516667, value: 124.01 }, { at: 6.533333, value: 124.58 }, { at: 6.55, value: 125.26 }, { at: 6.566667, value: 126.06 }, { at: 6.583333, value: 126.97 }, { at: 6.6, value: 127.98 }, { at: 6.633333, value: 130.26 }, { at: 6.683333, value: 134.12 }, { at: 6.75, value: 139.59 }, { at: 6.766667, value: 143.23 }, { at: 6.783333, value: 150.53 }, { at: 6.8, value: 160.3 }, { at: 6.816667, value: 171.53 }, { at: 6.85, value: 195.15 }, { at: 6.866667, value: 206.4 }, { at: 6.883333, value: 216.77 }, { at: 6.9, value: 226.03 }, { at: 6.916667, value: 234.07 }, { at: 6.933333, value: 240.86 }, { at: 6.95, value: 246.46 }, { at: 6.966667, value: 250.94 }, { at: 6.983333, value: 254.42 }, { at: 7, value: 257.06 }, { at: 12.483333, value: 257.06 }]} fill="#4e5e8c">
-          <SoftBurst id="s0" />
-          <Cookie9 id="s1" />
-          <Pentagon id="s2" />
-          <Pill id="s3" />
-        </Morph>
-      </Group>
+    <Group id="rk2@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Layer
+        id="rk2"
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={674}
+      >
+        <Path
+          id="path"
+          d="M13 27 L23 37 L40 17"
+          stroke="{md.sys.color.on-primary}"
+          strokeWidth={6}
+          trimEnd={[{at: 9.6, value: 0}, {at: 9.85, value: 1, ease: "outQuad"}]}
+          x={-26}
+          y={-26}
+        />
+        <Draw id="draw" in={[ref("path")]} />
+        <Output id="out" in={ref("draw")} />
+      </Layer>
     </Group>
-    <Group id="rc0@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Rect id="rc0" x={1700} y={530} scale={[{ at: 7.05, value: 0 }, { at: 7.65, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} w={52} h={52} radius={9999} fill="{md.sys.color.primary}"  />
+    <Group id="rf2@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rf2"
+        align="center"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 9.65, value: 0}, {at: 9.883, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 11.733333, value: 0.7}, {at: 11.983333, value: 0}]}
+        size={24}
+        text="改了 1 处"
+        weight={500}
+        x={1560}
+        y={674}
+      />
     </Group>
-    <Group id="rk0@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rk0" x={1700} y={530} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]}>
-        <Path id="path" x={-26} y={-26} d="M13 27 L23 37 L40 17" stroke="{md.sys.color.on-primary}" strokeWidth={6} trimEnd={[{ at: 7.15, value: 0 }, { at: 7.4, value: 1, ease: "outQuad" }]} />
-      </Group>
+    <Group id="rr3@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rr3"
+        align="left"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 6.466667, value: 0}, {at: 6.966667, value: 1, ease: "out(2)"}, {at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        size={30}
+        text="promo"
+        w={320}
+        weight={500}
+        x={1240}
+        y={746}
+      />
     </Group>
-    <Group id="rf0@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rf0" text="改了 1 处" x={1560} y={530} opacity={[{ at: 7.2, value: 0 }, { at: 7.433, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 11.733333, value: 0.7 }, { at: 11.983333, value: 0 }]} size={24} weight={500} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
+    <Group id="rl3@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <ElPanelTasteRl3
+        id="rl3"
+        matte={ref("box")}
+        opacity={[{at: 6.466667, value: 0}, {at: 6.966667, value: 1, ease: "out(2)"}, {at: 10.65, value: 1}, {at: 11.05, value: 0, ease: "inOutSine"}, {at: 11.733333, value: 0}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={746}
+      />
     </Group>
-    <Group id="rr1@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rr1" text="intro" x={1240} y={602} opacity={[{ at: 6.216667, value: 0 }, { at: 6.716667, value: 1, ease: "out(2)" }, { at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={30} weight={500} color="{md.sys.color.on-primary-container}" align="left" w={320} font="flex" />
+    <Group id="rc3@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Rect
+        id="rc3"
+        fill="{md.sys.color.primary}"
+        h={52}
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        radius={9999}
+        scale={[{at: 10.7, value: 0}, {at: 11.3, value: 1, ease: "outBack(1.4)"}]}
+        w={52}
+        x={1700}
+        y={746}
+      />
     </Group>
-    <Group id="rl1@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rl1" x={1700} y={602} opacity={[{ at: 6.216667, value: 0 }, { at: 6.716667, value: 1, ease: "out(2)" }, { at: 8.25, value: 1 }, { at: 8.65, value: 0, ease: "inOutSine" }, { at: 11.733333, value: 0 }, { at: 11.983333, value: 0 }]}>
-        <Morph id="shape" scale={0.4108} progress={[{ at: 0, value: 0 }, { at: 6.216667, value: 0 }, { at: 6.233333, value: 0.0252 }, { at: 6.25, value: 0.0912 }, { at: 6.266667, value: 0.1847 }, { at: 6.283333, value: 0.2944 }, { at: 6.316667, value: 0.5274 }, { at: 6.333333, value: 0.6378 }, { at: 6.35, value: 0.7384 }, { at: 6.366667, value: 0.8269 }, { at: 6.383333, value: 0.9019 }, { at: 6.4, value: 0.9632 }, { at: 6.416667, value: 1.0111 }, { at: 6.433333, value: 1.0467 }, { at: 6.45, value: 1.0713 }, { at: 6.466667, value: 1.0863 }, { at: 6.483333, value: 1.0936 }, { at: 6.5, value: 1.0945 }, { at: 6.533333, value: 1.0834 }, { at: 6.633333, value: 1.0218 }, { at: 6.683333, value: 1.0018 }, { at: 6.75, value: 0.9915 }, { at: 6.866667, value: 0.9954 }, { at: 6.883333, value: 1.0217 }, { at: 6.9, value: 1.0885 }, { at: 6.916667, value: 1.1829 }, { at: 6.933333, value: 1.2933 }, { at: 6.966667, value: 1.5273 }, { at: 6.983333, value: 1.6381 }, { at: 7, value: 1.739 }, { at: 7.016667, value: 1.8276 }, { at: 7.033333, value: 1.9027 }, { at: 7.05, value: 1.964 }, { at: 7.066667, value: 2.0119 }, { at: 7.083333, value: 2.0475 }, { at: 7.1, value: 2.072 }, { at: 7.116667, value: 2.0869 }, { at: 7.133333, value: 2.0941 }, { at: 7.15, value: 2.0949 }, { at: 7.183333, value: 2.0836 }, { at: 7.283333, value: 2.0217 }, { at: 7.333333, value: 2.0017 }, { at: 7.4, value: 1.9915 }, { at: 7.516667, value: 1.9954 }, { at: 7.533333, value: 2.0217 }, { at: 7.55, value: 2.0886 }, { at: 7.566667, value: 2.1829 }, { at: 7.583333, value: 2.2933 }, { at: 7.616667, value: 2.5273 }, { at: 7.633333, value: 2.6381 }, { at: 7.65, value: 2.739 }, { at: 7.666667, value: 2.8276 }, { at: 7.683333, value: 2.9027 }, { at: 7.7, value: 2.964 }, { at: 7.716667, value: 3.0119 }, { at: 7.733333, value: 3.0475 }, { at: 7.75, value: 3.072 }, { at: 7.766667, value: 3.0869 }, { at: 7.783333, value: 3.0941 }, { at: 7.8, value: 3.0949 }, { at: 7.833333, value: 3.0836 }, { at: 7.933333, value: 3.0217 }, { at: 7.983333, value: 3.0017 }, { at: 8.05, value: 2.9915 }, { at: 8.166667, value: 2.9954 }, { at: 8.183333, value: 3.0217 }, { at: 8.2, value: 3.0886 }, { at: 8.216667, value: 3.1829 }, { at: 8.233333, value: 3.2933 }, { at: 8.25, value: 3.387 }, { at: 12.483333, value: 3.387 }]} rotate={[{ at: 0, value: 0 }, { at: 6.216667, value: 0 }, { at: 6.233333, value: 3.5518 }, { at: 6.25, value: 10.77 }, { at: 6.266667, value: 20.47 }, { at: 6.283333, value: 31.62 }, { at: 6.316667, value: 55.16 }, { at: 6.333333, value: 66.37 }, { at: 6.35, value: 76.72 }, { at: 6.366667, value: 85.96 }, { at: 6.383333, value: 93.99 }, { at: 6.4, value: 100.79 }, { at: 6.416667, value: 106.38 }, { at: 6.433333, value: 110.87 }, { at: 6.45, value: 114.36 }, { at: 6.466667, value: 117 }, { at: 6.483333, value: 118.93 }, { at: 6.5, value: 120.3 }, { at: 6.516667, value: 121.23 }, { at: 6.533333, value: 121.86 }, { at: 6.55, value: 122.29 }, { at: 6.6, value: 123.19 }, { at: 6.633333, value: 124.01 }, { at: 6.65, value: 124.58 }, { at: 6.666667, value: 125.26 }, { at: 6.683333, value: 126.06 }, { at: 6.7, value: 126.97 }, { at: 6.716667, value: 127.98 }, { at: 6.75, value: 130.26 }, { at: 6.8, value: 134.12 }, { at: 6.866667, value: 139.59 }, { at: 6.883333, value: 143.23 }, { at: 6.9, value: 150.53 }, { at: 6.916667, value: 160.3 }, { at: 6.933333, value: 171.53 }, { at: 6.966667, value: 195.15 }, { at: 6.983333, value: 206.4 }, { at: 7, value: 216.77 }, { at: 7.016667, value: 226.03 }, { at: 7.033333, value: 234.07 }, { at: 7.05, value: 240.86 }, { at: 7.066667, value: 246.46 }, { at: 7.083333, value: 250.94 }, { at: 7.1, value: 254.42 }, { at: 7.116667, value: 257.06 }, { at: 7.133333, value: 258.98 }, { at: 7.15, value: 260.33 }, { at: 7.166667, value: 261.26 }, { at: 7.183333, value: 261.88 }, { at: 7.2, value: 262.3 }, { at: 7.25, value: 263.19 }, { at: 7.283333, value: 264.01 }, { at: 7.3, value: 264.57 }, { at: 7.316667, value: 265.25 }, { at: 7.333333, value: 266.05 }, { at: 7.35, value: 266.96 }, { at: 7.366667, value: 267.98 }, { at: 7.4, value: 270.26 }, { at: 7.45, value: 274.11 }, { at: 7.516667, value: 279.59 }, { at: 7.533333, value: 283.23 }, { at: 7.55, value: 290.53 }, { at: 7.566667, value: 300.3 }, { at: 7.583333, value: 311.53 }, { at: 7.616667, value: 335.15 }, { at: 7.633333, value: 346.4 }, { at: 7.65, value: 356.77 }, { at: 7.666667, value: 366.03 }, { at: 7.683333, value: 374.07 }, { at: 7.7, value: 380.86 }, { at: 7.716667, value: 386.46 }, { at: 7.733333, value: 390.94 }, { at: 7.75, value: 394.42 }, { at: 7.766667, value: 397.06 }, { at: 7.783333, value: 398.98 }, { at: 7.8, value: 400.33 }, { at: 7.816667, value: 401.26 }, { at: 7.833333, value: 401.88 }, { at: 7.85, value: 402.3 }, { at: 7.9, value: 403.19 }, { at: 7.933333, value: 404.01 }, { at: 7.95, value: 404.57 }, { at: 7.966667, value: 405.25 }, { at: 7.983333, value: 406.05 }, { at: 8, value: 406.96 }, { at: 8.016667, value: 407.98 }, { at: 8.05, value: 410.26 }, { at: 8.1, value: 414.11 }, { at: 8.166667, value: 419.59 }, { at: 8.183333, value: 423.23 }, { at: 8.2, value: 430.53 }, { at: 8.216667, value: 440.3 }, { at: 8.233333, value: 451.53 }, { at: 8.25, value: 460.98 }, { at: 12.483333, value: 460.98 }]} fill="#4e5e8c">
-          <SoftBurst id="s0" />
-          <Cookie9 id="s1" />
-          <Pentagon id="s2" />
-          <Pill id="s3" />
-          <Sunny id="s4" />
-        </Morph>
-      </Group>
+    <Group id="rk3@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Layer
+        id="rk3"
+        matte={ref("box")}
+        opacity={[{at: 11.733333, value: 1}, {at: 11.983333, value: 0}]}
+        x={1700}
+        y={746}
+      >
+        <Path
+          id="path"
+          d="M13 27 L23 37 L40 17"
+          stroke="{md.sys.color.on-primary}"
+          strokeWidth={6}
+          trimEnd={[{at: 10.8, value: 0}, {at: 11.05, value: 1, ease: "outQuad"}]}
+          x={-26}
+          y={-26}
+        />
+        <Draw id="draw" in={[ref("path")]} />
+        <Output id="out" in={ref("draw")} />
+      </Layer>
     </Group>
-    <Group id="rc1@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Rect id="rc1" x={1700} y={602} scale={[{ at: 8.3, value: 0 }, { at: 8.9, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} w={52} h={52} radius={9999} fill="{md.sys.color.primary}"  />
+    <Group id="rf3@clip">
+      <Rect
+        id="box"
+        fill="#fff"
+        h={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        off={true}
+        w={[{at: 0, value: 100000}, {at: 11.983333, value: 100000}, {at: 12, value: 0.01}, {at: 12.483333, value: 0.01}]}
+        x={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+        y={[{at: 0, value: 0}, {at: 11.983333, value: 0}, {at: 12, value: -99999}, {at: 12.483333, value: -99999}]}
+      />
+      <Text
+        id="rf3"
+        align="center"
+        color="{md.sys.color.on-primary-container}"
+        font="flex"
+        matte={ref("box")}
+        opacity={[{at: 10.85, value: 0}, {at: 11.083, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}"}, {at: 11.733333, value: 0.7}, {at: 11.983333, value: 0}]}
+        size={24}
+        text="改了 1 处"
+        weight={500}
+        x={1560}
+        y={746}
+      />
     </Group>
-    <Group id="rk1@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rk1" x={1700} y={602} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]}>
-        <Path id="path" x={-26} y={-26} d="M13 27 L23 37 L40 17" stroke="{md.sys.color.on-primary}" strokeWidth={6} trimEnd={[{ at: 8.4, value: 0 }, { at: 8.65, value: 1, ease: "outQuad" }]} />
-      </Group>
-    </Group>
-    <Group id="rf1@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rf1" text="改了 1 处" x={1560} y={602} opacity={[{ at: 8.45, value: 0 }, { at: 8.683, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 11.733333, value: 0.7 }, { at: 11.983333, value: 0 }]} size={24} weight={500} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    </Group>
-    <Group id="rr2@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rr2" text="endcard" x={1240} y={674} opacity={[{ at: 6.333333, value: 0 }, { at: 6.833333, value: 1, ease: "out(2)" }, { at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={30} weight={500} color="{md.sys.color.on-primary-container}" align="left" w={320} font="flex" />
-    </Group>
-    <Group id="rl2@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rl2" x={1700} y={674} opacity={[{ at: 6.333333, value: 0 }, { at: 6.833333, value: 1, ease: "out(2)" }, { at: 9.45, value: 1 }, { at: 9.85, value: 0, ease: "inOutSine" }, { at: 11.733333, value: 0 }, { at: 11.983333, value: 0 }]}>
-        <Morph id="shape" scale={0.4108} progress={[{ at: 0, value: 0 }, { at: 6.333333, value: 0 }, { at: 6.35, value: 0.0252 }, { at: 6.366667, value: 0.0912 }, { at: 6.383333, value: 0.1847 }, { at: 6.4, value: 0.2944 }, { at: 6.433333, value: 0.5274 }, { at: 6.45, value: 0.6378 }, { at: 6.466667, value: 0.7384 }, { at: 6.483333, value: 0.8269 }, { at: 6.5, value: 0.9019 }, { at: 6.516667, value: 0.9632 }, { at: 6.533333, value: 1.0111 }, { at: 6.55, value: 1.0467 }, { at: 6.566667, value: 1.0713 }, { at: 6.583333, value: 1.0863 }, { at: 6.6, value: 1.0936 }, { at: 6.616667, value: 1.0945 }, { at: 6.65, value: 1.0834 }, { at: 6.75, value: 1.0218 }, { at: 6.8, value: 1.0018 }, { at: 6.866667, value: 0.9915 }, { at: 6.983333, value: 0.9954 }, { at: 7, value: 1.0217 }, { at: 7.016667, value: 1.0885 }, { at: 7.033333, value: 1.1829 }, { at: 7.05, value: 1.2933 }, { at: 7.083333, value: 1.5273 }, { at: 7.1, value: 1.6381 }, { at: 7.116667, value: 1.739 }, { at: 7.133333, value: 1.8276 }, { at: 7.15, value: 1.9027 }, { at: 7.166667, value: 1.964 }, { at: 7.183333, value: 2.0119 }, { at: 7.2, value: 2.0475 }, { at: 7.216667, value: 2.072 }, { at: 7.233333, value: 2.0869 }, { at: 7.25, value: 2.0941 }, { at: 7.266667, value: 2.0949 }, { at: 7.3, value: 2.0836 }, { at: 7.4, value: 2.0217 }, { at: 7.45, value: 2.0017 }, { at: 7.516667, value: 1.9915 }, { at: 7.633333, value: 1.9954 }, { at: 7.65, value: 2.0217 }, { at: 7.666667, value: 2.0886 }, { at: 7.683333, value: 2.1829 }, { at: 7.7, value: 2.2933 }, { at: 7.733333, value: 2.5273 }, { at: 7.75, value: 2.6381 }, { at: 7.766667, value: 2.739 }, { at: 7.783333, value: 2.8276 }, { at: 7.8, value: 2.9027 }, { at: 7.816667, value: 2.964 }, { at: 7.833333, value: 3.0119 }, { at: 7.85, value: 3.0475 }, { at: 7.866667, value: 3.072 }, { at: 7.883333, value: 3.0869 }, { at: 7.9, value: 3.0941 }, { at: 7.916667, value: 3.0949 }, { at: 7.95, value: 3.0836 }, { at: 8.05, value: 3.0217 }, { at: 8.1, value: 3.0017 }, { at: 8.166667, value: 2.9915 }, { at: 8.283333, value: 2.9954 }, { at: 8.3, value: 3.0217 }, { at: 8.316667, value: 3.0886 }, { at: 8.333333, value: 3.1829 }, { at: 8.35, value: 3.2933 }, { at: 8.383333, value: 3.5273 }, { at: 8.4, value: 3.6381 }, { at: 8.416667, value: 3.739 }, { at: 8.433333, value: 3.8276 }, { at: 8.45, value: 3.9027 }, { at: 8.466667, value: 3.964 }, { at: 8.483333, value: 4.0119 }, { at: 8.5, value: 4.0475 }, { at: 8.516667, value: 4.072 }, { at: 8.533333, value: 4.0869 }, { at: 8.55, value: 4.0941 }, { at: 8.566667, value: 4.0949 }, { at: 8.6, value: 4.0836 }, { at: 8.7, value: 4.0217 }, { at: 8.75, value: 4.0017 }, { at: 8.816667, value: 3.9915 }, { at: 8.933333, value: 3.9954 }, { at: 8.95, value: 4.0217 }, { at: 8.966667, value: 4.0886 }, { at: 8.983333, value: 4.1829 }, { at: 9, value: 4.2933 }, { at: 9.033333, value: 4.5273 }, { at: 9.05, value: 4.6381 }, { at: 9.066667, value: 4.739 }, { at: 9.083333, value: 4.8276 }, { at: 9.1, value: 4.9027 }, { at: 9.116667, value: 4.964 }, { at: 9.133333, value: 5.0119 }, { at: 9.15, value: 5.0475 }, { at: 9.166667, value: 5.072 }, { at: 9.183333, value: 5.0869 }, { at: 9.2, value: 5.0941 }, { at: 9.216667, value: 5.0949 }, { at: 9.233333, value: 5.0909 }, { at: 9.266667, value: 5.074 }, { at: 9.333333, value: 5.0309 }, { at: 9.366667, value: 5.0138 }, { at: 9.416667, value: 4.9976 }, { at: 9.45, value: 4.9933 }, { at: 12.483333, value: 4.9933 }]} rotate={[{ at: 0, value: 0 }, { at: 6.333333, value: 0 }, { at: 6.35, value: 3.5518 }, { at: 6.366667, value: 10.77 }, { at: 6.383333, value: 20.47 }, { at: 6.4, value: 31.62 }, { at: 6.433333, value: 55.16 }, { at: 6.45, value: 66.37 }, { at: 6.466667, value: 76.72 }, { at: 6.483333, value: 85.96 }, { at: 6.5, value: 93.99 }, { at: 6.516667, value: 100.79 }, { at: 6.533333, value: 106.38 }, { at: 6.55, value: 110.87 }, { at: 6.566667, value: 114.36 }, { at: 6.583333, value: 117 }, { at: 6.6, value: 118.93 }, { at: 6.616667, value: 120.3 }, { at: 6.633333, value: 121.23 }, { at: 6.65, value: 121.86 }, { at: 6.666667, value: 122.29 }, { at: 6.716667, value: 123.19 }, { at: 6.75, value: 124.01 }, { at: 6.766667, value: 124.58 }, { at: 6.783333, value: 125.26 }, { at: 6.8, value: 126.06 }, { at: 6.816667, value: 126.97 }, { at: 6.833333, value: 127.98 }, { at: 6.866667, value: 130.26 }, { at: 6.916667, value: 134.12 }, { at: 6.983333, value: 139.59 }, { at: 7, value: 143.23 }, { at: 7.016667, value: 150.53 }, { at: 7.033333, value: 160.3 }, { at: 7.05, value: 171.53 }, { at: 7.083333, value: 195.15 }, { at: 7.1, value: 206.4 }, { at: 7.116667, value: 216.77 }, { at: 7.133333, value: 226.03 }, { at: 7.15, value: 234.07 }, { at: 7.166667, value: 240.86 }, { at: 7.183333, value: 246.46 }, { at: 7.2, value: 250.94 }, { at: 7.216667, value: 254.42 }, { at: 7.233333, value: 257.06 }, { at: 7.25, value: 258.98 }, { at: 7.266667, value: 260.33 }, { at: 7.283333, value: 261.26 }, { at: 7.3, value: 261.88 }, { at: 7.316667, value: 262.3 }, { at: 7.366667, value: 263.19 }, { at: 7.4, value: 264.01 }, { at: 7.416667, value: 264.57 }, { at: 7.433333, value: 265.25 }, { at: 7.45, value: 266.05 }, { at: 7.466667, value: 266.96 }, { at: 7.483333, value: 267.98 }, { at: 7.516667, value: 270.26 }, { at: 7.566667, value: 274.11 }, { at: 7.633333, value: 279.59 }, { at: 7.65, value: 283.23 }, { at: 7.666667, value: 290.53 }, { at: 7.683333, value: 300.3 }, { at: 7.7, value: 311.53 }, { at: 7.733333, value: 335.15 }, { at: 7.75, value: 346.4 }, { at: 7.766667, value: 356.77 }, { at: 7.783333, value: 366.03 }, { at: 7.8, value: 374.07 }, { at: 7.816667, value: 380.86 }, { at: 7.833333, value: 386.46 }, { at: 7.85, value: 390.94 }, { at: 7.866667, value: 394.42 }, { at: 7.883333, value: 397.06 }, { at: 7.9, value: 398.98 }, { at: 7.916667, value: 400.33 }, { at: 7.933333, value: 401.26 }, { at: 7.95, value: 401.88 }, { at: 7.966667, value: 402.3 }, { at: 8.016667, value: 403.19 }, { at: 8.05, value: 404.01 }, { at: 8.066667, value: 404.57 }, { at: 8.083333, value: 405.25 }, { at: 8.1, value: 406.05 }, { at: 8.116667, value: 406.96 }, { at: 8.133333, value: 407.98 }, { at: 8.166667, value: 410.26 }, { at: 8.216667, value: 414.11 }, { at: 8.283333, value: 419.59 }, { at: 8.3, value: 423.23 }, { at: 8.316667, value: 430.53 }, { at: 8.333333, value: 440.3 }, { at: 8.35, value: 451.53 }, { at: 8.383333, value: 475.15 }, { at: 8.4, value: 486.4 }, { at: 8.416667, value: 496.77 }, { at: 8.433333, value: 506.03 }, { at: 8.45, value: 514.07 }, { at: 8.466667, value: 520.86 }, { at: 8.483333, value: 526.46 }, { at: 8.5, value: 530.94 }, { at: 8.516667, value: 534.42 }, { at: 8.533333, value: 537.06 }, { at: 8.55, value: 538.98 }, { at: 8.566667, value: 540.33 }, { at: 8.583333, value: 541.26 }, { at: 8.6, value: 541.88 }, { at: 8.616667, value: 542.3 }, { at: 8.666667, value: 543.19 }, { at: 8.7, value: 544.01 }, { at: 8.716667, value: 544.57 }, { at: 8.733333, value: 545.25 }, { at: 8.75, value: 546.05 }, { at: 8.766667, value: 546.96 }, { at: 8.783333, value: 547.98 }, { at: 8.816667, value: 550.26 }, { at: 8.866667, value: 554.11 }, { at: 8.933333, value: 559.59 }, { at: 8.95, value: 563.23 }, { at: 8.966667, value: 570.53 }, { at: 8.983333, value: 580.3 }, { at: 9, value: 591.53 }, { at: 9.033333, value: 615.15 }, { at: 9.05, value: 626.4 }, { at: 9.066667, value: 636.77 }, { at: 9.083333, value: 646.03 }, { at: 9.1, value: 654.07 }, { at: 9.116667, value: 660.86 }, { at: 9.133333, value: 666.46 }, { at: 9.15, value: 670.94 }, { at: 9.166667, value: 674.42 }, { at: 9.183333, value: 677.06 }, { at: 9.2, value: 678.98 }, { at: 9.216667, value: 680.33 }, { at: 9.233333, value: 681.26 }, { at: 9.25, value: 681.88 }, { at: 9.266667, value: 682.3 }, { at: 9.316667, value: 683.19 }, { at: 9.333333, value: 683.55 }, { at: 9.35, value: 684.01 }, { at: 9.366667, value: 684.57 }, { at: 9.383333, value: 685.25 }, { at: 9.4, value: 686.05 }, { at: 9.416667, value: 686.96 }, { at: 9.433333, value: 687.98 }, { at: 9.45, value: 688.63 }, { at: 12.483333, value: 688.63 }]} fill="#4e5e8c">
-          <SoftBurst id="s0" />
-          <Cookie9 id="s1" />
-          <Pentagon id="s2" />
-          <Pill id="s3" />
-          <Sunny id="s4" />
-          <Cookie4 id="s5" />
-          <Oval id="s6" />
-        </Morph>
-      </Group>
-    </Group>
-    <Group id="rc2@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Rect id="rc2" x={1700} y={674} scale={[{ at: 9.5, value: 0 }, { at: 10.1, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} w={52} h={52} radius={9999} fill="{md.sys.color.primary}"  />
-    </Group>
-    <Group id="rk2@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rk2" x={1700} y={674} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]}>
-        <Path id="path" x={-26} y={-26} d="M13 27 L23 37 L40 17" stroke="{md.sys.color.on-primary}" strokeWidth={6} trimEnd={[{ at: 9.6, value: 0 }, { at: 9.85, value: 1, ease: "outQuad" }]} />
-      </Group>
-    </Group>
-    <Group id="rf2@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rf2" text="改了 1 处" x={1560} y={674} opacity={[{ at: 9.65, value: 0 }, { at: 9.883, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 11.733333, value: 0.7 }, { at: 11.983333, value: 0 }]} size={24} weight={500} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    </Group>
-    <Group id="rr3@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rr3" text="promo" x={1240} y={746} opacity={[{ at: 6.466667, value: 0 }, { at: 6.966667, value: 1, ease: "out(2)" }, { at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} size={30} weight={500} color="{md.sys.color.on-primary-container}" align="left" w={320} font="flex" />
-    </Group>
-    <Group id="rl3@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rl3" x={1700} y={746} opacity={[{ at: 6.466667, value: 0 }, { at: 6.966667, value: 1, ease: "out(2)" }, { at: 10.65, value: 1 }, { at: 11.05, value: 0, ease: "inOutSine" }, { at: 11.733333, value: 0 }, { at: 11.983333, value: 0 }]}>
-        <Morph id="shape" scale={0.4108} progress={[{ at: 0, value: 0 }, { at: 6.466667, value: 0 }, { at: 6.483333, value: 0.0252 }, { at: 6.5, value: 0.0912 }, { at: 6.516667, value: 0.1847 }, { at: 6.533333, value: 0.2944 }, { at: 6.566667, value: 0.5274 }, { at: 6.583333, value: 0.6378 }, { at: 6.6, value: 0.7384 }, { at: 6.616667, value: 0.8269 }, { at: 6.633333, value: 0.9019 }, { at: 6.65, value: 0.9632 }, { at: 6.666667, value: 1.0111 }, { at: 6.683333, value: 1.0467 }, { at: 6.7, value: 1.0713 }, { at: 6.716667, value: 1.0863 }, { at: 6.733333, value: 1.0936 }, { at: 6.75, value: 1.0945 }, { at: 6.783333, value: 1.0834 }, { at: 6.883333, value: 1.0218 }, { at: 6.916667, value: 1.0072 }, { at: 6.95, value: 0.9977 }, { at: 7.016667, value: 0.991 }, { at: 7.116667, value: 0.9954 }, { at: 7.133333, value: 1.0217 }, { at: 7.15, value: 1.0885 }, { at: 7.166667, value: 1.1829 }, { at: 7.183333, value: 1.2933 }, { at: 7.216667, value: 1.5273 }, { at: 7.233333, value: 1.6381 }, { at: 7.25, value: 1.739 }, { at: 7.266667, value: 1.8276 }, { at: 7.283333, value: 1.9027 }, { at: 7.3, value: 1.964 }, { at: 7.316667, value: 2.0119 }, { at: 7.333333, value: 2.0475 }, { at: 7.35, value: 2.072 }, { at: 7.366667, value: 2.0869 }, { at: 7.383333, value: 2.0941 }, { at: 7.4, value: 2.0949 }, { at: 7.433333, value: 2.0836 }, { at: 7.533333, value: 2.0217 }, { at: 7.566667, value: 2.0071 }, { at: 7.6, value: 1.9976 }, { at: 7.666667, value: 1.991 }, { at: 7.766667, value: 1.9954 }, { at: 7.783333, value: 2.0217 }, { at: 7.8, value: 2.0886 }, { at: 7.816667, value: 2.1829 }, { at: 7.833333, value: 2.2933 }, { at: 7.866667, value: 2.5273 }, { at: 7.883333, value: 2.6381 }, { at: 7.9, value: 2.739 }, { at: 7.916667, value: 2.8276 }, { at: 7.933333, value: 2.9027 }, { at: 7.95, value: 2.964 }, { at: 7.966667, value: 3.0119 }, { at: 7.983333, value: 3.0475 }, { at: 8, value: 3.072 }, { at: 8.016667, value: 3.0869 }, { at: 8.033333, value: 3.0941 }, { at: 8.05, value: 3.0949 }, { at: 8.083333, value: 3.0836 }, { at: 8.183333, value: 3.0217 }, { at: 8.216667, value: 3.0071 }, { at: 8.25, value: 2.9976 }, { at: 8.316667, value: 2.991 }, { at: 8.416667, value: 2.9954 }, { at: 8.433333, value: 3.0217 }, { at: 8.45, value: 3.0886 }, { at: 8.466667, value: 3.1829 }, { at: 8.483333, value: 3.2933 }, { at: 8.516667, value: 3.5273 }, { at: 8.533333, value: 3.6381 }, { at: 8.55, value: 3.739 }, { at: 8.566667, value: 3.8276 }, { at: 8.583333, value: 3.9027 }, { at: 8.6, value: 3.964 }, { at: 8.616667, value: 4.0119 }, { at: 8.633333, value: 4.0475 }, { at: 8.65, value: 4.072 }, { at: 8.666667, value: 4.0869 }, { at: 8.683333, value: 4.0941 }, { at: 8.7, value: 4.0949 }, { at: 8.733333, value: 4.0836 }, { at: 8.833333, value: 4.0217 }, { at: 8.866667, value: 4.0071 }, { at: 8.9, value: 3.9976 }, { at: 8.966667, value: 3.991 }, { at: 9.066667, value: 3.9954 }, { at: 9.083333, value: 4.0217 }, { at: 9.1, value: 4.0886 }, { at: 9.116667, value: 4.1829 }, { at: 9.133333, value: 4.2933 }, { at: 9.166667, value: 4.5273 }, { at: 9.183333, value: 4.6381 }, { at: 9.2, value: 4.739 }, { at: 9.216667, value: 4.8276 }, { at: 9.233333, value: 4.9027 }, { at: 9.25, value: 4.964 }, { at: 9.266667, value: 5.0119 }, { at: 9.283333, value: 5.0475 }, { at: 9.3, value: 5.072 }, { at: 9.316667, value: 5.0869 }, { at: 9.333333, value: 5.0941 }, { at: 9.35, value: 5.0949 }, { at: 9.383333, value: 5.0836 }, { at: 9.483333, value: 5.0217 }, { at: 9.516667, value: 5.0071 }, { at: 9.55, value: 4.9976 }, { at: 9.616667, value: 4.991 }, { at: 9.716667, value: 4.9954 }, { at: 9.733333, value: 5.0217 }, { at: 9.75, value: 5.0886 }, { at: 9.766667, value: 5.1829 }, { at: 9.783333, value: 5.2933 }, { at: 9.816667, value: 5.5273 }, { at: 9.833333, value: 5.6381 }, { at: 9.85, value: 5.739 }, { at: 9.866667, value: 5.8276 }, { at: 9.883333, value: 5.9027 }, { at: 9.9, value: 5.964 }, { at: 9.916667, value: 6.0119 }, { at: 9.933333, value: 6.0475 }, { at: 9.95, value: 6.072 }, { at: 9.966667, value: 6.0869 }, { at: 9.983333, value: 6.0941 }, { at: 10, value: 6.0949 }, { at: 10.033333, value: 6.0836 }, { at: 10.133333, value: 6.0217 }, { at: 10.166667, value: 6.0071 }, { at: 10.2, value: 5.9976 }, { at: 10.266667, value: 5.991 }, { at: 10.366667, value: 5.9954 }, { at: 10.383333, value: 6.0217 }, { at: 10.4, value: 6.0886 }, { at: 10.416667, value: 6.1829 }, { at: 10.433333, value: 6.2933 }, { at: 10.466667, value: 6.5273 }, { at: 10.483333, value: 6.6381 }, { at: 10.5, value: 6.739 }, { at: 10.516667, value: 6.8276 }, { at: 10.533333, value: 6.9027 }, { at: 10.55, value: 6.964 }, { at: 10.566667, value: 7.0119 }, { at: 10.583333, value: 7.0475 }, { at: 10.6, value: 7.072 }, { at: 10.616667, value: 7.0869 }, { at: 10.633333, value: 7.0941 }, { at: 10.65, value: 7.0949 }, { at: 12.483333, value: 7.0938 }]} rotate={[{ at: 0, value: 0 }, { at: 6.466667, value: 0 }, { at: 6.483333, value: 3.5518 }, { at: 6.5, value: 10.77 }, { at: 6.516667, value: 20.47 }, { at: 6.533333, value: 31.62 }, { at: 6.566667, value: 55.16 }, { at: 6.583333, value: 66.37 }, { at: 6.6, value: 76.72 }, { at: 6.616667, value: 85.96 }, { at: 6.633333, value: 93.99 }, { at: 6.65, value: 100.79 }, { at: 6.666667, value: 106.38 }, { at: 6.683333, value: 110.87 }, { at: 6.7, value: 114.36 }, { at: 6.716667, value: 117 }, { at: 6.733333, value: 118.93 }, { at: 6.75, value: 120.3 }, { at: 6.766667, value: 121.23 }, { at: 6.783333, value: 121.86 }, { at: 6.8, value: 122.29 }, { at: 6.85, value: 123.19 }, { at: 6.883333, value: 124.01 }, { at: 6.9, value: 124.58 }, { at: 6.916667, value: 125.26 }, { at: 6.933333, value: 126.06 }, { at: 6.95, value: 126.97 }, { at: 6.983333, value: 129.08 }, { at: 7.016667, value: 131.5 }, { at: 7.05, value: 134.12 }, { at: 7.116667, value: 139.59 }, { at: 7.133333, value: 143.23 }, { at: 7.15, value: 150.53 }, { at: 7.166667, value: 160.3 }, { at: 7.183333, value: 171.53 }, { at: 7.216667, value: 195.15 }, { at: 7.233333, value: 206.4 }, { at: 7.25, value: 216.77 }, { at: 7.266667, value: 226.03 }, { at: 7.283333, value: 234.07 }, { at: 7.3, value: 240.86 }, { at: 7.316667, value: 246.46 }, { at: 7.333333, value: 250.94 }, { at: 7.35, value: 254.42 }, { at: 7.366667, value: 257.06 }, { at: 7.383333, value: 258.98 }, { at: 7.4, value: 260.33 }, { at: 7.416667, value: 261.26 }, { at: 7.433333, value: 261.88 }, { at: 7.45, value: 262.3 }, { at: 7.5, value: 263.19 }, { at: 7.533333, value: 264.01 }, { at: 7.55, value: 264.57 }, { at: 7.566667, value: 265.25 }, { at: 7.583333, value: 266.05 }, { at: 7.6, value: 266.96 }, { at: 7.633333, value: 269.08 }, { at: 7.666667, value: 271.5 }, { at: 7.7, value: 274.11 }, { at: 7.766667, value: 279.59 }, { at: 7.783333, value: 283.23 }, { at: 7.8, value: 290.53 }, { at: 7.816667, value: 300.3 }, { at: 7.833333, value: 311.53 }, { at: 7.866667, value: 335.15 }, { at: 7.883333, value: 346.4 }, { at: 7.9, value: 356.77 }, { at: 7.916667, value: 366.03 }, { at: 7.933333, value: 374.07 }, { at: 7.95, value: 380.86 }, { at: 7.966667, value: 386.46 }, { at: 7.983333, value: 390.94 }, { at: 8, value: 394.42 }, { at: 8.016667, value: 397.06 }, { at: 8.033333, value: 398.98 }, { at: 8.05, value: 400.33 }, { at: 8.066667, value: 401.26 }, { at: 8.083333, value: 401.88 }, { at: 8.1, value: 402.3 }, { at: 8.15, value: 403.19 }, { at: 8.183333, value: 404.01 }, { at: 8.2, value: 404.57 }, { at: 8.216667, value: 405.25 }, { at: 8.233333, value: 406.05 }, { at: 8.25, value: 406.96 }, { at: 8.283333, value: 409.08 }, { at: 8.316667, value: 411.5 }, { at: 8.35, value: 414.11 }, { at: 8.416667, value: 419.59 }, { at: 8.433333, value: 423.23 }, { at: 8.45, value: 430.53 }, { at: 8.466667, value: 440.3 }, { at: 8.483333, value: 451.53 }, { at: 8.516667, value: 475.15 }, { at: 8.533333, value: 486.4 }, { at: 8.55, value: 496.77 }, { at: 8.566667, value: 506.03 }, { at: 8.583333, value: 514.07 }, { at: 8.6, value: 520.86 }, { at: 8.616667, value: 526.46 }, { at: 8.633333, value: 530.94 }, { at: 8.65, value: 534.42 }, { at: 8.666667, value: 537.06 }, { at: 8.683333, value: 538.98 }, { at: 8.7, value: 540.33 }, { at: 8.716667, value: 541.26 }, { at: 8.733333, value: 541.88 }, { at: 8.75, value: 542.3 }, { at: 8.8, value: 543.19 }, { at: 8.833333, value: 544.01 }, { at: 8.85, value: 544.57 }, { at: 8.866667, value: 545.25 }, { at: 8.883333, value: 546.05 }, { at: 8.9, value: 546.96 }, { at: 8.933333, value: 549.08 }, { at: 8.966667, value: 551.5 }, { at: 9, value: 554.11 }, { at: 9.066667, value: 559.59 }, { at: 9.083333, value: 563.23 }, { at: 9.1, value: 570.53 }, { at: 9.116667, value: 580.3 }, { at: 9.133333, value: 591.53 }, { at: 9.166667, value: 615.15 }, { at: 9.183333, value: 626.4 }, { at: 9.2, value: 636.77 }, { at: 9.216667, value: 646.03 }, { at: 9.233333, value: 654.07 }, { at: 9.25, value: 660.86 }, { at: 9.266667, value: 666.46 }, { at: 9.283333, value: 670.94 }, { at: 9.3, value: 674.42 }, { at: 9.316667, value: 677.06 }, { at: 9.333333, value: 678.98 }, { at: 9.35, value: 680.33 }, { at: 9.366667, value: 681.26 }, { at: 9.383333, value: 681.88 }, { at: 9.4, value: 682.3 }, { at: 9.45, value: 683.19 }, { at: 9.483333, value: 684.01 }, { at: 9.5, value: 684.57 }, { at: 9.516667, value: 685.25 }, { at: 9.533333, value: 686.05 }, { at: 9.55, value: 686.96 }, { at: 9.583333, value: 689.08 }, { at: 9.616667, value: 691.5 }, { at: 9.65, value: 694.11 }, { at: 9.716667, value: 699.59 }, { at: 9.733333, value: 703.23 }, { at: 9.75, value: 710.53 }, { at: 9.766667, value: 720.3 }, { at: 9.783333, value: 731.53 }, { at: 9.816667, value: 755.15 }, { at: 9.833333, value: 766.4 }, { at: 9.85, value: 776.77 }, { at: 9.866667, value: 786.03 }, { at: 9.883333, value: 794.07 }, { at: 9.9, value: 800.86 }, { at: 9.916667, value: 806.46 }, { at: 9.933333, value: 810.94 }, { at: 9.95, value: 814.42 }, { at: 9.966667, value: 817.06 }, { at: 9.983333, value: 818.98 }, { at: 10, value: 820.33 }, { at: 10.016667, value: 821.26 }, { at: 10.033333, value: 821.88 }, { at: 10.05, value: 822.3 }, { at: 10.1, value: 823.19 }, { at: 10.133333, value: 824.01 }, { at: 10.15, value: 824.57 }, { at: 10.166667, value: 825.25 }, { at: 10.183333, value: 826.05 }, { at: 10.2, value: 826.96 }, { at: 10.233333, value: 829.08 }, { at: 10.266667, value: 831.5 }, { at: 10.3, value: 834.11 }, { at: 10.366667, value: 839.59 }, { at: 10.383333, value: 843.23 }, { at: 10.4, value: 850.53 }, { at: 10.416667, value: 860.3 }, { at: 10.433333, value: 871.53 }, { at: 10.466667, value: 895.15 }, { at: 10.483333, value: 906.4 }, { at: 10.5, value: 916.77 }, { at: 10.516667, value: 926.03 }, { at: 10.533333, value: 934.07 }, { at: 10.55, value: 940.86 }, { at: 10.566667, value: 946.46 }, { at: 10.583333, value: 950.94 }, { at: 10.6, value: 954.42 }, { at: 10.616667, value: 957.06 }, { at: 10.633333, value: 958.98 }, { at: 10.65, value: 960.33 }, { at: 10.666667, value: 960.75 }, { at: 12.483333, value: 960.75 }]} fill="#4e5e8c">
-          <SoftBurst id="s0" />
-          <Cookie9 id="s1" />
-          <Pentagon id="s2" />
-          <Pill id="s3" />
-          <Sunny id="s4" />
-          <Cookie4 id="s5" />
-          <Oval id="s6" />
-          <SoftBurst id="s7" />
-          <Cookie9 id="s8" />
-        </Morph>
-      </Group>
-    </Group>
-    <Group id="rc3@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Rect id="rc3" x={1700} y={746} scale={[{ at: 10.7, value: 0 }, { at: 11.3, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]} w={52} h={52} radius={9999} fill="{md.sys.color.primary}"  />
-    </Group>
-    <Group id="rk3@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Group id="rk3" x={1700} y={746} opacity={[{ at: 11.733333, value: 1 }, { at: 11.983333, value: 0 }]}>
-        <Path id="path" x={-26} y={-26} d="M13 27 L23 37 L40 17" stroke="{md.sys.color.on-primary}" strokeWidth={6} trimEnd={[{ at: 10.8, value: 0 }, { at: 11.05, value: 1, ease: "outQuad" }]} />
-      </Group>
-    </Group>
-    <Group id="rf3@clip" mask="alpha">
-      <Rect id="box" x={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 11.983333, value: 0 }, { at: 12, value: -99999 }, { at: 12.483333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 11.983333, value: 100000 }, { at: 12, value: 0.01 }, { at: 12.483333, value: 0.01 }]} fill="#fff" />
-      <Text id="rf3" text="改了 1 处" x={1560} y={746} opacity={[{ at: 10.85, value: 0 }, { at: 11.083, value: 0.7, spring: "{md.sys.motion.spring.standard.effects.default}" }, { at: 11.733333, value: 0.7 }, { at: 11.983333, value: 0 }]} size={24} weight={500} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
-    </Group>
-    <Group id="ptr" x={[{ at: 0, value: 926.6 }, { at: 0.966667, value: 926.64 }, { at: 0.983333, value: 926.89 }, { at: 1, value: 927.53 }, { at: 1.016667, value: 928.76 }, { at: 1.033333, value: 930.77 }, { at: 1.05, value: 933.75 }, { at: 1.066667, value: 937.89 }, { at: 1.083333, value: 943.39 }, { at: 1.1, value: 950.42 }, { at: 1.116667, value: 959.19 }, { at: 1.133333, value: 969.89 }, { at: 1.15, value: 982.7 }, { at: 1.166667, value: 997.81 }, { at: 1.183333, value: 1015.43 }, { at: 1.2, value: 1035.73 }, { at: 1.216667, value: 1058.91 }, { at: 1.233333, value: 1084.25 }, { at: 1.25, value: 1107.19 }, { at: 1.266667, value: 1127.27 }, { at: 1.283333, value: 1144.68 }, { at: 1.3, value: 1159.61 }, { at: 1.316667, value: 1172.24 }, { at: 1.333333, value: 1182.78 }, { at: 1.35, value: 1191.4 }, { at: 1.366667, value: 1198.31 }, { at: 1.383333, value: 1203.68 }, { at: 1.4, value: 1207.73 }, { at: 1.416667, value: 1210.62 }, { at: 1.433333, value: 1212.56 }, { at: 1.45, value: 1213.74 }, { at: 1.466667, value: 1214.35 }, { at: 1.483333, value: 1214.57 }, { at: 1.566667, value: 1214.59 }, { at: 1.583333, value: 1214.34 }, { at: 1.6, value: 1213.27 }, { at: 1.616667, value: 1210.81 }, { at: 1.633333, value: 1206.38 }, { at: 1.65, value: 1199.41 }, { at: 1.666667, value: 1189.32 }, { at: 1.683333, value: 1175.68 }, { at: 1.7, value: 1163.43 }, { at: 1.716667, value: 1154.66 }, { at: 1.733333, value: 1148.77 }, { at: 1.75, value: 1145.2 }, { at: 1.766667, value: 1143.37 }, { at: 1.783333, value: 1142.7 }, { at: 1.8, value: 1142.6 }, { at: 2.616667, value: 1142.62 }, { at: 2.633333, value: 1142.75 }, { at: 2.65, value: 1143.09 }, { at: 2.666667, value: 1143.77 }, { at: 2.683333, value: 1144.88 }, { at: 2.7, value: 1146.54 }, { at: 2.716667, value: 1148.85 }, { at: 2.733333, value: 1151.93 }, { at: 2.75, value: 1155.89 }, { at: 2.766667, value: 1160.83 }, { at: 2.783333, value: 1166.86 }, { at: 2.816667, value: 1181.34 }, { at: 2.833333, value: 1187.37 }, { at: 2.85, value: 1192.31 }, { at: 2.866667, value: 1196.27 }, { at: 2.883333, value: 1199.35 }, { at: 2.9, value: 1201.66 }, { at: 2.916667, value: 1203.32 }, { at: 2.933333, value: 1204.43 }, { at: 2.95, value: 1205.11 }, { at: 2.966667, value: 1205.45 }, { at: 2.983333, value: 1205.58 }, { at: 3.1, value: 1205.58 }, { at: 3.116667, value: 1205.39 }, { at: 3.133333, value: 1204.82 }, { at: 3.15, value: 1203.65 }, { at: 3.166667, value: 1201.67 }, { at: 3.183333, value: 1198.66 }, { at: 3.2, value: 1194.42 }, { at: 3.216667, value: 1188.72 }, { at: 3.233333, value: 1181.37 }, { at: 3.25, value: 1172.13 }, { at: 3.266667, value: 1161.16 }, { at: 3.283333, value: 1151.52 }, { at: 3.3, value: 1143.81 }, { at: 3.316667, value: 1137.8 }, { at: 3.333333, value: 1133.28 }, { at: 3.35, value: 1130.04 }, { at: 3.366667, value: 1127.88 }, { at: 3.383333, value: 1126.56 }, { at: 3.4, value: 1125.88 }, { at: 3.416667, value: 1125.64 }, { at: 3.433333, value: 1125.6 }, { at: 3.583333, value: 1125.65 }, { at: 3.6, value: 1125.78 }, { at: 3.616667, value: 1126.02 }, { at: 3.633333, value: 1126.42 }, { at: 3.65, value: 1127.02 }, { at: 3.666667, value: 1127.85 }, { at: 3.683333, value: 1128.96 }, { at: 3.7, value: 1130.39 }, { at: 3.716667, value: 1132.17 }, { at: 3.733333, value: 1134.34 }, { at: 3.766667, value: 1139.56 }, { at: 3.783333, value: 1141.73 }, { at: 3.8, value: 1143.51 }, { at: 3.816667, value: 1144.94 }, { at: 3.833333, value: 1146.05 }, { at: 3.85, value: 1146.88 }, { at: 3.866667, value: 1147.48 }, { at: 3.883333, value: 1147.88 }, { at: 3.9, value: 1148.12 }, { at: 3.933333, value: 1148.29 }, { at: 4.05, value: 1148.35 }, { at: 4.066667, value: 1149.2 }, { at: 4.083333, value: 1152.15 }, { at: 4.1, value: 1158.53 }, { at: 4.116667, value: 1169.64 }, { at: 4.133333, value: 1186.8 }, { at: 4.15, value: 1211.32 }, { at: 4.166667, value: 1244.53 }, { at: 4.183333, value: 1287.73 }, { at: 4.2, value: 1342.25 }, { at: 4.216667, value: 1409.39 }, { at: 4.233333, value: 1481.38 }, { at: 4.25, value: 1540.79 }, { at: 4.266667, value: 1588.36 }, { at: 4.283333, value: 1625.41 }, { at: 4.3, value: 1653.25 }, { at: 4.316667, value: 1673.2 }, { at: 4.333333, value: 1686.57 }, { at: 4.35, value: 1694.68 }, { at: 4.366667, value: 1698.85 }, { at: 4.383333, value: 1700.38 }, { at: 4.4, value: 1700.6 }, { at: 12.483333, value: 1700.6 }]} y={[{ at: 0, value: 1059.5 }, { at: 0.95, value: 1059.5 }, { at: 0.966667, value: 1059.43 }, { at: 0.983333, value: 1058.97 }, { at: 1, value: 1057.79 }, { at: 1.016667, value: 1055.52 }, { at: 1.033333, value: 1051.82 }, { at: 1.05, value: 1046.34 }, { at: 1.066667, value: 1038.72 }, { at: 1.083333, value: 1028.61 }, { at: 1.1, value: 1015.66 }, { at: 1.116667, value: 999.52 }, { at: 1.133333, value: 979.84 }, { at: 1.15, value: 956.26 }, { at: 1.166667, value: 928.44 }, { at: 1.183333, value: 896.03 }, { at: 1.2, value: 858.67 }, { at: 1.216667, value: 816 }, { at: 1.233333, value: 769.39 }, { at: 1.25, value: 727.16 }, { at: 1.266667, value: 690.2 }, { at: 1.283333, value: 658.17 }, { at: 1.3, value: 630.7 }, { at: 1.316667, value: 607.45 }, { at: 1.333333, value: 588.07 }, { at: 1.35, value: 572.19 }, { at: 1.366667, value: 559.49 }, { at: 1.383333, value: 549.59 }, { at: 1.4, value: 542.15 }, { at: 1.416667, value: 536.82 }, { at: 1.433333, value: 533.25 }, { at: 1.45, value: 531.08 }, { at: 1.466667, value: 529.97 }, { at: 1.483333, value: 529.56 }, { at: 1.5, value: 529.5 }, { at: 1.566667, value: 529.51 }, { at: 1.583333, value: 529.84 }, { at: 1.6, value: 531.2 }, { at: 1.616667, value: 534.34 }, { at: 1.633333, value: 540 }, { at: 1.65, value: 548.91 }, { at: 1.666667, value: 561.81 }, { at: 1.683333, value: 579.23 }, { at: 1.7, value: 594.88 }, { at: 1.716667, value: 606.09 }, { at: 1.733333, value: 613.61 }, { at: 1.75, value: 618.17 }, { at: 1.766667, value: 620.51 }, { at: 1.783333, value: 621.38 }, { at: 1.8, value: 621.5 }, { at: 2.616667, value: 621.53 }, { at: 2.633333, value: 621.72 }, { at: 2.65, value: 622.23 }, { at: 2.666667, value: 623.24 }, { at: 2.683333, value: 624.9 }, { at: 2.7, value: 627.38 }, { at: 2.716667, value: 630.83 }, { at: 2.733333, value: 635.43 }, { at: 2.75, value: 641.33 }, { at: 2.766667, value: 648.7 }, { at: 2.783333, value: 657.7 }, { at: 2.816667, value: 679.3 }, { at: 2.833333, value: 688.3 }, { at: 2.85, value: 695.67 }, { at: 2.866667, value: 701.57 }, { at: 2.883333, value: 706.17 }, { at: 2.9, value: 709.63 }, { at: 2.916667, value: 712.1 }, { at: 2.933333, value: 713.76 }, { at: 2.95, value: 714.77 }, { at: 2.966667, value: 715.28 }, { at: 2.983333, value: 715.47 }, { at: 3.566667, value: 715.52 }, { at: 3.583333, value: 715.66 }, { at: 3.6, value: 716.05 }, { at: 3.616667, value: 716.8 }, { at: 3.633333, value: 718.03 }, { at: 3.65, value: 719.88 }, { at: 3.666667, value: 722.45 }, { at: 3.683333, value: 725.87 }, { at: 3.7, value: 730.27 }, { at: 3.716667, value: 735.75 }, { at: 3.733333, value: 742.46 }, { at: 3.766667, value: 758.54 }, { at: 3.783333, value: 765.25 }, { at: 3.8, value: 770.73 }, { at: 3.816667, value: 775.13 }, { at: 3.833333, value: 778.55 }, { at: 3.85, value: 781.13 }, { at: 3.866667, value: 782.97 }, { at: 3.883333, value: 784.2 }, { at: 3.9, value: 784.95 }, { at: 3.916667, value: 785.34 }, { at: 3.933333, value: 785.48 }, { at: 4.033333, value: 785.5 }, { at: 4.05, value: 785.48 }, { at: 4.066667, value: 785.08 }, { at: 4.083333, value: 783.71 }, { at: 4.1, value: 780.76 }, { at: 4.116667, value: 775.61 }, { at: 4.133333, value: 767.66 }, { at: 4.15, value: 756.29 }, { at: 4.166667, value: 740.9 }, { at: 4.183333, value: 720.87 }, { at: 4.2, value: 695.6 }, { at: 4.216667, value: 664.48 }, { at: 4.233333, value: 631.11 }, { at: 4.25, value: 603.57 }, { at: 4.266667, value: 581.52 }, { at: 4.283333, value: 564.35 }, { at: 4.3, value: 551.45 }, { at: 4.316667, value: 542.2 }, { at: 4.333333, value: 536 }, { at: 4.35, value: 532.24 }, { at: 4.366667, value: 530.31 }, { at: 4.383333, value: 529.6 }, { at: 4.4, value: 529.5 }, { at: 12.483333, value: 529.5 }]} scale={[{ at: 0, value: 1 }, { at: 1.5, value: 1 }, { at: 1.516667, value: 0.9758 }, { at: 1.533333, value: 0.9327 }, { at: 1.55, value: 0.8932 }, { at: 1.566667, value: 0.8637 }, { at: 1.583333, value: 0.8651 }, { at: 1.6, value: 0.8951 }, { at: 1.616667, value: 0.9292 }, { at: 1.633333, value: 0.9568 }, { at: 1.65, value: 0.9758 }, { at: 1.666667, value: 0.9876 }, { at: 1.683333, value: 0.9942 }, { at: 1.7, value: 0.9977 }, { at: 1.716667, value: 0.9994 }, { at: 1.75, value: 1.0003 }, { at: 1.8, value: 1.0001 }, { at: 1.816667, value: 0.9759 }, { at: 1.833333, value: 0.9327 }, { at: 1.85, value: 0.8932 }, { at: 1.866667, value: 0.8637 }, { at: 1.883333, value: 0.8651 }, { at: 1.9, value: 0.8951 }, { at: 1.916667, value: 0.9292 }, { at: 1.933333, value: 0.9568 }, { at: 1.95, value: 0.9758 }, { at: 1.966667, value: 0.9876 }, { at: 1.983333, value: 0.9942 }, { at: 2, value: 0.9977 }, { at: 2.016667, value: 0.9994 }, { at: 2.05, value: 1.0003 }, { at: 3, value: 1 }, { at: 3.016667, value: 0.9758 }, { at: 3.033333, value: 0.9327 }, { at: 3.05, value: 0.8932 }, { at: 3.066667, value: 0.8637 }, { at: 3.083333, value: 0.8651 }, { at: 3.1, value: 0.8951 }, { at: 3.116667, value: 0.9292 }, { at: 3.133333, value: 0.9568 }, { at: 3.15, value: 0.9758 }, { at: 3.166667, value: 0.9876 }, { at: 3.183333, value: 0.9942 }, { at: 3.2, value: 0.9977 }, { at: 3.216667, value: 0.9994 }, { at: 3.25, value: 1.0003 }, { at: 3.95, value: 1 }, { at: 3.966667, value: 0.9758 }, { at: 3.983333, value: 0.9327 }, { at: 4, value: 0.8932 }, { at: 4.016667, value: 0.8637 }, { at: 4.033333, value: 0.8651 }, { at: 4.05, value: 0.8951 }, { at: 4.066667, value: 0.9292 }, { at: 4.083333, value: 0.9568 }, { at: 4.1, value: 0.9758 }, { at: 4.116667, value: 0.9876 }, { at: 4.133333, value: 0.9942 }, { at: 4.15, value: 0.9977 }, { at: 4.183333, value: 1 }, { at: 4.4, value: 1 }, { at: 4.416667, value: 0.9758 }, { at: 4.433333, value: 0.9327 }, { at: 4.45, value: 0.8932 }, { at: 4.466667, value: 0.8637 }, { at: 4.483333, value: 0.8651 }, { at: 4.5, value: 0.8951 }, { at: 4.516667, value: 0.9292 }, { at: 4.533333, value: 0.9568 }, { at: 4.55, value: 0.9758 }, { at: 4.566667, value: 0.9876 }, { at: 4.583333, value: 0.9942 }, { at: 4.6, value: 0.9977 }, { at: 4.633333, value: 1 }, { at: 12.483333, value: 1 }]} opacity={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.216667, value: 0.0656 }, { at: 0.25, value: 0.19 }, { at: 0.283333, value: 0.3056 }, { at: 0.316667, value: 0.4122 }, { at: 0.35, value: 0.51 }, { at: 0.383333, value: 0.5989 }, { at: 0.416667, value: 0.6789 }, { at: 0.45, value: 0.75 }, { at: 0.483333, value: 0.8122 }, { at: 0.5, value: 0.84 }, { at: 0.533333, value: 0.8889 }, { at: 0.566667, value: 0.9289 }, { at: 0.583333, value: 0.9456 }, { at: 0.616667, value: 0.9722 }, { at: 0.65, value: 0.99 }, { at: 0.683333, value: 0.9989 }, { at: 12.483333, value: 1 }]}>
-      <Path id="path" x={-38} y={-47} d="M10 6 L10 74 L27 59 L39 86 L52 80 L41 54 L63 54 Z" fill="{md.sys.color.on-surface}" stroke="{md.sys.color.surface}" strokeWidth={5}  />
-    </Group>
-    <Rect id="ptr-tag" x={[{ at: 0, value: 982.6 }, { at: 0.966667, value: 982.64 }, { at: 0.983333, value: 982.89 }, { at: 1, value: 983.53 }, { at: 1.016667, value: 984.76 }, { at: 1.033333, value: 986.77 }, { at: 1.05, value: 989.75 }, { at: 1.066667, value: 993.89 }, { at: 1.083333, value: 999.39 }, { at: 1.1, value: 1006.42 }, { at: 1.116667, value: 1015.19 }, { at: 1.133333, value: 1025.89 }, { at: 1.15, value: 1038.7 }, { at: 1.166667, value: 1053.81 }, { at: 1.183333, value: 1071.43 }, { at: 1.2, value: 1091.73 }, { at: 1.216667, value: 1114.91 }, { at: 1.233333, value: 1140.25 }, { at: 1.25, value: 1163.19 }, { at: 1.266667, value: 1183.27 }, { at: 1.283333, value: 1200.68 }, { at: 1.3, value: 1215.61 }, { at: 1.316667, value: 1228.24 }, { at: 1.333333, value: 1238.78 }, { at: 1.35, value: 1247.4 }, { at: 1.366667, value: 1254.31 }, { at: 1.383333, value: 1259.68 }, { at: 1.4, value: 1263.73 }, { at: 1.416667, value: 1266.62 }, { at: 1.433333, value: 1268.56 }, { at: 1.45, value: 1269.74 }, { at: 1.466667, value: 1270.35 }, { at: 1.483333, value: 1270.57 }, { at: 1.566667, value: 1270.59 }, { at: 1.583333, value: 1270.34 }, { at: 1.6, value: 1269.27 }, { at: 1.616667, value: 1266.81 }, { at: 1.633333, value: 1262.38 }, { at: 1.65, value: 1255.41 }, { at: 1.666667, value: 1245.32 }, { at: 1.683333, value: 1231.68 }, { at: 1.7, value: 1219.43 }, { at: 1.716667, value: 1210.66 }, { at: 1.733333, value: 1204.77 }, { at: 1.75, value: 1201.2 }, { at: 1.766667, value: 1199.37 }, { at: 1.783333, value: 1198.7 }, { at: 1.8, value: 1198.6 }, { at: 2.616667, value: 1198.62 }, { at: 2.633333, value: 1198.75 }, { at: 2.65, value: 1199.09 }, { at: 2.666667, value: 1199.77 }, { at: 2.683333, value: 1200.88 }, { at: 2.7, value: 1202.54 }, { at: 2.716667, value: 1204.85 }, { at: 2.733333, value: 1207.93 }, { at: 2.75, value: 1211.89 }, { at: 2.766667, value: 1216.83 }, { at: 2.783333, value: 1222.86 }, { at: 2.816667, value: 1237.34 }, { at: 2.833333, value: 1243.37 }, { at: 2.85, value: 1248.31 }, { at: 2.866667, value: 1252.27 }, { at: 2.883333, value: 1255.35 }, { at: 2.9, value: 1257.66 }, { at: 2.916667, value: 1259.32 }, { at: 2.933333, value: 1260.43 }, { at: 2.95, value: 1261.11 }, { at: 2.966667, value: 1261.45 }, { at: 2.983333, value: 1261.58 }, { at: 3.1, value: 1261.58 }, { at: 3.116667, value: 1261.39 }, { at: 3.133333, value: 1260.82 }, { at: 3.15, value: 1259.65 }, { at: 3.166667, value: 1257.67 }, { at: 3.183333, value: 1254.66 }, { at: 3.2, value: 1250.42 }, { at: 3.216667, value: 1244.72 }, { at: 3.233333, value: 1237.37 }, { at: 3.25, value: 1228.13 }, { at: 3.266667, value: 1217.16 }, { at: 3.283333, value: 1207.52 }, { at: 3.3, value: 1199.81 }, { at: 3.316667, value: 1193.8 }, { at: 3.333333, value: 1189.28 }, { at: 3.35, value: 1186.04 }, { at: 3.366667, value: 1183.88 }, { at: 3.383333, value: 1182.56 }, { at: 3.4, value: 1181.88 }, { at: 3.416667, value: 1181.64 }, { at: 3.433333, value: 1181.6 }, { at: 3.583333, value: 1181.65 }, { at: 3.6, value: 1181.78 }, { at: 3.616667, value: 1182.02 }, { at: 3.633333, value: 1182.42 }, { at: 3.65, value: 1183.02 }, { at: 3.666667, value: 1183.85 }, { at: 3.683333, value: 1184.96 }, { at: 3.7, value: 1186.39 }, { at: 3.716667, value: 1188.17 }, { at: 3.733333, value: 1190.34 }, { at: 3.766667, value: 1195.56 }, { at: 3.783333, value: 1197.73 }, { at: 3.8, value: 1199.51 }, { at: 3.816667, value: 1200.94 }, { at: 3.833333, value: 1202.05 }, { at: 3.85, value: 1202.88 }, { at: 3.866667, value: 1203.48 }, { at: 3.883333, value: 1203.88 }, { at: 3.9, value: 1204.12 }, { at: 3.933333, value: 1204.29 }, { at: 4.05, value: 1204.35 }, { at: 4.066667, value: 1205.2 }, { at: 4.083333, value: 1208.15 }, { at: 4.1, value: 1214.53 }, { at: 4.116667, value: 1225.64 }, { at: 4.133333, value: 1242.8 }, { at: 4.15, value: 1267.32 }, { at: 4.166667, value: 1300.53 }, { at: 4.183333, value: 1343.73 }, { at: 4.2, value: 1398.25 }, { at: 4.216667, value: 1465.39 }, { at: 4.233333, value: 1537.38 }, { at: 4.25, value: 1596.79 }, { at: 4.266667, value: 1644.36 }, { at: 4.283333, value: 1681.41 }, { at: 4.3, value: 1709.25 }, { at: 4.316667, value: 1729.2 }, { at: 4.333333, value: 1742.57 }, { at: 4.35, value: 1750.68 }, { at: 4.366667, value: 1754.85 }, { at: 4.383333, value: 1756.38 }, { at: 4.4, value: 1756.6 }, { at: 12.483333, value: 1756.6 }]} y={[{ at: 0, value: 1117.5 }, { at: 0.95, value: 1117.5 }, { at: 0.966667, value: 1117.43 }, { at: 0.983333, value: 1116.97 }, { at: 1, value: 1115.79 }, { at: 1.016667, value: 1113.52 }, { at: 1.033333, value: 1109.82 }, { at: 1.05, value: 1104.34 }, { at: 1.066667, value: 1096.72 }, { at: 1.083333, value: 1086.61 }, { at: 1.1, value: 1073.66 }, { at: 1.116667, value: 1057.52 }, { at: 1.133333, value: 1037.84 }, { at: 1.15, value: 1014.26 }, { at: 1.166667, value: 986.44 }, { at: 1.183333, value: 954.03 }, { at: 1.2, value: 916.67 }, { at: 1.216667, value: 874 }, { at: 1.233333, value: 827.39 }, { at: 1.25, value: 785.16 }, { at: 1.266667, value: 748.2 }, { at: 1.283333, value: 716.17 }, { at: 1.3, value: 688.7 }, { at: 1.316667, value: 665.45 }, { at: 1.333333, value: 646.07 }, { at: 1.35, value: 630.19 }, { at: 1.366667, value: 617.49 }, { at: 1.383333, value: 607.59 }, { at: 1.4, value: 600.15 }, { at: 1.416667, value: 594.82 }, { at: 1.433333, value: 591.25 }, { at: 1.45, value: 589.08 }, { at: 1.466667, value: 587.97 }, { at: 1.483333, value: 587.56 }, { at: 1.5, value: 587.5 }, { at: 1.566667, value: 587.51 }, { at: 1.583333, value: 587.84 }, { at: 1.6, value: 589.2 }, { at: 1.616667, value: 592.34 }, { at: 1.633333, value: 598 }, { at: 1.65, value: 606.91 }, { at: 1.666667, value: 619.81 }, { at: 1.683333, value: 637.23 }, { at: 1.7, value: 652.88 }, { at: 1.716667, value: 664.09 }, { at: 1.733333, value: 671.61 }, { at: 1.75, value: 676.17 }, { at: 1.766667, value: 678.51 }, { at: 1.783333, value: 679.38 }, { at: 1.8, value: 679.5 }, { at: 2.616667, value: 679.53 }, { at: 2.633333, value: 679.72 }, { at: 2.65, value: 680.23 }, { at: 2.666667, value: 681.24 }, { at: 2.683333, value: 682.9 }, { at: 2.7, value: 685.38 }, { at: 2.716667, value: 688.83 }, { at: 2.733333, value: 693.43 }, { at: 2.75, value: 699.33 }, { at: 2.766667, value: 706.7 }, { at: 2.783333, value: 715.7 }, { at: 2.816667, value: 737.3 }, { at: 2.833333, value: 746.3 }, { at: 2.85, value: 753.67 }, { at: 2.866667, value: 759.57 }, { at: 2.883333, value: 764.17 }, { at: 2.9, value: 767.63 }, { at: 2.916667, value: 770.1 }, { at: 2.933333, value: 771.76 }, { at: 2.95, value: 772.77 }, { at: 2.966667, value: 773.28 }, { at: 2.983333, value: 773.47 }, { at: 3.566667, value: 773.52 }, { at: 3.583333, value: 773.66 }, { at: 3.6, value: 774.05 }, { at: 3.616667, value: 774.8 }, { at: 3.633333, value: 776.03 }, { at: 3.65, value: 777.88 }, { at: 3.666667, value: 780.45 }, { at: 3.683333, value: 783.87 }, { at: 3.7, value: 788.27 }, { at: 3.716667, value: 793.75 }, { at: 3.733333, value: 800.46 }, { at: 3.766667, value: 816.54 }, { at: 3.783333, value: 823.25 }, { at: 3.8, value: 828.73 }, { at: 3.816667, value: 833.13 }, { at: 3.833333, value: 836.55 }, { at: 3.85, value: 839.13 }, { at: 3.866667, value: 840.97 }, { at: 3.883333, value: 842.2 }, { at: 3.9, value: 842.95 }, { at: 3.916667, value: 843.34 }, { at: 3.933333, value: 843.48 }, { at: 4.033333, value: 843.5 }, { at: 4.05, value: 843.48 }, { at: 4.066667, value: 843.08 }, { at: 4.083333, value: 841.71 }, { at: 4.1, value: 838.76 }, { at: 4.116667, value: 833.61 }, { at: 4.133333, value: 825.66 }, { at: 4.15, value: 814.29 }, { at: 4.166667, value: 798.9 }, { at: 4.183333, value: 778.87 }, { at: 4.2, value: 753.6 }, { at: 4.216667, value: 722.48 }, { at: 4.233333, value: 689.11 }, { at: 4.25, value: 661.57 }, { at: 4.266667, value: 639.52 }, { at: 4.283333, value: 622.35 }, { at: 4.3, value: 609.45 }, { at: 4.316667, value: 600.2 }, { at: 4.333333, value: 594 }, { at: 4.35, value: 590.24 }, { at: 4.366667, value: 588.31 }, { at: 4.383333, value: 587.6 }, { at: 4.4, value: 587.5 }, { at: 12.483333, value: 587.5 }]} opacity={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.216667, value: 0.0656 }, { at: 0.25, value: 0.19 }, { at: 0.283333, value: 0.3056 }, { at: 0.316667, value: 0.4122 }, { at: 0.35, value: 0.51 }, { at: 0.383333, value: 0.5989 }, { at: 0.416667, value: 0.6789 }, { at: 0.45, value: 0.75 }, { at: 0.483333, value: 0.8122 }, { at: 0.5, value: 0.84 }, { at: 0.533333, value: 0.8889 }, { at: 0.566667, value: 0.9289 }, { at: 0.583333, value: 0.9456 }, { at: 0.616667, value: 0.9722 }, { at: 0.65, value: 0.99 }, { at: 0.683333, value: 0.9989 }, { at: 12.483333, value: 1 }]} w={60} h={46} radius={14} fill="{md.sys.color.primary}"  />
-    <Text id="ptr-tagt" text="你" x={[{ at: 0, value: 982.6 }, { at: 0.966667, value: 982.64 }, { at: 0.983333, value: 982.89 }, { at: 1, value: 983.53 }, { at: 1.016667, value: 984.76 }, { at: 1.033333, value: 986.77 }, { at: 1.05, value: 989.75 }, { at: 1.066667, value: 993.89 }, { at: 1.083333, value: 999.39 }, { at: 1.1, value: 1006.42 }, { at: 1.116667, value: 1015.19 }, { at: 1.133333, value: 1025.89 }, { at: 1.15, value: 1038.7 }, { at: 1.166667, value: 1053.81 }, { at: 1.183333, value: 1071.43 }, { at: 1.2, value: 1091.73 }, { at: 1.216667, value: 1114.91 }, { at: 1.233333, value: 1140.25 }, { at: 1.25, value: 1163.19 }, { at: 1.266667, value: 1183.27 }, { at: 1.283333, value: 1200.68 }, { at: 1.3, value: 1215.61 }, { at: 1.316667, value: 1228.24 }, { at: 1.333333, value: 1238.78 }, { at: 1.35, value: 1247.4 }, { at: 1.366667, value: 1254.31 }, { at: 1.383333, value: 1259.68 }, { at: 1.4, value: 1263.73 }, { at: 1.416667, value: 1266.62 }, { at: 1.433333, value: 1268.56 }, { at: 1.45, value: 1269.74 }, { at: 1.466667, value: 1270.35 }, { at: 1.483333, value: 1270.57 }, { at: 1.566667, value: 1270.59 }, { at: 1.583333, value: 1270.34 }, { at: 1.6, value: 1269.27 }, { at: 1.616667, value: 1266.81 }, { at: 1.633333, value: 1262.38 }, { at: 1.65, value: 1255.41 }, { at: 1.666667, value: 1245.32 }, { at: 1.683333, value: 1231.68 }, { at: 1.7, value: 1219.43 }, { at: 1.716667, value: 1210.66 }, { at: 1.733333, value: 1204.77 }, { at: 1.75, value: 1201.2 }, { at: 1.766667, value: 1199.37 }, { at: 1.783333, value: 1198.7 }, { at: 1.8, value: 1198.6 }, { at: 2.616667, value: 1198.62 }, { at: 2.633333, value: 1198.75 }, { at: 2.65, value: 1199.09 }, { at: 2.666667, value: 1199.77 }, { at: 2.683333, value: 1200.88 }, { at: 2.7, value: 1202.54 }, { at: 2.716667, value: 1204.85 }, { at: 2.733333, value: 1207.93 }, { at: 2.75, value: 1211.89 }, { at: 2.766667, value: 1216.83 }, { at: 2.783333, value: 1222.86 }, { at: 2.816667, value: 1237.34 }, { at: 2.833333, value: 1243.37 }, { at: 2.85, value: 1248.31 }, { at: 2.866667, value: 1252.27 }, { at: 2.883333, value: 1255.35 }, { at: 2.9, value: 1257.66 }, { at: 2.916667, value: 1259.32 }, { at: 2.933333, value: 1260.43 }, { at: 2.95, value: 1261.11 }, { at: 2.966667, value: 1261.45 }, { at: 2.983333, value: 1261.58 }, { at: 3.1, value: 1261.58 }, { at: 3.116667, value: 1261.39 }, { at: 3.133333, value: 1260.82 }, { at: 3.15, value: 1259.65 }, { at: 3.166667, value: 1257.67 }, { at: 3.183333, value: 1254.66 }, { at: 3.2, value: 1250.42 }, { at: 3.216667, value: 1244.72 }, { at: 3.233333, value: 1237.37 }, { at: 3.25, value: 1228.13 }, { at: 3.266667, value: 1217.16 }, { at: 3.283333, value: 1207.52 }, { at: 3.3, value: 1199.81 }, { at: 3.316667, value: 1193.8 }, { at: 3.333333, value: 1189.28 }, { at: 3.35, value: 1186.04 }, { at: 3.366667, value: 1183.88 }, { at: 3.383333, value: 1182.56 }, { at: 3.4, value: 1181.88 }, { at: 3.416667, value: 1181.64 }, { at: 3.433333, value: 1181.6 }, { at: 3.583333, value: 1181.65 }, { at: 3.6, value: 1181.78 }, { at: 3.616667, value: 1182.02 }, { at: 3.633333, value: 1182.42 }, { at: 3.65, value: 1183.02 }, { at: 3.666667, value: 1183.85 }, { at: 3.683333, value: 1184.96 }, { at: 3.7, value: 1186.39 }, { at: 3.716667, value: 1188.17 }, { at: 3.733333, value: 1190.34 }, { at: 3.766667, value: 1195.56 }, { at: 3.783333, value: 1197.73 }, { at: 3.8, value: 1199.51 }, { at: 3.816667, value: 1200.94 }, { at: 3.833333, value: 1202.05 }, { at: 3.85, value: 1202.88 }, { at: 3.866667, value: 1203.48 }, { at: 3.883333, value: 1203.88 }, { at: 3.9, value: 1204.12 }, { at: 3.933333, value: 1204.29 }, { at: 4.05, value: 1204.35 }, { at: 4.066667, value: 1205.2 }, { at: 4.083333, value: 1208.15 }, { at: 4.1, value: 1214.53 }, { at: 4.116667, value: 1225.64 }, { at: 4.133333, value: 1242.8 }, { at: 4.15, value: 1267.32 }, { at: 4.166667, value: 1300.53 }, { at: 4.183333, value: 1343.73 }, { at: 4.2, value: 1398.25 }, { at: 4.216667, value: 1465.39 }, { at: 4.233333, value: 1537.38 }, { at: 4.25, value: 1596.79 }, { at: 4.266667, value: 1644.36 }, { at: 4.283333, value: 1681.41 }, { at: 4.3, value: 1709.25 }, { at: 4.316667, value: 1729.2 }, { at: 4.333333, value: 1742.57 }, { at: 4.35, value: 1750.68 }, { at: 4.366667, value: 1754.85 }, { at: 4.383333, value: 1756.38 }, { at: 4.4, value: 1756.6 }, { at: 12.483333, value: 1756.6 }]} y={[{ at: 0, value: 1117.5 }, { at: 0.95, value: 1117.5 }, { at: 0.966667, value: 1117.43 }, { at: 0.983333, value: 1116.97 }, { at: 1, value: 1115.79 }, { at: 1.016667, value: 1113.52 }, { at: 1.033333, value: 1109.82 }, { at: 1.05, value: 1104.34 }, { at: 1.066667, value: 1096.72 }, { at: 1.083333, value: 1086.61 }, { at: 1.1, value: 1073.66 }, { at: 1.116667, value: 1057.52 }, { at: 1.133333, value: 1037.84 }, { at: 1.15, value: 1014.26 }, { at: 1.166667, value: 986.44 }, { at: 1.183333, value: 954.03 }, { at: 1.2, value: 916.67 }, { at: 1.216667, value: 874 }, { at: 1.233333, value: 827.39 }, { at: 1.25, value: 785.16 }, { at: 1.266667, value: 748.2 }, { at: 1.283333, value: 716.17 }, { at: 1.3, value: 688.7 }, { at: 1.316667, value: 665.45 }, { at: 1.333333, value: 646.07 }, { at: 1.35, value: 630.19 }, { at: 1.366667, value: 617.49 }, { at: 1.383333, value: 607.59 }, { at: 1.4, value: 600.15 }, { at: 1.416667, value: 594.82 }, { at: 1.433333, value: 591.25 }, { at: 1.45, value: 589.08 }, { at: 1.466667, value: 587.97 }, { at: 1.483333, value: 587.56 }, { at: 1.5, value: 587.5 }, { at: 1.566667, value: 587.51 }, { at: 1.583333, value: 587.84 }, { at: 1.6, value: 589.2 }, { at: 1.616667, value: 592.34 }, { at: 1.633333, value: 598 }, { at: 1.65, value: 606.91 }, { at: 1.666667, value: 619.81 }, { at: 1.683333, value: 637.23 }, { at: 1.7, value: 652.88 }, { at: 1.716667, value: 664.09 }, { at: 1.733333, value: 671.61 }, { at: 1.75, value: 676.17 }, { at: 1.766667, value: 678.51 }, { at: 1.783333, value: 679.38 }, { at: 1.8, value: 679.5 }, { at: 2.616667, value: 679.53 }, { at: 2.633333, value: 679.72 }, { at: 2.65, value: 680.23 }, { at: 2.666667, value: 681.24 }, { at: 2.683333, value: 682.9 }, { at: 2.7, value: 685.38 }, { at: 2.716667, value: 688.83 }, { at: 2.733333, value: 693.43 }, { at: 2.75, value: 699.33 }, { at: 2.766667, value: 706.7 }, { at: 2.783333, value: 715.7 }, { at: 2.816667, value: 737.3 }, { at: 2.833333, value: 746.3 }, { at: 2.85, value: 753.67 }, { at: 2.866667, value: 759.57 }, { at: 2.883333, value: 764.17 }, { at: 2.9, value: 767.63 }, { at: 2.916667, value: 770.1 }, { at: 2.933333, value: 771.76 }, { at: 2.95, value: 772.77 }, { at: 2.966667, value: 773.28 }, { at: 2.983333, value: 773.47 }, { at: 3.566667, value: 773.52 }, { at: 3.583333, value: 773.66 }, { at: 3.6, value: 774.05 }, { at: 3.616667, value: 774.8 }, { at: 3.633333, value: 776.03 }, { at: 3.65, value: 777.88 }, { at: 3.666667, value: 780.45 }, { at: 3.683333, value: 783.87 }, { at: 3.7, value: 788.27 }, { at: 3.716667, value: 793.75 }, { at: 3.733333, value: 800.46 }, { at: 3.766667, value: 816.54 }, { at: 3.783333, value: 823.25 }, { at: 3.8, value: 828.73 }, { at: 3.816667, value: 833.13 }, { at: 3.833333, value: 836.55 }, { at: 3.85, value: 839.13 }, { at: 3.866667, value: 840.97 }, { at: 3.883333, value: 842.2 }, { at: 3.9, value: 842.95 }, { at: 3.916667, value: 843.34 }, { at: 3.933333, value: 843.48 }, { at: 4.033333, value: 843.5 }, { at: 4.05, value: 843.48 }, { at: 4.066667, value: 843.08 }, { at: 4.083333, value: 841.71 }, { at: 4.1, value: 838.76 }, { at: 4.116667, value: 833.61 }, { at: 4.133333, value: 825.66 }, { at: 4.15, value: 814.29 }, { at: 4.166667, value: 798.9 }, { at: 4.183333, value: 778.87 }, { at: 4.2, value: 753.6 }, { at: 4.216667, value: 722.48 }, { at: 4.233333, value: 689.11 }, { at: 4.25, value: 661.57 }, { at: 4.266667, value: 639.52 }, { at: 4.283333, value: 622.35 }, { at: 4.3, value: 609.45 }, { at: 4.316667, value: 600.2 }, { at: 4.333333, value: 594 }, { at: 4.35, value: 590.24 }, { at: 4.366667, value: 588.31 }, { at: 4.383333, value: 587.6 }, { at: 4.4, value: 587.5 }, { at: 12.483333, value: 587.5 }]} opacity={[{ at: 0, value: 0 }, { at: 0.2, value: 0 }, { at: 0.216667, value: 0.0656 }, { at: 0.25, value: 0.19 }, { at: 0.283333, value: 0.3056 }, { at: 0.316667, value: 0.4122 }, { at: 0.35, value: 0.51 }, { at: 0.383333, value: 0.5989 }, { at: 0.416667, value: 0.6789 }, { at: 0.45, value: 0.75 }, { at: 0.483333, value: 0.8122 }, { at: 0.5, value: 0.84 }, { at: 0.533333, value: 0.8889 }, { at: 0.566667, value: 0.9289 }, { at: 0.583333, value: 0.9456 }, { at: 0.616667, value: 0.9722 }, { at: 0.65, value: 0.99 }, { at: 0.683333, value: 0.9989 }, { at: 12.483333, value: 1 }]} size={28} weight={600} color="{md.sys.color.on-primary}" align="center" font="flex" />
+    <Layer
+      id="ptr"
+      opacity={[{at: 0, value: 0}, {at: 0.2, value: 0}, {at: 0.216667, value: 0.0656}, {at: 0.25, value: 0.19}, {at: 0.283333, value: 0.3056}, {at: 0.316667, value: 0.4122}, {at: 0.35, value: 0.51}, {at: 0.383333, value: 0.5989}, {at: 0.416667, value: 0.6789}, {at: 0.45, value: 0.75}, {at: 0.483333, value: 0.8122}, {at: 0.5, value: 0.84}, {at: 0.533333, value: 0.8889}, {at: 0.566667, value: 0.9289}, {at: 0.583333, value: 0.9456}, {at: 0.616667, value: 0.9722}, {at: 0.65, value: 0.99}, {at: 0.683333, value: 0.9989}, {at: 12.483333, value: 1}]}
+      scale={[{at: 0, value: 1}, {at: 1.5, value: 1}, {at: 1.516667, value: 0.9758}, {at: 1.533333, value: 0.9327}, {at: 1.55, value: 0.8932}, {at: 1.566667, value: 0.8637}, {at: 1.583333, value: 0.8651}, {at: 1.6, value: 0.8951}, {at: 1.616667, value: 0.9292}, {at: 1.633333, value: 0.9568}, {at: 1.65, value: 0.9758}, {at: 1.666667, value: 0.9876}, {at: 1.683333, value: 0.9942}, {at: 1.7, value: 0.9977}, {at: 1.716667, value: 0.9994}, {at: 1.75, value: 1.0003}, {at: 1.8, value: 1.0001}, {at: 1.816667, value: 0.9759}, {at: 1.833333, value: 0.9327}, {at: 1.85, value: 0.8932}, {at: 1.866667, value: 0.8637}, {at: 1.883333, value: 0.8651}, {at: 1.9, value: 0.8951}, {at: 1.916667, value: 0.9292}, {at: 1.933333, value: 0.9568}, {at: 1.95, value: 0.9758}, {at: 1.966667, value: 0.9876}, {at: 1.983333, value: 0.9942}, {at: 2, value: 0.9977}, {at: 2.016667, value: 0.9994}, {at: 2.05, value: 1.0003}, {at: 3, value: 1}, {at: 3.016667, value: 0.9758}, {at: 3.033333, value: 0.9327}, {at: 3.05, value: 0.8932}, {at: 3.066667, value: 0.8637}, {at: 3.083333, value: 0.8651}, {at: 3.1, value: 0.8951}, {at: 3.116667, value: 0.9292}, {at: 3.133333, value: 0.9568}, {at: 3.15, value: 0.9758}, {at: 3.166667, value: 0.9876}, {at: 3.183333, value: 0.9942}, {at: 3.2, value: 0.9977}, {at: 3.216667, value: 0.9994}, {at: 3.25, value: 1.0003}, {at: 3.95, value: 1}, {at: 3.966667, value: 0.9758}, {at: 3.983333, value: 0.9327}, {at: 4, value: 0.8932}, {at: 4.016667, value: 0.8637}, {at: 4.033333, value: 0.8651}, {at: 4.05, value: 0.8951}, {at: 4.066667, value: 0.9292}, {at: 4.083333, value: 0.9568}, {at: 4.1, value: 0.9758}, {at: 4.116667, value: 0.9876}, {at: 4.133333, value: 0.9942}, {at: 4.15, value: 0.9977}, {at: 4.183333, value: 1}, {at: 4.4, value: 1}, {at: 4.416667, value: 0.9758}, {at: 4.433333, value: 0.9327}, {at: 4.45, value: 0.8932}, {at: 4.466667, value: 0.8637}, {at: 4.483333, value: 0.8651}, {at: 4.5, value: 0.8951}, {at: 4.516667, value: 0.9292}, {at: 4.533333, value: 0.9568}, {at: 4.55, value: 0.9758}, {at: 4.566667, value: 0.9876}, {at: 4.583333, value: 0.9942}, {at: 4.6, value: 0.9977}, {at: 4.633333, value: 1}, {at: 12.483333, value: 1}]}
+      x={[{at: 0, value: 926.6}, {at: 0.966667, value: 926.64}, {at: 0.983333, value: 926.89}, {at: 1, value: 927.53}, {at: 1.016667, value: 928.76}, {at: 1.033333, value: 930.77}, {at: 1.05, value: 933.75}, {at: 1.066667, value: 937.89}, {at: 1.083333, value: 943.39}, {at: 1.1, value: 950.42}, {at: 1.116667, value: 959.19}, {at: 1.133333, value: 969.89}, {at: 1.15, value: 982.7}, {at: 1.166667, value: 997.81}, {at: 1.183333, value: 1015.43}, {at: 1.2, value: 1035.73}, {at: 1.216667, value: 1058.91}, {at: 1.233333, value: 1084.25}, {at: 1.25, value: 1107.19}, {at: 1.266667, value: 1127.27}, {at: 1.283333, value: 1144.68}, {at: 1.3, value: 1159.61}, {at: 1.316667, value: 1172.24}, {at: 1.333333, value: 1182.78}, {at: 1.35, value: 1191.4}, {at: 1.366667, value: 1198.31}, {at: 1.383333, value: 1203.68}, {at: 1.4, value: 1207.73}, {at: 1.416667, value: 1210.62}, {at: 1.433333, value: 1212.56}, {at: 1.45, value: 1213.74}, {at: 1.466667, value: 1214.35}, {at: 1.483333, value: 1214.57}, {at: 1.566667, value: 1214.59}, {at: 1.583333, value: 1214.34}, {at: 1.6, value: 1213.27}, {at: 1.616667, value: 1210.81}, {at: 1.633333, value: 1206.38}, {at: 1.65, value: 1199.41}, {at: 1.666667, value: 1189.32}, {at: 1.683333, value: 1175.68}, {at: 1.7, value: 1163.43}, {at: 1.716667, value: 1154.66}, {at: 1.733333, value: 1148.77}, {at: 1.75, value: 1145.2}, {at: 1.766667, value: 1143.37}, {at: 1.783333, value: 1142.7}, {at: 1.8, value: 1142.6}, {at: 2.616667, value: 1142.62}, {at: 2.633333, value: 1142.75}, {at: 2.65, value: 1143.09}, {at: 2.666667, value: 1143.77}, {at: 2.683333, value: 1144.88}, {at: 2.7, value: 1146.54}, {at: 2.716667, value: 1148.85}, {at: 2.733333, value: 1151.93}, {at: 2.75, value: 1155.89}, {at: 2.766667, value: 1160.83}, {at: 2.783333, value: 1166.86}, {at: 2.816667, value: 1181.34}, {at: 2.833333, value: 1187.37}, {at: 2.85, value: 1192.31}, {at: 2.866667, value: 1196.27}, {at: 2.883333, value: 1199.35}, {at: 2.9, value: 1201.66}, {at: 2.916667, value: 1203.32}, {at: 2.933333, value: 1204.43}, {at: 2.95, value: 1205.11}, {at: 2.966667, value: 1205.45}, {at: 2.983333, value: 1205.58}, {at: 3.1, value: 1205.58}, {at: 3.116667, value: 1205.39}, {at: 3.133333, value: 1204.82}, {at: 3.15, value: 1203.65}, {at: 3.166667, value: 1201.67}, {at: 3.183333, value: 1198.66}, {at: 3.2, value: 1194.42}, {at: 3.216667, value: 1188.72}, {at: 3.233333, value: 1181.37}, {at: 3.25, value: 1172.13}, {at: 3.266667, value: 1161.16}, {at: 3.283333, value: 1151.52}, {at: 3.3, value: 1143.81}, {at: 3.316667, value: 1137.8}, {at: 3.333333, value: 1133.28}, {at: 3.35, value: 1130.04}, {at: 3.366667, value: 1127.88}, {at: 3.383333, value: 1126.56}, {at: 3.4, value: 1125.88}, {at: 3.416667, value: 1125.64}, {at: 3.433333, value: 1125.6}, {at: 3.583333, value: 1125.65}, {at: 3.6, value: 1125.78}, {at: 3.616667, value: 1126.02}, {at: 3.633333, value: 1126.42}, {at: 3.65, value: 1127.02}, {at: 3.666667, value: 1127.85}, {at: 3.683333, value: 1128.96}, {at: 3.7, value: 1130.39}, {at: 3.716667, value: 1132.17}, {at: 3.733333, value: 1134.34}, {at: 3.766667, value: 1139.56}, {at: 3.783333, value: 1141.73}, {at: 3.8, value: 1143.51}, {at: 3.816667, value: 1144.94}, {at: 3.833333, value: 1146.05}, {at: 3.85, value: 1146.88}, {at: 3.866667, value: 1147.48}, {at: 3.883333, value: 1147.88}, {at: 3.9, value: 1148.12}, {at: 3.933333, value: 1148.29}, {at: 4.05, value: 1148.35}, {at: 4.066667, value: 1149.2}, {at: 4.083333, value: 1152.15}, {at: 4.1, value: 1158.53}, {at: 4.116667, value: 1169.64}, {at: 4.133333, value: 1186.8}, {at: 4.15, value: 1211.32}, {at: 4.166667, value: 1244.53}, {at: 4.183333, value: 1287.73}, {at: 4.2, value: 1342.25}, {at: 4.216667, value: 1409.39}, {at: 4.233333, value: 1481.38}, {at: 4.25, value: 1540.79}, {at: 4.266667, value: 1588.36}, {at: 4.283333, value: 1625.41}, {at: 4.3, value: 1653.25}, {at: 4.316667, value: 1673.2}, {at: 4.333333, value: 1686.57}, {at: 4.35, value: 1694.68}, {at: 4.366667, value: 1698.85}, {at: 4.383333, value: 1700.38}, {at: 4.4, value: 1700.6}, {at: 12.483333, value: 1700.6}]}
+      y={[{at: 0, value: 1059.5}, {at: 0.95, value: 1059.5}, {at: 0.966667, value: 1059.43}, {at: 0.983333, value: 1058.97}, {at: 1, value: 1057.79}, {at: 1.016667, value: 1055.52}, {at: 1.033333, value: 1051.82}, {at: 1.05, value: 1046.34}, {at: 1.066667, value: 1038.72}, {at: 1.083333, value: 1028.61}, {at: 1.1, value: 1015.66}, {at: 1.116667, value: 999.52}, {at: 1.133333, value: 979.84}, {at: 1.15, value: 956.26}, {at: 1.166667, value: 928.44}, {at: 1.183333, value: 896.03}, {at: 1.2, value: 858.67}, {at: 1.216667, value: 816}, {at: 1.233333, value: 769.39}, {at: 1.25, value: 727.16}, {at: 1.266667, value: 690.2}, {at: 1.283333, value: 658.17}, {at: 1.3, value: 630.7}, {at: 1.316667, value: 607.45}, {at: 1.333333, value: 588.07}, {at: 1.35, value: 572.19}, {at: 1.366667, value: 559.49}, {at: 1.383333, value: 549.59}, {at: 1.4, value: 542.15}, {at: 1.416667, value: 536.82}, {at: 1.433333, value: 533.25}, {at: 1.45, value: 531.08}, {at: 1.466667, value: 529.97}, {at: 1.483333, value: 529.56}, {at: 1.5, value: 529.5}, {at: 1.566667, value: 529.51}, {at: 1.583333, value: 529.84}, {at: 1.6, value: 531.2}, {at: 1.616667, value: 534.34}, {at: 1.633333, value: 540}, {at: 1.65, value: 548.91}, {at: 1.666667, value: 561.81}, {at: 1.683333, value: 579.23}, {at: 1.7, value: 594.88}, {at: 1.716667, value: 606.09}, {at: 1.733333, value: 613.61}, {at: 1.75, value: 618.17}, {at: 1.766667, value: 620.51}, {at: 1.783333, value: 621.38}, {at: 1.8, value: 621.5}, {at: 2.616667, value: 621.53}, {at: 2.633333, value: 621.72}, {at: 2.65, value: 622.23}, {at: 2.666667, value: 623.24}, {at: 2.683333, value: 624.9}, {at: 2.7, value: 627.38}, {at: 2.716667, value: 630.83}, {at: 2.733333, value: 635.43}, {at: 2.75, value: 641.33}, {at: 2.766667, value: 648.7}, {at: 2.783333, value: 657.7}, {at: 2.816667, value: 679.3}, {at: 2.833333, value: 688.3}, {at: 2.85, value: 695.67}, {at: 2.866667, value: 701.57}, {at: 2.883333, value: 706.17}, {at: 2.9, value: 709.63}, {at: 2.916667, value: 712.1}, {at: 2.933333, value: 713.76}, {at: 2.95, value: 714.77}, {at: 2.966667, value: 715.28}, {at: 2.983333, value: 715.47}, {at: 3.566667, value: 715.52}, {at: 3.583333, value: 715.66}, {at: 3.6, value: 716.05}, {at: 3.616667, value: 716.8}, {at: 3.633333, value: 718.03}, {at: 3.65, value: 719.88}, {at: 3.666667, value: 722.45}, {at: 3.683333, value: 725.87}, {at: 3.7, value: 730.27}, {at: 3.716667, value: 735.75}, {at: 3.733333, value: 742.46}, {at: 3.766667, value: 758.54}, {at: 3.783333, value: 765.25}, {at: 3.8, value: 770.73}, {at: 3.816667, value: 775.13}, {at: 3.833333, value: 778.55}, {at: 3.85, value: 781.13}, {at: 3.866667, value: 782.97}, {at: 3.883333, value: 784.2}, {at: 3.9, value: 784.95}, {at: 3.916667, value: 785.34}, {at: 3.933333, value: 785.48}, {at: 4.033333, value: 785.5}, {at: 4.05, value: 785.48}, {at: 4.066667, value: 785.08}, {at: 4.083333, value: 783.71}, {at: 4.1, value: 780.76}, {at: 4.116667, value: 775.61}, {at: 4.133333, value: 767.66}, {at: 4.15, value: 756.29}, {at: 4.166667, value: 740.9}, {at: 4.183333, value: 720.87}, {at: 4.2, value: 695.6}, {at: 4.216667, value: 664.48}, {at: 4.233333, value: 631.11}, {at: 4.25, value: 603.57}, {at: 4.266667, value: 581.52}, {at: 4.283333, value: 564.35}, {at: 4.3, value: 551.45}, {at: 4.316667, value: 542.2}, {at: 4.333333, value: 536}, {at: 4.35, value: 532.24}, {at: 4.366667, value: 530.31}, {at: 4.383333, value: 529.6}, {at: 4.4, value: 529.5}, {at: 12.483333, value: 529.5}]}
+    >
+      <Path
+        id="path"
+        d="M10 6 L10 74 L27 59 L39 86 L52 80 L41 54 L63 54 Z"
+        fill="{md.sys.color.on-surface}"
+        stroke="{md.sys.color.surface}"
+        strokeWidth={5}
+        x={-38}
+        y={-47}
+      />
+      <Draw id="draw" in={[ref("path")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+    <Rect
+      id="ptr-tag"
+      fill="{md.sys.color.primary}"
+      h={46}
+      opacity={[{at: 0, value: 0}, {at: 0.2, value: 0}, {at: 0.216667, value: 0.0656}, {at: 0.25, value: 0.19}, {at: 0.283333, value: 0.3056}, {at: 0.316667, value: 0.4122}, {at: 0.35, value: 0.51}, {at: 0.383333, value: 0.5989}, {at: 0.416667, value: 0.6789}, {at: 0.45, value: 0.75}, {at: 0.483333, value: 0.8122}, {at: 0.5, value: 0.84}, {at: 0.533333, value: 0.8889}, {at: 0.566667, value: 0.9289}, {at: 0.583333, value: 0.9456}, {at: 0.616667, value: 0.9722}, {at: 0.65, value: 0.99}, {at: 0.683333, value: 0.9989}, {at: 12.483333, value: 1}]}
+      radius={14}
+      w={60}
+      x={[{at: 0, value: 982.6}, {at: 0.966667, value: 982.64}, {at: 0.983333, value: 982.89}, {at: 1, value: 983.53}, {at: 1.016667, value: 984.76}, {at: 1.033333, value: 986.77}, {at: 1.05, value: 989.75}, {at: 1.066667, value: 993.89}, {at: 1.083333, value: 999.39}, {at: 1.1, value: 1006.42}, {at: 1.116667, value: 1015.19}, {at: 1.133333, value: 1025.89}, {at: 1.15, value: 1038.7}, {at: 1.166667, value: 1053.81}, {at: 1.183333, value: 1071.43}, {at: 1.2, value: 1091.73}, {at: 1.216667, value: 1114.91}, {at: 1.233333, value: 1140.25}, {at: 1.25, value: 1163.19}, {at: 1.266667, value: 1183.27}, {at: 1.283333, value: 1200.68}, {at: 1.3, value: 1215.61}, {at: 1.316667, value: 1228.24}, {at: 1.333333, value: 1238.78}, {at: 1.35, value: 1247.4}, {at: 1.366667, value: 1254.31}, {at: 1.383333, value: 1259.68}, {at: 1.4, value: 1263.73}, {at: 1.416667, value: 1266.62}, {at: 1.433333, value: 1268.56}, {at: 1.45, value: 1269.74}, {at: 1.466667, value: 1270.35}, {at: 1.483333, value: 1270.57}, {at: 1.566667, value: 1270.59}, {at: 1.583333, value: 1270.34}, {at: 1.6, value: 1269.27}, {at: 1.616667, value: 1266.81}, {at: 1.633333, value: 1262.38}, {at: 1.65, value: 1255.41}, {at: 1.666667, value: 1245.32}, {at: 1.683333, value: 1231.68}, {at: 1.7, value: 1219.43}, {at: 1.716667, value: 1210.66}, {at: 1.733333, value: 1204.77}, {at: 1.75, value: 1201.2}, {at: 1.766667, value: 1199.37}, {at: 1.783333, value: 1198.7}, {at: 1.8, value: 1198.6}, {at: 2.616667, value: 1198.62}, {at: 2.633333, value: 1198.75}, {at: 2.65, value: 1199.09}, {at: 2.666667, value: 1199.77}, {at: 2.683333, value: 1200.88}, {at: 2.7, value: 1202.54}, {at: 2.716667, value: 1204.85}, {at: 2.733333, value: 1207.93}, {at: 2.75, value: 1211.89}, {at: 2.766667, value: 1216.83}, {at: 2.783333, value: 1222.86}, {at: 2.816667, value: 1237.34}, {at: 2.833333, value: 1243.37}, {at: 2.85, value: 1248.31}, {at: 2.866667, value: 1252.27}, {at: 2.883333, value: 1255.35}, {at: 2.9, value: 1257.66}, {at: 2.916667, value: 1259.32}, {at: 2.933333, value: 1260.43}, {at: 2.95, value: 1261.11}, {at: 2.966667, value: 1261.45}, {at: 2.983333, value: 1261.58}, {at: 3.1, value: 1261.58}, {at: 3.116667, value: 1261.39}, {at: 3.133333, value: 1260.82}, {at: 3.15, value: 1259.65}, {at: 3.166667, value: 1257.67}, {at: 3.183333, value: 1254.66}, {at: 3.2, value: 1250.42}, {at: 3.216667, value: 1244.72}, {at: 3.233333, value: 1237.37}, {at: 3.25, value: 1228.13}, {at: 3.266667, value: 1217.16}, {at: 3.283333, value: 1207.52}, {at: 3.3, value: 1199.81}, {at: 3.316667, value: 1193.8}, {at: 3.333333, value: 1189.28}, {at: 3.35, value: 1186.04}, {at: 3.366667, value: 1183.88}, {at: 3.383333, value: 1182.56}, {at: 3.4, value: 1181.88}, {at: 3.416667, value: 1181.64}, {at: 3.433333, value: 1181.6}, {at: 3.583333, value: 1181.65}, {at: 3.6, value: 1181.78}, {at: 3.616667, value: 1182.02}, {at: 3.633333, value: 1182.42}, {at: 3.65, value: 1183.02}, {at: 3.666667, value: 1183.85}, {at: 3.683333, value: 1184.96}, {at: 3.7, value: 1186.39}, {at: 3.716667, value: 1188.17}, {at: 3.733333, value: 1190.34}, {at: 3.766667, value: 1195.56}, {at: 3.783333, value: 1197.73}, {at: 3.8, value: 1199.51}, {at: 3.816667, value: 1200.94}, {at: 3.833333, value: 1202.05}, {at: 3.85, value: 1202.88}, {at: 3.866667, value: 1203.48}, {at: 3.883333, value: 1203.88}, {at: 3.9, value: 1204.12}, {at: 3.933333, value: 1204.29}, {at: 4.05, value: 1204.35}, {at: 4.066667, value: 1205.2}, {at: 4.083333, value: 1208.15}, {at: 4.1, value: 1214.53}, {at: 4.116667, value: 1225.64}, {at: 4.133333, value: 1242.8}, {at: 4.15, value: 1267.32}, {at: 4.166667, value: 1300.53}, {at: 4.183333, value: 1343.73}, {at: 4.2, value: 1398.25}, {at: 4.216667, value: 1465.39}, {at: 4.233333, value: 1537.38}, {at: 4.25, value: 1596.79}, {at: 4.266667, value: 1644.36}, {at: 4.283333, value: 1681.41}, {at: 4.3, value: 1709.25}, {at: 4.316667, value: 1729.2}, {at: 4.333333, value: 1742.57}, {at: 4.35, value: 1750.68}, {at: 4.366667, value: 1754.85}, {at: 4.383333, value: 1756.38}, {at: 4.4, value: 1756.6}, {at: 12.483333, value: 1756.6}]}
+      y={[{at: 0, value: 1117.5}, {at: 0.95, value: 1117.5}, {at: 0.966667, value: 1117.43}, {at: 0.983333, value: 1116.97}, {at: 1, value: 1115.79}, {at: 1.016667, value: 1113.52}, {at: 1.033333, value: 1109.82}, {at: 1.05, value: 1104.34}, {at: 1.066667, value: 1096.72}, {at: 1.083333, value: 1086.61}, {at: 1.1, value: 1073.66}, {at: 1.116667, value: 1057.52}, {at: 1.133333, value: 1037.84}, {at: 1.15, value: 1014.26}, {at: 1.166667, value: 986.44}, {at: 1.183333, value: 954.03}, {at: 1.2, value: 916.67}, {at: 1.216667, value: 874}, {at: 1.233333, value: 827.39}, {at: 1.25, value: 785.16}, {at: 1.266667, value: 748.2}, {at: 1.283333, value: 716.17}, {at: 1.3, value: 688.7}, {at: 1.316667, value: 665.45}, {at: 1.333333, value: 646.07}, {at: 1.35, value: 630.19}, {at: 1.366667, value: 617.49}, {at: 1.383333, value: 607.59}, {at: 1.4, value: 600.15}, {at: 1.416667, value: 594.82}, {at: 1.433333, value: 591.25}, {at: 1.45, value: 589.08}, {at: 1.466667, value: 587.97}, {at: 1.483333, value: 587.56}, {at: 1.5, value: 587.5}, {at: 1.566667, value: 587.51}, {at: 1.583333, value: 587.84}, {at: 1.6, value: 589.2}, {at: 1.616667, value: 592.34}, {at: 1.633333, value: 598}, {at: 1.65, value: 606.91}, {at: 1.666667, value: 619.81}, {at: 1.683333, value: 637.23}, {at: 1.7, value: 652.88}, {at: 1.716667, value: 664.09}, {at: 1.733333, value: 671.61}, {at: 1.75, value: 676.17}, {at: 1.766667, value: 678.51}, {at: 1.783333, value: 679.38}, {at: 1.8, value: 679.5}, {at: 2.616667, value: 679.53}, {at: 2.633333, value: 679.72}, {at: 2.65, value: 680.23}, {at: 2.666667, value: 681.24}, {at: 2.683333, value: 682.9}, {at: 2.7, value: 685.38}, {at: 2.716667, value: 688.83}, {at: 2.733333, value: 693.43}, {at: 2.75, value: 699.33}, {at: 2.766667, value: 706.7}, {at: 2.783333, value: 715.7}, {at: 2.816667, value: 737.3}, {at: 2.833333, value: 746.3}, {at: 2.85, value: 753.67}, {at: 2.866667, value: 759.57}, {at: 2.883333, value: 764.17}, {at: 2.9, value: 767.63}, {at: 2.916667, value: 770.1}, {at: 2.933333, value: 771.76}, {at: 2.95, value: 772.77}, {at: 2.966667, value: 773.28}, {at: 2.983333, value: 773.47}, {at: 3.566667, value: 773.52}, {at: 3.583333, value: 773.66}, {at: 3.6, value: 774.05}, {at: 3.616667, value: 774.8}, {at: 3.633333, value: 776.03}, {at: 3.65, value: 777.88}, {at: 3.666667, value: 780.45}, {at: 3.683333, value: 783.87}, {at: 3.7, value: 788.27}, {at: 3.716667, value: 793.75}, {at: 3.733333, value: 800.46}, {at: 3.766667, value: 816.54}, {at: 3.783333, value: 823.25}, {at: 3.8, value: 828.73}, {at: 3.816667, value: 833.13}, {at: 3.833333, value: 836.55}, {at: 3.85, value: 839.13}, {at: 3.866667, value: 840.97}, {at: 3.883333, value: 842.2}, {at: 3.9, value: 842.95}, {at: 3.916667, value: 843.34}, {at: 3.933333, value: 843.48}, {at: 4.033333, value: 843.5}, {at: 4.05, value: 843.48}, {at: 4.066667, value: 843.08}, {at: 4.083333, value: 841.71}, {at: 4.1, value: 838.76}, {at: 4.116667, value: 833.61}, {at: 4.133333, value: 825.66}, {at: 4.15, value: 814.29}, {at: 4.166667, value: 798.9}, {at: 4.183333, value: 778.87}, {at: 4.2, value: 753.6}, {at: 4.216667, value: 722.48}, {at: 4.233333, value: 689.11}, {at: 4.25, value: 661.57}, {at: 4.266667, value: 639.52}, {at: 4.283333, value: 622.35}, {at: 4.3, value: 609.45}, {at: 4.316667, value: 600.2}, {at: 4.333333, value: 594}, {at: 4.35, value: 590.24}, {at: 4.366667, value: 588.31}, {at: 4.383333, value: 587.6}, {at: 4.4, value: 587.5}, {at: 12.483333, value: 587.5}]}
+    />
+    <Text
+      id="ptr-tagt"
+      align="center"
+      color="{md.sys.color.on-primary}"
+      font="flex"
+      opacity={[{at: 0, value: 0}, {at: 0.2, value: 0}, {at: 0.216667, value: 0.0656}, {at: 0.25, value: 0.19}, {at: 0.283333, value: 0.3056}, {at: 0.316667, value: 0.4122}, {at: 0.35, value: 0.51}, {at: 0.383333, value: 0.5989}, {at: 0.416667, value: 0.6789}, {at: 0.45, value: 0.75}, {at: 0.483333, value: 0.8122}, {at: 0.5, value: 0.84}, {at: 0.533333, value: 0.8889}, {at: 0.566667, value: 0.9289}, {at: 0.583333, value: 0.9456}, {at: 0.616667, value: 0.9722}, {at: 0.65, value: 0.99}, {at: 0.683333, value: 0.9989}, {at: 12.483333, value: 1}]}
+      size={28}
+      text="你"
+      weight={600}
+      x={[{at: 0, value: 982.6}, {at: 0.966667, value: 982.64}, {at: 0.983333, value: 982.89}, {at: 1, value: 983.53}, {at: 1.016667, value: 984.76}, {at: 1.033333, value: 986.77}, {at: 1.05, value: 989.75}, {at: 1.066667, value: 993.89}, {at: 1.083333, value: 999.39}, {at: 1.1, value: 1006.42}, {at: 1.116667, value: 1015.19}, {at: 1.133333, value: 1025.89}, {at: 1.15, value: 1038.7}, {at: 1.166667, value: 1053.81}, {at: 1.183333, value: 1071.43}, {at: 1.2, value: 1091.73}, {at: 1.216667, value: 1114.91}, {at: 1.233333, value: 1140.25}, {at: 1.25, value: 1163.19}, {at: 1.266667, value: 1183.27}, {at: 1.283333, value: 1200.68}, {at: 1.3, value: 1215.61}, {at: 1.316667, value: 1228.24}, {at: 1.333333, value: 1238.78}, {at: 1.35, value: 1247.4}, {at: 1.366667, value: 1254.31}, {at: 1.383333, value: 1259.68}, {at: 1.4, value: 1263.73}, {at: 1.416667, value: 1266.62}, {at: 1.433333, value: 1268.56}, {at: 1.45, value: 1269.74}, {at: 1.466667, value: 1270.35}, {at: 1.483333, value: 1270.57}, {at: 1.566667, value: 1270.59}, {at: 1.583333, value: 1270.34}, {at: 1.6, value: 1269.27}, {at: 1.616667, value: 1266.81}, {at: 1.633333, value: 1262.38}, {at: 1.65, value: 1255.41}, {at: 1.666667, value: 1245.32}, {at: 1.683333, value: 1231.68}, {at: 1.7, value: 1219.43}, {at: 1.716667, value: 1210.66}, {at: 1.733333, value: 1204.77}, {at: 1.75, value: 1201.2}, {at: 1.766667, value: 1199.37}, {at: 1.783333, value: 1198.7}, {at: 1.8, value: 1198.6}, {at: 2.616667, value: 1198.62}, {at: 2.633333, value: 1198.75}, {at: 2.65, value: 1199.09}, {at: 2.666667, value: 1199.77}, {at: 2.683333, value: 1200.88}, {at: 2.7, value: 1202.54}, {at: 2.716667, value: 1204.85}, {at: 2.733333, value: 1207.93}, {at: 2.75, value: 1211.89}, {at: 2.766667, value: 1216.83}, {at: 2.783333, value: 1222.86}, {at: 2.816667, value: 1237.34}, {at: 2.833333, value: 1243.37}, {at: 2.85, value: 1248.31}, {at: 2.866667, value: 1252.27}, {at: 2.883333, value: 1255.35}, {at: 2.9, value: 1257.66}, {at: 2.916667, value: 1259.32}, {at: 2.933333, value: 1260.43}, {at: 2.95, value: 1261.11}, {at: 2.966667, value: 1261.45}, {at: 2.983333, value: 1261.58}, {at: 3.1, value: 1261.58}, {at: 3.116667, value: 1261.39}, {at: 3.133333, value: 1260.82}, {at: 3.15, value: 1259.65}, {at: 3.166667, value: 1257.67}, {at: 3.183333, value: 1254.66}, {at: 3.2, value: 1250.42}, {at: 3.216667, value: 1244.72}, {at: 3.233333, value: 1237.37}, {at: 3.25, value: 1228.13}, {at: 3.266667, value: 1217.16}, {at: 3.283333, value: 1207.52}, {at: 3.3, value: 1199.81}, {at: 3.316667, value: 1193.8}, {at: 3.333333, value: 1189.28}, {at: 3.35, value: 1186.04}, {at: 3.366667, value: 1183.88}, {at: 3.383333, value: 1182.56}, {at: 3.4, value: 1181.88}, {at: 3.416667, value: 1181.64}, {at: 3.433333, value: 1181.6}, {at: 3.583333, value: 1181.65}, {at: 3.6, value: 1181.78}, {at: 3.616667, value: 1182.02}, {at: 3.633333, value: 1182.42}, {at: 3.65, value: 1183.02}, {at: 3.666667, value: 1183.85}, {at: 3.683333, value: 1184.96}, {at: 3.7, value: 1186.39}, {at: 3.716667, value: 1188.17}, {at: 3.733333, value: 1190.34}, {at: 3.766667, value: 1195.56}, {at: 3.783333, value: 1197.73}, {at: 3.8, value: 1199.51}, {at: 3.816667, value: 1200.94}, {at: 3.833333, value: 1202.05}, {at: 3.85, value: 1202.88}, {at: 3.866667, value: 1203.48}, {at: 3.883333, value: 1203.88}, {at: 3.9, value: 1204.12}, {at: 3.933333, value: 1204.29}, {at: 4.05, value: 1204.35}, {at: 4.066667, value: 1205.2}, {at: 4.083333, value: 1208.15}, {at: 4.1, value: 1214.53}, {at: 4.116667, value: 1225.64}, {at: 4.133333, value: 1242.8}, {at: 4.15, value: 1267.32}, {at: 4.166667, value: 1300.53}, {at: 4.183333, value: 1343.73}, {at: 4.2, value: 1398.25}, {at: 4.216667, value: 1465.39}, {at: 4.233333, value: 1537.38}, {at: 4.25, value: 1596.79}, {at: 4.266667, value: 1644.36}, {at: 4.283333, value: 1681.41}, {at: 4.3, value: 1709.25}, {at: 4.316667, value: 1729.2}, {at: 4.333333, value: 1742.57}, {at: 4.35, value: 1750.68}, {at: 4.366667, value: 1754.85}, {at: 4.383333, value: 1756.38}, {at: 4.4, value: 1756.6}, {at: 12.483333, value: 1756.6}]}
+      y={[{at: 0, value: 1117.5}, {at: 0.95, value: 1117.5}, {at: 0.966667, value: 1117.43}, {at: 0.983333, value: 1116.97}, {at: 1, value: 1115.79}, {at: 1.016667, value: 1113.52}, {at: 1.033333, value: 1109.82}, {at: 1.05, value: 1104.34}, {at: 1.066667, value: 1096.72}, {at: 1.083333, value: 1086.61}, {at: 1.1, value: 1073.66}, {at: 1.116667, value: 1057.52}, {at: 1.133333, value: 1037.84}, {at: 1.15, value: 1014.26}, {at: 1.166667, value: 986.44}, {at: 1.183333, value: 954.03}, {at: 1.2, value: 916.67}, {at: 1.216667, value: 874}, {at: 1.233333, value: 827.39}, {at: 1.25, value: 785.16}, {at: 1.266667, value: 748.2}, {at: 1.283333, value: 716.17}, {at: 1.3, value: 688.7}, {at: 1.316667, value: 665.45}, {at: 1.333333, value: 646.07}, {at: 1.35, value: 630.19}, {at: 1.366667, value: 617.49}, {at: 1.383333, value: 607.59}, {at: 1.4, value: 600.15}, {at: 1.416667, value: 594.82}, {at: 1.433333, value: 591.25}, {at: 1.45, value: 589.08}, {at: 1.466667, value: 587.97}, {at: 1.483333, value: 587.56}, {at: 1.5, value: 587.5}, {at: 1.566667, value: 587.51}, {at: 1.583333, value: 587.84}, {at: 1.6, value: 589.2}, {at: 1.616667, value: 592.34}, {at: 1.633333, value: 598}, {at: 1.65, value: 606.91}, {at: 1.666667, value: 619.81}, {at: 1.683333, value: 637.23}, {at: 1.7, value: 652.88}, {at: 1.716667, value: 664.09}, {at: 1.733333, value: 671.61}, {at: 1.75, value: 676.17}, {at: 1.766667, value: 678.51}, {at: 1.783333, value: 679.38}, {at: 1.8, value: 679.5}, {at: 2.616667, value: 679.53}, {at: 2.633333, value: 679.72}, {at: 2.65, value: 680.23}, {at: 2.666667, value: 681.24}, {at: 2.683333, value: 682.9}, {at: 2.7, value: 685.38}, {at: 2.716667, value: 688.83}, {at: 2.733333, value: 693.43}, {at: 2.75, value: 699.33}, {at: 2.766667, value: 706.7}, {at: 2.783333, value: 715.7}, {at: 2.816667, value: 737.3}, {at: 2.833333, value: 746.3}, {at: 2.85, value: 753.67}, {at: 2.866667, value: 759.57}, {at: 2.883333, value: 764.17}, {at: 2.9, value: 767.63}, {at: 2.916667, value: 770.1}, {at: 2.933333, value: 771.76}, {at: 2.95, value: 772.77}, {at: 2.966667, value: 773.28}, {at: 2.983333, value: 773.47}, {at: 3.566667, value: 773.52}, {at: 3.583333, value: 773.66}, {at: 3.6, value: 774.05}, {at: 3.616667, value: 774.8}, {at: 3.633333, value: 776.03}, {at: 3.65, value: 777.88}, {at: 3.666667, value: 780.45}, {at: 3.683333, value: 783.87}, {at: 3.7, value: 788.27}, {at: 3.716667, value: 793.75}, {at: 3.733333, value: 800.46}, {at: 3.766667, value: 816.54}, {at: 3.783333, value: 823.25}, {at: 3.8, value: 828.73}, {at: 3.816667, value: 833.13}, {at: 3.833333, value: 836.55}, {at: 3.85, value: 839.13}, {at: 3.866667, value: 840.97}, {at: 3.883333, value: 842.2}, {at: 3.9, value: 842.95}, {at: 3.916667, value: 843.34}, {at: 3.933333, value: 843.48}, {at: 4.033333, value: 843.5}, {at: 4.05, value: 843.48}, {at: 4.066667, value: 843.08}, {at: 4.083333, value: 841.71}, {at: 4.1, value: 838.76}, {at: 4.116667, value: 833.61}, {at: 4.133333, value: 825.66}, {at: 4.15, value: 814.29}, {at: 4.166667, value: 798.9}, {at: 4.183333, value: 778.87}, {at: 4.2, value: 753.6}, {at: 4.216667, value: 722.48}, {at: 4.233333, value: 689.11}, {at: 4.25, value: 661.57}, {at: 4.266667, value: 639.52}, {at: 4.283333, value: 622.35}, {at: 4.3, value: 609.45}, {at: 4.316667, value: 600.2}, {at: 4.333333, value: 594}, {at: 4.35, value: 590.24}, {at: 4.366667, value: 588.31}, {at: 4.383333, value: 587.6}, {at: 4.4, value: 587.5}, {at: 12.483333, value: 587.5}]}
+    />
   </Composition>
 );

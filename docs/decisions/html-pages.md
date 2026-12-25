@@ -19,7 +19,7 @@ plain web (a JSON block, CSS custom properties, one global object). No library a
 The outside renderer takes the page to frame `t` before each picture. A shim runs before the page's own scripts:
 
 - `requestAnimationFrame`, `setTimeout`/`setInterval`, `performance.now` and `Date` follow the engine's frame;
-- `Math.random` is seeded (the same sequence every run);
+- `Math.random`, `crypto.getRandomValues` and `crypto.randomUUID` are seeded (the same sequence every run);
 - every animation in `document.getAnimations()` (CSS animations and transitions, Web Animations) is paused and set to
   `t`;
 - `<video>` and `<audio>` elements seek to `t` _(not built yet)_;
@@ -63,6 +63,8 @@ MCP):
 - **On the element**, a parameter is an attribute `param:<name>`, keyed like any attribute: a literal, a token, a list
   of keyframes or an expression of `t`. The prefix keeps a page's names apart from the element's own attributes (`x`,
   `opacity`, `src`, `start` …), so a page never has to know them.
+  The type the page declares decides how text arrives: a `string` as written, even when the words name a colour
+  (`silver`), a `color` as a colour. Text for a parameter of a page that cannot be read is a colour when it reads as one.
 
   ```tsx
   <Html id="knot" src="pages/knot.html" w={800} h={800} param:color="{md.sys.color.primary}" param:speed={(t) => 1 + t * 0.5} />
@@ -101,6 +103,11 @@ model's depth by it, since the engine stretches only the picture's x and y.
 
 - `src` is a project path (`pages/knot.html`, or a folder with an `index.html`). The page loads files relative to it,
   inside the project. Fonts and images the page uses are loaded before its first frame is taken.
+- A project's own component converted to a page draws in MOGA's faces and tokens. It links MOGA's sheets as if they
+  were in the project (`node_modules/@fontsource/…`, `runtime/m3e.css`), where no such file is: whichever MOGA draws
+  the page knows them by the end of the path and reads its own. So a project moved to another folder or computer draws
+  the same, and so does a page written before this rule, which holds the path to the MOGA that converted it. Reading
+  them does not keep a page's frames from being kept.
 - A network load is allowed in a preview and flagged (`html/network`, warning: the render depends on that server);
   copy the file into the project instead.
 

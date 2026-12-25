@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import { home } from './home.ts';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
+import { COPIES } from './codebases.ts';
 import { forgetMemos } from './memo.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { downloadRefused, type ShareView } from './project.ts';
 
 import type { CoverChoice, ProjectEntry } from '../core/project-info.ts';
-import { FORMAT } from '../core/tsx-migrate.ts';
+import { FORMAT } from '../core/format-version.ts';
 export type { ProjectEntry } from '../core/project-info.ts';
 
 export { home };
@@ -178,6 +179,10 @@ export function moveProject(id: string, to: string): ProjectEntry & { was: strin
   return { ...moved, ...metaIn(dest), ...placeOf(dest, indexedFolders()), was: id };
 }
 
+/** What a copy for somewhere else leaves out: out/, which is made again, and the product's source copied out of a folder
+ * picked in a browser, which is no more part of the project than a folder linked where it is (ops/codebases.ts). */
+const staysHere = (rel: string) => rel === 'out' || rel === COPIES;
+
 /** Copies a project's folder (all but out/, which is made again) to <to>/<its name>, where another computer finds it. */
 export function exportProject(dir: string, to?: string): ProjectEntry {
   checkDownload(dir);
@@ -187,7 +192,7 @@ export function exportProject(dir: string, to?: string): ProjectEntry {
   const dest = path.join(path.resolve(into), name);
   if (path.resolve(dest) === path.resolve(dir)) throw new Error(`the project is in ${into} already`);
   if (fs.existsSync(dest)) throw new Error(`${dest} exists already`);
-  fs.cpSync(dir, dest, { recursive: true, filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out' });
+  fs.cpSync(dir, dest, { recursive: true, filter: (s) => !staysHere(path.relative(dir, s).split(path.sep).join('/')) });
   if (viewIn(dest)) fs.writeFileSync(path.join(dest, 'moga.json'), ownCopyConfig(fs.readFileSync(path.join(dest, 'moga.json'), 'utf8')));
   return { id: idOf(dest), dir: dest, name: metaIn(dest).name, openedAt: '', found: path.resolve(into) };
 }
@@ -307,7 +312,7 @@ export function packProject(dir: string, destination?: string): Uint8Array {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
       const rel = path.relative(dir, f).split(path.sep).join('/');
-      if (rel === 'out' || (destination && !path.relative(destination, f))) continue;
+      if (staysHere(rel) || (destination && !path.relative(destination, f))) continue;
       if (e.isDirectory()) walk(f);
       else if (e.isFile()) files[rel] = new Uint8Array(fs.readFileSync(f));
     }

@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 test('the bundled converter converts a JSON composition in a package with no engine sources', async (t) => {
   const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pkg-'));
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   t.after(() => {
     fs.rmSync(pkg, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
@@ -23,6 +23,9 @@ test('the bundled converter converts a JSON composition in a package with no eng
   for (const f of ['runtime', 'core', 'tokens', 'styles', 'node_modules']) fs.symlinkSync(path.join(ROOT, f), path.join(pkg, f));
   fs.mkdirSync(path.join(pkg, 'engine'));
   fs.symlinkSync(path.join(ROOT, 'engine', 'library'), path.join(pkg, 'engine', 'library'));
+  // the converter reads what it wrote, to write it in today's format
+  fs.mkdirSync(path.join(pkg, 'engine', 'format'));
+  fs.symlinkSync(path.join(ROOT, 'engine', 'format', 'dist'), path.join(pkg, 'engine', 'format', 'dist'));
   fs.mkdirSync(path.join(pkg, 'examples'));
   fs.symlinkSync(path.join(ROOT, 'examples', 'launch'), path.join(pkg, 'examples', 'launch'));
   await build({

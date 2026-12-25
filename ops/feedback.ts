@@ -12,8 +12,8 @@ import { placeFeedback, type ElementNow, type World } from '../core/feedback-pla
 import { elementParams } from '../core/params.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseFile } from '../core/sync-patch.ts';
-import { isTree, type TsxTree } from '../core/tsx-tree.ts';
+import { tsxReader } from '../core/tsx-reader.ts';
+import type { TsxTree } from '../core/tsx-tree.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
 import { tsxLive, tsxWhere } from './tsx-where.ts';
 
@@ -22,8 +22,12 @@ function tsxIn(p: Project, composition: string) {
   const read = (rel: string): TsxTree | undefined => {
     const f = path.join(p.dir, rel);
     if (!fs.existsSync(f)) return undefined;
-    const t = parseFile(rel, fs.readFileSync(f, 'utf8'));
-    return isTree(t) ? t : undefined;
+    // a composition, or a component it draws: one that does not parse is not there
+    try {
+      return tsxReader().tree(fs.readFileSync(f, 'utf8'));
+    } catch {
+      return undefined;
+    }
   };
   return tsxWorld(read, `compositions/${composition}.tsx`);
 }
@@ -84,6 +88,15 @@ export function notesOf(p: Project, composition: string, reader: NoteReader = 'p
     .examples({ composition, all: true })
     .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
     .map((e) => placed(asNote(e, look), world));
+}
+
+/** How many comments on each composition are open. Said by the records alone: no composition is read or compiled for it. */
+export function openNotes(p: Project): Map<string, number> {
+  const open = new Map<string, number>();
+  for (const e of new Library(p).examples({ all: true }))
+    if (e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !isMark(e) && statusOf(e) === 'open')
+      open.set(e.composition, (open.get(e.composition) ?? 0) + 1);
+  return open;
 }
 
 /** A note with where it is now (core/feedback-place.ts). */
@@ -254,7 +267,7 @@ export function elementsAbout(
   const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
   // a composition written in TSX, read from its file (ops/tsx-where.ts)
   const tsx = tsxWhere(p, composition);
-  if (tsx) return { ids: tsxLive(tsx, at.t, to).map((e) => e.name), picked: false };
+  if (tsx) return { ids: tsxLive(tsx, at.t, to).map((e) => (e.in ? e.ref : e.name)), picked: false };
   const c = p.compiled({ composition });
   const fps = c.meta.fps ?? 30;
   const ids = layersOf(c)
@@ -279,25 +292,46 @@ export function fixOf(e: Example): Partial<Example> {
   return e.resolution ? {} : { resolution: a.message };
 }
 
-/**
- * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
- * and is stale when what it is about changed after it was said (changed: how many fields).
- */
-export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
-  const file = `compositions/${composition}.json`;
+/** The fields of a file changed since a version, by their history paths; none when that version is not kept. */
+function changesOf(p: Project, file: string): (version: string) => string[] {
   const since = new Map<string, string[]>();
-  const changedSince = (v: string) => {
+  return (v) => {
     if (!since.has(v))
       try {
         since.set(
           v,
-          history.diff(p, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((p) => !p.startsWith('/notes'))),
+          history.diff(p, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((x) => !x.startsWith('/notes'))),
         );
       } catch {
         since.set(v, []);
       }
     return since.get(v)!;
   };
+}
+
+/** placeNotes for a TSX composition, from where its feedback was already placed (`placed`). */
+export function placeTsxNotes(p: Project, composition: string, notes: Note[]) {
+  const changedSince = changesOf(p, `compositions/${composition}.tsx`);
+  return notes.map((n) => {
+    if (!n.placed || !n.anchor) return n;
+    if (n.placed.targets.length && n.placed.targets.every((x) => x.gone)) return { ...n, lost: true };
+    const { t, to } = n.placed;
+    // an element is /children/<id> in the file's tree, at any depth
+    const under = n.layer ? `/children/${n.layer.split('/').at(-1)}/` : '/';
+    // moving it in the cut is not a change to what the note is about
+    const moved = [`${under}attrs/start`, `${under}attrs/duration`];
+    const from = n.thread?.findLast((r) => r.commit)?.commit ?? n.anchor.version;
+    const changed = changedSince(from).filter((x) => `${x}/`.includes(under) && !moved.some((m) => x.endsWith(m))).length;
+    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
+  });
+}
+
+/**
+ * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
+ * and is stale when what it is about changed after it was said (changed: how many fields).
+ */
+export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
+  const changedSince = changesOf(p, `compositions/${composition}.json`);
   return notes.map((n) => {
     if (!n.anchor) return n;
     // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)

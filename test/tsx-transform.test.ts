@@ -12,8 +12,8 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
     <Rect id="dot" w={10} h={10} x={100} y={100} fill="#fff" />
   </Composition>
@@ -112,8 +112,8 @@ const DEPTH = `export default (
   <Composition id="deep" width={1280} height={720} fps={30} duration={4}>
     <Camera id="cam" x={640} y={360} z={1000} lens={1000} />
     <Null id="ctl" x={40} />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" threeD w={200} h={100} x={300} y={200} z={[{ at: 0, value: 0 }, { at: 2, value: 100 }]} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} threeD w={200} h={100} x={300} y={200} z={[{ at: 0, value: 0 }, { at: 2, value: 100 }]} fill="#6b4f8a" />
     </Group>
     <Rect id="tied" threeD w={10} h={10} x={(t) => prop("ctl", "x")} y={100} fill="#fff" />
   </Composition>

@@ -15,7 +15,9 @@ import { coded } from '../core/error-code.ts';
 import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
 import { jsonText } from '../core/json-tables.ts';
+import { wasAt } from '../core/media-names.ts';
 import { atomicWrites } from './write-atomic.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -34,6 +36,9 @@ export type MediaUpload = { device: string; state: 'over-quota' | 'kept' | 'lock
  * can say what the camera said beside what the project reads it as. */
 export type MediaEntry = {
   path: string;
+  /** Where the file was before it moved, the newest last: TSX names files by path, so one that still says an old place
+   * is pointed at the new one (ops/media-follow.ts), whichever copy moved it and whenever the name comes. */
+  was?: string[];
   bytes: number;
   hash: string;
   info?: MediaGiven;
@@ -76,7 +81,7 @@ export function mediaTable(dir: string): Table {
 function save(dir: string, t: Table) {
   const f = tableFile(dir);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, jsonText('library/media.json', t));
+  writeFileAtomic(f, jsonText('library/media.json', t));
   cache.delete(f);
 }
 
@@ -180,6 +185,16 @@ export function idOf(dir: string, p: string): string | undefined {
   return identifyMedia(dir, p)?.id;
 }
 
+/** The table has the file a TSX name is at (media/…), so it is followed when it moves: a file no entry is at may be one
+ * the table has elsewhere, moved here by hand, and otherwise is given an id. */
+export function known(dir: string, p: string) {
+  const r = rel(dir, p);
+  const t = mediaTable(dir);
+  if (!r.startsWith('media/') || idAt(t, r)) return;
+  for (const [id, e] of Object.entries(t)) if (!path.isAbsolute(e.path) && !fs.existsSync(abs(dir, e.path))) pathOf(dir, id);
+  identifyMedia(dir, r);
+}
+
 /** Only report automatic colour on the call that assigned it. Re-importing a manual choice stays quiet. */
 export function identifyMedia(dir: string, p: string, importingVideo?: { original?: string }): { id: string; autoColour?: true } | undefined {
   const r = rel(dir, p);
@@ -251,7 +266,7 @@ export function pathOf(dir: string, id: string): string | undefined {
   if (path.isAbsolute(e.path)) return e.path;
   const found = find(dir, e);
   if (!found) return e.path;
-  save(dir, { ...t, [id]: { ...e, path: found } });
+  save(dir, { ...t, [id]: placed(e, found) });
   onMoved.follow?.(dir, e.path, found);
   return found;
 }
@@ -318,13 +333,26 @@ export function filePath(dir: string, x: string): string {
   return at ?? x.replace(/^\/(?=media\/)/, '');
 }
 
+/** Where the file an element's compiled `src` names is, as the engine reads it (engine/src/media/mod.rs `path_in`): a
+ * video linked from outside the project by its absolute path, anything else under the project's folder. */
+export function srcFile(dir: string, src: string): string {
+  return path.isAbsolute(src) && fs.existsSync(src) ? src : path.join(dir, src);
+}
+
+/** A file's path (the media table's, or an absolute one) as TSX names it: from the project's folder, a linked video's too. */
+export const tsxSrc = (dir: string, p: string) => (path.isAbsolute(p) ? path.relative(dir, p).split(path.sep).join('/') : p);
+
 /** Records that the file of an id now lives at `to` (after MOGA moved or renamed it). */
 export function moved(dir: string, id: string, to: string) {
   const t = mediaTable(dir);
   if (!t[id]) throw coded('media/missing', { name: id }, `no media "${id}"`);
-  save(dir, { ...t, [id]: { ...t[id], path: rel(dir, to) } });
+  save(dir, { ...t, [id]: placed(t[id], rel(dir, to)) });
 }
-
+/** An entry with its file at `to`, and where it was kept. */
+function placed(e: MediaEntry, to: string): MediaEntry {
+  if (e.path === to) return e;
+  return { ...e, path: to, was: wasAt(to, e.was ?? [], [e.path]) };
+}
 /** Moves the file of an id from its path to another in the project. Another device may have deleted it a moment ago, or
  * its bytes are still on their way from one: then nothing is here to move, and that is what the person is told. */
 export function moveMedia(dir: string, id: string, from: string, to: string) {
@@ -340,7 +368,7 @@ export function repoint(dir: string, id: string, to: string) {
   const t = mediaTable(dir);
   if (!t[id]) throw coded('media/missing', { name: id }, `no media "${id}"`);
   const r = rel(dir, to);
-  save(dir, { ...t, [id]: { ...t[id], path: r, ...fingerprint(abs(dir, r)) } });
+  save(dir, { ...t, [id]: { ...placed(t[id], r), ...fingerprint(abs(dir, r)) } });
 }
 
 /** Drops an id (one given to a file that turned out to be another id's). */

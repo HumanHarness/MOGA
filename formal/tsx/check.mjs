@@ -1,10 +1,9 @@
 // Model-checks formal/tsx/Tsx.tla (a composition in TSX under live sync: a file that does not parse, held and put back
 // on top; elements added under one id on several copies) with TLC, once per config, and compares each result with what
 // the config is expected to give; formal/tlc.mjs runs it. docs/decisions/tsx-format.md#recommend.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the code: a file that does not parse is held, put back on top of the tree once it parses, and an element added
@@ -36,6 +35,14 @@ check(here, 'Tsx', EXPECT, [
       MoveMissing: 'Kept violated', // A peer's later edit still addresses the old path.
       MoveGuessed: 'Distinct violated', // Treating a replacement as a move edits the wrong element.
       MoveReused: 'Distinct violated', // An old edit is applied to the next occupant of the id.
+    },
+  },
+  {
+    module: 'Removal',
+    expect: {
+      Removal: 'pass',
+      RemovalBefore: 'NoSilentLoss violated', // A removal does nothing where the element was, and nothing says so (#2647).
+      RemovalSilent: 'NoSilentLoss violated', // Relocations are followed; an element put in a new group stays unsaid.
     },
   },
 ]);

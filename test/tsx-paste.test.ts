@@ -7,17 +7,28 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={10}>
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
     <Video id="clip" src="media/a.mp4" offset={1} start={2} duration={2} />
   </Composition>
 );
 `;
+
+/** When a layer starts: a group has no time, so what is in it says. */
+const startOf = (c: TsxEl) => (c.tag === 'Group' ? c.children[0]! : c).attrs.start;
+
+/** A pasted group's children, which now start at `at`, put back to where the source has them. */
+const from = (c: TsxEl, at: number) =>
+  c.children.map((k) => {
+    assert.equal(k.attrs.start, `{${at}}`);
+    return { ...k, attrs: { ...k.attrs, start: '{1}' } };
+  });
 
 function project() {
   const dir = tmpProject();
@@ -40,7 +51,7 @@ test('paste_elements duplicates after the last ends, keeping their times to each
     ],
   });
   assert.deepEqual(
-    root().children.map((c) => [c.id, c.attrs.start, c.children.map((k) => k.id).join()]),
+    root().children.map((c) => [c.id, startOf(c), c.children.map((k) => k.id).join()]),
     [
       ['card', '{1}', 'plate'],
       ['clip', '{2}', ''],
@@ -77,6 +88,22 @@ test('slip_elements shows a video from further in, and refuses before its start 
   await assert.rejects(run('slip_elements', { elements: ['plate'], by: 1 }), /plays no source/);
 });
 
+test('slip_elements moves a clip through its source at the speed it plays, so the frame `by` in comes first', async () => {
+  const slipped = async (attrs: string, by: number) => {
+    const { run, dir } = project();
+    const file = path.join(dir, 'compositions', 'film.tsx');
+    fs.writeFileSync(file, SOURCE.replace('offset={1}', `offset={1} ${attrs}`));
+    return ((await run('slip_elements', { elements: ['clip'], by })) as { elements: { in: number }[] }).elements[0]!.in;
+  };
+  assert.equal(await slipped('speed={2}', 12), 1.8);
+  assert.equal(await slipped('speed={0.5}', -12), 0.8);
+  // a ramp: what it plays in those frames, 0.5 s at 1 rising to 2
+  assert.equal(await slipped('speed={[{ at: 0, value: 1 }, { at: 0.5, value: 2 }]}', 15), 1.75);
+  // a still frame plays nothing: another frame of its source is shown
+  assert.equal(await slipped('speed={0}', 15), 1.5);
+  await assert.rejects(slipped('time={[{ at: 0, value: 0 }, { at: 1, value: 2 }]}', 15), /remapped/);
+});
+
 test('cut keeps a TSX source version for repeated pastes and refuses a node before deleting it', async () => {
   const { run, root, ctx } = project();
   const before = root();
@@ -88,13 +115,13 @@ test('cut keeps a TSX source version for repeated pastes and refuses a node befo
   const paste = { elements: ['clip', 'card'], fromVersion: cut.fromVersion, at: 3 };
   await run('paste_elements', paste);
   assert.deepEqual(
-    root().children.map((c) => [c.id, c.attrs.start]),
+    root().children.map((c) => [c.id, startOf(c)]),
     [
       ['card', '{3}'],
       ['clip', '{4}'],
     ],
   );
-  assert.deepEqual(root().children[0]!.children, before.children[0]!.children);
+  assert.deepEqual(from(root().children[0]!, 3), before.children[0]!.children);
   await run('paste_elements', { ...paste, at: 6 });
   assert.deepEqual(
     root().children.map((c) => c.id),
@@ -116,14 +143,41 @@ test('a copied layer survives deletion and a stale cut or split leaves a changed
   await assert.rejects(run('split_element', { element: 'clip', at: 3, base: rows.version }), /changed/);
   assert.deepEqual(root(), after);
   await run('paste_elements', { elements: ['card'], fromVersion: rows.version, at: 6 });
-  assert.deepEqual(root().children.at(-1)!.children, before.children);
+  assert.deepEqual(from(root().children.at(-1)!, 6), before.children);
 });
 
-test('a locked layer cannot be split or cut as part of a selection', async () => {
+test('a locked layer cannot be moved, trimmed, slipped, split, deleted or cut as part of a selection (#1844)', async () => {
   const { run, root, dir } = project();
-  fs.writeFileSync(path.join(dir, 'compositions/film.tsx'), SOURCE.replace('id="card"', 'id="card" locked={true}'));
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film.tsx'),
+    SOURCE.replace('id="card"', 'id="card" locked={true}').replace('id="clip"', 'id="clip" locked={true}'),
+  );
   const before = root();
-  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), /locked/);
-  await assert.rejects(run('split_element', { element: 'card', at: 2 }), /locked/);
+  const locked = { code: 'element/locked' };
+  await assert.rejects(run('move_elements', { elements: ['card'], by: 30 }), locked);
+  await assert.rejects(run('trim_elements', { elements: ['card'], edge: 'tail', by: '-10f' }), locked);
+  await assert.rejects(run('trim_elements', { elements: ['card'], edge: 'head', to: 1.5 }), locked);
+  await assert.rejects(run('slip_elements', { elements: ['clip'], by: 30 }), locked);
+  await assert.rejects(run('delete_elements', { elements: ['card'] }), locked);
+  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), locked);
+  await assert.rejects(run('split_element', { element: 'card', at: 2 }), locked);
   assert.deepEqual(root(), before);
+  // its values may still be set
+  await run('set_layers', { elements: ['card'], label: 'red' });
+});
+
+test('a trim or slip worked out before another changed the file is refused (#1844)', async () => {
+  const { run, root } = project();
+  // a version is there once the project has a change
+  await run('move_elements', { elements: ['card'], by: 0 });
+  const base = ((await run('timeline_rows', {})) as { version: string }).version;
+  assert.equal(typeof base, 'string');
+  await run('move_elements', { elements: ['card'], by: 15 });
+  const after = root();
+  await assert.rejects(run('trim_elements', { elements: ['clip'], edge: 'tail', by: '-10f', base }), { code: 'timeline/changed' });
+  await assert.rejects(run('slip_elements', { elements: ['clip'], by: 10, base }), { code: 'timeline/changed' });
+  assert.deepEqual(root(), after);
+  // worked out on the file as it is now
+  const now = ((await run('timeline_rows', {})) as { version: string }).version;
+  await run('trim_elements', { elements: ['clip'], edge: 'tail', by: '-10f', base: now });
 });

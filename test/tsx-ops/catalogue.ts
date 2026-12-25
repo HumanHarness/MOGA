@@ -19,9 +19,9 @@ export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.
 export const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
     <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
-    <Group id="card" start={1} duration={4}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
-      <Text id="label" text="Hello" x={300} y={200} size={48} color="#ffffff" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={4} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+      <Text id="label" start={1} duration={4} text="Hello" x={300} y={200} size={48} color="#ffffff" />
     </Group>
     <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" start={2} duration={3} />
     <Layer id="badge" x={900} y={520}>
@@ -159,6 +159,8 @@ export const KINDS: Kind[] = [
       ['trim_elements', (r, l, name) => ({ op: 'trim_elements', input: { elements: [name], edge: pick(r, ['head', 'tail']), by: Math.round(r() * 30 - 15) } })],
       ['split_element', (r, l, name) => ({ op: 'split_element', input: { element: name, at: +(r() * 8).toFixed(2) } })],
       ['delete_elements', (r, l, name, top) => ({ op: 'delete_elements', input: { elements: [pick(r, top)?.path ?? name] } })],
+      // locked, a layer's place on the timeline is not changed by the steps above (#1844)
+      ['set_layers locked', (r, l, name, top) => ({ op: 'set_layers', input: { elements: [pick(r, top)?.path ?? name], locked: r() < 0.7 } })],
     ] as [string, (r: Rand, l: Look, name: string, top: Found[]) => Omit<Step, 'kind'>][]
   ).map(([name, make]): Kind => ({
     name,
@@ -228,7 +230,8 @@ export const KINDS: Kind[] = [
       ['set_props:opacity', (r, any, drawn) => ({ op: 'set_props', input: { element: drawn, props: { opacity: +r().toFixed(2) } } })],
       [
         'edit_elements:timing',
-        (r, any) => ({ op: 'edit_elements', input: { elements: [{ element: any, start: +(r() * 3).toFixed(2), end: +(3 + r() * 4).toFixed(2) }] } }),
+        // a layer's node has the layer's time: timing is a drawn element's
+        (r, any, drawn) => ({ op: 'edit_elements', input: { elements: [{ element: drawn, start: +(r() * 3).toFixed(2), end: +(3 + r() * 4).toFixed(2) }] } }),
       ],
       [
         'edit_elements:order',

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { seeded } from './large-project.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
@@ -44,7 +44,7 @@ function assertLocalizedRefusal(err: unknown, expectedCodes?: readonly ErrorCode
 }
 
 test('negative and past-end keyframes work end-to-end on TSX and JSON, while particle life curves stay in [0, 1]', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const abs = path.join(dir, 'compositions/ae.tsx');
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(
@@ -147,7 +147,7 @@ const STEPS = Number(process.env.STEPS ?? 80);
 for (const seed of SEEDS)
   test(`monkey: every refused Studio action yields a finite localized error code and leaves files untouched (seed ${seed})`, async () => {
     const random = seeded(seed);
-    const dir = tmpProject();
+    const dir = jsonProject();
     const layersFile = path.join(dir, 'compositions/layers.tsx');
     const tracksFile = path.join(dir, 'compositions/tracks.tsx');
     fs.mkdirSync(path.dirname(layersFile), { recursive: true });

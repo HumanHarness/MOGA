@@ -101,8 +101,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-decode.ts`
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
+  - `ops/openh264.ts`
   - `ops/power-throttling.ts`
   - `ops/codebases.ts`
+  - `core/codebase-files.ts`
   - `ops/sites.ts`
   - `ops/documents.ts`
   - `core/library.ts`
@@ -124,6 +126,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/library-sort.ts`
   - `core/history.ts`
   - `ops/history.ts`
+  - `ops/history-steps.ts`
   - `ops/history-recovery.ts`
   - `ops/history-note.ts`
   - `ops/history-flush.ts`
@@ -132,6 +135,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history-aside.ts`
   - `ops/history-fields.ts`
   - `ops/history-whole.ts`
+  - `ops/history-restore.ts`
+  - `ops/version-files.ts`
   - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
@@ -156,12 +161,21 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/serve-info.ts`
   - `ops/memory.ts`
   - `ops/memory-pool.ts`
+  - `ops/memory-classes.ts`
+  - `ops/broker.ts`
+  - `ops/broker/book.ts`
+  - `ops/broker/booked.ts`
+  - `ops/broker/client.ts`
+  - `ops/broker/messages.ts`
+  - `ops/broker/process.ts`
   - `ops/memory-ledger.ts`
   - `ops/trash.ts`
   - `ops/reveal.ts`
   - `ops/write-atomic.ts`
+  - `ops/config-file.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`
+  - `ops/token-carry.ts`
   - `ops/packages.ts`
   - `ops/bundles.ts`
   - `ops/source-packages.ts`
@@ -193,18 +207,25 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-patch.ts`
   - `core/json-tables.ts`
   - `core/sync-ask.ts`
+  - `core/sync-told.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
+  - `core/sync-names.ts`
+  - `core/sync-format.ts`
+  - `core/project-format.ts`
   - `core/sync-presence.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
+  - `core/tree-share.ts`
   - `core/unsound.ts`
   - `core/node-edits.ts`
   - `core/effect-presets.ts`
   - `core/presets.ts`
   - `core/tsx-attr.ts`
+  - `core/tsx-shared.ts`
   - `core/tsx-edits.ts`
+  - `core/media-names.ts`
   - `core/tsx-values.ts`
   - `core/camera-focus.ts`
   - `core/camera-follow.ts`
@@ -222,13 +243,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/quiet.ts`
   - `core/duck.ts`
   - `core/tsx-retime.ts`
+  - `core/tsx-folders.ts`
+  - `core/tsx-join.ts`
   - `core/tsx-migrate.ts`
+  - `core/tsx-upgrade.ts`
+  - `core/format-version.ts`
   - `core/tsx-speed.ts`
   - `core/tsx-freeze.ts`
   - `core/tsx-world.ts`
   - `core/node-places.ts`
   - `core/machine.ts`
   - `ops/media-used.ts`
+  - `ops/media-follow.ts`
+  - `ops/media-now.ts`
   - `ops/media-missing.ts`
   - `ops/open-link.ts`
   - `ops/review.ts`
@@ -248,6 +275,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/font-file.ts`
   - `ops/project-fonts.ts`
   - `ops/tokens.ts`
+  - `core/own-tokens.ts`
   - `ops/device.ts`
   - `ops/hub-session.ts`
   - `ops/download.ts`
@@ -281,6 +309,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
   - `runtime/batch.ts`
@@ -313,6 +342,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-bake.ts`
   - `runtime/engine-page-bake.ts`
   - `runtime/engine-page-frames.ts`
+  - `runtime/mediabunny-load.ts`
   - `runtime/engine-media.ts`
   - `runtime/engine-colours.ts`
   - `runtime/engine-pages.ts`
@@ -373,6 +403,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-draw.ts`
   - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
+  - `ops/tsx-alone.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
@@ -383,6 +414,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/attached-picture.ts`
   - `ops/speech-job.ts`
   - `ops/waveform.ts`
   - `ops/denoise-job.ts`
@@ -402,7 +434,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
-  - `ops/engine-page.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`
@@ -450,10 +481,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/hub-creator.ts`
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it.
+  - `ops/json-as-tsx.ts`
   - `ops/registry.ts`
   - `ops/search-page.ts`
   - `ops/search-graph.ts`
+  - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
+  - `ops/tsx-token-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
   - `ops/market-examples.ts`
@@ -568,9 +602,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/ledger.ts`
   - `hub/billing.ts`
   - `hub/billing-live.ts`
+  - `hub/billing-amount.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
+  - `hub/billing-receipts.ts`
+  - `hub/billing-review.ts`
   - `hub/billing-sold.ts`
+  - `hub/billing-webhook.ts`
   - `hub/org-life.ts`
   - `hub/org-pay.ts`
   - `hub/org-recovery.ts`
@@ -631,10 +669,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
+  - `ops/live-format.ts`
+  - `ops/live-fetch.ts`
   - `ops/tsx-parse.ts`
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`
   - `core/tsx-meta.ts`
+  - `core/literal.ts`
   - `ops/tsx-list.ts`
   - `ops/tsx-components.ts`
   - `ops/tsx-nodes.ts`
@@ -642,6 +683,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-presets.ts`
   - `ops/live-link.ts`
   - `ops/live-report.ts`
+  - `ops/live-told.ts`
   - `ops/live-upload.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`

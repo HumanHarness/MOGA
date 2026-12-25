@@ -8,7 +8,8 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
 import { memoryState, setMemoryCap } from '../memory.ts';
-import { poolState } from '../memory-lease.ts';
+import { memoryInUse, poolState } from '../memory-lease.ts';
+import { cachesHeld, emptyCaches } from '../cache-sweep.ts';
 import { recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
@@ -30,8 +31,8 @@ export const HOME_OPERATIONS: Operation[] = [
   rpcOperation('memory', {
     fr: 'FR1',
     description:
-      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window), and how many pages paint at once for a render (`render_workers`, unless render is given workers) and the web version's bake (`web_bake_stages`). `available` is the GiB the device has free now; below `reserve`, every page of a job but its first pauses until memory is back. `pool` is the GiB every render page of this process draws from, and `held` what they hold now: a job takes another page only while the pool has its share, so jobs running at once share one budget.",
-    run: () => ({ ...memoryState(), ...poolState() }),
+      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window), and how many pages paint at once for a render (`render_workers`, unless render is given workers) and the web version's bake (`web_bake_stages`). `available` is the GiB the device has free now; below `reserve`, every page of a job but its first pauses until memory is back. `pool` is the GiB every render page of this process draws from, and `held` what they hold now: a job takes another page only while the pool has its share, so jobs running at once share one budget. `in_use` is the GiB every MOGA process on the device holds now: `preview` the Studio's windows, `engines` exports and baking, `rest` the others, `total` all of it, and `spare` the part kept for later, which goes when something needs it.",
+    run: () => ({ ...memoryState(), ...poolState(), in_use: memoryInUse() }),
   }),
   rpcOperation('set_memory', {
     writes: true,
@@ -44,6 +45,20 @@ export const HOME_OPERATIONS: Operation[] = [
       setMemoryCap(i.gib);
       return memoryState();
     },
+  }),
+  rpcOperation('caches', {
+    fr: 'FR1',
+    description:
+      "How much disk MOGA's caches take on this device, in bytes: `bytes` together, `most` what they may take before the least used go by themselves, `kinds` by what they hold (footage: stills, proxies and decoded sound of clips; baked: the preview's frames; pages: `<Html>` frames; frames: rendered ones; covers; strips: the timeline's stills), and each project with its folder, the most first. Everything counted can be made again from its project.",
+    run: () => cachesHeld(),
+  }),
+  rpcOperation('empty_caches', {
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "Empty MOGA's disk caches on this device: every project's, or one's with `project` (its folder, as caches names it). No media, composition or export goes, only what MOGA makes again when it is needed, so the next preview and export of those projects take longer to start. What was used in the last five minutes stays. Returns the bytes given back (`freed`) and what caches answers now.",
+    run: async (_ctx, i) => ({ ...(await emptyCaches(i.project)), ...(await cachesHeld()) }),
   }),
   rpcOperation('usage', {
     fr: 'FR10',

@@ -78,7 +78,7 @@ function project() {
     await assert.rejects(run(name, i), why);
     assert.equal(read(), before, `${name} was refused, yet the file changed`);
   };
-  return { run, where, order, el, kept, refused, read, ctx };
+  return { run, where, order, el, kept, refused, read, ctx, file };
 }
 
 test('a ripple delete closes the gap on the tracks that sync, and leaves titles alone', async () => {
@@ -544,20 +544,25 @@ test('paste_elements onto a track: refused over another, up to a free track, or 
   p.kept();
 });
 
-test('tracks are added, moved, set and deleted, and a locked or last one is kept', async () => {
+test('tracks are added, moved, set and deleted, and a locked or last one is kept; a name is any text beside the id', async () => {
   const p = project();
-  const added = (await p.run('add_track', { at: 1, name: 'broll' })) as { track: string; tracks: string[] };
-  assert.deepEqual(added, { track: 'broll', tracks: ['main', 'broll', 'titles', 'music', 'voice'] });
-  assert.deepEqual(await p.run('move_track', { track: 'voice', to: 0 }), { tracks: ['voice', 'main', 'broll', 'titles', 'music'] });
-  await p.run('set_track', { tracks: ['broll'], sync: false, label: 'teal', muted: true });
-  let broll = parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'broll')!;
-  assert.deepEqual(broll.attrs, { label: '"teal"', muted: '{true}', sync: '{false}' });
-  await p.run('set_track', { tracks: ['broll'], sync: true, muted: false, label: null, name: 'cutaways' });
-  broll = parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'cutaways')!;
-  assert.deepEqual(broll.attrs, {});
+  const added = (await p.run('add_track', { at: 1, name: 'B 卷 镜头' })) as { track: string; tracks: string[] };
+  const b = added.track;
+  assert.deepEqual(added.tracks, ['main', b, 'titles', 'music', 'voice']);
+  const track = (id: string) => parseTsx(p.read()).root[0]!.children.find((t) => t.id === id)!;
+  assert.equal(track(b).attrs.displayName, '"B 卷 镜头"');
+  assert.deepEqual(await p.run('move_track', { track: 'voice', to: 0 }), { tracks: ['voice', 'main', b, 'titles', 'music'] });
+  await p.run('set_track', { tracks: [b], sync: false, label: 'teal', muted: true });
+  assert.deepEqual(track(b).attrs, { displayName: '"B 卷 镜头"', label: '"teal"', muted: '{true}', sync: '{false}' });
+  // a new name keeps the id, and the row shows it
+  assert.deepEqual(await p.run('set_track', { tracks: [b], sync: true, muted: false, label: null, name: '空镜 "外景"' }), { tracks: [b] });
+  assert.deepEqual(track(b).attrs, { displayName: '{"空镜 \\"外景\\""}' });
+  const rows = (await p.run('timeline_rows', {})) as TimelineRows;
+  assert.equal(rows.rows.find((r) => r.id === b)!.name, '空镜 "外景"');
+  await p.run('set_track', { tracks: [b], name: '' });
+  assert.deepEqual(track(b).attrs, {});
   await p.refused('delete_track', { track: 'music' }, /locked/);
-  assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', 'cutaways', 'titles', 'music'], removed: ['vo'] });
-  await p.refused('add_track', { name: '旁白' }, /called by its id/);
+  assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', b, 'titles', 'music'], removed: ['vo'] });
 });
 
 test("a track's fader is written as its volume, read back on its row, and 1 takes it out", async () => {
@@ -607,6 +612,44 @@ test('no operation changes what is on a locked track (I7)', async () => {
   await p.run('set_param', { element: 'm', name: 'volume', value: 0.5 });
 });
 
+test('a value shared with a clip on a locked track is not changed through a clip on another (I7)', async () => {
+  const p = project();
+  const fade = 'const fade = [{ at: 0, value: 0 }, { at: 2, value: 1 }];\n';
+  fs.writeFileSync(
+    p.file,
+    fade +
+      SOURCE.replace('<Video id="a" src="media/a.mp4"', '<Video id="a" opacity={fade} src="media/a.mp4"').replace(
+        '<Audio id="m"',
+        '<Audio id="m" volume={fade}',
+      ),
+  );
+  const before = p.read();
+  await p.refused('set_param', { element: 'a', name: 'opacity', value: 0.5, t: 1 }, /track 3 \(`music`\) is locked/);
+  assert.equal(p.read(), before);
+  await p.run('set_track', { tracks: ['music'], locked: false });
+  await p.run('set_param', { element: 'a', name: 'opacity', value: 0.5, t: 1 });
+});
+
+test('a locked clip is not moved, trimmed, slipped, split, deleted, nested, overwritten or rippled, on a track that is not (#1844)', async () => {
+  const p = project();
+  fs.writeFileSync(p.file, SOURCE.replace('<Video id="b"', '<Video id="b" locked={true}'));
+  const before = p.read();
+  const locked = { code: 'element/locked', args: { id: 'b' } };
+  await assert.rejects(p.run('move_elements', { elements: ['main/b'], by: 15 }), locked);
+  await assert.rejects(p.run('trim_elements', { elements: ['main/b'], edge: 'tail', by: '-5f' }), locked);
+  await assert.rejects(p.run('slip_elements', { elements: ['main/b'], by: 5 }), locked);
+  await assert.rejects(p.run('split_element', { element: 'main/b', at: 6 }), locked);
+  await assert.rejects(p.run('delete_elements', { elements: ['main/b'] }), locked);
+  await assert.rejects(p.run('nest_elements', { elements: ['main/b'], name: 'inner' }), locked);
+  // another clip's edit that would change it
+  await assert.rejects(p.run('move_elements', { elements: ['t1'], by: 0, track: 'main', overwrite: true }), locked);
+  await assert.rejects(p.run('trim_elements', { elements: ['main/a'], edge: 'tail', by: '-15f', ripple: true }), locked);
+  await assert.rejects(p.run('delete_track', { track: 'main' }), locked);
+  assert.equal(p.read(), before);
+  // what does not touch it goes on
+  await p.run('trim_elements', { elements: ['main/c'], edge: 'tail', by: '-15f' });
+});
+
 test("the timeline's rows are the tracks, top first, each with its clips by the path the operations take", async () => {
   const p = project();
   const r = (await p.run('timeline_rows', {})) as TimelineRows;
@@ -634,8 +677,7 @@ test("the timeline's rows are the tracks, top first, each with its clips by the 
   assert.deepEqual(p.where().c, ['main', 4, 6]);
 });
 
-// A nested composition put on a track is written as a wrapping, its time on the clock group inside (engine/convert-core.ts
-// `composition`), as convert_project writes the seed's `cut` (scripts/studio-seed-cut.ts): the clip's time is the clock's.
+// A composition shown through a matte is a folder of the two on its track: the clip's time is the one it shows'.
 const NESTED = `import Teaser from "./teaser.tsx";
 
 export default (
@@ -645,12 +687,9 @@ export default (
       <Rect id="shot-b" start={3} duration={3} fill="#996633" h={1080} w={1920} x={960} y={540} />
     </Track>
     <Track id="v3">
-      <Group id="nest" x={960} y={540}>
-        <Group id="fit" x={-960} y={-540}>
-          <Group id="clock" duration={2} start={3.5} time={[{at: 0, value: 1}, {at: 1.966667, value: 2.966667}]}>
-            <Teaser id="c" />
-          </Group>
-        </Group>
+      <Group id="nest">
+        <Rect id="window" off={true} w={960} h={540} x={960} y={540} fill="#ffffff" />
+        <Teaser id="c" start={3.5} duration={2} offset={1} matte={ref("window")} />
       </Group>
     </Track>
   </Composition>
@@ -677,19 +716,19 @@ function nested() {
       string,
       [string, number, number]
     >;
-  /** The clip's element on its track, and its clock group inside its wrapping. */
+  /** The clip's element on its track, and what it shows, which has its time. */
   const clip = (id: string) =>
     tree()
       .root[0]!.children.find((t) => t.id === 'v3')!
       .children.find((c) => c.id === id)!;
-  const clock = (id: string) => clip(id).children[0]!.children[0]!;
+  const clock = (id: string) => clip(id).children[1]!;
   return { run, where, clip, clock, tree };
 }
 
-test("a nested composition's clip on a track has its clock's time, and ripples and inserts move it there", async () => {
+test("a matted composition's clip on a track has its time, and ripples and inserts move it there", async () => {
   const p = nested();
   assert.deepEqual(p.where().nest, ['v3', 3.5, 5.5]);
-  // a ripple delete before it moves it a whole shot earlier, its wrapping untouched
+  // a ripple delete before it moves it a whole shot earlier, its folder untouched
   await p.run('delete_elements', { elements: ['shot-a'], ripple: true });
   assert.deepEqual(p.where().nest, ['v3', 0.5, 2.5]);
   assert.equal(p.clip('nest').attrs.start, undefined);
@@ -697,7 +736,7 @@ test("a nested composition's clip on a track has its clock's time, and ripples a
   assert.equal(overlapIn(p.tree()), null);
 });
 
-test("an insert at a frame inside a nested composition's clip cuts it into two wrapped clips, each playing on", async () => {
+test("an insert at a frame inside a matted composition's clip cuts it into two, each playing on", async () => {
   const p = nested();
   // shot-b moved to 4 s with insert: everything from there on the tracks that sync goes its length, 3 s, later
   await p.run('move_elements', { elements: ['shot-b'], by: 30, insert: true });
@@ -710,22 +749,22 @@ test("an insert at a frame inside a nested composition's clip cuts it into two w
       ['v3', 7, 8.5],
     ],
   );
-  // each part keeps the wrapping; the second's clock plays its source from where the first stopped
-  assert.deepEqual([p.clip('nest-2').children[0]!.id, p.clock('nest-2').id, p.clock('nest-2').children[0]!.id], ['fit', 'clock', 'c']);
+  // each part keeps its matte; the second plays its source from where the first stopped
+  assert.deepEqual(
+    p.clip('nest-2').children.map((c) => c.id),
+    ['window', 'c'],
+  );
   assert.equal(p.clock('nest').attrs.duration, '{0.5}');
   assert.equal(p.clock('nest-2').attrs.start, '{7}');
-  // its remapped time keeps its keys, which move with it: at its start it plays 1.5 s in
-  assert.match(p.clock('nest-2').attrs.time!, /at: -0\.5, value: 1\b/);
-  assert.equal(p.clock('nest-2').children[0]!.attrs.offset, undefined);
+  assert.equal(p.clock('nest-2').attrs.offset, '{1.5}');
   assert.equal(overlapIn(p.tree()), null);
 });
 
-test("a nested composition's clip is trimmed, split and moved at its clock, and a refusal names the clip", async () => {
+test("a matted composition's clip is trimmed, split and moved by what it shows, and a refusal names the clip", async () => {
   const p = nested();
   await p.run('trim_elements', { elements: ['nest'], edge: 'head', by: '15f' });
   assert.deepEqual(p.where().nest, ['v3', 4, 5.5]);
-  assert.match(p.clock('nest').attrs.time!, /at: -0\.5, value: 1\b/);
-  assert.equal(p.clock('nest').children[0]!.attrs.offset, undefined);
+  assert.equal(p.clock('nest').attrs.offset, '{1.5}');
   await p.run('split_element', { element: 'nest', at: 5 });
   assert.deepEqual(
     [p.where().nest, p.where()['nest-2']],
@@ -739,7 +778,7 @@ test("a nested composition's clip is trimmed, split and moved at its clock, and 
   await assert.rejects(p.run('split_element', { element: 'nest-2', at: 5.5 }), /a cut is inside `nest-2`/);
 });
 
-test("the timeline draws a nested composition's clip over its clock's time, and moves it with a nudge", async () => {
+test("the timeline draws a matted composition's clip over its time, and moves it with a nudge", async () => {
   const p = nested();
   const span = async () => {
     const r = (await p.run('timeline_rows', {})) as TimelineRows;

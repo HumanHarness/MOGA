@@ -191,6 +191,16 @@ orgs.state_past_due:
   de: 'Die letzte Abbuchung ist fehlgeschlagen. Alle arbeiten weiter, aber niemand Neues kann beitreten. Aktualisiere die Zahlungsmethode vor dem %{date}, sonst pausiert sie.'
   fr: 'Le dernier prélèvement a échoué. Tout le monde continue, mais personne ne peut rejoindre. Mettez à jour le moyen de paiement avant le %{date}, sinon elle se met en pause.'
   pt: 'A última cobrança falhou. Todos continuam trabalhando, mas ninguém novo entra. Atualize o pagamento antes de %{date} ou ela pausa.'
+orgs.state_lapsed:
+  en: 'The last charge failed and the subscription ended. Everyone keeps working, but nobody new can join. Pay again before %{date} or it pauses.'
+  zh: '上次扣费失败，订阅已结束。成员可以照常使用，但不能邀请新成员。请在 %{date} 前重新付款，否则组织将暂停。'
+  zh-Hant: '上次扣費失敗，訂閱已結束。成員可以照常使用，但不能邀請新成員。請在 %{date} 前重新付款，否則組織將暫停。'
+  ja: '前回の請求に失敗し、サブスクリプションは終了しました。メンバーは引き続き使えますが、新しく招待できません。%{date} までにもう一度支払わないと停止します。'
+  ko: '지난 결제가 실패해 구독이 끝났습니다. 구성원은 계속 쓸 수 있지만 새로 초대할 수 없습니다. %{date} 전에 다시 결제하지 않으면 일시 중지됩니다.'
+  es: 'El último cobro falló y la suscripción terminó. Todos siguen trabajando, pero nadie nuevo puede unirse. Vuelve a pagar antes del %{date} o se pausará.'
+  de: 'Die letzte Abbuchung ist fehlgeschlagen und das Abo ist beendet. Alle arbeiten weiter, aber niemand Neues kann beitreten. Zahle vor dem %{date} erneut, sonst pausiert sie.'
+  fr: "Le dernier prélèvement a échoué et l'abonnement a pris fin. Tout le monde continue, mais personne ne peut rejoindre. Payez à nouveau avant le %{date}, sinon elle se met en pause."
+  pt: 'A última cobrança falhou e a assinatura terminou. Todos continuam trabalhando, mas ninguém novo entra. Pague de novo antes de %{date} ou ela pausa.'
 orgs.state_suspended:
   en: 'Paused: what it holds stays readable, nothing new is saved and nobody can join. Pay again to reopen it.'
   zh: '已暂停：已有内容可以查看，但不能保存新内容或邀请成员。重新付款即可恢复。'

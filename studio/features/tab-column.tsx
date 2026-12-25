@@ -13,8 +13,11 @@ import { bind, here } from '../scope';
 import { noteHandle } from '../ui/collapse';
 import { clearHover } from './element-hover';
 import { active, openTab, tabs } from '../store';
+import { tabShows } from './tab-views';
 import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
+import { aloneId } from './alone';
+import { sourceEntry } from './open-layer';
 import { columnSizes } from './preview-layout';
 import { secondPress } from './double-press';
 import { ElementList, elementsShown } from './tab-elements';
@@ -221,6 +224,8 @@ function PinGrid(props: { room: number }) {
   };
   const items = (p: Pin): MenuEntries => [
     openIndex(p) < 0 && { label: tr('preview.tab_open'), icon: 'app-window', onSelect: () => openTab(p), testID: 'pin-menu-open' },
+    // a pin has no row for the button a tab in the list has (tabs.tsx)
+    front() === pinKey(p) && sourceEntry(aloneId()),
     ...tabItems({ kind: p.kind, name: p.name }),
     { type: 'separator' },
     ...pinAndPlaces({ kind: p.kind, name: p.name }),
@@ -255,7 +260,7 @@ function PinGrid(props: { room: number }) {
               mine?.(r);
             })}
             style={{ width: cellW(), height: cellH() }}
-            testID={`pin-${p.kind}-${p.name}`}
+            testID={`pin-${p.kind}-${tabShows(p)}`}
           >
             <DragHandle drag={drag} class="flex-1">
               <TabMenu items={() => items(p)} grow>
@@ -265,14 +270,14 @@ function PinGrid(props: { room: number }) {
                     selected={front() === key}
                     class={`flex-1 items-center justify-center gap-(--space-1) rounded-(--radius) px-(--space-1) ${dragged() === key ? 'bg-secondary-container' : front() === key ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
                     accessibilityLabel={tabTitle(p)}
-                    testID={`pin-handle-${p.kind}-${p.name}`}
+                    testID={`pin-handle-${p.kind}-${tabShows(p)}`}
                   >
                     <Icon name={tabIcon(p)} size={20} tone={tabTone(p, front() === key)} />
                     {/* its name under it, two lines at most; the tooltip says it whole */}
                     <If when={!iconsOnly()}>
                       <Text
                         class={`line-clamp-2 text-center text-(length:--type-label-small) leading-(--type-label-small-line) ${front() === key ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                        testID={`pin-name-${p.kind}-${p.name}`}
+                        testID={`pin-name-${p.kind}-${tabShows(p)}`}
                       >
                         {tabTitle(p)}
                       </Text>

@@ -9,13 +9,13 @@ import path from 'node:path';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 test('the export menu writes bundles, packages, projects and decks through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(tmpProject());
+  const ctx = createContext(jsonProject());
   // the second project is named apart and has a composition of its own, so each answer says which project wrote it
-  const dir = tmpProject();
+  const dir = jsonProject();
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...meta, name: 'Elsewhere' }));
   fs.copyFileSync(path.join(dir, 'compositions', 'teaser.json'), path.join(dir, 'compositions', 'only-here.json'));

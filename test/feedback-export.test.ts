@@ -9,10 +9,10 @@ import { unzipSync } from 'fflate';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { recordUsage } from '../ops/usage.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const read = (files: Record<string, Uint8Array>, f: string) => JSON.parse(new TextDecoder().decode(files[f]));
 

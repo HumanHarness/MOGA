@@ -44,11 +44,20 @@ import { describeImported } from './item-tags.ts';
 import { normaliseTags } from './tags.ts';
 import { download, type Download } from './download.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
 
 /** What moga.json "packages" keeps for each imported component, by the tag it lives under. */
-export type PackageRecord = { name: string; version: string; hash: string; url?: string };
+export type PackageRecord = {
+  name: string;
+  version: string;
+  /** what was published: which package this is */
+  hash: string;
+  /** the copy here as MOGA wrote it, where that is not what was published: its components in today's format */
+  written?: string;
+  url?: string;
+};
 
 /** A component folder's files (no dot files, no node_modules), by their path inside it. */
 export function folderFiles(dir: string): Record<string, Uint8Array> {
@@ -162,7 +171,7 @@ export function setRecord(p: Project, tag: string, rec: PackageRecord | undefine
   else delete all[tag];
   if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, jsonText('moga.json', json));
+  writeFileAtomic(file, jsonText('moga.json', json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 

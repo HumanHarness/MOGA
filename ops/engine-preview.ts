@@ -2,22 +2,27 @@
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
 import { planTrackMove, planTrackTrim, planSlip } from '../core/tsx-clip-edit.ts';
-import { fpsOf, isTrackTree } from '../core/tsx-tracks.ts';
+import { fpsOf, isTrackTree, switchOf } from '../core/tsx-tracks.ts';
 import { timeEdit, SAME, windowOf } from '../core/tsx-time.ts';
 import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { lookAt } from '../core/node-edits.ts';
+import { resolvedSource, sharedOf, withShared, writtenValue } from '../core/tsx-shared.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tokensFile, withHeld, type HeldToken } from '../core/own-tokens.ts';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import type { Compiled, Tokens } from '../core/types.ts';
+import type { Compiled } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
 import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
+import { behind } from '../core/format-version.ts';
+import { upgradeProject } from '../core/project-format.ts';
+import { formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
 
@@ -26,7 +31,8 @@ export type EngineFiles = { entry: string; files: Record<string, string> } | { s
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
  * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/).
- * With `lang`, the project's translations into it too (`locales/<lang>.json`). */
+ * With it come the project's own design tokens (the file moga.json's `tokens` names) and, with `lang`, its translations
+ * into it (`locales/<lang>.json`). */
 export function sourceFiles(
   file: string,
   at?: { root: string; read: (rel: string) => string },
@@ -39,6 +45,13 @@ export function sourceFiles(
   const config = path.join(root, 'moga.json');
   const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   if (at || fs.existsSync(config)) files[key(config)] = read(config);
+  const tokens = tokensFile(files[key(config)]);
+  if (tokens && (at || fs.existsSync(path.join(root, tokens))))
+    try {
+      files[key(path.join(root, tokens))] = read(path.join(root, tokens));
+    } catch (e) {
+      if (!at) throw e;
+    }
   const said = lang && path.join(root, 'locales', `${lang}.json`);
   if (said && (at || fs.existsSync(said)))
     try {
@@ -63,7 +76,21 @@ export function sourceFiles(
     for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
-  return { entry: key(file), files };
+  return { entry: key(file), files: inToday(files, key(config), key(root)) };
+}
+
+/** Sources read from a project of an older format, in today's (core/project-format.ts): a version or a branch from
+ * before the project was converted, or a project not opened yet (its cover). */
+function inToday(files: Record<string, string>, config: string, root: string): Record<string, string> {
+  if (!files[config]) return files;
+  const said = parseFile('moga.json', files[config]);
+  if (!behind((said as { format?: unknown } | null)?.format)) return files;
+  const own = (f: string) => f.slice(root.length + 1);
+  const read: Files = Object.fromEntries(
+    Object.entries(files).flatMap(([f, text]) => (f.startsWith(`${root}/`) ? [[own(f), f === config ? said : text]] : [])),
+  );
+  const now = upgradeProject(read);
+  return { ...files, ...Object.fromEntries([...now.changed, 'moga.json'].map((f) => [`${root}/${f}`, formatFile(f, now.files[f])])) };
 }
 
 /** A tune as a source can be written with it: a keyframe changed in place (`{ key, still }`, which the native stage sets
@@ -93,7 +120,8 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
 /** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each
  * file it imports, with no conversion. Values tuned and not yet written are set in the file's tree and printed
  * (core/tsx-tree.ts), so any attribute can be tuned, not only the placing numbers the page sets in place. Each element
- * is pickable, under the composition's id. `lang` in the answer: the language to compile it in, when the project has (at
+ * is pickable, under the composition's id; `locked` names those that are locked, or stand in a locked group or on a
+ * locked track, which a click on the frame passes (core/pick-under.ts). `lang` in the answer: the language to compile it in, when the project has (at
  * the version read) translations into it. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
  * owns). */
 export function tsxPreview(
@@ -102,10 +130,8 @@ export function tsxPreview(
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
   read?: (rel: string) => string,
-  own: Tokens = {},
-  theme = 'light',
   lang?: string,
-): EngineFiles & { pickable?: Record<string, string>; lang?: string } {
+): EngineFiles & { pickable?: Record<string, string>; locked?: string[]; lang?: string } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
@@ -119,6 +145,14 @@ export function tsxPreview(
   };
   const look = tune?.$look as { layer?: unknown; node?: unknown } | undefined;
   if (look && typeof look.layer === 'string' && typeof look.node === 'string') lookOnly(tree, at(look.layer), look.node);
+  // as saving it does (core/tsx-attr.ts setAttr): a written value for an attribute that names a file's shared value goes
+  // into the const, so every element naming it shows it
+  const put = (el: TsxEl, prop: string, src: string) => {
+    const shared = sharedOf(tree, el.attrs[prop]);
+    const written = writtenValue(src);
+    if (shared && 'value' in shared && written !== undefined) tree = withShared(tree, shared.name, written);
+    else el.attrs[prop] = src;
+  };
   if (tune) {
     for (const [id, props] of Object.entries(tune)) {
       if (id === '$timeline' || id === '$token' || id === '$look') continue;
@@ -126,9 +160,9 @@ export function tsxPreview(
       if (!el) continue;
       for (const [prop, value] of Object.entries(props)) {
         if (value && typeof value === 'object' && 'key' in value) {
-          const v = valueOf(el.attrs[prop] ?? '');
+          const v = valueOf(resolvedSource(tree, el.attrs[prop]) ?? '');
           if (v.kind !== 'keys') {
-            if ('still' in value) el.attrs[prop] = attrSource(value.still);
+            if ('still' in value) put(el, prop, attrSource(value.still));
             continue;
           }
           const edits = Array.isArray(value.key) ? value.key : [value.key];
@@ -140,44 +174,43 @@ export function tsxPreview(
           });
           for (const e of edits) if (e.insert) stops = keyAt(stops, e.at, e.value);
           stops.sort((a, b) => a.at - b.at);
-          if (!stops.some((s, i) => i > 0 && s.at - stops[i - 1]!.at < SAME)) el.attrs[prop] = sourceOf({ ...v, stops });
+          if (!stops.some((s, i) => i > 0 && s.at - stops[i - 1]!.at < SAME)) put(el, prop, sourceOf({ ...v, stops }));
         } else if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
           if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
-        } else if (value !== undefined) el.attrs[prop] = attrSource(value);
+        } else if (value !== undefined) put(el, prop, attrSource(value));
       }
     }
   }
-  // Resolve exact token references only. Keep the original source, imports and expressions intact.
-  let changed = false;
-  const token = tune?.$token;
-  const visit = (nodes: TsxEl[]) => {
-    for (const node of nodes) {
-      for (const [prop, source] of Object.entries(node.attrs)) {
-        const match = /^["'](\{[\w.-]+\})["']$/.exec(source);
-        if (!match) continue;
-        const ref = match[1]!;
-        const item = token?.ref === ref ? token : own[ref.slice(1, -1)];
-        const v = theme === 'dark' ? (item?.dark ?? item?.value) : item?.value;
-        if (typeof v === 'string' || typeof v === 'number') {
-          node.attrs[prop] = attrSource(v);
-          changed = true;
-        }
-      }
-      visit(node.children);
-    }
-  };
-  if (token || Object.keys(own).length) visit(tree.root);
-  if (tune || changed) got.files[got.entry] = printTree(tree);
+  const held = tune?.$token as HeldToken | undefined;
+  if (held) holdToken(dir, got.files, held);
+  if (tune) got.files[got.entry] = printTree(tree);
   const root = tree.root[0];
   const pickable: Record<string, string> = {};
-  const walk = (els: TsxEl[]) => {
+  const locked: string[] = [];
+  const walk = (els: TsxEl[], held: boolean) => {
     for (const e of els) {
+      const lock = held || switchOf(e, 'locked') === true;
       if (e !== root) pickable[e.id] = root!.id;
-      walk(e.children);
+      if (lock) locked.push(e.id);
+      walk(e.children, lock);
     }
   };
-  if (root) walk([root]);
-  return { ...got, pickable, ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}) };
+  if (root) walk([root], false);
+  return {
+    ...got,
+    pickable,
+    ...(locked.length ? { locked } : {}),
+    ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}),
+  };
+}
+
+/** A token at the value a person is dragging it to, in the preview's files only. */
+function holdToken(dir: string, files: Record<string, string>, held: HeldToken) {
+  const key = (rel: string) => path.resolve(dir, rel).split(path.sep).join('/');
+  const config = files[key('moga.json')];
+  const rel = tokensFile(config) ?? 'tokens.json';
+  files[key('moga.json')] = JSON.stringify({ ...(config ? JSON.parse(config) : {}), tokens: rel });
+  files[key(rel)] = withHeld(files[key(rel)], held);
 }
 
 /** One step of a layer's graph shown alone (the Studio's 只看这一步, core/node-edits.ts `lookAt`): the layer at that

@@ -5,11 +5,13 @@
 //   node scripts/engine-build.ts [--os macos|windows|linux] [--arch arm64|x86_64] [--sign <Developer ID>] [--no-npm]
 //
 // Node is pinned to an official LTS release below (signed on macOS and Windows), ffmpeg and
-// ffprobe are ffmpeg-static's builds. Claude Code's own binary (an optional package of the Agent SDK, 400 MB) is left
+// ffprobe are ffmpeg-static's builds, and on Linux ours, under the LGPL and with hardware decoding and encoding
+// (scripts/linux-ffmpeg.sh), whose libraries moga-gpu also decodes with in process. Claude Code's own binary (an optional package of the Agent SDK, 400 MB) is left
 // out: the app's MOGA uses the `claude` the person installed, as the Claude Code engine needs it anyway.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { bundlePrograms } from './bundle.ts';
@@ -52,7 +54,17 @@ const flag = (k: string) => {
 };
 /** Windows' own tar (bsdtar, in System32): Git's GNU tar, often first on PATH, takes D:\… for a remote host. */
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+const run = (cmd: string, args: string[], cwd = ROOT, env?: Record<string, string>) =>
+  execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env, ...env } });
+
+/** FFmpeg as the Linux app carries it: its folder, built the first time (about 7 minutes on 4 cores), and what a cargo
+ * build needs to link its libraries. */
+export function linuxFfmpeg(): { dir: string; env: Record<string, string> } {
+  if (process.platform !== 'linux') throw new Error("the Linux app's FFmpeg is built on Linux (scripts/linux-ffmpeg.sh)");
+  const dir = execFileSync(path.join(ROOT, 'scripts', 'linux-ffmpeg.sh'), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+  const found = [path.join(dir, 'libs', 'lib', 'pkgconfig'), process.env.PKG_CONFIG_PATH].filter(Boolean).join(':');
+  return { dir, env: { PKG_CONFIG_PATH: found } };
+}
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled (scripts/bundle.ts). */
 // three and mediabunny the stage server also serves as files, to the preview's engine worker (ops/stage-server.ts)
@@ -68,6 +80,7 @@ const KEEP = [
   '@jsquash/',
   'hash-wasm',
   'pngjs',
+  'utif2',
   'onnxruntime-web',
 ];
 
@@ -87,6 +100,17 @@ export async function installNode(out: string, target: ReturnType<typeof nodeTar
   const executable = target.plat === 'win32' ? 'node.exe' : 'bin/node';
   run(TAR, ['-xf', target.archive, '-C', 'node', '--strip-components=1', `${target.name}/${executable}`], out);
   fs.rmSync(path.join(out, target.archive));
+}
+
+/** Puts libatomic beside the Linux Node: Node needs it, and a fresh Ubuntu or Fedora has none, so the
+ * engine could not start there. Needs patchelf and Debian's or Ubuntu's libatomic1. */
+function carryLibatomic(out: string) {
+  const lib = execFileSync('gcc', ['-print-file-name=libatomic.so.1'], { encoding: 'utf8' }).trim();
+  if (!path.isAbsolute(lib)) throw new Error('libatomic.so.1 is missing: install libatomic1');
+  fs.mkdirSync(path.join(out, 'node', 'lib'), { recursive: true });
+  fs.copyFileSync(lib, path.join(out, 'node', 'lib', 'libatomic.so.1'));
+  fs.copyFileSync('/usr/share/doc/libatomic1/copyright', path.join(out, 'licenses', 'libatomic'));
+  run('patchelf', ['--set-rpath', '$ORIGIN/../lib', path.join(out, 'node', 'bin', 'node')]);
 }
 
 /** Builds the archive for `os`/`arch` (nsh's names) and returns its size in bytes. */
@@ -131,12 +155,21 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   await installNode(out, target);
 
   // ffmpeg and ffprobe
-  for (const tool of ['ffmpeg', 'ffprobe']) {
-    const bytes = gunzipSync(await download(`${FFMPEG_STATIC}/${tool}-${plat}-${a}.gz`));
-    const dest = path.join(out, 'bin', plat === 'win32' ? `${tool}.exe` : tool);
-    fs.writeFileSync(dest, bytes, { mode: 0o755 });
-    if (os === 'macos' && o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
-  }
+  const licenses = path.join(out, 'licenses');
+  fs.mkdirSync(licenses);
+  if (os === 'linux') {
+    const { dir } = linuxFfmpeg();
+    if (a !== nodeTarget('linux', process.arch).arch) throw new Error(`the Linux app for ${a} is built on ${a}`);
+    for (const tool of ['ffmpeg', 'ffprobe']) fs.copyFileSync(path.join(dir, 'bin', tool), path.join(out, 'bin', tool));
+    fs.cpSync(path.join(dir, 'licenses'), path.join(licenses, 'ffmpeg'), { recursive: true });
+    carryLibatomic(out);
+  } else
+    for (const tool of ['ffmpeg', 'ffprobe']) {
+      const bytes = gunzipSync(await download(`${FFMPEG_STATIC}/${tool}-${plat}-${a}.gz`));
+      const dest = path.join(out, 'bin', plat === 'win32' ? `${tool}.exe` : tool);
+      fs.writeFileSync(dest, bytes, { mode: 0o755 });
+      if (os === 'macos' && o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
+    }
 
   // moga-gpu, MOGA's own engine (engine/, issue #1341): it draws TSX compositions (ops/engine-draw.ts). Built with CEF
   // it also draws live <Html> pages. macOS loads CEF by its path, so one build does both; Linux and Windows link
@@ -153,7 +186,8 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // one .tar.gz, cut in parts: the app reads an asset in one piece of at most 64 MiB (engine.ts writes each in pieces of
   // at most 8 MiB, joins them and unpacks the whole)
   const whole = path.join(out, 'engine.tar.gz');
-  run(TAR, ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef']);
+  run(TAR, ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef', 'licenses']);
+  checkText(whole, plat, a);
   const bytes = fs.readFileSync(whole);
   fs.rmSync(whole);
   const n = Math.ceil(bytes.length / PART_SIZE);
@@ -163,6 +197,53 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   fs.writeFileSync(sizePath, String(bytes.length));
   console.log(`engine ${os}-${a}: ${(bytes.length / 1e6).toFixed(1)} MB in ${n} parts → studio/engine/`);
   return bytes.length;
+}
+
+const TEXT_FILM = `export default (
+  <Composition id="film" width={640} height={180} fps={30} duration={0.2} background="#000000">
+    <Text id="latin" x={160} y={90} size={60} color="#ffffff" text="MOGA" />
+    <Text id="chinese" x={480} y={90} size={60} color="#ffffff" text="字幕" />
+  </Composition>
+);
+`;
+
+/** Exports a video of text with the MOGA in `archive`, unpacked away from this checkout as the app unpacks it, and
+ * reads its picture back. Here everything the engine looks for is also above it, so what a package lacks shows only
+ * outside: 0.3.0 on Windows exported every film without its text (#2724). Runs on the kind of computer it is for. */
+export function checkText(archive: string, plat: string, arch: string) {
+  if (plat !== process.platform || arch !== process.arch) {
+    console.warn(`not checked: that ${plat}-${arch} exports text. Export one with it on such a computer before publishing`);
+    return;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-engine-'));
+  try {
+    run(TAR, ['-xzf', archive, '-C', dir]);
+    const project = path.join(dir, 'project');
+    fs.mkdirSync(path.join(project, 'compositions'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'moga.json'), JSON.stringify({ name: 'text', lang: 'en' }));
+    fs.writeFileSync(path.join(project, 'compositions', 'film.tsx'), TEXT_FILM);
+    // nothing of this computer's own MOGA
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('MOGA_')));
+    const exe = plat === 'win32' ? '.exe' : '';
+    const node = path.join(dir, 'node', plat === 'win32' ? 'node.exe' : 'bin/node');
+    const video = path.join(project, 'text.mp4');
+    const args = [path.join(dir, 'moga', 'dist', 'moga.js'), 'render', 'film', '--project', project, '--out', video];
+    execFileSync(node, args, { cwd: project, stdio: 'inherit', env: { ...env, MOGA_HOME: path.join(dir, 'home') } });
+    const read = ['-v', 'error', '-i', video, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'];
+    const missing = blankHalves(execFileSync(path.join(dir, 'bin', `ffmpeg${exe}`), read), 640);
+    if (missing.length) throw new Error(`the packed MOGA exported a video without its ${missing.join(' and ')} text`);
+    console.log('checked: the packed MOGA exports text');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** Which of the two texts, side by side in a grey picture `width` wide, are not there. */
+export function blankHalves(grey: Uint8Array, width: number): string[] {
+  if (!grey.length) throw new Error('the video has no picture');
+  const lit = [false, false];
+  grey.forEach((v, i) => (lit[i % width < width / 2 ? 0 : 1] ||= v > 200));
+  return ['Latin', 'Chinese'].filter((_, k) => !lit[k]);
 }
 
 /** Rust's name for the target, when it is not this machine's. */
@@ -182,11 +263,14 @@ export function buildGpu(os: string, arch: string, bin: string, sign?: string) {
   const built = path.join(ROOT, 'engine', 'target', ...(triple ? [triple] : []), 'release', `moga-gpu${exe}`);
   // the pinned toolchain (rust-toolchain.toml) carries wasm32 only: another target's std is added for it
   if (triple) run('rustup', ['target', 'add', triple], path.join(ROOT, 'engine'));
+  // on Linux the FFmpeg the app carries, linked in: video decoded in this process, by the GPU where it can
+  const ffmpeg = os === 'linux' ? linuxFfmpeg().env : undefined;
   const build = (cef: boolean, as: string) => {
     const args = ['build', '--release', '--bin', 'moga-gpu', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')];
     if (triple) args.push('--target', triple);
-    if (cef) args.push('--features', 'cef');
-    run('cargo', args);
+    const features = [...(cef ? ['cef'] : []), ...(ffmpeg ? ['libav-static'] : [])];
+    if (features.length) args.push('--features', features.join(','));
+    run('cargo', args, ROOT, ffmpeg);
     const dest = path.join(bin, `${as}${exe}`);
     fs.copyFileSync(built, dest);
     fs.chmodSync(dest, 0o755);

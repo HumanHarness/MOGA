@@ -102,6 +102,7 @@ function draw(dir: string, side: string, plan: ReturnType<typeof materialize>['a
   const src = path.join(dir, side + '.tsx'),
     out = path.join(dir, side);
   fs.writeFileSync(src, plan.source);
+  for (const [name, text] of Object.entries(plan.files ?? {})) fs.writeFileSync(path.join(dir, name), text);
   const bin = process.env.MOGA_GPU || path.join(root, 'engine/target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
   const args = ['--source', src, '--json', '--observe', '--out', out, '--from', String(plan.from), '--to', String(plan.to)];
   if (unbatched) args.push('--no-layer-batching');

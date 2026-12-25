@@ -5,7 +5,7 @@
 // ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
 import { importedTags, canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf, sourceOf } from './tsx-values.ts';
-import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
+import { findElement, findPlace, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import type { Refusal } from './error-code.ts';
 
 /** One edit of a TSX file's elements, as the Studio, MCP and agents send it. Elements are named by id, or by their
@@ -41,7 +41,7 @@ const withChildren = (tree: TsxTree, path: string[], change: (c: TsxEl[]) => Tsx
 const inLayer = (parentTag: string | undefined) => parentTag === 'Layer';
 
 function add(tree: TsxTree, e: Extract<TsxEdit, { edit: 'add' }>): AttrWritten {
-  const p = findElement(tree, e.parent);
+  const p = findPlace(tree, e.parent);
   if ('why' in p) return refuse(p);
   if (p.el.tag === 'Layer') return refuse(`\`${p.path.join('/')}\` is a layer: add a node to it with write_tsx_nodes, which wires it`);
   if (p.el.tag === '{map}') return refuse(`\`${p.path.join('/')}\` is a list drawn item by item: it holds one element, its template`);
@@ -84,7 +84,7 @@ function move(tree: TsxTree, e: Extract<TsxEdit, { edit: 'move' }>): AttrWritten
   if ('why' in f) return refuse(f);
   if (f.path.length === 1) return refuse(`\`${e.element}\` is the file's root: it has nowhere to move`);
   if (inLayer(f.parent)) return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: its place is its wires (write_tsx_nodes)`);
-  const to = findElement(tree, e.to);
+  const to = findPlace(tree, e.to);
   if ('why' in to) return refuse(to);
   if (to.path.length >= f.path.length && f.path.every((id, k) => to.path[k] === id))
     return refuse(`\`${e.to}\` is \`${e.element}\` or inside it: an element cannot go inside itself`);

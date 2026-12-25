@@ -47,6 +47,15 @@ check(here, 'OpfsMirror', EXPECT, [
     },
   },
   {
+    // #2046: two tabs change one value while storage refuses one tab's write; the newer edit wins
+    module: 'TabEdits',
+    expect: {
+      TabEdits: 'pass',
+      TabEditsLast: 'Newest violated', // the code before: whichever tab stores last
+      TabEditsFile: 'Newest violated', // one time for a file: a new edit of one value takes an old one of another along
+    },
+  },
+  {
     module: 'TabRecovery',
     expect: {
       TabRecovery: 'pass',

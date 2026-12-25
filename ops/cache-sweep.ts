@@ -8,6 +8,8 @@
 // - Past the total, or where the volume has less free than its floor, files go: what is cheapest to make again first
 //   (KEEP_ORDER), in each kind the one used longest ago, whichever project's, down to nine tenths. A file used in the
 //   last IN_USE_MS stays, looked at again just before it would go. What a writer that ended left behind goes too.
+// A person sees what is held, by project and kind, and empties it all or one project's (Settings › General): the same
+// sweep, down to nothing.
 // Nothing here is a person's: every file listed can be made again from its project.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -77,8 +79,9 @@ async function bytesUnder(dir: string): Promise<number> {
   return n;
 }
 
-/** What a project's caches hold: each file, or for footage each clip's folder, whose stills and proxy go together. */
-async function held(out: string, now: number): Promise<Entry[]> {
+/** What a project's caches hold: each file, or for footage each clip's folder, whose stills and proxy go together.
+ * `tidy` removes what a writer that ended left behind. */
+async function held(out: string, now: number, tidy: boolean): Promise<Entry[]> {
   const all: Entry[] = [];
   for (const kind of KEEP_ORDER) {
     const dir = path.join(out, FOLDERS[kind]);
@@ -87,7 +90,7 @@ async function held(out: string, now: number): Promise<Entry[]> {
       const at = path.join(dir, e.name);
       const st = await fs.promises.stat(at).catch(() => undefined);
       if (!st) continue;
-      if (leftBehind(e.name, st.mtimeMs, now)) await fs.promises.rm(at, { recursive: true, force: true }).catch(() => {});
+      if (tidy && leftBehind(e.name, st.mtimeMs, now)) await fs.promises.rm(at, { recursive: true, force: true }).catch(() => {});
       else if (!/(\.part|\.tmp)$|^\.part-/.test(e.name)) all.push({ kind, at, size: e.isDirectory() ? await bytesUnder(at) : st.size, used: st.mtimeMs });
     }
   }
@@ -114,13 +117,13 @@ const volumeOf = async (dir: string): Promise<Volume | undefined> => {
 };
 
 export type Swept = { projects: number; allowed: number; before: number; bytes: number; removed: number };
-/** Brings every project's caches under one total on each volume: what each held and holds now, or nothing when another
- * process is at it. */
+/** Brings every project's caches (`only`: those of one out/ folder) under one total on each volume: what each held and
+ * holds now, or nothing when another process is at it. */
 export async function sweepCaches(
-  o: { now?: () => number; total?: (out: string) => number; volume?: (out: string) => Promise<Volume | undefined> } = {},
+  o: { now?: () => number; only?: string; total?: (out: string) => number; volume?: (out: string) => Promise<Volume | undefined> } = {},
 ): Promise<Swept[] | undefined> {
   const now = o.now ?? Date.now;
-  const outs = await listed();
+  const outs = (await listed()).filter((out) => !o.only || out === o.only);
   if (!outs.length) return [];
   const release = claimProxy(path.join(listDir(), 'sweep'));
   if (!release) return undefined;
@@ -133,7 +136,7 @@ export async function sweepCaches(
     const swept: Swept[] = [];
     for (const here of volumes.values()) {
       const all: Entry[] = [];
-      for (const out of here) all.push(...(await held(out, now())));
+      for (const out of here) all.push(...(await held(out, now(), true)));
       const before = all.reduce((n, e) => n + e.size, 0);
       const v = await (o.volume ?? volumeOf)(here[0]);
       const short = v ? Math.max(0, freeFloor(v.size) - v.free) : 0;
@@ -154,6 +157,44 @@ export async function sweepCaches(
     return swept;
   } finally {
     release();
+  }
+}
+
+/** What the caches hold, as Settings is told (core/settings-rpc.ts CachesHeld). */
+type CachesHeld = { bytes: number; most: number; kinds: Partial<Record<CacheKind, number>>; projects: { dir: string; bytes: number }[] };
+/** Every project's caches on this device: what each holds, and by kind, the most first; `most` is what they may hold
+ * together on the volumes they are on. Only looks. */
+export async function cachesHeld(): Promise<CachesHeld> {
+  const kinds: Partial<Record<CacheKind, number>> = {};
+  const projects: CachesHeld['projects'] = [];
+  const volumes = new Map<number, number>();
+  for (const out of await listed()) {
+    const dev = (await fs.promises.stat(out).catch(() => undefined))?.dev;
+    if (dev === undefined) continue;
+    if (!volumes.has(dev)) volumes.set(dev, cacheTotal(out));
+    let bytes = 0;
+    for (const e of await held(out, Date.now(), false)) {
+      bytes += e.size;
+      kinds[e.kind] = (kinds[e.kind] ?? 0) + e.size;
+    }
+    projects.push({ dir: path.dirname(out), bytes });
+  }
+  projects.sort((a, b) => b.bytes - a.bytes);
+  return { bytes: projects.reduce((n, p) => n + p.bytes, 0), most: [...volumes.values()].reduce((n, b) => n + b, 0), kinds, projects };
+}
+
+/** How long emptying waits for another process's sweep to end. */
+const EMPTY_WAIT_MS = 30_000;
+/** Empties the caches a person asked to: every project's, or one's (its folder). What was used in the last IN_USE_MS
+ * stays. The bytes given back. */
+export async function emptyCaches(project?: string): Promise<{ freed: number }> {
+  const only = project && path.join(path.resolve(project), 'out');
+  const until = Date.now() + EMPTY_WAIT_MS;
+  for (;;) {
+    const swept = await sweepCaches({ total: () => 0, only });
+    if (swept) return { freed: swept.reduce((n, v) => n + v.before - v.bytes, 0) };
+    if (Date.now() > until) throw new Error('MOGA is already cleaning its caches; try again in a moment');
+    await new Promise((done) => setTimeout(done, 200));
   }
 }
 

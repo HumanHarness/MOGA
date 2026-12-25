@@ -1,3 +1,10 @@
+import { placeTsxNotes } from '../feedback.ts';
+import { notesFor, unreadOn, withUnread } from '../inbox.ts';
+import { Library } from '../library.ts';
+import { repeatsIn } from './tsx-judge.ts';
+import { mediaFindings } from '../tsx-media.ts';
+import { sizeFindings } from '../tsx-token-rules.ts';
+import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
@@ -15,17 +22,16 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
-import { tsxFiles } from '../tsx-files.ts';
 import { drawnLang } from '../tsx-target.ts';
 import { untranslated } from './tsx-words.ts';
 import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
-import { layerRef, valueOf } from '../../core/tsx-values.ts';
+import { layerRef, valueOf, displayNameOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
-import { probeMedia, readAhead, UnreadableMedia } from '../media-read.ts';
+import { knownMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
 import {
@@ -45,7 +51,7 @@ import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
-import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
+import type { PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
 
 type Time = number | string;
@@ -100,7 +106,7 @@ function index(els: TsxElement[], duration: number) {
         continue;
       }
       const start = at + (el.start ?? 0);
-      const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
+      const end = el.duration !== undefined ? start + el.duration : until;
       if (ids.has(id)) shared.add(id);
       ids.add(id);
       entries.push({ id, parent, path, el, start, end });
@@ -244,7 +250,7 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
-  if (t === undefined) return overview(rel, c, by);
+  if (t === undefined) return overview(ctx, rel, c, by);
   const at = await drawn(ctx, rel, c, indexed, { ...i, t });
   if (whole) return { size, at, element: whole };
   return Array.isArray(at) ? at : { size, ...at };
@@ -264,8 +270,20 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
+  issues.push(...mediaFindings(ctx.project.dir, s.files));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
-  if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
+  // bad examples are failing test cases: what a person marked bad must not come back unchanged
+  for (const { example: e, element } of repeatsIn(ctx.project, rel))
+    issues.push({
+      rule: 'example/repeat',
+      severity: 'error',
+      message: `${element} is unchanged from bad example ${e.id}: ${e.note}`,
+      fix: `Change it so the problem is gone (get_example ${e.id} shows what was judged), or, if the judgement no longer holds, remove_example ${e.id}.`,
+      element,
+      example: e.id,
+    });
+  if (s.composition) issues.push(...labelFindings(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'))));
+  if (s.composition) issues.push(...sizeFindings(ctx.project, rel), ...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {
     ...(reviews ? { reviews } : {}),
@@ -279,7 +297,13 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
 const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
 
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
-function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>['by']): TimelineOverview {
+function overview(
+  ctx: Context,
+  rel: string,
+  c: { width: number; height: number; fps: number; duration: number },
+  by: ReturnType<typeof index>['by'],
+): TimelineOverview {
+  const name = nestedName(rel) ?? rel;
   return {
     composition: rel,
     asset: null,
@@ -291,13 +315,14 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      // a nested composition's track names it, so the Studio draws it in that one's icon and colour
       composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
     })),
-    examples: [],
-    notes: [],
+    examples: new Library(ctx.project).examples({ composition: name }).map(({ snapshot: _s, ...e }) => e),
+    // every piece of feedback, comments and marks alike, where it sits now
+    notes: withUnread(unreadOn(ctx, name), placeTsxNotes(ctx.project, name, notesFor(ctx, name))),
   };
 }
 
@@ -483,40 +508,6 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
   };
 }
 
-export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
-
-/** `used_in` for a TSX composition: each element of another TSX composition that places it (an element whose tag is
- * the name the file imports it by), with the element it is in and its start and end where written. */
-export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionUse[]> {
-  const dir = ctx.project.dir;
-  const uses: CompositionUse[] = [];
-  for (const f of tsxFiles(dir)) {
-    if (f === rel) continue;
-    const tree = parseTsx(fs.readFileSync(path.join(dir, f), 'utf8'));
-    const tags = new Set(
-      tree.tops.flatMap((t) => {
-        const m = IMPORT.exec(t.src);
-        return m && path.posix.join(path.posix.dirname(f), m[2]!) === rel ? [m[1]!] : [];
-      }),
-    );
-    if (!tags.size) continue;
-    const placed: { id: string; in: string }[] = [];
-    const walk = (els: TsxEl[], parent: string) => {
-      for (const e of els) {
-        if (tags.has(e.tag)) placed.push({ id: e.id, in: parent });
-        walk(e.children, e.id);
-      }
-    };
-    walk(tree.root, '');
-    if (!placed.length) continue;
-    const s = await compileTsx(dir, f);
-    const by = s.composition ? index(s.composition.elements, s.composition.duration).by : new Map<string, { start?: number; end?: number }>();
-    for (const p of placed)
-      uses.push({ composition: f, element: p.id, in: p.in, start: by.get(p.id)?.start ?? 0, end: by.get(p.id)?.end ?? s.composition?.duration ?? 0 });
-  }
-  return uses;
-}
-
 /** Tags written in a composition that are not drawn, so not rows of its timeline. */
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
 /** The layer row switches written as attributes, only when on. */
@@ -547,28 +538,9 @@ const HEARD = new Set(['Audio', 'Video']);
  * order written and whether any of its attributes has keyframes. An element with children is a group, and its
  * children's rows name it (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose
  * time is not written as a number runs from its parent's start to its end. */
-/** A video file's length in seconds, read once per change of the file; undefined when it cannot be read here (no
- * ffprobe on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
-const lengths = new Map<string, { mtime: number; d: number | undefined }>();
-export function fileLength(file: string): number | undefined {
-  let mtime: number;
-  try {
-    mtime = fs.statSync(file).mtimeMs;
-  } catch {
-    return undefined;
-  }
-  const hit = lengths.get(file);
-  if (hit?.mtime === mtime) return hit.d;
-  let d: number | undefined;
-  try {
-    d = probeMedia(file).duration;
-  } catch (e) {
-    // no memory, or no ffprobe, for now: asked again next time
-    if (!(e instanceof UnreadableMedia)) return undefined;
-  }
-  lengths.set(file, { mtime, d });
-  return d;
-}
+/** A video file's length in seconds, as readAhead read it; undefined when it could not be read here (no ffprobe or no
+ * memory for it on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
+export const fileLength = (file: string): number | undefined => knownMedia(file)?.duration;
 
 /** Where a video clip holds a frame on the composition's clock (docs/decisions/media.md#freeze): all of it at speed 0,
  * and past the end of its file, where the engine keeps its last frame. A keyed speed or a remapped time is not worked
@@ -676,8 +648,11 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const plays = file ? playsOf(el) : undefined;
       const wave = waveOf(ctx.project.dir, el);
+      // what people call it (`displayName`, any text); the id stays what the operations name it by
+      const named = displayNameOf(el);
       const clip = {
         element: id,
+        ...(named ? { name: named } : {}),
         ...(file ? { src: file } : {}),
         type,
         ...span,
@@ -704,6 +679,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       rows.push({
         id,
         label: el.id,
+        ...(named ? { name: named } : {}),
         layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...own, ...(heard(el, e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
@@ -718,7 +694,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
         clips: [clip],
       });
       if (kids.length) {
-        groups.push({ id, name: el.id });
+        groups.push({ id, name: named || el.id });
         // what it holds counts from its own start, which for a wrapped clip is its track's
         walk(kids, e?.children ?? [], at, lane ? from + (e?.start ?? 0) : start, lane ? until : clip.end);
       }
@@ -762,12 +738,12 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       .filter((t) => t.tag === 'Track')
       .map((t, k): TimelineRow => {
         const on = (a: string) => switchOf(t, a);
-        const name = t.attrs.name === undefined ? null : valueOf(t.attrs.name);
+        const name = displayNameOf(t);
         const volume = t.attrs.volume === undefined ? undefined : text(t, 'volume');
         return {
           id: t.id,
           label: String(k + 1),
-          ...(name?.kind === 'text' ? { name: name.text } : {}),
+          ...(name ? { name } : {}),
           ...(on('off') ? { off: true } : {}),
           ...(on('solo') ? { solo: true } : {}),
           ...(on('muted') ? { muted: true } : {}),

@@ -138,7 +138,7 @@ function crash(dir: string, cut: string) {
 
 for (const cut of ['partial', 'external', 'committed'])
   test('reopen a multi-file undo after process exit: ' + cut, async (t) => {
-    const dir = project({ 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' } });
+    const dir = project({ 'moga.json': { name: 'Test', format: '3.0', lang: 'zh' } });
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const p = new Project(dir);
     await history.checkpointLocked(p);
@@ -180,7 +180,7 @@ for (const cut of ['partial', 'external', 'committed'])
   });
 
 test('interrupted deletion recovers both files without following a substituted directory', async (t) => {
-  const dir = project({ 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' } });
+  const dir = project({ 'moga.json': { name: 'Test', format: '3.0', lang: 'zh' } });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const p = new Project(dir);
   await history.checkpointLocked(p);
@@ -233,7 +233,7 @@ for (const cut of ['partial', 'committed'])
   });
 
 test('the first cloud save after a crash measures recovered files and keeps an identical rewrite', async (t) => {
-  const dir = project({ 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' } });
+  const dir = project({ 'moga.json': { name: 'Test', format: '3.0', lang: 'zh' } });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const p = new Project(dir);
   await history.checkpointLocked(p);

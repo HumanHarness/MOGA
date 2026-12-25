@@ -92,9 +92,9 @@ export function frameScanner(budget = frameReadBudget()) {
       if (!count) return false;
       if (!release) {
         // The web store uses bakedFramePath too, without the desktop's memory ledger.
-        const { holdMemory } = await import('./memory-lease.ts');
+        const { holdMemorySoon } = await import('./memory-lease.ts');
         if (stopped()) return false;
-        release = holdMemory(MIB / GIB, { class: 'upkeep' });
+        release = await holdMemorySoon(MIB / GIB, { class: 'upkeep' });
         if (!release) return false;
       }
       buffer ??= Buffer.allocUnsafe(chunk);
@@ -165,6 +165,11 @@ export function keptFrames(projectDir: string, names: string[], kind: BakedKind 
   });
 }
 
+const letGo = new Map<string, number>();
+/** When the preview's frame used last of those let go for room had been used (ms), if any was in this process: the
+ * native stage fills no more of a film whose own frames have begun to go (engine/src/frame_cache/disk.rs `crowded`). */
+export const bakedLetGo = (projectDir: string): number | undefined => letGo.get(projectDir);
+
 /** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
  * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). Returns true only if the frame survived pruning, false when
  * the volume has no room to spare for it. */
@@ -191,7 +196,9 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   }
   const out = path.join(projectDir, 'out');
   const as = kind === 'engine' ? 'baked' : 'pages';
-  noteHeld(out, as, pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind).bytes);
+  const pruned = pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind);
+  noteHeld(out, as, pruned.bytes);
+  if (kind === 'engine' && pruned.newest !== undefined) letGo.set(projectDir, Math.max(pruned.newest, letGo.get(projectDir) ?? 0));
   return fs.existsSync(file);
 }
 
@@ -207,7 +214,7 @@ export function usedBakedFrame(file: string): void {
 
 /** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it, and the
  * frames left on their way by a writer that stopped. */
-export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number } {
+export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number; newest?: number } {
   const dir = path.join(projectDir, FOLDER[kind]);
   if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
   const names = fs.readdirSync(dir);
@@ -226,14 +233,16 @@ export function pruneBakedFrames(projectDir: string, budget: number, kind: Baked
     .sort((a, b) => a.time - b.time);
   let bytes = files.reduce((n, f) => n + f.size, 0);
   let removed = 0;
+  let newest: number | undefined;
   if (bytes <= budget) return { bytes, removed };
   for (const f of files) {
     if (bytes <= budget * LOW_WATER) break;
     fs.rmSync(f.file, { force: true });
     bytes -= f.size;
     removed++;
+    newest = f.time;
   }
-  return { bytes, removed };
+  return { bytes, removed, newest };
 }
 
 // The folders whose files a frame names without holding them: clips and pictures, faces, `<Html>` pages' sites

@@ -20,13 +20,18 @@ import { dragAt, draggingTab, dropAt } from '../panels';
 import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat, openNewComposition } from './format';
+import { aloneId } from './alone';
+import { openComposition } from './open-composition';
+import { sourceComposition, sourceEntry } from './open-layer';
 import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
 import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
+import { tabShows } from './tab-views';
 import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
 import { othersOn, RowFaces } from './presence-rows';
+import { tabComposition } from './history-list';
 
 /** Moving the column to the other side, in words and as an icon: the side button and a tab's right-click menu. */
 const SIDE_LABEL = { left: 'preview.tabs_left', right: 'preview.tabs_right' } as const;
@@ -80,16 +85,20 @@ export const tabItems = (t: Tab | undefined): MenuEntries => {
 // a tab's right-click menu, as in a browser: what it is (its format, the message, its name, a video), where tabs go,
 // then closing it, the others, or the ones to its right
 const tabMenu = (i: number): MenuEntries => [
-  // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs)
-  tabs()[i]?.kind === 'composition' && {
-    label: tr('format.title'),
-    icon: 'ruler',
-    onSelect: () => {
-      switchTab(i);
-      openFormat('edit');
+  // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs), in
+  // JSON or in TSX; a tab showing one element alone shows no composition's format
+  !!tabComposition(tabs()[i] ?? null) &&
+    !tabs()[i]?.only && {
+      label: tr('format.title'),
+      icon: 'ruler',
+      onSelect: () => {
+        switchTab(i);
+        openFormat('edit');
+      },
+      testID: 'tab-menu-format',
     },
-    testID: 'tab-menu-format',
-  },
+  // the composition a placed one places, as the button on the row of the tab in front (which a narrow column has no room for)
+  i === active() && sourceEntry(aloneId()),
   ...tabItems(tabs()[i]),
   // what it shows, to the Marketplace (a media file, a skill or a rule; signed out, it asks to sign in first)
   ...publishTab(tabs()[i]),
@@ -193,7 +202,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
     const w = view();
     content();
     if (!t) return;
-    const key = `${t.kind}:${t.name}`;
+    const key = pinKey(t);
     if (key !== front) {
       front = key;
       follow = true;
@@ -333,7 +342,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
             if (hidden(t)) return null;
             const drag = tabDrag(i);
             // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
-            const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
+            const mine = spot(`tab-${t.kind}-${tabShows(t)}`, undefined, { drag });
             const p = props.peek?.(t);
             const remember = columnRef(columnRefs().tabs, pinKey(t));
             return (
@@ -341,7 +350,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                 // a tab takes the column's width: a long name ends in … and
                 // shows whole on hover
                 class={`h-9 w-full flex-row items-center rounded-(--radius-full) ${named() ? 'pr-(--space-2)' : 'justify-center'} ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
-                testID={`tab-${t.kind}-${t.name}`}
+                testID={`tab-${t.kind}-${tabShows(t)}`}
                 ref={(r: ViewRef) => {
                   remember(r);
                   mine?.(r);
@@ -363,13 +372,13 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                         selected={i === active()}
                         class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${named() ? 'flex-1 pl-(--space-4) pr-(--space-2)' : 'shrink px-(--space-3)'}`}
                         accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-                        testID={`tab-handle-${t.kind}-${t.name}`}
+                        testID={`tab-handle-${t.kind}-${tabShows(t)}`}
                       >
                         <Icon name={tabIcon(t)} size={16} tone={tabTone(t, i === active())} />
                         <If when={named()}>
                           <Text
                             class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                            testID={`tab-name-${t.kind}-${t.name}`}
+                            testID={`tab-name-${t.kind}-${tabShows(t)}`}
                           >
                             {title(t)}
                           </Text>
@@ -379,8 +388,19 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                   </TabMenu>
                 </DragHandle>
                 {/* the others with this composition in front (presence-rows.tsx) */}
-                <If when={named() && t.kind === 'composition'}>
-                  <RowFaces who={othersOn(t.name)} bare testID={`tab-presence-${t.name}`} />
+                <If when={named() ? tabComposition(t) : undefined}>{(c) => <RowFaces who={othersOn(c())} bare testID={`tab-presence-${c()}`} />}</If>
+                {/* the tab in front shows a composition as it is placed: the one it places, edited for every use */}
+                <If when={named() && i === active() ? sourceComposition(aloneId()) : undefined}>
+                  {(name) => (
+                    <IconButton
+                      icon="external-link"
+                      label={tr('preview.open_source')}
+                      hint={`${tr('preview.open_source')}\n${tr('preview.open_source_hint')}`}
+                      size="sm"
+                      onPress={() => openComposition(name())}
+                      testID="alone-source"
+                    />
+                  )}
                 </If>
                 {/* an icon-only tab has no ×, as a browser's narrow tabs: its right-click menu closes it */}
                 <If when={named()}>
@@ -389,7 +409,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                     label={tr('layout.close_panel', { name: title(t) })}
                     size="sm"
                     onPress={() => closeTab(i)}
-                    testID={`close-${t.kind}-${t.name}`}
+                    testID={`close-${t.kind}-${tabShows(t)}`}
                   />
                 </If>
               </View>

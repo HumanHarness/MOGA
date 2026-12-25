@@ -4,14 +4,15 @@
 // the same move fits each line. The scopes: the texts named, the texts beside it on its track (or in its group, in a
 // layer composition), every track of texts in its composition, every text in the project. One write: when any target
 // can't take it, nothing is written; a locked text is passed over, and the answer names it. Part of the operation registry (DP6).
-import path from 'node:path';
 import { refused } from '../../core/error-code.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../../core/tsx-edits.ts';
+import { resolvedSource, sharedOf } from '../../core/tsx-shared.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { readTsx, tsxCompositions, writeTsxTree } from '../tsx-nodes.ts';
+import { tsxFiles } from '../tsx-files.ts';
+import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
@@ -59,13 +60,20 @@ function targets(tree: TsxTree, scope: Scope, source: { path: string[] }, named:
 }
 
 /** The edits that make the text at `to` look like `from`: each of the look's attributes it is given set (or taken away
- * where the source has none). */
-function lookEdits(from: TsxEl, to: TsxEl, toPath: string[], attrs: string[] | undefined): TsxEdit[] {
+ * where the source has none). A shared value the source names (`opacity={fade}`) stays shared in its own file and is
+ * written out in another, whose const of that name is another value. One the target names is let go first: setting it
+ * would write the const, and so change texts outside the scope. */
+function lookEdits(source: { tree: TsxTree; el: TsxEl }, target: { tree: TsxTree; el: TsxEl }, toPath: string[], attrs: string[] | undefined): TsxEdit[] {
+  const { el: from } = source;
+  const { el: to } = target;
   const names = attrs ?? [...new Set([...Object.keys(from.attrs), ...Object.keys(to.attrs)])].filter((a) => !OWN.has(a));
   const element = toPath.join('/');
   return names.flatMap((attr) => {
-    const value = from.attrs[attr] ?? null;
-    return (to.attrs[attr] ?? null) === value ? [] : [{ edit: 'attr' as const, element, attr, value }];
+    const drawn = resolvedSource(source.tree, from.attrs[attr]);
+    if (resolvedSource(target.tree, to.attrs[attr]) === drawn) return [];
+    const value = (source.tree === target.tree ? from.attrs[attr] : drawn) ?? null;
+    const set = { edit: 'attr' as const, element, attr, value };
+    return value !== null && sharedOf(target.tree, to.attrs[attr]) ? [{ ...set, value: null }, set] : [set];
   });
 }
 
@@ -77,6 +85,8 @@ const at = (tree: TsxTree, p: string[]): TsxEl => {
 
 /** Whether the text at this path, or its track or a group it is in, is locked. */
 const locked = (tree: TsxTree, p: string[]) => p.some((_, k) => switchOf(at(tree, p.slice(0, k + 1)), 'locked') === true);
+
+const nameOf = (file: string) => file.slice('compositions/'.length, -'.tsx'.length);
 
 type In = { composition: string; from: string; scope?: Scope; elements?: string[]; attrs?: string[]; dry?: boolean };
 
@@ -97,7 +107,7 @@ async function applyLook(ctx: Context, i: In) {
   const source = f.el;
   if (scope === 'elements' && !i.elements?.length) throw new Error('scope elements takes elements: the texts to give the look to');
   // each composition the scope reaches, and the edits it takes
-  const files = scope === 'project' ? tsxCompositions(dir) : [rel];
+  const files = scope === 'project' ? tsxFiles(dir) : [rel];
   const plan = files.map((file) => {
     const t = file === rel ? tree : readTsx(dir, file).tree;
     const all = targets(t, scope, f, i.elements ?? []).filter((p) => !(file === rel && p.join('/') === f.path.join('/')));
@@ -105,7 +115,7 @@ async function applyLook(ctx: Context, i: In) {
     const shut = all.filter((p) => locked(t, p));
     if (scope === 'elements' && shut.length) throw new Error(`\`${shut[0]!.join('/')}\` is locked: unlock it first`);
     const paths = all.filter((p) => !shut.includes(p));
-    const edits = paths.flatMap((p) => lookEdits(source, at(t, p), p, attrs));
+    const edits = paths.flatMap((p) => lookEdits({ tree, el: source }, { tree: t, el: at(t, p) }, p, attrs));
     const changed = new Set(edits.map((e) => (e as { element: string }).element)).size;
     return { file, tree: t, edits, texts: paths.length, changed, locked: shut.map((p) => p.at(-1)!) };
   });
@@ -113,10 +123,8 @@ async function applyLook(ctx: Context, i: In) {
   const answer = {
     texts: reached.reduce((n, p) => n + p.texts, 0),
     changed: reached.reduce((n, p) => n + p.changed, 0),
-    compositions: reached.map((p) => ({ composition: path.basename(p.file, '.tsx'), texts: p.texts, changed: p.changed })),
-    ...(plan.some((p) => p.locked.length)
-      ? { locked: plan.flatMap((p) => p.locked.map((element) => ({ composition: path.basename(p.file, '.tsx'), element }))) }
-      : {}),
+    compositions: reached.map((p) => ({ composition: nameOf(p.file), texts: p.texts, changed: p.changed })),
+    ...(plan.some((p) => p.locked.length) ? { locked: plan.flatMap((p) => p.locked.map((element) => ({ composition: nameOf(p.file), element }))) } : {}),
   };
   if (i.dry) return { ...answer, dry: true as const };
   // one write of every file it changes: each is checked (it still compiles, nothing locked moved), and a later one

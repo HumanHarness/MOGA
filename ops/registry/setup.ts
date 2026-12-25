@@ -1,10 +1,10 @@
-// What MOGA needs beyond its npm packages, and getting it (FR4: rendering needs Chromium, encoding and footage need
-// ffmpeg): `doctor` checks each need and says the command that meets it, so a person or their agent can set MOGA up
+// What MOGA needs beyond its npm packages, and getting it (FR4: encoding and footage need ffmpeg, drawing what is
+// still in JSON needs Chromium): `doctor` checks each need and says the command that meets it, so a person or their agent can set MOGA up
 // from what it prints; with fix, it downloads Chromium itself. Part of the operation registry (DP6): ops/registry.ts
 // lists these in OPERATIONS at their place.
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromiumInstall, chromiumStatus, installChromium } from '../chromium.ts';
+import { chromiumInstall, chromiumStatus, installChromium, jsonDrawn } from '../chromium.ts';
 import { ffmpegStatus } from '../ffmpeg.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Check } from '../../core/diagnostics-rpc.ts';
@@ -42,17 +42,22 @@ export function nodeCheck(): Check {
 /** Every need, checked now. */
 export async function checks(): Promise<Check[]> {
   const node = nodeCheck();
-  const chrome = await chromiumStatus();
+  // only what is still in JSON is drawn by it, where that is turned on
+  const chrome = jsonDrawn() ? await chromiumStatus() : undefined;
   const ff = ffmpegStatus();
   return [
     node,
-    {
-      id: 'chromium',
-      ok: chrome.ok,
-      detail: chrome.ok && chrome.path ? `${chrome.detail} (${chrome.path})` : chrome.detail,
-      need: "Playwright's Chromium renders every frame (stills, previews, MP4s, lint's layout rules)",
-      ...(chrome.ok ? {} : { fix: chromiumInstall(), fixable: true }),
-    },
+    ...(chrome
+      ? [
+          {
+            id: 'chromium' as const,
+            ok: chrome.ok,
+            detail: chrome.ok && chrome.path ? `${chrome.detail} (${chrome.path})` : chrome.detail,
+            need: "Playwright's Chromium draws what is still in JSON (MOGA_JSON_STAGE=1)",
+            ...(chrome.ok ? {} : { fix: chromiumInstall(), fixable: true }),
+          },
+        ]
+      : []),
     {
       id: 'ffmpeg',
       ok: ff.ok,
@@ -67,7 +72,7 @@ export const SETUP_OPERATIONS: Operation[] = [
   rpcOperation('doctor', {
     fr: 'FR4',
     description:
-      "Checks what MOGA needs beyond its npm packages: Node.js, Playwright's Chromium (renders every frame) and ffmpeg with ffprobe (MP4s, footage). Each check says whether it is met, what it found and, when not, `fix`: the command that meets it on this computer. fix=true downloads Chromium itself (a few minutes, about 150 MB); ffmpeg's command may need an administrator, so run it yourself. Run it first when a render fails, or right after installing MOGA.",
+      "Checks what MOGA needs beyond its npm packages: Node.js and ffmpeg with ffprobe (MP4s, footage); with MOGA_JSON_STAGE=1, also Playwright's Chromium, which draws what is still in JSON. Each check says whether it is met, what it found and, when not, `fix`: the command that meets it on this computer. fix=true downloads that Chromium itself (a few minutes, about 150 MB); ffmpeg's command may need an administrator, so run it yourself. Run it first when a render fails, or right after installing MOGA.",
     writes: true,
     idempotent: true,
     openWorld: true,

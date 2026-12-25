@@ -69,7 +69,7 @@ test('undo and redo keep newer edits on both copies of a TSX composition', async
       },
     };
   }
-  const a = await join('person:alice', project({ 'moga.json': { name: 'Edit', format: '2.0' }, [file]: source }));
+  const a = await join('person:alice', project({ 'moga.json': { name: 'Edit', format: '3.0' }, [file]: source }));
   const b = await join('person:bob', project({ 'moga.json': { name: 'Empty' } }));
   const both = (w: number, h: number, r: number) => {
     a.check(w, h, r);

@@ -13,6 +13,7 @@ import { engineBinary } from './engine-render.ts';
 import { hasSound } from './sound-mix.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
+import { srcFile } from './media-ids.ts';
 import { compileTsx } from './tsx-compile.ts';
 
 /** A composition's sound track as compiled: its sounds placed, each as long as it is heard, and its master. */
@@ -21,7 +22,7 @@ export async function trackOf(dir: string, rel: string): Promise<{ sounds: Place
   const c = s.composition as (NonNullable<typeof s.composition> & { sounds?: PlacedSound[]; master?: SoundMaster }) | null;
   if (!c) throw new Error(`${rel} does not compile: ${s.diagnostics.map((d) => d.message).join('; ')}`);
   const sounds = await heardFor(c.sounds ?? [], async (x) => {
-    const file = path.resolve(dir, x.src.replace(/^\//, ''));
+    const file = srcFile(dir, x.src);
     if (!fs.existsSync(file)) throw new Error(`sound ${x.src} not found`);
     if (x.video && !hasSound(file)) return 0;
     return (await conformSound(dir, file)).frames / RATE;
@@ -42,7 +43,7 @@ async function engineMix(
 ): Promise<Record<string, unknown>> {
   if (!fs.existsSync(engineBinary())) throw new Error('measuring loudness needs the engine (moga-gpu) built: run cargo build --release in engine/');
   const placed = [];
-  for (const s of sounds) placed.push({ ...s, src: (await soundSamples(dir, path.resolve(dir, s.src.replace(/^\//, '')), s.effects)).file });
+  for (const s of sounds) placed.push({ ...s, src: (await soundSamples(dir, srcFile(dir, s.src), s.effects)).file });
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-loudness-'));
   try {
     const spec = path.join(work, 'mix.json');

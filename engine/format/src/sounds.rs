@@ -7,7 +7,7 @@
 //! On the way down each group's own time is applied as it is drawn: nothing outside [start, start + duration), its
 //! children's clock moved by `start` and `offset`, and run at its `speed` or along its `time`. A sound plays from its
 //! `start` on its parent's clock, `offset` seconds into its file, until its file ends or a group (or the composition)
-//! ends; cut at the front, it is heard from further in. Its volume is read on its parent's clock: a still one is its
+//! ends; cut at the front, it is heard from further in. Its volume is read on its own clock: a still one is its
 //! `volume`, a keyed or worked-out one its curve sampled [`GAIN_RATE`] times a second and joined by straight lines.
 //!
 //! A sound whose file does not run at the film's pace (its own `speed`, keyed or not, or `time`, or a group's around
@@ -56,8 +56,8 @@ pub struct Sound {
     /// its own effects, in the order they run, before its volume and fades
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
-    /// the film second at 0 on its parent's clock, which its volume's keys are written on, when that is not the
-    /// film's 0 (a parent at another speed gives it `map` instead): what an operation writing those keys from film
+    /// the film second at 0 on its own clock, which its volume's keys are written on, when that is not the film's 0
+    /// (a parent at another speed gives it `map` instead): what an operation writing those keys from film
     /// seconds (duck_music) takes away
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clock: Option<f64>,
@@ -201,6 +201,12 @@ fn samples(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
 
 /// The composition's sound track.
 pub fn track(c: &Comp) -> Track {
+    track_of(c, &[])
+}
+
+/// The sounds of the elements named in `heard` and of what they hold, or the whole track with none named: what a
+/// preview of one element plays. Each stays where the film has it, at the level it has there.
+pub fn track_of(c: &Comp, heard: &[&str]) -> Track {
     let mut out = Track {
         master: c.master.clone(),
         ..Track::default()
@@ -212,6 +218,7 @@ pub fn track(c: &Comp) -> Track {
             lo: 0.0,
             hi: c.duration,
         },
+        heard,
         &mut out,
     );
     out
@@ -222,19 +229,27 @@ fn off(n: &Node) -> bool {
     matches!(n.props.get("when"), Some(Param::Fixed(Value::Num(v))) if *v == 0.0)
 }
 
-fn walk(nodes: &[Node], clock: &Clock, out: &mut Track) {
+fn walk(nodes: &[Node], clock: &Clock, heard: &[&str], out: &mut Track) {
     for n in nodes {
-        if off(n) {
+        // the copy of the picture a shadow or a glow draws under it is seen, not heard again
+        if off(n) || n.effect_pass {
             continue;
         }
+        // all of what an element named holds is heard
+        let heard = if heard.contains(&n.id.as_str()) {
+            &[]
+        } else {
+            heard
+        };
         match n.kind {
-            Kind::Audio | Kind::Video => out.sounds.extend(sound(n, clock)),
+            Kind::Audio | Kind::Video if heard.is_empty() => out.sounds.extend(sound(n, clock)),
+            Kind::Audio | Kind::Video => {}
             Kind::Group => {
                 if let Some(inner) = clock.inside(n) {
-                    walk(&n.children, &inner, out);
+                    walk(&n.children, &inner, heard, out);
                 }
             }
-            _ => walk(&n.children, clock, out),
+            _ => walk(&n.children, clock, heard, out),
         }
     }
 }
@@ -277,7 +292,7 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
         pitch: None,
         effects: vec![],
         clock: match clock.time {
-            Time::Shift(zero) if zero != 0.0 => Some(zero),
+            Time::Shift(_) if begin != 0.0 => Some(begin),
             _ => None,
         },
         tail: 0.0,
@@ -405,11 +420,11 @@ fn time_map(n: &Node, clock: &Clock, at: f64, dur: f64) -> Vec<(f64, f64)> {
 mod tests {
     use super::*;
 
-    fn track_of(body: &str) -> Track {
+    fn track_in(body: &str) -> Track {
         let src = format!(
             "export default (\n  <Composition id=\"c\" width={{100}} height={{100}} fps={{30}} duration={{10}}>\n{body}\n  </Composition>\n);\n"
         );
-        let out = crate::format::compile(&src);
+        let out = crate::format::compile_parts(&src);
         let errors: Vec<_> = out
             .diagnostics
             .iter()
@@ -424,7 +439,7 @@ mod tests {
         let src = format!(
             "export default (\n  <Composition id=\"c\" width={{100}} height={{100}} fps={{30}} duration={{10}}>\n{body}\n  </Composition>\n);\n"
         );
-        crate::format::compile(&src)
+        crate::format::compile_parts(&src)
             .diagnostics
             .into_iter()
             .filter(|d| d.severity == crate::format::Severity::Error)
@@ -434,7 +449,7 @@ mod tests {
 
     #[test]
     fn a_sound_carries_its_effects_in_order_each_value_still_or_its_curve_from_its_start() {
-        let t = track_of(
+        let t = track_in(
             r#"<Audio id="voice" src="v.wav" start={2}>
   <HighPass id="hp" frequency={[{ at: 0, value: 80 }, { at: 1, value: 200, ease: "linear" }]} slope={24} />
   <Eq id="air" shape="highShelf" frequency={8000} gain={3} />
@@ -466,8 +481,40 @@ mod tests {
     }
 
     #[test]
+    fn an_element_heard_alone_plays_what_it_holds_where_the_film_has_it() {
+        let comp = crate::format::compile_parts(
+            r#"export default (
+  <Composition id="c" width={100} height={100} fps={30} duration={10}>
+    <Audio id="music" src="m.mp3" />
+    <Part id="shot" start={2}>
+      <Video id="clip" src="clip.mp4" w={100} h={100} />
+      <Audio id="voice" src="v.wav" start={1} volume={0.5} />
+    </Part>
+    <Rect id="box" w={10} h={10} />
+  </Composition>
+);"#,
+        )
+        .comp
+        .unwrap();
+        let whole = track(&comp).sounds;
+        let heard = |ids: &[&str]| track_of(&comp, ids).sounds;
+        let film = |ids: &[&str]| -> Vec<Sound> {
+            whole
+                .iter()
+                .filter(|s| ids.contains(&s.id.as_str()))
+                .cloned()
+                .collect()
+        };
+        assert_eq!(whole.len(), 3);
+        assert_eq!(heard(&["music"]), film(&["music"]));
+        assert_eq!(heard(&["shot/voice"]), film(&["shot/voice"]));
+        assert_eq!(heard(&["shot"]), film(&["shot/clip", "shot/voice"]));
+        assert_eq!(heard(&["box"]), []);
+    }
+
+    #[test]
     fn a_sound_with_a_room_says_how_long_it_rings_past_its_end() {
-        let t = track_of(
+        let t = track_in(
             r#"<Audio id="dry" src="v.wav"><Compressor id="c" /></Audio>
 <Audio id="small" src="v.wav"><Reverb id="r1" size={20} /></Audio>
 <Audio id="large" src="v.wav"><Reverb id="r2" size={[{ at: 0, value: 20 }, { at: 1, value: 95 }]} predelay={50} /></Audio>"#,
@@ -487,7 +534,7 @@ mod tests {
 
     #[test]
     fn an_echo_rings_past_its_sound_until_its_repeats_are_80_db_down() {
-        let t = track_of(
+        let t = track_in(
             r#"<Audio id="e" src="v.wav"><Echo id="x" time={500} feedback={50} /></Audio>
 <Audio id="once" src="v.wav"><Echo id="y" time={500} feedback={0} /></Audio>"#,
         );
@@ -550,7 +597,7 @@ mod tests {
 
     #[test]
     fn a_sound_plays_from_its_start_until_the_composition_ends() {
-        let t = track_of(
+        let t = track_in(
             r#"<Audio id="song" src="song.mp3" start={2} offset={1.5} volume={0.5} fadeIn={1} fadeOut={2} />"#,
         );
         assert_eq!(
@@ -569,21 +616,21 @@ mod tests {
                 map: vec![],
                 pitch: None,
                 effects: vec![],
-                clock: None,
+                clock: Some(2.0),
                 tail: 0.0,
             }]
         );
         let json = serde_json::to_value(&t).unwrap();
         assert_eq!(
             json["sounds"][0],
-            serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0 })
+            serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0, "clock": 2.0 })
         );
     }
 
     #[test]
     fn a_composition_says_what_is_done_to_its_mix() {
         let src = "export default (\n  <Composition id=\"c\" width={100} height={100} fps={30} duration={10} loudness={-14} loudnessGain={3.5} truePeak={-1}>\n    <Audio id=\"a\" src=\"a.wav\" />\n  </Composition>\n);\n";
-        let out = crate::format::compile(src);
+        let out = crate::format::compile_parts(src);
         let t = track(out.comp.as_ref().expect("compiles"));
         assert_eq!(
             t.master,
@@ -600,7 +647,7 @@ mod tests {
         );
         // none written: nothing said
         assert!(
-            serde_json::to_value(track_of(r#"<Audio id="a" src="a.wav" />"#))
+            serde_json::to_value(track_in(r#"<Audio id="a" src="a.wav" />"#))
                 .unwrap()
                 .get("master")
                 .is_none()
@@ -609,7 +656,7 @@ mod tests {
 
     #[test]
     fn a_sound_plays_for_its_own_duration() {
-        let t = track_of(r#"<Audio id="a" src="a.wav" start={1} duration={3} />"#);
+        let t = track_in(r#"<Audio id="a" src="a.wav" start={1} duration={3} />"#);
         let s = &t.sounds[0];
         assert_eq!((s.at, s.skip, s.dur), (1.0, 0.0, 3.0));
     }
@@ -618,8 +665,8 @@ mod tests {
     fn a_group_places_and_cuts_what_it_holds() {
         // the group runs 3–5 s, its clock 1 s into what it holds: the sound starts at 3 − 1 + 0.5 = 2.5, before the
         // group does, so it is heard from 3 s, 0.5 s further into its file, for the group's 2 s
-        let t = track_of(
-            r#"<Group id="g" start={3} duration={2} offset={1}><Audio id="a" src="a.wav" start={0.5} fadeIn={1} /></Group>"#,
+        let t = track_in(
+            r#"<Part id="g" start={3} duration={2} offset={1}><Audio id="a" src="a.wav" start={0.5} fadeIn={1} /></Part>"#,
         );
         let s = &t.sounds[0];
         assert_eq!((s.at, s.skip, s.dur), (3.0, 0.5, 2.0));
@@ -631,9 +678,9 @@ mod tests {
     }
 
     #[test]
-    fn a_keyed_volume_is_its_curve_on_the_parents_clock() {
-        let t = track_of(
-            r#"<Group id="g" start={1}><Audio id="a" src="a.wav" volume={[{ at: 0, value: 0 }, { at: 2, value: 1 }]} /></Group>"#,
+    fn a_keyed_volume_is_its_curve_on_its_own_clock() {
+        let t = track_in(
+            r#"<Part id="g" start={1}><Audio id="a" src="a.wav" volume={[{ at: 0, value: 0 }, { at: 2, value: 1 }]} /></Part>"#,
         );
         let s = &t.sounds[0];
         assert_eq!((s.at, s.dur, s.volume), (1.0, 9.0, None));
@@ -642,14 +689,14 @@ mod tests {
         // where that clock's 0 is on the film, for keys written from film seconds
         assert_eq!(s.clock, Some(1.0));
         assert_eq!(
-            track_of(r#"<Audio id="a" src="a.wav" start={1} />"#).sounds[0].clock,
-            None
+            track_in(r#"<Audio id="a" src="a.wav" start={1} />"#).sounds[0].clock,
+            Some(1.0)
         );
     }
 
     #[test]
     fn what_is_off_muted_or_silent_is_not_heard() {
-        let t = track_of(
+        let t = track_in(
             r#"<Audio id="off" src="a.wav" off />
 <Audio id="muted" src="a.wav" muted />
 <Audio id="silent" src="a.wav" volume={0} />
@@ -661,18 +708,18 @@ mod tests {
 
     #[test]
     fn while_one_is_solo_only_what_is_in_it_is_heard_each_at_its_own_speed() {
-        let t = track_of(
-            r#"<Group id="g" start={2} duration={4} solo>
+        let t = track_in(
+            r#"<Part id="g" start={2} duration={4} solo>
   <Audio id="song" src="media/old.wav" start={1} offset={2} volume={0.4} fadeOut={0.2} />
   <Video id="footage" src="media/old.mp4" w={10} h={10} start={0.5} />
   <Audio id="mute" src="media/no.wav" muted />
   <Video id="fast" src="media/fast.mp4" w={10} h={10} speed={2} />
   <Audio id="held" src="media/held.wav" speed={0} />
-</Group>
+</Part>
 <Audio id="outside" src="media/no.wav" />"#,
         );
         let ids: Vec<_> = t.sounds.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["song", "footage", "fast", "held"]);
+        assert_eq!(ids, ["g/song", "g/footage", "g/fast", "g/held"]);
         let song = &t.sounds[0];
         assert_eq!(
             (song.at, song.dur, song.skip, song.volume),
@@ -689,7 +736,7 @@ mod tests {
 
     #[test]
     fn a_track_s_clips_are_heard_and_a_muted_track_is_not() {
-        let out = crate::format::compile(
+        let out = crate::format::compile_parts(
             r#"export default (
   <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
     <Track id="main">
@@ -710,7 +757,7 @@ mod tests {
         assert_eq!(t.sounds[0].map, vec![(0.0, 0.0), (4.0, 8.0)]);
         // a track switched off is not heard, and while one is solo only it is
         let heard = |src: &str| {
-            let out = crate::format::compile(src);
+            let out = crate::format::compile_parts(src);
             let t = track(out.comp.as_ref().expect("compiles"));
             t.sounds.into_iter().map(|s| s.id).collect::<Vec<_>>()
         };
@@ -725,14 +772,14 @@ mod tests {
 
     #[test]
     fn a_track_s_volume_scales_each_sound_on_it_still_or_keyed() {
-        let out = crate::format::compile(
+        let out = crate::format::compile_parts(
             r#"export default (
   <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
     <Track id="main" volume={0.5}>
       <Audio id="still" src="a.wav" start={0} duration={2} volume={0.8} />
-      <Group id="g" start={2} duration={2}>
+      <Part id="g" start={2} duration={2}>
         <Video id="keyed" src="v.mp4" w={100} h={100} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />
-      </Group>
+      </Part>
     </Track>
     <Track id="music" volume={1}>
       <Audio id="song" src="song.mp3" start={0} duration={4} />
@@ -754,7 +801,7 @@ mod tests {
         let of = |id: &str| t.sounds.iter().find(|s| s.id == id);
         assert_eq!(of("still").unwrap().volume, Some(0.4));
         // a keyed volume keeps its shape, at half its level
-        let keyed = of("keyed").unwrap();
+        let keyed = of("g/keyed").unwrap();
         assert_eq!(keyed.gain.first().map(|p| p.1), Some(0.0));
         assert!(
             (keyed.gain.last().unwrap().1 - 0.5).abs() < 1e-9,
@@ -769,9 +816,9 @@ mod tests {
     #[test]
     fn a_sound_on_a_faster_clock_plays_along_its_map() {
         // the group runs at 2 from 1 s: its sound reads its file twice as fast, from where the group starts
-        let t = track_of(
-            r#"<Group id="g" start={1} duration={4} speed={2}><Audio id="fast" src="a.wav" offset={0.5} /></Group>
-<Group id="half" speed={0.5}><Group id="inner" start={2}><Audio id="slow" src="a.wav" /></Group></Group>"#,
+        let t = track_in(
+            r#"<Part id="g" start={1} duration={4} speed={2}><Audio id="fast" src="a.wav" offset={0.5} /></Part>
+<Part id="half" speed={0.5}><Part id="inner" start={2}><Audio id="slow" src="a.wav" /></Part></Part>"#,
         );
         let fast = &t.sounds[0];
         assert_eq!((fast.at, fast.dur, fast.skip), (1.0, 4.0, 0.5));
@@ -785,14 +832,14 @@ mod tests {
 
     #[test]
     fn a_video_s_own_sound_is_heard_unless_it_is_muted() {
-        let t = track_of(
-            r#"<Group id="g" duration={8}><Video id="clip" src="clip.mp4" w={100} h={100} offset={1} speed={0.5} pitch="shift" /></Group>
+        let t = track_in(
+            r#"<Part id="g" duration={8}><Video id="clip" src="clip.mp4" w={100} h={100} offset={1} speed={0.5} pitch="shift" /></Part>
 <Video id="quiet" src="clip.mp4" w={100} h={100} muted />"#,
         );
         assert_eq!(t.sounds.len(), 1, "{:?}", t.sounds);
         let s = &t.sounds[0];
         assert!(s.video);
-        assert_eq!((s.id.as_str(), s.dur, s.skip), ("clip", 8.0, 1.0));
+        assert_eq!((s.id.as_str(), s.dur, s.skip), ("g/clip", 8.0, 1.0));
         assert_eq!(s.map, vec![(0.0, 1.0), (8.0, 5.0)]);
         assert_eq!(s.pitch.as_deref(), Some("shift"));
         assert_eq!(
@@ -803,7 +850,7 @@ mod tests {
 
     #[test]
     fn a_video_s_own_sound_takes_its_volume_and_fades_as_a_sound_does() {
-        let t = track_of(
+        let t = track_in(
             r#"<Video id="v" src="clip.mp4" w={100} h={100} duration={6} volume={0.4} fadeIn={1} fadeOut={2} />
 <Audio id="a" src="clip.mp4" duration={6} volume={0.4} fadeIn={1} fadeOut={2} />
 <Video id="k" src="clip.mp4" w={100} h={100} duration={6} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />
@@ -818,9 +865,9 @@ mod tests {
 
     #[test]
     fn a_sound_at_a_speed_of_its_own_plays_along_its_time_map() {
-        let t = track_of(
+        let t = track_in(
             r#"<Audio id="fast" src="a.wav" start={1} offset={0.5} speed={2} pitch="shift" />
-<Group id="g" duration={4}><Audio id="ramp" src="a.wav" speed={[{ at: 0, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }]} /></Group>"#,
+<Part id="g" duration={4}><Audio id="ramp" src="a.wav" speed={[{ at: 0, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }]} /></Part>"#,
         );
         let fast = &t.sounds[0];
         assert_eq!(fast.map, vec![(0.0, 0.5), (9.0, 18.5)]);

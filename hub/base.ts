@@ -103,11 +103,17 @@ export type Env = {
   /** the Team seat products (per seat, the price snapshot multiplies it by the seats): organizations (org-life.ts) */
   WAFFO_TEST_PRODUCT_TEAM_MONTHLY?: string;
   WAFFO_TEST_PRODUCT_TEAM_YEARLY?: string;
+  /** the same again: a change of seats moves the order to the product it does not have (billing-pay.ts otherTeam) */
+  WAFFO_TEST_PRODUCT_TEAM_MONTHLY_2?: string;
+  WAFFO_TEST_PRODUCT_TEAM_YEARLY_2?: string;
   /** one-time products for prepaid periods (priced per month; Team per seat): the way to pay with WeChat Pay */
   WAFFO_TEST_PRODUCT_ONETIME_PLUS?: string;
   WAFFO_TEST_PRODUCT_ONETIME_PRO?: string;
   WAFFO_TEST_PRODUCT_ONETIME_STUDIO?: string;
   WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
+  /** an organization's checkouts open only when "on" (or "1", "true"): new ones, its next period and its seats. Webhooks,
+   * cancelling and the portal work whatever it says, so what was sold keeps working once it is off */
+  WAFFO_ORG_CHECKOUT?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
   /** the public key trymoga.app signs invite passes with (base64url, raw Ed25519; GET /api/beta/key): who is a
@@ -136,6 +142,11 @@ export type Env = {
   WAFFO_LIVE_CHECKOUT?: string;
   /** optional comma-separated Hub user ids that alone may open a checkout (a whitelist before sales open to all) */
   WAFFO_LIVE_ALLOW_USERS?: string;
+  /** sends MOGA's own email (Cloudflare Email Service, wrangler.jsonc send_email); none on a local Hub */
+  MAIL?: { send(m: { to: string; from: { email: string; name: string }; subject: string; text: string }): Promise<unknown> };
+  /** who hears of a payment whose amount is off (billing-amount.ts): a destination address verified in Cloudflare Email
+   * Routing, a Worker secret; unset: the event is only recorded and logged */
+  STAFF_EMAIL?: string;
   /** Dodo Payments personal subscriptions (billing-dodo.ts, docs/decisions/hub.md#billing-dodo): off until its config
    * is complete. Only test_mode (the default) is accepted for now; live_mode is no config. */
   DODO_PAYMENTS_ENVIRONMENT?: string;

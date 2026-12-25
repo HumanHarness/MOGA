@@ -28,6 +28,8 @@ type Keep = (String, Vec<u8>, u32, Charge);
 /// What the writer is handed.
 enum Write {
     Frame(Keep),
+    /// take these frames away again
+    Forget(Vec<String>),
     /// say whether every frame handed over since this was last asked is on disk
     Saved(mpsc::Sender<bool>),
 }
@@ -35,6 +37,10 @@ enum Write {
 /// How long [`OutsideRenderer::saved`] waits for the writer: past it the frames are not said to be on disk, so a disk
 /// that hangs does not hold up the pages a preview asks for next.
 const SAVED: Duration = Duration::from_secs(2);
+
+/// How many of a page's frames kept since it was opened are known by name, to be taken away should it turn out to do
+/// what its clock does not reach. It nearly always shows that as it loads, before any is kept.
+const RECENT: usize = 10_000;
 
 /// Frames waiting for the writer, at most: enough for the pages of one frame, handed over together. The end of a run
 /// waits for no more than these and the one being written.
@@ -55,6 +61,8 @@ pub struct Counts {
     pub written: usize,
     /// drawn and not kept: the writer was behind, memory had no room for the copies, or the page was edited meanwhile
     pub skipped: usize,
+    /// drawn and not kept, as the page may draw it otherwise the next time ([`OutsideRenderer::live`])
+    pub live: usize,
 }
 
 /// A frame drawn exactly into a texture, being copied back to be kept.
@@ -87,8 +95,11 @@ pub struct Cached {
     folders: HashMap<PathBuf, u128>,
     /// the hash of the files each page the renderer was asked for was opened from, by src
     opened: HashMap<String, u128>,
+    /// the frames of each page kept since this began, by src
+    recent: HashMap<String, Vec<String>>,
     /// The page server asks twice in one frame, before and after pumping the browser.
     holds: HashMap<Target, String>,
+    preview_cache: Option<bool>,
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
     asked: bool,
@@ -123,7 +134,9 @@ impl Cached {
             files: HashMap::new(),
             folders: HashMap::new(),
             opened: HashMap::new(),
+            recent: HashMap::new(),
             holds: HashMap::new(),
+            preview_cache: None,
             copies: vec![],
             asked: false,
             writer: Some((send, writer)),
@@ -238,10 +251,17 @@ impl Cached {
         let (w, h) = target.size();
         let file = format!("{name}{SUFFIX}");
         let path = self.dir.join(&file);
+        let size = (w * h * 4) as usize;
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return false;
+        };
+        if meta.len() > (size + size / 100 + 1024) as u64 {
+            let _ = std::fs::remove_file(&path);
+            return false;
+        }
         let Ok(bytes) = std::fs::read(&path) else {
             return false;
         };
-        let size = (w * h * 4) as usize;
         let Ok(px) = crate::baked::decode_bands(&file, &bytes, size) else {
             let _ = std::fs::remove_file(&path);
             return false;
@@ -388,15 +408,24 @@ impl Cached {
 impl OutsideRenderer for Cached {
     fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
         let export = request.mode == Mode::Export;
+        let native = !export && self.preview_cache.is_some();
         let files = self.files_of(request.src);
-        let own = files.map(|f| super::frame_name(request, f, export));
+        let own = files
+            .filter(|_| !native || self.preview_cache == Some(true))
+            .map(|f| match native {
+                true => super::preview_name(request, f),
+                false => super::frame_name(request, f, export),
+            });
         if let Some((own, files)) = own.as_ref().zip(files) {
-            let export_name = (!export).then(|| super::frame_name(request, files, true));
+            let export_name = (!export && !native).then(|| super::frame_name(request, files, true));
             for name in export_name.iter().chain([own]) {
                 if self.holds.get(target) == Some(name) {
                     return Ok(Got::Fresh);
                 }
                 if self.read(name, target) {
+                    if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+                        inner.overwritten(target);
+                    }
                     self.holds.insert(target.clone(), name.clone());
                     self.count(|c| c.kept += 1);
                     return Ok(Got::Fresh);
@@ -413,10 +442,17 @@ impl OutsideRenderer for Cached {
             inner.edited(request.src);
         }
         let got = inner.frame(request, target)?;
+        let live = inner.live(request.src).is_some();
         if got == Got::Fresh {
             self.count(|c| c.drawn += 1);
-            if let Some((own, files)) = own.zip(files) {
+            if live {
+                self.count(|c| c.live += 1);
+            } else if let Some((own, files)) = own.zip(files) {
                 if self.unchanged(request.src, files) {
+                    let recent = self.recent.entry(request.src.to_owned()).or_default();
+                    if recent.len() < RECENT {
+                        recent.push(own.clone());
+                    }
                     self.holds.insert(target.clone(), own.clone());
                     self.keep(own, target);
                 } else {
@@ -432,12 +468,20 @@ impl OutsideRenderer for Cached {
         Ok(got)
     }
 
-    fn pump(&mut self, budget: Duration) {
+    fn pump(&mut self, budget: Duration, first: bool) {
         if std::mem::take(&mut self.asked)
             && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
         {
-            inner.pump(budget);
+            inner.pump(budget, first);
         }
+    }
+
+    fn preview_cache(&mut self, persistent: bool) {
+        self.preview_cache = Some(persistent);
+    }
+
+    fn page_name(&self, target: &Target) -> Option<&str> {
+        self.holds.get(target).map(String::as_str)
     }
 
     fn end_frame(&mut self) {
@@ -445,9 +489,25 @@ impl OutsideRenderer for Cached {
             self.hand_copies(&device);
         }
         if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+            // a page seen only now doing what its clock does not reach: what it drew before is no surer
+            self.recent.retain(|src, names| {
+                if inner.live(src).is_none() {
+                    return true;
+                }
+                // the writer is behind: asked again after the next frame
+                let forget = Write::Forget(std::mem::take(names));
+                match (self.writer.as_ref()).map(|(send, _)| send.try_send(forget)) {
+                    Some(Err(mpsc::TrySendError::Full(Write::Forget(back)))) => {
+                        *names = back;
+                        true
+                    }
+                    _ => false,
+                }
+            });
             inner.end_frame();
         }
         // A bake draws into a fresh target. Keeping its key would keep the whole picture alive.
+        self.preview_cache = None;
         self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
         self.folders.clear();
@@ -467,10 +527,26 @@ impl OutsideRenderer for Cached {
         }
     }
 
+    fn live(&self, src: &str) -> Option<String> {
+        LazyCell::get(&self.inner)?.as_ref().ok()?.live(src)
+    }
+
+    fn edited(&mut self, src: &str) {
+        if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+            inner.edited(src);
+        }
+    }
+
     fn reloads(&self) -> usize {
         LazyCell::get(&self.inner)
             .and_then(|r| r.as_ref().ok())
             .map_or(0, |inner| inner.reloads())
+    }
+
+    fn opened(&self) -> usize {
+        LazyCell::get(&self.inner)
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, |inner| inner.opened())
     }
 }
 
@@ -488,6 +564,13 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
     while let Ok(write) = take.recv() {
         let (name, px, width, _charge) = match write {
             Write::Frame(keep) => keep,
+            Write::Forget(names) => {
+                for name in names {
+                    let _ = std::fs::remove_file(dir.join(format!("{name}{SUFFIX}")));
+                }
+                bytes = folder_bytes(dir);
+                continue;
+            }
             Write::Saved(say) => {
                 let _ = say.send(std::mem::replace(&mut saved, true));
                 continue;
@@ -511,7 +594,7 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
         }
         bytes += data.len() as u64;
         if bytes > budget {
-            bytes = prune(dir, (budget as f64 * LOW_WATER) as u64);
+            bytes = prune(dir, (budget as f64 * LOW_WATER) as u64).0;
         }
     }
 }
@@ -538,20 +621,23 @@ pub(crate) fn folder_bytes(dir: &Path) -> u64 {
     frames(dir).iter().map(|f| f.1).sum()
 }
 
-/// Removes the frames used longest ago until the folder holds at most `to` bytes; the bytes it holds then.
-pub(crate) fn prune(dir: &Path, to: u64) -> u64 {
+/// Removes the frames used longest ago until the folder holds at most `to` bytes: the bytes it holds then, and when
+/// the last of the frames removed had been used.
+pub(crate) fn prune(dir: &Path, to: u64) -> (u64, Option<SystemTime>) {
     let mut all = frames(dir);
     all.sort_by_key(|f| f.2);
     let mut bytes: u64 = all.iter().map(|f| f.1).sum();
-    for (path, len, _) in all {
+    let mut newest = None;
+    for (path, len, used) in all {
         if bytes <= to {
             break;
         }
         if std::fs::remove_file(&path).is_ok() {
             bytes -= len;
+            newest = Some(used);
         }
     }
-    bytes
+    (bytes, newest)
 }
 
 #[cfg(test)]
@@ -608,12 +694,14 @@ mod tests {
             Target::Pixels(pixels) => return pixels.rgba().to_vec(),
         };
         let mut c = Cached {
+            preview_cache: None,
             inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
             dir: PathBuf::new(),
             files: HashMap::new(),
             folders: HashMap::new(),
             opened: HashMap::new(),
+            recent: HashMap::new(),
             holds: HashMap::new(),
             copies: vec![],
             asked: false,
@@ -725,7 +813,7 @@ mod tests {
             }
             if preview {
                 let before = cache.counts().get();
-                cache.pump(Duration::ZERO);
+                cache.pump(Duration::ZERO, false);
                 for (target, request, _) in &batch {
                     assert_eq!(cache.frame(request, target), Ok(Got::Fresh));
                 }
@@ -883,6 +971,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(project);
     }
 
+    /// A page is seen reaching past its clock at some frame, as one that opens a socket when it is clicked through.
+    #[test]
+    fn page_live_monkey_keeps_no_frame_of_a_page_once_it_is_seen_live() {
+        struct Turns {
+            at: i64,
+            live: bool,
+        }
+        impl OutsideRenderer for Turns {
+            fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+                self.live |= (request.t * request.fps).round() as i64 >= self.at;
+                Flat(Default::default()).frame(request, target)
+            }
+            fn live(&self, _: &str) -> Option<String> {
+                self.live.then(|| "opens a live connection".into())
+            }
+        }
+        let project = tempdir("live");
+        let mut state = 0x0f24u32;
+        let mut random = |n: u32| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 16) % n
+        };
+        for round in 0..24 {
+            let dir = project.join(format!("out/baked/pages-{round}"));
+            let at = i64::from(random(30));
+            let mut cache = Cached::new(
+                move || Ok(Box::new(Turns { at, live: false })),
+                &project,
+                &dir,
+                1 << 30,
+            )
+            .unwrap();
+            cache.ledger = Arc::default();
+            let mut seen = false;
+            for _ in 0..40 {
+                let frame = random(20);
+                let request = Request {
+                    src: "pages/box/index.html",
+                    t: f64::from(frame) / 30.0,
+                    fps: 30.0,
+                    css: [8, 8],
+                    scale: 1.0,
+                    params: &[],
+                    duration: 2.0,
+                    mode: Mode::Export,
+                };
+                let target = Target::Pixels(Pixels::new(8, 8));
+                cache.frame(&request, &target).unwrap();
+                cache.end_frame();
+                seen |= i64::from(frame) >= at;
+                assert!(cache.saved());
+                assert_eq!(cache.live("pages/box/index.html").is_some(), seen);
+                assert_eq!(
+                    frames(&dir).is_empty(),
+                    seen,
+                    "round {round}: live from {at}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(project);
+    }
+
     fn kept_and_edited(tag: &str, new_target: impl Fn() -> Target) {
         let project = tempdir(tag);
         let request = |t: f64, mode| Request {
@@ -920,7 +1070,7 @@ mod tests {
                 c.end_frame();
                 seen.push(read_back(&target));
             }
-            c.pump(Duration::ZERO);
+            c.pump(Duration::ZERO, false);
             assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
             assert_eq!(starts.get(), usize::from(counts.drawn > 0));
@@ -936,7 +1086,8 @@ mod tests {
                 kept: 0,
                 drawn: 2,
                 written: 2,
-                skipped: 0
+                skipped: 0,
+                live: 0,
             }
         );
         // the same export again draws none, and shows the same pixels; a preview takes the export's frames too
@@ -971,7 +1122,7 @@ mod tests {
                 missed = true;
                 assert_eq!(result, Err("no browser".into()));
             }
-            failed.pump(Duration::ZERO);
+            failed.pump(Duration::ZERO, false);
             failed.end_frame();
             assert_eq!(attempts.get(), usize::from(missed));
         }
@@ -982,9 +1133,46 @@ mod tests {
         assert_eq!(asked, vec![2]);
         assert_eq!(run(&[(2.0 / 30.0, preview)]).0, Vec::<i64>::new());
         assert_eq!(run(&[(2.0 / 30.0, Mode::Export)]).0, vec![2]);
+        // Even with both legacy keys present, an exact preview needs its own
+        // clock identity. A transient draw must neither read nor replace it.
+        let native = |persistent| {
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            let mut cache = Cached::new(
+                move || Ok(Box::new(Flat(calls))),
+                &project,
+                project.join("out/baked/pages"),
+                1 << 30,
+            )
+            .unwrap();
+            cache.preview_cache(persistent);
+            let target = new_target();
+            assert_eq!(
+                cache.frame(&request(2.0 / 30.0, preview), &target),
+                Ok(Got::Fresh)
+            );
+            let name = cache.page_name(&target).map(str::to_owned);
+            cache.end_frame();
+            cache.finish_writes();
+            (cache.counts().get(), name)
+        };
+        let (first, exact) = native(true);
+        assert_eq!((first.drawn, first.written, first.kept), (1, 1, 0));
+        let exact = exact.unwrap();
+        assert_eq!(native(true).0.kept, 1);
+        let (live, name) = native(false);
+        assert_eq!((live.drawn, live.written, live.kept, name), (1, 0, 0, None));
+        let path = project
+            .join("out/baked/pages")
+            .join(format!("{exact}{SUFFIX}"));
+        std::fs::write(&path, b"truncated").unwrap();
+        assert_eq!(native(true).0.drawn, 1);
+        assert_eq!(native(true).0.kept, 1);
         // the page's css edited: its frames are drawn again
         std::fs::write(project.join("pages/box/box.css"), "p{color:blue}").unwrap();
         assert_eq!(run(&[(0.0, Mode::Export)]).0, vec![0]);
+        assert_ne!(native(true).1.as_deref(), Some(exact.as_str()));
+        std::fs::write(project.join("pages/box/box.css"), "p{color:red}").unwrap();
+        assert_eq!(native(true).0.kept, 1);
         let _ = std::fs::remove_dir_all(&project);
     }
 
@@ -1046,7 +1234,8 @@ mod tests {
                     kept: 0,
                     drawn: 30,
                     written: kept,
-                    skipped: 30 - kept
+                    skipped: 30 - kept,
+                    live: 0
                 }
             );
             // the writer has not said they are on disk
@@ -1121,9 +1310,9 @@ mod tests {
                 .set_modified(now - Duration::from_secs(age * 60))
                 .unwrap();
         }
-        assert_eq!(prune(&dir, 200), 200);
+        assert_eq!(prune(&dir, 200).0, 200);
         assert!(!dir.join(format!("0{SUFFIX}")).exists());
-        assert_eq!(prune(&dir, 100), 100);
+        assert_eq!(prune(&dir, 100).0, 100);
         assert!(dir.join(format!("1{SUFFIX}")).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

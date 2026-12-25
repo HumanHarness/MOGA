@@ -7,8 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { previewTimeline, tsxPreview } from '../ops/engine-preview.ts';
+import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { at, initSync } from '../engine/format/dist/full/moga_format.js';
+import bytes from '../engine/format/dist/full/moga_format_bytes.js';
 import { tunedSource, type Editable } from '../runtime/engine-tune.ts';
+
+initSync({ module: Buffer.from(bytes, 'base64') });
 
 const span = (src: string, path: string, text: string, from = 0): Editable => {
   const at = Buffer.from(src).indexOf(text, Buffer.from(src.slice(0, from)).length);
@@ -43,6 +48,23 @@ test('in a TSX composition as written, any number or quoted string the engine re
   assert.equal(tunedSource(src, ed, { r: { w: 20, fill: '#123456' } }, true), '<Rect id="r" w={20} fill="#123456" x={(t) => t * 2} />');
   assert.equal(tunedSource(src, ed, { r: { fill: 3 } }, true), null); // a number over a string
   assert.equal(tunedSource(src, ed, { r: { x: 1 } }, true), null); // an expression
+});
+
+test('a TSX composition is served with what is locked in it: a layer, and all a locked group or track holds', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsx-locked-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const locked = (inner: string) => {
+    fs.writeFileSync(
+      path.join(dir, 'compositions/a.tsx'),
+      `export default (\n<Composition id="a" width={640} height={360} fps={30} duration={2}>${inner}</Composition>\n);\n`,
+    );
+    return tsxPreview(dir, 'compositions/a.tsx', parseTsx).locked?.sort();
+  };
+  const rect = (id: string, more = '') => `<Rect id="${id}" ${more} x={0} y={0} w={10} h={10} fill="#ffffff" />`;
+  assert.deepEqual(locked(rect('free') + rect('held', 'locked={true}')), ['held']);
+  assert.deepEqual(locked(`<Group id="g" locked={true}>${rect('in')}</Group>${rect('free')}`), ['g', 'in']);
+  assert.deepEqual(locked(`<Track id="t1">${rect('free')}</Track><Track id="t2" locked={true}>${rect('clip')}</Track>`), ['clip', 't2']);
+  assert.equal(locked(rect('free', 'locked={false}')), undefined);
 });
 
 test('a TSX composition is served as written, with what is tuned set in its tree, and nothing outside the project', () => {
@@ -83,23 +105,34 @@ test('a step looked at shows its layer up to it and leaves every other layer out
   assert.ok('entry' in none && none.files[none.entry]!.includes('title-glow'));
 });
 
-test('the stage resolves held and saved project token values in the requested theme without changing the TSX file', () => {
+test("a token held or saved is in the preview's files as the project's, and nothing of the project changes", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-preview-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   const rel = 'compositions/film.tsx';
   const original =
     'export default (<Composition id="film" width={640} height={360} duration={1}><Rect id="r" fill="{brand.red}" w={100} h={50} /></Composition>);';
   fs.writeFileSync(path.join(dir, rel), original);
-  const own = { 'brand.red': { value: '#123456', dark: '#abcdef' } };
-  const preview = (theme: string, token?: Record<string, unknown>) => {
-    const made = tsxPreview(dir, rel, parseTsx, token ? { $token: token } : null, undefined, own, theme);
+  const key = (f: string) => path.join(dir, f).split(path.sep).join('/');
+  const preview = (token?: Record<string, unknown>) => {
+    const made = tsxPreview(dir, rel, parseTsx, token ? { $token: token } : null);
     assert.ok('entry' in made);
-    return parseTsx(made.files[made.entry]!).root[0]!.children[0]!.attrs.fill;
+    const config = made.files[key('moga.json')];
+    const tokens = config && (JSON.parse(config) as { tokens?: string }).tokens;
+    const own = tokens && made.files[key(tokens)];
+    return own ? flattenTokens(JSON.parse(own))['brand.red'] : undefined;
   };
-  assert.equal(preview('light'), '"#123456"');
-  assert.equal(preview('dark', { ref: '{brand.red}', value: '#000000', dark: '#aa00ff' }), '"#aa00ff"');
-  assert.equal(preview('dark'), '"#abcdef"');
-  assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), original);
+  // held before the project has a token of its own
+  assert.equal(preview(), undefined);
+  assert.equal(preview({ ref: '{brand.red}', value: '#000000' })!.value, '#000000');
+  assert.ok(!fs.existsSync(path.join(dir, 'moga.json')));
+  // saved, in the file moga.json names, then held at another value
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'x', tokens: 'brand.json' }));
+  const saved = JSON.stringify({ brand: { red: { $type: 'color', $value: '#123456', $extensions: { dark: '#abcdef' } } } });
+  fs.writeFileSync(path.join(dir, 'brand.json'), saved);
+  assert.deepEqual([preview()!.value, preview()!.dark], ['#123456', '#abcdef']);
+  const held = preview({ ref: '{brand.red}', value: '#000000', dark: '#aa00ff' })!;
+  assert.deepEqual([held.value, held.dark], ['#000000', '#aa00ff']);
+  assert.deepEqual([fs.readFileSync(path.join(dir, rel), 'utf8'), fs.readFileSync(path.join(dir, 'brand.json'), 'utf8')], [original, saved]);
 });
 
 test('legacy previews derive from the original document and leave its source times and tokens intact', () => {
@@ -168,4 +201,36 @@ test('WebGPU edits only the named keys locally and sends copies and crossings to
   assert.equal(retune({ at: 0, to: 0.5, copy: true }), null);
   assert.equal(retune({ at: 0, to: 2 }), null);
   assert.equal(retune({ at: 0.4, value: 3, insert: true }), null);
+});
+
+test('a part of a composition opened on its own is drawn where its composition shows it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'part-preview-'));
+  const write = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  };
+  write(
+    'compositions/film.tsx',
+    `import Shot from './film/shot.tsx';
+export default (
+  <Composition id="film" width={640} height={360} fps={30} duration={6}>
+    <Group id="folder">
+      <Shot id="shot" start={1} duration={4} x={[{ at: 0, value: -400 }, { at: 1, value: 200 }]} y={100} />
+    </Group>
+  </Composition>
+);
+`,
+  );
+  write('compositions/film/shot.tsx', `import Card from './card.tsx';\nexport default () => (<Card id="card" start={1} x={40} y={20} />);\n`);
+  write('compositions/film/card.tsx', `export default () => (<Rect id="plate" w={50} h={30} x={5} y={6} fill="#ffffff" />);\n`);
+  const boxes = (rel: string, t: number) => {
+    const made = onItsOwn(dir, rel, tsxPreview(dir, rel, parseTsx));
+    assert.ok('entry' in made);
+    const answer = JSON.parse(at(made.entry, JSON.stringify(made.files), `[${t}]`)) as { frames: { id: string; matrix: number[] }[][] };
+    return answer.frames[0]!.filter((b) => b.id.split('/').at(-1) === 'plate').map((b) => b.matrix);
+  };
+  const film = boxes('compositions/film.tsx', 3.5);
+  assert.equal(film.length, 1);
+  assert.deepEqual(boxes('compositions/film/shot.tsx', 2.5), film);
+  assert.deepEqual(boxes('compositions/film/card.tsx', 1.5), film);
 });

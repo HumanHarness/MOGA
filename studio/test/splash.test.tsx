@@ -1,32 +1,30 @@
 // The launch: the mark plays the M3E loading indicator with the wordmark under it while the project loads, then the
 // window zooms through the soft-burst into the app.
-import { expect, open, test } from 'nsh/test';
-
-// the Studio in Chinese: on the web target the browser's language would win
-const ZH = JSON.stringify({ ui: 'zh-CN' });
+import { expect, test } from 'nsh/test';
+import { open, THEMES } from './studio';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the launch zooms through the mark (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
-      locale: 'zh-CN',
-      width: 1440,
-      height: 900,
-      colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
-    });
-    await app.waitFor('id:splash-logo', { timeout: 10000 });
+    // the test says when the project has loaded: with a server that answers fast, the launch is over before it is seen
+    const app = await open('./splash-entry.tsx', { width: 1440, height: 900, colorScheme });
+    await app.waitFor('id:splash-logo');
     const logo = app.layout('id:splash-logo')!;
     // the tile is in the very middle of the window, where the zoom goes through
     expect(Math.abs(logo.x + logo.width / 2 - 720)).toBeLessThan(1);
     expect(Math.abs(logo.y + logo.height / 2 - 450)).toBeLessThan(1);
-    await app.wait(600);
+    await app.wait(1000);
+    expect(app.shows('id:splash-logo')).toBe(true);
     await app.screenshot(out(`splash-${colorScheme}`));
-    for (let i = 0; i < 80 && app.shows('id:splash-logo'); i++) await app.wait(50);
-    await app.wait(250);
+    await app.press('id:loaded');
+    // only the zoom is left on the window, or not even that
+    await app.waitUntil(() => !app.shows('id:splash-logo'));
     await app.screenshot(out(`splash-zoom-${colorScheme}`));
-    for (let i = 0; i < 80 && app.shows('id:splash'); i++) await app.wait(50);
-    expect(app.shows('id:splash')).toBe(false);
-    await app.waitFor('id:panel-chat');
+    await app.waitUntil(() => !app.shows('id:splash'));
   }, 60000);
+
+test('the launch ends once the project has loaded', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900 });
+  await app.waitFor('id:panel-chat', { timeout: 10000 });
+  await app.waitUntil(() => !app.shows('id:splash'), { timeout: 10000 });
+}, 60000);

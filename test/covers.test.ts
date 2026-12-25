@@ -10,13 +10,13 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { covers, coversDir } from '../ops/covers.ts';
 import { bakeFrameKeyer, fingerprint } from '../core/bake-key.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 /** The clock the sample's and the fixture's compositions count frames at. */
 const FPS = 30;
 
 test('a cover is drawn once, kept across openings, and drawn again once its frame changes', async () => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   let drawn = 0;
   const cover = async (composition: string) => {
     const ctx = createContext(dir);
@@ -45,7 +45,7 @@ test('a cover is drawn once, kept across openings, and drawn again once its fram
 });
 
 test('a cover kept by a version that drew the same frame differently is drawn again', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   const named = (version: string) => `${fingerprint([version, '', bakeFrameKeyer(ctx.project.compiled({ composition: 'promo' }), 'light')(30)])}.png`;
@@ -62,7 +62,7 @@ test('a cover kept by a version that drew the same frame differently is drawn ag
 });
 
 test('parallel covers keep their own pixels when both render frame zero', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   let release!: () => void;
@@ -88,7 +88,7 @@ test('parallel covers keep their own pixels when both render frame zero', async 
 });
 
 test('duplicate frames and matching cover keys return every time in order and draw only missing files', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   const target = { composition: 'promo' };
@@ -125,7 +125,7 @@ test('duplicate frames and matching cover keys return every time in order and dr
 });
 
 test('a failed draw drops its partial covers and a retry publishes a complete one', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   const target = { composition: 'promo' };
@@ -243,7 +243,7 @@ function png(w: number, h: number) {
 }
 
 test('a card gets its cover shrunk to its width as a WebP, kept without the whole one', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   let drawn = 0;
@@ -276,7 +276,7 @@ test('a card gets its cover shrunk to its width as a WebP, kept without the whol
 });
 
 test('still: width shrinks a cover, and is refused without one', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   ctx.renderer.stills = async (_tg, frames, o) => {
@@ -293,7 +293,7 @@ test('still: width shrinks a cover, and is refused without one', async (t) => {
 });
 
 test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept at it alone', async (t) => {
-  const dir = tmpProject('sample');
+  const dir = jsonProject('sample');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   const asked: (number | undefined)[] = [];

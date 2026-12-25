@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 
@@ -15,7 +15,7 @@ const film = `export default (
 `;
 
 function project(tsx = true) {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const ctx = createContext(dir);
   for (const n of ctx.project.list('compositions')) fs.rmSync(path.join(dir, 'compositions', `${n}.json`));
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });

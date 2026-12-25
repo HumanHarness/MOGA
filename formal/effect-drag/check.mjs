@@ -2,10 +2,9 @@
 // while it is carried and comes back when it is let go over nothing or the drag is cancelled;
 // studio/features/palette-effects.ts, palette.tsx) with TLC, once per config, and compares each result with what the
 // config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the code: the backdrop takes any card, an ask and a leave look again a little later, an enter hides again

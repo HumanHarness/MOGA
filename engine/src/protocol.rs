@@ -17,7 +17,8 @@
 //!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
-//!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
+//!   { op: "shown", solo: [id], hidden: [id], heard?: [id] } → {}: what later frames draw, as the Studio's solo and
+//!                                              hide ask, and the elements alone in `sounds` (none: all of them)
 //!   { op: "draw", at, scale?, still? }         → { items, glyphs }: drawn and shown on the host's surface; with `scale`
 //!                                              (under 1), drawn at that share of its pixels (a preview's resolution);
 //!                                              with `still`, without motion blur
@@ -29,6 +30,10 @@
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs;
 //!                                              with `size` ([width, height], even), drawn at that size (a render's scale)
+//!                                              after a `deliver` in HDR the layout is "p010": BT.2020, 10 bits in the
+//!                                              top of 16-bit words, little-endian
+//!   { op: "deliver", colour? }                 → {}: the colour the frames `planes` reads back leave in ("srgb", "p3",
+//!                                              "pq", "hlg"); left out: BT.709. `pixels` are always 8-bit sRGB
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
@@ -68,6 +73,10 @@
 //!                                              and the files it uses, by their paths from its folder; `working` the
 //!                                              space its conversions end in. config null: MOGA's built-in colour
 //!                                              management. Fails with the config's own fault when it does not load
+//!   { op: "view", display, view }              → {}: the display and view of that config (natively the one the
+//!                                              project's moga.json names) every frame leaves through, in place of the
+//!                                              output transform (docs/decisions/colour.md#views); nulls for the output
+//!                                              transform. Fails, keeping none, when the config has no such view
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -170,6 +179,7 @@ pub fn frame_key(
     stamp: &str,
     working: &crate::colour::Working,
     pages: &std::collections::BTreeMap<String, u128>,
+    view: Option<&crate::ocio::Program>,
 ) -> String {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
@@ -182,10 +192,16 @@ pub fn frame_key(
         h.update(&[0]);
     }
     for (src, folder) in pages {
-        h.update(b"page\0");
+        h.update(crate::outside::FRAME_VERSION.as_bytes());
+        h.update(&[0]);
         h.update(src.as_bytes());
         h.update(&[0]);
         h.update(&folder.to_le_bytes());
+    }
+    // a display view leaves every frame as other codes; none adds nothing, so keys kept before stay
+    if let Some(v) = view {
+        h.update(format!("view {:016x}", v.key()).as_bytes());
+        h.update(&[0]);
     }
     h.update(format!("{frame:?}").as_bytes());
     format!("{:032x}", h.digest128())
@@ -256,6 +272,8 @@ pub enum Request {
         solo: Vec<String>,
         #[serde(default)]
         hidden: Vec<String>,
+        #[serde(default)]
+        heard: Vec<String>,
     },
     Draw {
         #[serde(default)]
@@ -286,6 +304,11 @@ pub enum Request {
         /// the film's size when not the composition's (a render's scale), even sides: the frame drawn at it
         #[serde(default)]
         size: Option<[u32; 2]>,
+    },
+    /// The colour an export's planes are written in from now on ([`Session::leave`]).
+    Deliver {
+        #[serde(default)]
+        colour: Option<String>,
     },
     DrawList {
         frame: Frame,
@@ -372,6 +395,14 @@ pub enum Request {
         paths: Vec<String>,
         #[serde(default)]
         lengths: Vec<u32>,
+    },
+    /// The display and view of the project's colour configuration (`colourConfig`; natively its moga.json's) every
+    /// frame leaves through, in place of the output transform (docs/decisions/colour.md#views); none for the output
+    /// transform. Kept, and found again in the config the engine reads through whenever that changes; let go when
+    /// that config lacks it.
+    View {
+        display: Option<String>,
+        view: Option<String>,
     },
     /// The project's working space (docs/decisions/colour.md#working-space-ocio): BT.709's linear RGB to its own, a
     /// 3×3 matrix by rows, worked out by the host from the project's colour configuration; none for BT.709's own.
@@ -489,11 +520,18 @@ pub struct Session {
     tuned: Option<Vec<format::Tuned>>,
     solo: Vec<String>,
     hidden: Vec<String>,
+    /// the elements alone heard, with what they hold (none: the whole film's sound)
+    heard: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
     sounds: HashMap<String, Vec<f32>>,
     /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
     /// answered whole with the load, where a composition keyed at every frame has hundreds of thousands
     editable: Vec<format::Editable>,
+    /// what `deliver` asked for: the colour planes are written in
+    colour: crate::colour::Output,
+    /// the display and view asked for (`view`), and the config its program was made from
+    view: Option<(String, String)>,
+    view_config: Option<std::sync::Arc<moga_format::ocio::Config>>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -602,6 +640,31 @@ impl Session {
         ))
     }
 
+    /// What the composition loaded plays: all of it, or only the elements `shown` named to be heard.
+    pub fn sound_track(&self) -> Option<moga_format::sounds::Track> {
+        let heard: Vec<&str> = self.heard.iter().map(String::as_str).collect();
+        Some(moga_format::sounds::track_of(self.comp.as_ref()?, &heard))
+    }
+
+    /// [`sound_track`](Self::sound_track) when only some elements are heard; None for the whole film's.
+    pub fn heard_track(&self) -> Option<moga_format::sounds::Track> {
+        (!self.heard.is_empty())
+            .then(|| self.sound_track())
+            .flatten()
+    }
+
+    /// Shows and plays what `other` was last asked to (`shown`).
+    pub fn look_as(&mut self, other: &Session) {
+        self.solo = other.solo.clone();
+        self.hidden = other.hidden.clone();
+        self.heard = other.heard.clone();
+    }
+
+    /// The elements alone heard; none: the whole film's sound.
+    pub fn heard(&self) -> &[String] {
+        &self.heard
+    }
+
     pub fn new(device_fonts: bool) -> Self {
         let mut painter = Painter::new(device_fonts);
         // pictures and clips: natively opened from the working folder; on the web asked of the host (`wants`)
@@ -613,8 +676,12 @@ impl Session {
             tuned: None,
             solo: vec![],
             hidden: vec![],
+            heard: vec![],
             sounds: HashMap::new(),
             editable: vec![],
+            colour: crate::colour::Output::Srgb,
+            view: None,
+            view_config: None,
         }
     }
 
@@ -624,6 +691,22 @@ impl Session {
             gpu.outside = Some(Box::new(crate::outside::handed::HandedRenderer(
                 self.handed.clone(),
             )));
+        }
+    }
+
+    /// Has `gpu` draw an export's planes in the colour `deliver` asked for; every other frame is sRGB.
+    pub fn leave(&self, gpu: &mut Renderer, step: &Step) {
+        gpu.output = match step {
+            Step::Planes(..) => self.colour,
+            _ => crate::colour::Output::Srgb,
+        };
+    }
+
+    /// The layout of the planes read back, by its name in the answer.
+    pub fn layout(&self) -> &'static str {
+        match planes_layout(self.colour) {
+            crate::encode::Layout::Nv12 => "nv12",
+            _ => "p010",
         }
     }
 
@@ -718,14 +801,18 @@ impl Session {
                 }),
                 None => Value::Null,
             },
-            Request::Sounds => match &self.comp {
-                Some(c) => serde_json::to_value(moga_format::sounds::track(c))
-                    .map_err(|e| e.to_string())?,
+            Request::Sounds => match self.sound_track() {
+                Some(track) => serde_json::to_value(track).map_err(|e| e.to_string())?,
                 None => Value::Null,
             },
-            Request::Shown { solo, hidden } => {
+            Request::Shown {
+                solo,
+                hidden,
+                heard,
+            } => {
                 self.solo = solo;
                 self.hidden = hidden;
+                self.heard = heard;
                 json!({})
             }
             Request::Draw {
@@ -748,6 +835,18 @@ impl Session {
             }
             Request::Planes { at, size } => {
                 return Ok(Step::Planes(self.frame_at(at)?, size.map(|[w, h]| (w, h))));
+            }
+            Request::Deliver { colour } => {
+                use crate::colour::Output;
+                let colour = match colour {
+                    Some(c) => Output::parse(&c)?,
+                    None => Output::Srgb,
+                };
+                if colour == Output::ExtendedLinear {
+                    return Err("a film is written in srgb, p3, pq or hlg".into());
+                }
+                self.colour = colour;
+                json!({})
             }
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
@@ -853,6 +952,17 @@ impl Session {
                     }
                 };
                 self.media().set_colour_config(config);
+                self.keep_view();
+                json!({})
+            }
+            Request::View { display, view } => {
+                self.view = display.zip(view);
+                self.view_config = None;
+                if let Err(e) = self.find_view() {
+                    // refused: nothing is kept, and frames leave through the output transform
+                    self.view = None;
+                    return Err(e);
+                }
                 json!({})
             }
             Request::Picture {
@@ -941,7 +1051,13 @@ impl Session {
                 if !unhashed.is_empty() {
                     return Ok(Step::Done(json!({ "unhashed": unhashed })));
                 }
-                let key = frame_key(&frame, &stamp, &self.painter.working, &pages);
+                let key = frame_key(
+                    &frame,
+                    &stamp,
+                    &self.painter.working,
+                    &pages,
+                    self.painter.view.as_deref(),
+                );
                 let pages: std::collections::BTreeMap<_, _> = pages
                     .into_iter()
                     .map(|(src, f)| (src, format!("{f:032x}")))
@@ -977,6 +1093,8 @@ impl Session {
                 let frame: Frame = serde_json::from_value(json!({
                     "width": width,
                     "height": height,
+                    // read back after any view: shown as they are
+                    "codes": true,
                     "items": [{
                         "kind": "image",
                         "place": { "x": width as f64 / 2.0, "y": height as f64 / 2.0 },
@@ -1170,7 +1288,52 @@ impl Session {
     }
 
     /// The frame at `at`, with what solo and hide leave out (`shown`): what `draw` shows.
+    /// The painter's view ([`crate::Painter::view`]): the one asked for, through the config the engine reads now. Made
+    /// again only when that config is another than its program was made from; refused when the config has no such
+    /// view or no config is read, and then frames leave through the output transform.
+    fn find_view(&mut self) -> Result<(), String> {
+        let Some((display, view)) = self.view.clone() else {
+            self.painter.view = None;
+            return Ok(());
+        };
+        self.media();
+        let config = self.painter.media.as_mut().and_then(|m| m.colour_config());
+        if let (Some((c, _)), Some(was)) = (&config, &self.view_config)
+            && std::sync::Arc::ptr_eq(c, was)
+        {
+            return Ok(());
+        }
+        let config = config.map(|(c, w)| (c.clone(), w.to_owned()));
+        self.painter.view = None;
+        self.view_config = None;
+        let (config, working) = config.ok_or_else(|| {
+            format!(
+                "no colour configuration is read: display {display}, view {view} cannot be drawn"
+            )
+        })?;
+        let program = config
+            .view_processor(&working, &display, &view)
+            .map_err(|e| serde_json::to_string(&e).unwrap_or(e.message))?
+            .program();
+        self.painter.view = Some(std::sync::Arc::new(program));
+        self.view_config = Some(config);
+        Ok(())
+    }
+
+    /// The view asked for, found again in the config read now; let go (frames leave through the output transform)
+    /// when that config lacks it, which the host learns from the config's own views (ops/colour-views.ts).
+    fn keep_view(&mut self) {
+        if let Err(e) = self.find_view() {
+            eprintln!("moga-gpu: display view let go: {e}");
+            self.view = None;
+        }
+    }
+
     pub fn frame_at(&mut self, at: At) -> Result<Frame, String> {
+        if self.view.is_some() {
+            // natively the project's moga.json can name another config since
+            self.keep_view();
+        }
         let t = at.seconds()?;
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
@@ -1221,8 +1384,17 @@ pub async fn read(
     Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
+/// The planes a film leaving in `colour` is read back as: 10-bit in HDR.
+fn planes_layout(colour: crate::colour::Output) -> crate::encode::Layout {
+    if colour.is_hdr() {
+        crate::encode::Layout::P010
+    } else {
+        crate::encode::Layout::Nv12
+    }
+}
+
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
-/// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
+/// the first time into `convert`, in the renderer's colour space): NV12 (P010 in HDR), Y then CbCr, rows packed. Its size is the
 /// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
     painter: &mut Painter,
@@ -1231,7 +1403,7 @@ pub async fn planes(
     frame: &Frame,
     size: Option<(u32, u32)>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
-    use crate::encode::{Convert, Layout, Planes};
+    use crate::encode::{Convert, Planes};
     painter.draws_with(gpu);
     let (prims, _) = painter.paint_at(frame, size);
     prims.whole()?;
@@ -1245,19 +1417,25 @@ pub async fn planes(
     if let Some(why) = gpu.refused_frame() {
         return Err(why.to_owned());
     }
-    // made again when the project's working space changed since (its matrix is in the conversion)
-    if convert
-        .as_ref()
-        .is_some_and(|c| c.working != gpu.working || c.encoded != gpu.delivers_codes())
-    {
+    // made again when the project's working space or what it leaves in changed since (both are in the conversion)
+    if convert.as_ref().is_some_and(|c| {
+        (c.working, c.encoded, c.colour) != (gpu.working, gpu.delivers_codes(), gpu.output)
+    }) {
         *convert = None;
     }
     let encoded = gpu.delivers_codes();
     let convert = convert.get_or_insert_with(|| {
-        Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12, encoded)
+        Convert::new(
+            &gpu.device,
+            gpu.output,
+            &gpu.working,
+            planes_layout(gpu.output),
+            encoded,
+        )
     });
     let layout = convert.planes;
-    let (yf, uvf) = layout.formats();
+    let (yf, uvf) = convert.formats();
+    let bytes = layout.bits().div_ceil(8);
     let (cw, ch) = layout.chroma(w, h);
     let plane = |width, height, format| {
         gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1286,10 +1464,10 @@ pub async fn planes(
         &working,
         &Planes {
             y: y.create_view(&Default::default()),
-            uv: uv.create_view(&Default::default()),
+            uv: Some(uv.create_view(&Default::default())),
         },
     );
-    let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&y, bytes), (&uv, 2 * bytes)]);
     gpu.queue.submit([enc.finish()]);
     Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
@@ -1813,9 +1991,10 @@ mod tests {
         let mut s = Session::new(false);
         let req: Request = serde_json::from_value(json!({ "op": "sounds" })).unwrap();
         assert!(matches!(s.answer(req, None), Ok(Step::Done(Value::Null))));
-        let src = "export default (\n  <Composition id=\"c\" width={10} height={10} fps={30} duration={4}>\n    <Group id=\"g\" start={1}><Audio id=\"a\" src=\"a.wav\" volume={0.5} /></Group>\n  </Composition>\n);\n";
+        let song = "export default () => (<Audio id=\"a\" src=\"a.wav\" volume={0.5} />);\n";
+        let src = "import Song from \"./song.tsx\";\nexport default (\n  <Composition id=\"c\" width={10} height={10} fps={30} duration={4}>\n    <Song id=\"g\" start={1} />\n  </Composition>\n);\n";
         let req: Request = serde_json::from_value(
-            json!({ "op": "load", "entry": "c.tsx", "files": { "c.tsx": src } }),
+            json!({ "op": "load", "entry": "c.tsx", "files": { "c.tsx": src, "song.tsx": song } }),
         )
         .unwrap();
         assert!(matches!(s.answer(req, None), Ok(Step::Done(_))));
@@ -1825,8 +2004,8 @@ mod tests {
         };
         assert_eq!(
             v,
-            // `clock`: where the group's clock, which its volume's keys are on, starts on the film's
-            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5, "clock": 1.0 }] })
+            // `clock`: where the component's clock, which its volume's keys are on, starts on the film's
+            json!({ "sounds": [{ "id": "g/a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5, "clock": 1.0 }] })
         );
         // as `mix` reads it
         let _: Vec<crate::mix::Sound> = serde_json::from_value(v["sounds"].clone()).unwrap();

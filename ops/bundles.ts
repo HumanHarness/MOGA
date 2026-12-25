@@ -56,6 +56,7 @@ import type { Project } from './project.ts';
 import { codeRuleDir, ownTasteRule, putTasteRule } from './taste.ts';
 import { at as tokenAt, readOwnAt, setTokenNode } from './tokens.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export type BundleRecord = {
   name: string;
@@ -312,7 +313,7 @@ function setBundleRecord(p: Project, rec: BundleRecord): void {
   const json = JSON.parse(fs.readFileSync(file, 'utf8'));
   const all = { ...json.bundles, [rec.name]: rec };
   json.bundles = sortedKeys(all);
-  fs.writeFileSync(file, jsonText('moga.json', json));
+  writeFileAtomic(file, jsonText('moga.json', json));
   (p.config as { bundles?: unknown }).bundles = json.bundles;
 }
 

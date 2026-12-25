@@ -1,8 +1,8 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { holdsPlace, reservePlace, wantMemory } from './memory-ledger.ts';
-import { holdMemory } from './memory-pool.ts';
+import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
+import { holdMemory, needOf, nextTry, unanswered, waiting } from './memory-pool.ts';
 import {
   spawn,
   spawnSync,
@@ -13,8 +13,7 @@ import {
   type SpawnSyncReturns,
 } from 'node:child_process';
 import os from 'node:os';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { neverThrottled } from './power-throttling.ts';
+import { hasConsole, neverThrottled, onFastCores } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
 // Scope that ownership to the job, even when independent calls overlap.
@@ -37,9 +36,10 @@ const FFMPEG_MIB = 512;
 // sched: asked via memory
 export const FFMPEG_GIB = FFMPEG_MIB / 1024;
 const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'ffmpeg');
+const costOf = (cmd: string) => (placeOf(cmd) === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB);
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
  * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
-function tryReserve(cmd: string, background = false): (() => void) | undefined {
+function tryReserve(cmd: string, past: Place = placeOf(cmd), waits = true): (() => void) | undefined {
   const job = covered.getStore();
   if (job?.active && !job.busy) {
     job.busy = true;
@@ -48,14 +48,16 @@ function tryReserve(cmd: string, background = false): (() => void) | undefined {
       if (!job.active) job.idle?.();
     };
   }
-  const place = placeOf(cmd);
-  const cost = place === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB;
+  const cost = costOf(cmd);
   // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
-  return holdMemory(cost / 1024, { ask: false }) ?? reservePlace(background ? 'background' : place, cost);
+  const held = holdMemory(cost / 1024, { ask: false, now: !waits });
+  // the next try finds the broker's answer
+  if (held || unanswered()) return held;
+  return reservePlace(past, cost);
 }
 const refused = (cmd: string) => new FfmpegMemoryError(cmd, 'Not enough memory to start media work. Try again after another job finishes.');
-function reserve(cmd: string) {
-  const release = tryReserve(cmd);
+function reserve(cmd: string, past?: Place) {
+  const release = tryReserve(cmd, past, false);
   if (!release) throw refused(cmd);
   return release;
 }
@@ -63,13 +65,14 @@ function reserve(cmd: string) {
 /** How often a run that waits for memory asks again. The spread keeps two processes from asking in step. */
 const askAgain = () => 50 + Math.random() * 100;
 /** Waits for memory at most `ms`, or until stopped. */
-async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, background = false): Promise<() => void> {
+async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, past?: Place): Promise<() => void> {
   const until = Date.now() + ms;
-  const enough = wantMemory();
+  const need = needOf(costOf(cmd) / 1024, past === 'background' ? 'later' : 'asked');
+  const enough = waiting(need);
   try {
     for (;;) {
-      await sleep(Math.min(askAgain(), Math.max(1, until - Date.now())), undefined, { signal }).catch(() => signal?.throwIfAborted());
-      const release = tryReserve(cmd, background);
+      await nextTry(Math.min(askAgain(), Math.max(1, until - Date.now())), signal);
+      const release = tryFor(need, () => tryReserve(cmd, past));
       if (release) return release;
       if (Date.now() >= until) throw refused(cmd);
     }
@@ -81,13 +84,14 @@ async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, backgr
 const SYNC_WAIT_MS = 2000;
 function reserveNow(cmd: string) {
   const until = Date.now() + SYNC_WAIT_MS;
+  const need = needOf(costOf(cmd) / 1024);
   let enough: (() => void) | undefined;
   try {
     for (;;) {
-      const release = tryReserve(cmd);
+      const release = tryFor(need, () => tryReserve(cmd, undefined, false));
       if (release) return release;
       if (holdsPlace(placeOf(cmd)) || Date.now() >= until) throw refused(cmd);
-      enough ??= wantMemory();
+      enough ??= wantMemory(need);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, askAgain());
     }
   } finally {
@@ -97,15 +101,16 @@ function reserveNow(cmd: string) {
 
 /** One ffmpeg's memory for a job of several, one after another: an export keeps its encoder's until its sound is
  * written, so a film that is drawn is never thrown away for want of memory at the last step. What runs in `run`
- * uses it; given back while one still runs, it lasts until that one ends. */
+ * uses it; given back while one still runs, it lasts until that one ends. It is held for minutes, so past the pool it
+ * has a place of its own: a still or a sheet asked for meanwhile takes the other (#2408). */
 export type FfmpegJob = { run<T>(work: () => T): T; release(): void };
 export function holdFfmpeg(cmd: string): FfmpegJob {
-  return ffmpegJob(reserve(cmd));
+  return ffmpegJob(reserve(cmd, 'export'));
 }
 /** holdFfmpeg, waiting for the memory. */
 export async function holdFfmpegSoon(cmd: string, signal?: AbortSignal): Promise<FfmpegJob> {
   signal?.throwIfAborted();
-  return ffmpegJob(tryReserve(cmd) ?? (await reserveSoon(cmd, STALL_MS, signal)));
+  return ffmpegJob(tryReserve(cmd, 'export') ?? (await reserveSoon(cmd, STALL_MS, signal, 'export')));
 }
 function ffmpegJob(free: () => void): FfmpegJob {
   let held = true;
@@ -174,6 +179,36 @@ export function ffmpegStatus(): { ok: boolean; detail: string; install: string }
   return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
 }
 
+const encoders = new Map<string, Set<string>>();
+/** The software H.264 encoder this ffmpeg was built with: libx264, or OpenH264 in one with no GPL part, as the Linux
+ * app's is (scripts/linux-ffmpeg.sh). */
+export function softwareH264(): 'libx264' | 'libopenh264' {
+  const has = listEncoders();
+  return !has.has('libx264') && has.has('libopenh264') ? 'libopenh264' : 'libx264';
+}
+/** The encoders `cmd` was built with, asked once; one that cannot say fails with its own words and is asked again. */
+export function listEncoders(cmd = ffmpeg()): Set<string> {
+  const known = encoders.get(cmd);
+  if (known) return known;
+  const r = spawnSync(cmd, ['-v', 'error', '-encoders'], { windowsHide: true, encoding: 'utf8' });
+  if (r.error || r.status !== 0)
+    throw new FfmpegError(cmd, `could not list its encoders: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status ?? r.signal}`)}`);
+  const list = new Set(r.stdout.split(/\s+/));
+  encoders.set(cmd, list);
+  return list;
+}
+
+/** The largest picture OpenH264 takes, in pixels of whole 16×16 blocks: 4096×2304, in any shape. */
+const OPENH264_PIXELS = 4096 * 2304;
+/** Refuses a codec and size that no software encoder in `has` writes, before a frame is drawn for it. The engine says
+ * the same of its own exports (engine/src/encode/ffmpeg.rs software). */
+export function checkSoftware(codec: string, w: number, h: number, has = listEncoders()): void {
+  if (codec === 'h265' && !has.has('libx265')) throw new Error('H.265 is written by the GPU here, and not for this film: export H.264');
+  const blocks = (n: number) => Math.ceil(n / 16) * 16;
+  if (codec === 'h264' && !has.has('libx264') && has.has('libopenh264') && blocks(w) * blocks(h) > OPENH264_PIXELS)
+    throw new Error(`H.264 larger than 4096×2304 is written by the GPU here, and not for this film (${w}×${h}): export a smaller size`);
+}
+
 // ---- running ffmpeg or ffprobe in the background (proxies, the stills of video layers, decoded sound): a run that
 // stops making progress is ended instead of holding its queue for ever, a stopped one is killed, and none outlives MOGA.
 /** How long a run may go without a sign of progress (ffmpeg's progress lines, ffprobe's output) before it is ended. */
@@ -188,9 +223,12 @@ const killAll = () => {
 
 export class FfmpegError extends Error {
   readonly cmd: string;
-  constructor(cmd: string, message: string) {
+  /** what it ended with by itself, when it did: it ran, and this is what it makes of its input */
+  readonly exit?: number;
+  constructor(cmd: string, message: string, exit?: number) {
     super(`${cmd}: ${message}`);
     this.cmd = cmd;
+    if (exit !== undefined) this.exit = exit;
   }
 }
 
@@ -211,12 +249,11 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
-/** Hears once why Windows or Node would not take a background run off power throttling (ops/log-store.ts logs it). */
+/** Hears once why Windows or Node would not take a background run off power throttling, or keep it to the performance cores (ops/log-store.ts logs it). */
 export const throttled = { say: (_why: string) => {} };
 let throttleSaid = false; // each child would be refused alike
-/** Puts a background run below the Studio. On Windows that is below normal and off power throttling: its lowest class,
- * throttled, can get no time at all on efficiency cores that other programs keep busy (#2396). Windows still picks the
- * cores, and on such a computer a run may wait while the performance cores are idle. */
+/** Puts a background run below the Studio. On Windows that is below normal, off power throttling and on the performance
+ * cores: it would wait for seconds in the queue of efficiency cores that other programs keep busy (#2396). */
 function lower(pid: number): void {
   const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
   try {
@@ -224,7 +261,7 @@ function lower(pid: number): void {
   } catch {
     // Priority changes may be denied, or the child has already exited.
   }
-  const why = neverThrottled(pid);
+  const why = neverThrottled(pid) ?? onFastCores(pid);
   if (why && !throttleSaid) {
     throttleSaid = true;
     throttled.say(why);
@@ -264,12 +301,13 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   }
   o.signal?.throwIfAborted();
   const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-  const release = tryReserve(cmd, o.background) ?? (await reserveSoon(cmd, o.waitMs ?? o.stallMs ?? STALL_MS, o.signal, o.background));
+  const past = o.background ? 'background' : undefined;
+  const release = tryReserve(cmd, past) ?? (await reserveSoon(cmd, o.waitMs ?? o.stallMs ?? STALL_MS, o.signal, past));
   const p = startFfmpeg(
     cmd,
     () =>
       spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
-        windowsHide: true,
+        windowsHide: !(o.background && hasConsole()),
         stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       }),
     release,
@@ -349,7 +387,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     clearTimeout(startup);
     live.delete(p);
     o.signal?.removeEventListener('abort', stop);
-    closed = why ?? (code !== 0 ? new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`) : null);
+    closed = why ?? (code !== 0 ? new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`, code ?? undefined) : null);
     poke();
   });
   try {

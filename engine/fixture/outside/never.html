@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- A page that gives its first frame and never another: what it waits for does not come (tests/outside_cef.rs). -->
+<html>
+  <body style="margin: 0; background: #0a0">
+    <script>
+      moga.onFrame((t) => (t > 0 ? new Promise(() => {}) : undefined));
+    </script>
+  </body>
+</html>

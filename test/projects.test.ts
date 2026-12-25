@@ -10,10 +10,10 @@ import { registry } from '../ops/registry.ts';
 import { head } from '../ops/history.ts';
 import { createContext } from '../ops/context.ts';
 import { seedMentionSources } from './mention-sources.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('open and make projects; the last opened comes first; a moved folder is marked missing', async () => {
@@ -37,7 +37,7 @@ test('open and make projects; the last opened comes first; a moved folder is mar
 
 test('one server serves every project at /p/<id>/, each with its own operations and stage', async (t) => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const other = createContext(tmpProject());
+  const other = createContext(jsonProject());
   fs.writeFileSync(path.join(other.project.dir, 'moga.json'), JSON.stringify({ name: '另一个工程' }));
   const e = await run('open_project', { dir: other.project.dir });
   const srv = await listen(
@@ -479,7 +479,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       await seedMentionSources(other.project.dir, folder);
       const code = { name: 'fixture-code', path: folder, files: 1, components: 1, styles: 0, tokens: [] };
       assert.deepEqual(await (await requestOperation(scoped, 'link_codebase', { path: folder })).json(), { ok: true, result: code });
-      for (const [op, error] of [['link_codebase', "required property 'path'"]]) {
+      for (const [op, error] of [['link_codebase', "takes a folder's path, or its files"]]) {
         const res = await fetch(scoped + '/api/ops/' + op, { method: 'POST' });
         const reply = await res.json();
         assert.ok(res.status === 400 && !reply.ok && reply.ref && reply.error.includes(error));
@@ -770,7 +770,7 @@ test("the Home's folders: each project says which indexed folder it is in, how m
 });
 
 test('project_settings: the open project name and about, in its moga.json; info and list_projects follow', async () => {
-  const own = createContext(tmpProject());
+  const own = createContext(jsonProject());
   const go = (input: Record<string, unknown>): Promise<any> => registry.run('project_settings', input, own);
   const before = await go({});
   assert.equal(before.about, '');

@@ -30,6 +30,7 @@ const ICON = {
   Image: 'image',
   Video: 'video',
   Audio: 'audio-lines',
+  Html: 'globe',
   // a camera and a null (docs/decisions/camera.md): every list, menu and tab that shows one takes its icon from here
   Camera: cameraMark.icon,
   Null: 'crosshair',

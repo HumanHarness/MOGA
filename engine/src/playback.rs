@@ -63,6 +63,8 @@ pub struct Playback {
     laps: u64,
     /// exact playing's last draw: the clock and the film's time then, from which the film runs on at `pace`
     paced: Option<(Duration, f64)>,
+    /// the last draw while playing, as `paced`: where exact playing takes over from
+    drawn: Option<(Duration, f64)>,
     /// how fast exact playing's film runs, as a fraction of its rate (0 is not yet set: the full rate)
     pace: f64,
     /// the pace the host's frames ahead allow ([`Playback::aim_pace`]; 0 is not yet set: the full rate)
@@ -92,6 +94,7 @@ impl Playback {
         self.target = None;
         self.laps = 0;
         self.paced = None;
+        self.drawn = None;
     }
 
     /// Shows `t` (seconds) while paused; playing, plays on from it.
@@ -152,6 +155,8 @@ impl Playback {
         } else {
             clock + Duration::from_secs_f64(-ahead)
         });
+        // a draw before that was placed by the clock as it was
+        self.drawn = Some((clock, t));
     }
 
     /// When on the host's clock the film reaches `t` playing at its present pace, once a draw has started the play.
@@ -199,6 +204,15 @@ impl Playback {
         // playing for the same interval twice when predictions recover.
         let clock = clock.max(self.target.unwrap_or(clock));
         self.target = Some(clock);
+        // no frame before this one to hold to (another source came, or another view of it), where exact playing has
+        // got to is where the film runs on from, not where the clock alone would have it
+        if exact.is_none()
+            && let Some((clock_was, film_was)) = self.paced.take()
+        {
+            let dt = clock.saturating_sub(clock_was).as_secs_f64();
+            self.from = film_was + self.pace() * dt;
+            self.started = Some(clock);
+        }
         let started = *self.started.get_or_insert(clock);
         let mut t = self.from + clock.saturating_sub(started).as_secs_f64();
         if self.looping {
@@ -212,7 +226,8 @@ impl Playback {
         if let Some((last, rate)) = exact {
             // the film runs on from the last draw at its pace, which follows the pace aimed at: frames that cost more
             // than one each slow the film evenly rather than hold it a frame at a time
-            let (clock_was, film_was) = *self.paced.get_or_insert((started, self.from));
+            let (clock_was, film_was) =
+                *(self.paced).get_or_insert(self.drawn.unwrap_or((started, self.from)));
             let dt = clock.saturating_sub(clock_was).as_secs_f64();
             let aim = if self.aim > 0.0 { self.aim } else { 1.0 };
             self.pace = pace_for(self.pace(), aim, dt);
@@ -227,6 +242,7 @@ impl Playback {
             self.paced = Some((clock, t));
         }
         now.t = t;
+        self.drawn = Some((clock, t));
         if t >= duration {
             self.playing = false;
             self.reset_clock();
@@ -265,7 +281,12 @@ impl Playback {
         if !comp.has_clips() {
             return;
         }
-        if let Some(at) = self.ahead_due(t, comp.duration) {
+        let anew = self.read.iter().all(Option::is_none);
+        let due = self.ahead_due(t, comp.duration);
+        if let Some(media) = &mut painter.media {
+            media.look_ahead(due.is_some(), anew);
+        }
+        if let Some(at) = due {
             let soon = comp.clip_frame_lay(at, &mut *painter);
             painter.preroll_from(t, at, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
         }
@@ -421,6 +442,16 @@ pub fn frame_start(t: f64, fps: f64) -> f64 {
     (t * fps + 1e-6).floor() / fps
 }
 
+/// The start of the film frame to show for a refresh that reaches the screen at `t` and stays for `refresh`: the one
+/// that holds the middle of that time. A play starts at a refresh, so where the film's rate divides the display's, each
+/// film frame starts exactly as a refresh does, and taking the frame at the refresh's own start let a prediction off
+/// by a fraction of a millisecond show it a refresh early or late: one refresh for one frame, three for the next. Taken
+/// at the middle, a small part of a refresh either way changes nothing. At most half a film frame on, so that where the play
+/// starts, its own frame is shown first on a display slower than the film too.
+pub fn frame_on(t: f64, fps: f64, refresh: std::time::Duration) -> f64 {
+    frame_start(t + (refresh.as_secs_f64() / 2.0).min(0.5 / fps), fps)
+}
+
 /// Exact playing's time, and how far the clock ran ahead of the film: `t` on the clock, `last` the film frame last
 /// drawn. The frame after `last` is drawn whenever the clock is in it, however late in its span the display asks for
 /// it (a host asks at its start, and the frame comes a few milliseconds after); only a clock already past it would
@@ -464,15 +495,15 @@ mod tests {
             let src = format!(
                 r#"export default <Composition id="film" width={{640}} height={{360}} fps={{30}} duration={{8}}>
                 <Repeat id="stars" count={{100}} columns={{10}} gap={{10}}><Rect id="star" w={{2}} h={{2}}/></Repeat>
-                <Group id="shift" start={{1}} offset={{0.5}} speed={{2}} duration={{3}}>
+                <Part id="shift" start={{1}} offset={{0.5}} speed={{2}} duration={{3}}>
                   <Video id="inside" src="one.mp4" start={{0.5}} offset={{1}} speed={{0.5}} duration={{4}}/>
                   <Video id="hidden" src="hidden.mp4" when={{0}}/>
-                </Group>
+                </Part>
                 <Video id="second" src="two.mp4" start={{3}} duration={{3}}/>
                 {extra}
             </Composition>;"#
             );
-            let out = crate::format::compile(&src);
+            let out = crate::parts::compile(&src);
             assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
             let comp = out.comp.unwrap();
             let mut seed = 2284_u32;

@@ -1,5 +1,5 @@
 // A project's own components (ops/components.ts): written, listed, checked and handed to the stage. No browser; how
-// one draws is in component-render.test.ts.
+// one draws is in component-render.test.ts and component-pages.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,12 +7,12 @@ import path from 'node:path';
 import { buildError, checkTag, checkSchema, checkSource } from '../ops/components.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { seedComponent, tmpProject } from './helpers.ts';
+import { seedComponent, jsonProject } from './helpers.ts';
 import { tracked } from '../ops/history.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { patchJson } from './patch-json.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(jsonProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const rules = async () => (await run('lint', { composition: 'teaser', render: false })).issues.map((x: any) => `${x.rule} ${x.message}`);
 
@@ -43,7 +43,7 @@ test('the retired DOM operations have no aliases', async () => {
 });
 
 test('search, lookup and read_item distinguish TSX definitions by their exact import', async () => {
-  const dir = tmpProject();
+  const dir = jsonProject();
   const project = createContext(dir);
   const call = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, project);
   const sources = ['../components/star-card.tsx', '@example/kit/star-card.tsx'];

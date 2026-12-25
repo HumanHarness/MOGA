@@ -42,6 +42,9 @@ export const ofSaid = (h: SaidHit): Entry => ({
 const found = scoped<SaidHit[]>([]);
 /** As palette entries. */
 export const saidEntries = () => found().map(ofSaid);
+/** As the palette opens: a search for no words finds nothing and has the index open for the ones to come (in the web
+ * version SQLite is loaded and the project's index opened, which the first word typed after a reload waited for). */
+export const readySaid = (w: Win) => void rpc('search', { kind: 'said', q: '' }, w).catch(() => undefined);
 /** Asks the search for the moments that say `q`; its answer is kept while `current()` (no newer words asked since). */
 export function askSaid(q: string, w: Win, current: () => boolean) {
   rpc('search', { kind: 'said', q, limit: 30 }, w).then(

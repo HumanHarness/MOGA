@@ -40,6 +40,11 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
 /// 16-bit float, so blending loses nothing and linear light has room.
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// What a `<Shader>` draws into before it is laid down as a picture: 8 bits, sRGB-encoded, as a WebGL canvas holds it.
+const SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// What a field read as a map (`<Noise>`, `ShaderJob::fine`) draws into: half floats, so a smooth field read as a
+/// displacement map (or graded hard) does not step by 1/255 of its reach, combing what it moves.
+const FINE_SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
 /// linear working space (docs/decisions/colour.md#blending).
@@ -379,11 +384,12 @@ pub struct Renderer {
     /// by blend mode: normal, multiply, screen, add
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
-    blend: wgpu::RenderPipeline,
+    /// the blend modes that read their backdrop
+    blend: pipelines::Apart,
     srgb_pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     /// pictures read through the project's colour configuration
-    config_pictures: pipelines::Config,
+    config_pictures: pipelines::Apart,
     with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
     /// a wide blur's picture averaged into a small texture, and the blurred small one drawn back ([`blur_scale`])
@@ -475,18 +481,23 @@ struct Kit {
     paths: wgpu::RenderPipeline,
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
-    blend: wgpu::RenderPipeline,
+    blend: pipelines::Apart,
     blur: wgpu::RenderPipeline,
     shrink: wgpu::RenderPipeline,
     grow: wgpu::RenderPipeline,
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
-    config_pictures: pipelines::Config,
+    config_pictures: pipelines::Apart,
     presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     programs: programs::Programs,
 }
 
 impl Kit {
-    fn new(device: &wgpu::Device, output: wgpu::TextureFormat) -> Self {
+    /// `blend_ready` is told what draws the blend modes that read their backdrop, which nothing makes yet.
+    fn new(
+        device: &wgpu::Device,
+        output: wgpu::TextureFormat,
+        blend_ready: impl FnOnce(&pipelines::Apart),
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
             source: wgpu::ShaderSource::Wgsl(shaders().into()),
@@ -647,21 +658,15 @@ impl Kit {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
+        let blend = pipelines::Apart::blend(device, &shader, &with_backdrop);
+        // told before the others are made, so a film that needs it waits no longer than were it one of them
+        blend_ready(&blend);
         // The presents without a display view: a frame that has one makes its own ([`Renderer::present_for`]). On the
         // web a pipeline takes the browser long enough to stall even a vector-only preview, so pictures' and the
         // presents are left to the first frame that draws one.
         let native = crate::parallel::threads();
         let formats: Vec<_> = [output, FORMAT].into_iter().filter(|_| native).collect();
-        let [
-            boxes,
-            paths,
-            layers,
-            masked,
-            blend,
-            picture,
-            blurs,
-            presents,
-        ] = pipelines::made(
+        let [boxes, paths, layers, masked, picture, blurs, presents] = pipelines::made(
             device,
             vec![
                 Box::new(|| vec![pipeline(&flat, "box_vs", "box_fs", WORK, over)]),
@@ -676,7 +681,6 @@ impl Kit {
                         .map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b))
                         .into()
                 }),
-                Box::new(|| vec![pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None)]),
                 Box::new(|| {
                     let tagged = PictureShader::Tagged;
                     let make = || pipelines::picture(device, &shader, &with_picture, tagged);
@@ -699,7 +703,6 @@ impl Kit {
         .expect("a result a job");
         let [boxes] = exactly(boxes);
         let [paths] = exactly(paths);
-        let [blend] = exactly(blend);
         let [blur, shrink, grow] = exactly(blurs);
         let (layers, masked) = (exactly(layers), exactly(masked));
         let pictures = picture
@@ -707,7 +710,7 @@ impl Kit {
             .next()
             .map_or_else(Default::default, Into::into);
         let presents = formats.iter().map(|f| (*f, false)).zip(presents).collect();
-        let config_pictures = pipelines::Config::new(device, &shader, &with_picture);
+        let config_pictures = pipelines::Apart::config(device, &shader, &with_picture);
         Self {
             group0,
             group1,
@@ -767,6 +770,7 @@ pub struct Making {
     device: wgpu::Device,
     queue: wgpu::Queue,
     kit: std::sync::mpsc::Receiver<Result<Kit, Refused>>,
+    blend: pipelines::Awaited,
     decoders: Option<Decoders>,
 }
 
@@ -782,15 +786,20 @@ impl Making {
     ) -> Self {
         let (send, kit) = std::sync::mpsc::channel();
         let on = device.clone();
+        let blend = pipelines::Awaited::default();
+        let awaited = blend.clone();
         let make = move || {
             // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
             let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                pollster::block_on(refused_while(&on, || Kit::new(&on, output)))
+                pollster::block_on(refused_while(&on, || {
+                    Kit::new(&on, output, |blend| awaited.ready(blend))
+                }))
             }));
             // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
             let _ = send.send(made.unwrap_or_else(|_| {
                 Err(Refused {
                     message: "making its shaders panicked".into(),
+                    memory: false,
                 })
             }));
             done();
@@ -806,8 +815,14 @@ impl Making {
             device,
             queue,
             kit,
+            blend,
             decoders,
         }
+    }
+
+    /// As [`Renderer::expect_blend_modes`], for the renderer being made.
+    pub fn expect_blend_modes(&self) {
+        self.blend.expect();
     }
 
     /// The renderer, or what the device refused while making it, once: None while it is still being made.
@@ -833,19 +848,33 @@ impl Renderer {
     /// Has what draws pictures read through a colour configuration made by the time one comes, off this thread: for a
     /// project that has one ([`crate::media::Media::has_colour_config`]). Without this the first such picture waits.
     pub fn expect_colour_config(&self) {
-        self.config_pictures.make();
+        let _ = self.config_pictures.make();
     }
 
-    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
-    /// section 2. `program` converts the working space to the display's code values (moga-format
-    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
-    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
-    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
-        self.view = program.map(|p| self.colour_program(p));
+    /// Has what draws the blend modes that read their backdrop made by the time one comes: for a film that may use one
+    /// (moga-format `Comp::may_read_backdrop`). Most films never do, and D3D12's compiler takes up to a second over it
+    /// at every start (#2712). Without this the first frame that draws with one waits.
+    pub fn expect_blend_modes(&self) {
+        self.blend.expect();
     }
 
-    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
-    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    /// As [`Renderer::expect_blend_modes`], for a person who may pick one but has not: only where this thread is not
+    /// held up for it. On Vulkan it is left to the first frame that draws with one.
+    pub fn offer_blend_modes(&self) {
+        let _ = self.blend.make();
+    }
+
+    /// The display view a frame leaves through (docs/decisions/colour.md#views; [`Prims::view`], the painter's), or
+    /// None for the output transform of section 2. Its program converts the working space to the display's code
+    /// values (moga-format `Config::view_processor`); the present pass runs it once on the finished frame, straight
+    /// colour, alpha kept, and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those
+    /// codes. A program is uploaded the first time only.
+    fn view_for(&mut self, prims: &Prims) {
+        self.view = prims.view.as_deref().map(|p| self.colour_program(p));
+    }
+
+    /// True when the last frame drawn left as a display view's code values rather than through [`Renderer::output`]'s
+    /// transform: an encoder takes them as they are (`encode::Convert::new` `encoded`).
     pub fn delivers_codes(&self) -> bool {
         self.view.is_some()
     }
@@ -858,7 +887,12 @@ impl Renderer {
         output: wgpu::TextureFormat,
     ) -> Self {
         let decoders = Decoders::share(&device, &queue);
-        Self::of(device.clone(), queue, Kit::new(&device, output), decoders)
+        Self::of(
+            device.clone(),
+            queue,
+            Kit::new(&device, output, |_| {}),
+            decoders,
+        )
     }
 
     fn of(device: wgpu::Device, queue: wgpu::Queue, kit: Kit, decoders: Decoders) -> Self {
@@ -1044,6 +1078,12 @@ impl Renderer {
         self.refused_frame.as_deref()
     }
 
+    /// Has the frame count as refused by the device ([`Renderer::refused_frame`]) when a texture it is drawn through
+    /// could not be made.
+    pub(crate) fn refuse_frame(&mut self, why: &str) {
+        self.refused_frame = Some(format!("{REFUSED}: {why}"));
+    }
+
     /// What is said of the last frame drawn is not of one that may not be drawn at all.
     pub(crate) fn forget_refusal(&mut self) {
         self.refused_frame = None;
@@ -1063,9 +1103,10 @@ impl Renderer {
 
     /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
     /// texture. Submit its conversion before drawing the next frame into the same texture.
-    /// With a display view (`set_view`), the frame is presented through it into an RGBA16F texture of its own first,
+    /// With a display view ([`Prims::view`]), the frame is presented through it into an RGBA16F texture of its own first,
     /// which is handed over instead: the view's code values, premultiplied.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        self.view_for(prims);
         if self.view.is_some() {
             let (w, h) = (prims.width, prims.height);
             let fits = self
@@ -1107,6 +1148,10 @@ impl Renderer {
                 } else {
                     LOST.into()
                 });
+                if e.memory {
+                    // before the layers go: they are part of what was too much
+                    self.layer_cache.refused();
+                }
                 self.forget();
             }
         }
@@ -1131,6 +1176,7 @@ impl Renderer {
     }
 
     fn draw_frame(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        self.view_for(prims);
         // A compiler builds the whole OCIO interpreter into a present that may run it, whatever the uniform says:
         // only a view asks for that one.
         let full_output = self.view.is_some();
@@ -1172,6 +1218,9 @@ impl Renderer {
         // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
         // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
         let mut table = std::borrow::Cow::Borrowed(prims.segments.as_slice());
+        // bands' copies of segments may fill half of what a binding holds, so there is room for the rows after them
+        let limit = u64::from(self.device.limits().max_storage_buffer_binding_size);
+        let most_rows = limit as usize / size_of::<[f32; 4]>() / 2;
         let luts: Vec<(usize, &crate::media::Cube)> = prims
             .luts
             .iter()
@@ -1457,22 +1506,30 @@ impl Renderer {
                     if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
                         continue;
                     }
-                    add(&mut passes, Kind::Path, paths.len() as u32);
                     grow(&mut open, bounds);
-                    paths.push(PathData {
-                        bounds,
-                        ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
-                        fill: ink(p.fill_color),
-                        stroke: ink(p.stroke_color),
-                        extra: [
-                            p.opacity,
-                            paint(p.paint),
-                            if p.text { 1.0 } else { 0.0 },
-                            paint(p.stroke_paint),
-                        ],
-                        m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
-                        mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
-                    });
+                    let whole = [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1];
+                    let mut parts = bands(p, bounds, &mut table, most_rows);
+                    if parts.is_empty() {
+                        parts.push((bounds, whole));
+                    }
+                    // one instance a band: they share no row, so their order and the pass's blending are as for one
+                    for (bounds, ranges) in parts {
+                        add(&mut passes, Kind::Path, paths.len() as u32);
+                        paths.push(PathData {
+                            bounds,
+                            ranges,
+                            fill: ink(p.fill_color),
+                            stroke: ink(p.stroke_color),
+                            extra: [
+                                p.opacity,
+                                paint(p.paint),
+                                if p.text { 1.0 } else { 0.0 },
+                                paint(p.stroke_paint),
+                            ],
+                            m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
+                            mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
+                        });
+                    }
                 }
                 Op::Push {
                     opacity,
@@ -1893,7 +1950,6 @@ impl Renderer {
         ];
         // one table past what a storage binding may hold would be refused by the device as the frame is drawn
         // (128 MiB on most: about 700,000 shapes), so the frame is not drawn and the caller is told why
-        let limit = u64::from(self.device.limits().max_storage_buffer_binding_size);
         let tables = [
             ("", 1),
             ("shapes", size_of::<BoxData>()),
@@ -1911,19 +1967,30 @@ impl Renderer {
             self.refused_frame = Some(why);
             return;
         }
-        let configured =
-            |(kind, _): &(Kind, _)| matches!(kind, Kind::Picture(_, _, PictureShader::Config));
-        if passes.iter().any(|p| p.draws.iter().any(configured))
-            && let Err(refused) = self.config_pictures.get()
-        {
-            // kept with the pipeline, so right only for as long as the device is: one that ran out of memory making it is
-            // lost (wgpu), and a renderer on a new device makes it again
-            self.refused_frame = Some(if alive(&self.queue) {
-                format!("the GPU could not set up the project's colour configuration: {refused}")
-            } else {
-                LOST.into()
-            });
-            return;
+        let draws = |with: fn(&Kind) -> bool| {
+            let mut kinds = passes.iter().flat_map(|p| &p.draws);
+            kinds.any(|(kind, _)| with(kind))
+        };
+        let configured = draws(|k| matches!(k, Kind::Picture(_, _, PictureShader::Config)));
+        let blended = draws(|k| matches!(k, Kind::Blend(..)));
+        for (needed, apart, what) in [
+            (
+                configured,
+                &self.config_pictures,
+                "the project's colour configuration",
+            ),
+            (blended, &self.blend, "the blend modes"),
+        ] {
+            if needed && let Err(refused) = apart.get() {
+                // kept with the pipeline, so right only for as long as the device is: one that ran out of memory making
+                // it is lost (wgpu), and a renderer on a new device makes it again
+                self.refused_frame = Some(if alive(&self.queue) {
+                    format!("the GPU could not set up {what}: {refused}")
+                } else {
+                    LOST.into()
+                });
+                return;
+            }
         }
         self.refused_frame = None;
         let mut grown = self.group.is_none();
@@ -2168,7 +2235,11 @@ impl Renderer {
                             rp.set_bind_group(2, &surface(*mask).read, &[]);
                         }
                         Kind::Blend(d, mask, backdrop) => {
-                            rp.set_pipeline(&self.blend);
+                            // refused, the frame was not begun
+                            let Ok(blend) = self.blend.get() else {
+                                continue;
+                            };
+                            rp.set_pipeline(blend);
                             rp.set_bind_group(1, &surface(*d).read, &[]);
                             rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
                             rp.set_bind_group(3, &surface(*backdrop).read, &[]);
@@ -2346,7 +2417,7 @@ impl Renderer {
                 };
                 self.draw_outside(prims, ask, false);
                 if let Some(o) = self.outside.as_mut() {
-                    o.pump(budget);
+                    o.pump(budget, false);
                 }
                 self.draw_outside(prims, ask, true);
             }
@@ -2513,8 +2584,17 @@ impl Renderer {
             load.passes += 1;
             load.reads += reads;
             let id = shader_id(job);
+            let format = if job.fine {
+                FINE_SHADER_FORMAT
+            } else {
+                SHADER_FORMAT
+            };
             let fresh = match self.textures.get(&id) {
-                Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
+                Some(t) => {
+                    t.texture.width() != job.size[0]
+                        || t.texture.height() != job.size[1]
+                        || t.texture.format() != format
+                }
                 None => true,
             };
             if fresh {
@@ -2529,7 +2609,7 @@ impl Renderer {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded: a picture
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    format,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
@@ -2563,7 +2643,7 @@ impl Renderer {
                     },
                 );
             }
-            let key = self.shader_pipe(&job.shader, wgpu::TextureFormat::Rgba8Unorm);
+            let key = self.shader_pipe(&job.shader, format);
             let t = self.textures.get_mut(&id).unwrap();
             t.used = frame;
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -4080,9 +4160,14 @@ mod tests {
                 .take()
                 .expect("an answer by then")
                 .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
-            // and what it leaves for a project with a colour configuration or a display view
-            if let Err(e) = r.config_pictures.get() {
-                panic!("{backends:?} ({name}) refused the configuration's: {e}");
+            // and what it leaves for a film with blend modes, or a project with a colour configuration or a display view
+            for (apart, what) in [
+                (&r.blend, "blend modes'"),
+                (&r.config_pictures, "configuration's"),
+            ] {
+                if let Err(e) = apart.get() {
+                    panic!("{backends:?} ({name}) refused the {what}: {e}");
+                }
             }
             pollster::block_on(refused_while(&device, || {
                 r.present_for(FORMAT, true);
@@ -4539,7 +4624,7 @@ mod tests {
     }
 
     /// A frame Media Foundation decoded on the GPU and handed over where it lies draws exactly as its planes copied
-    /// back into memory and uploaded, on Vulkan (Windows' default) and on D3D12: the shared planes are opened, and
+    /// back into memory and uploaded, on Vulkan (exports) and on D3D12 (the preview): the shared planes are opened, and
     /// read, as the bytes say. 4K too: Vulkan's import of the whole NV12 texture came out blank there (#1403).
     #[cfg(windows)]
     #[test]
@@ -4772,6 +4857,42 @@ mod tests {
         );
     }
 
+    /// A path's bands never take the table past what a frame may have: it is drawn whole then, not refused.
+    #[test]
+    fn a_path_is_drawn_whole_where_its_bands_have_no_room() {
+        let corner = |i: usize| {
+            let a = std::f32::consts::TAU * i as f32 / 90.0;
+            [200.0 + 180.0 * a.cos(), 200.0 + 180.0 * a.sin()]
+        };
+        let outline: Vec<[f32; 4]> = (0..90)
+            .map(|i| {
+                let ([x0, y0], [x1, y1]) = (corner(i), corner(i + 1));
+                [x0, y0, x1, y1]
+            })
+            .collect();
+        let path = crate::PathPrim {
+            bounds: [20.0, 20.0, 380.0, 380.0],
+            fill: (0, 90),
+            stroke: (0, 0),
+            fill_color: [1.0; 4],
+            stroke_color: [0.0; 4],
+            opacity: 1.0,
+            text: false,
+            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            paint: None,
+            stroke_paint: None,
+        };
+        let cut = |most| {
+            let mut table = std::borrow::Cow::Borrowed(outline.as_slice());
+            let parts = bands(&path, path.bounds, &mut table, most);
+            (parts.len(), table.len())
+        };
+        let (parts, rows) = cut(usize::MAX);
+        assert!(parts > 1 && rows > 90);
+        assert_eq!(cut(rows), (parts, rows));
+        assert_eq!(cut(rows - 1), (0, 90));
+    }
+
     #[test]
     fn half_floats_round_to_nearest() {
         for (v, bits) in [
@@ -4786,6 +4907,117 @@ mod tests {
             assert_eq!(super::half(v), bits, "{v}");
         }
     }
+}
+
+/// Rows of frame px in a path's band ([`bands`]).
+const BAND: u32 = 16;
+
+/// A large path cut into bands of [`BAND`] rows of frame px, each drawn as its own instance over only the pixels its
+/// segments can reach, reading only those segments. Every pixel of a path used to read all of its segments over the
+/// path's whole bounding box: one 1,500-point outline with its stroke on a 1080p frame took seconds, and a long thin
+/// strand turned across the frame filled a box mostly empty. A row's coverage takes only the segments it crosses
+/// (`area` skips the rest), so a band's copies give the same pixels; and left of every segment a row crosses, or
+/// right of them all (each subpath is closed, `flatten`), a pixel's coverage is nothing, so a band is drawn only
+/// between its segments' leftmost and rightmost x within its rows. Each band's fill and stroke segments are copied
+/// after the frame's other tables; returns each band's bounds and ranges (fill start, count, stroke start, count),
+/// or none to draw the path whole.
+///
+/// The cost of a path's pixels is how many pixels run times how many segments each reads: bands are used whenever
+/// they cut that, short paths too (a thin one turned across many rows crosses two or three segments a row), so no
+/// segment count is assumed. A path is drawn whole where the copies would take the table past `most_rows`, so no frame is
+/// refused for them.
+fn bands(
+    p: &crate::PathPrim,
+    bounds: [f32; 4],
+    table: &mut std::borrow::Cow<'_, [[f32; 4]]>,
+    most_rows: usize,
+) -> Vec<([f32; 4], [u32; 4])> {
+    let (fill, stroke) = (p.fill, p.stroke);
+    let rows = bounds[3] - bounds[1];
+    let n = BAND as f32;
+    let total = fill.1 + stroke.1;
+    // a closed outline's row crosses at least two segments, and one band is the path read whole
+    if total <= 2 || rows < 2.0 * n {
+        return Vec::new();
+    }
+    let count = (rows / n).ceil() as usize;
+    let k = p.matrix;
+    // in frame px, as the shader places them
+    let at = |x: f32, y: f32| (k[0] * x + k[2] * y + k[4], k[1] * x + k[3] * y + k[5]);
+    // a band's pixel rows have their centres in [top, bottom) and read the segments crossing [top - ½, bottom + ½]
+    let rows_of = |b: usize| {
+        let top = bounds[1] + b as f32 * n;
+        (top, (top + n).min(bounds[3]))
+    };
+    let mut lists: Vec<[Vec<u32>; 2]> = vec![Default::default(); count];
+    let mut reach = vec![[f32::INFINITY, f32::NEG_INFINITY]; count];
+    for (which, (start, len)) in [fill, stroke].into_iter().enumerate() {
+        for i in start..start + len {
+            let s = table[i as usize];
+            let (a, b) = (at(s[0], s[1]), at(s[2], s[3]));
+            let (y0, y1) = (a.1.min(b.1) - 0.5, a.1.max(b.1) + 0.5);
+            if y1 < bounds[1] || y0 >= bounds[3] {
+                continue;
+            }
+            let first = ((y0 - bounds[1]) / n).floor().max(0.0) as usize;
+            let last = (((y1 - bounds[1]) / n).floor() as usize).min(count - 1);
+            for band in first..=last {
+                lists[band][which].push(i);
+                // where the segment lies within the band's rows (half a pixel wider): its x there
+                let (top, bottom) = rows_of(band);
+                let x_at = |y: f32| {
+                    if b.1 == a.1 {
+                        return (a.0.min(b.0), a.0.max(b.0));
+                    }
+                    let t = ((y - a.1) / (b.1 - a.1)).clamp(0.0, 1.0);
+                    let x = a.0 + t * (b.0 - a.0);
+                    (x, x)
+                };
+                let (p0, p1) = (x_at(top - 0.5), x_at(bottom + 0.5));
+                let r = &mut reach[band];
+                r[0] = r[0].min(p0.0).min(p1.0);
+                r[1] = r[1].max(p0.1).max(p1.1);
+            }
+        }
+    }
+    // a pixel past either end of what its band reaches may still sit on the segment's own pixel: one more either side
+    let boxes: Vec<[f32; 4]> = (0..count)
+        .map(|band| {
+            let (top, bottom) = rows_of(band);
+            let [x0, x1] = reach[band];
+            [
+                (x0.floor() - 1.0).max(bounds[0]),
+                top,
+                (x1.ceil() + 1.0).min(bounds[2]),
+                bottom,
+            ]
+        })
+        .collect();
+    // pixels run times segments each reads, whole and banded
+    let whole = (bounds[2] - bounds[0]) * rows * total as f32;
+    let banded: f32 = boxes
+        .iter()
+        .zip(&lists)
+        .map(|(b, [f, s])| (b[2] - b[0]).max(0.0) * (b[3] - b[1]) * (f.len() + s.len()) as f32)
+        .sum();
+    let copies: usize = lists.iter().map(|[f, s]| f.len() + s.len()).sum();
+    if banded >= whole || table.len() + copies > most_rows {
+        return Vec::new();
+    }
+    let table = table.to_mut();
+    let mut parts = Vec::with_capacity(count);
+    for (b, [f, s]) in boxes.into_iter().zip(&lists) {
+        if f.is_empty() && s.is_empty() || b[0] >= b[2] {
+            continue;
+        }
+        let at = table.len() as u32;
+        for &i in f.iter().chain(s) {
+            table.push(table[i as usize]);
+        }
+        let nf = f.len() as u32;
+        parts.push((b, [at, nf, at + nf, s.len() as u32]));
+    }
+    parts
 }
 
 /// How many frame px each texel of a blur's working copy holds: 1 up to σ = 8 px, then the largest power of two
@@ -4851,7 +5083,7 @@ fn alive(queue: &wgpu::Queue) -> bool {
 }
 
 /// [`wait`] where there is no queue to ask: on D3D12 a device lost meanwhile is not said.
-pub(crate) fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
+pub fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
     no_panic(|| device.poll(how))?.map_err(|e| e.to_string())
 }
 
@@ -4900,6 +5132,8 @@ pub fn taken(
 #[non_exhaustive]
 pub struct Refused {
     pub message: String,
+    /// it had no memory for it
+    pub memory: bool,
 }
 
 impl std::fmt::Display for Refused {
@@ -4912,7 +5146,10 @@ impl std::error::Error for Refused {}
 
 /// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
 /// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
-async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+pub(crate) async fn refused_while<T>(
+    device: &wgpu::Device,
+    make: impl FnOnce() -> T,
+) -> Result<T, Refused> {
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -4926,6 +5163,7 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     match errors.into_iter().flatten().next() {
         None => Ok(made),
         Some(error) => Err(Refused {
+            memory: matches!(error, wgpu::Error::OutOfMemory { .. }),
             message: error.to_string(),
         }),
     }

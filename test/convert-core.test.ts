@@ -10,6 +10,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Project } from '../ops/project.ts';
+import { printTree } from '../core/tsx-tree.ts';
+import { upgrade } from '../core/tsx-upgrade.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { jsonProject } from './helpers.ts';
 import type { ConvertHost, convertComposition as Convert } from '../engine/convert-core.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -43,13 +47,12 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
     await loadFormat();
 
     // a film with nested compositions, and one with code elements (written as pages, issue #1358)
-    for (const [where, composition] of [
-      ['examples/sample', 'moga-promo'],
-      ['examples/code', 'code'],
+    for (const [dir, composition] of [
+      [jsonProject('sample'), 'moga-promo'],
+      [jsonProject('code'), 'code'],
     ] as const) {
-      const dir = path.join(REPO, where);
       const cli = path.join(tmp, composition);
-      const r = spawnSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', cli, '--live-components'], {
+      const r = spawnSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, composition, '--out', cli], {
         cwd: REPO,
         encoding: 'utf8',
       });
@@ -71,9 +74,9 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
         }
       };
       for (const d of [dir, path.join(REPO, 'engine/library'), path.join(REPO, 'tokens'), path.join(REPO, 'examples')]) load(d);
-      const read: string[] = [];
+      const asked: string[] = [];
       const host: ConvertHost = {
-        read: (f) => (read.push(f), disk.get(f) ?? null),
+        read: (f) => (asked.push(f), disk.get(f) ?? null),
         list: (f) => folders.get(f) ?? null,
         moduleCode: () => assert.fail('a live component needs no module here'),
         hostJs: () => assert.fail('a live component needs no host script here'),
@@ -88,7 +91,6 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
         repo: fwd(REPO),
         from: fwd(path.relative(REPO, dir)),
         host,
-        live: true,
       });
       const tsx = [...out.files].filter(([f]) => f.endsWith('.tsx'));
       if (composition === 'moga-promo') assert.ok(tsx.length > 1, 'a film with nested compositions writes several files');
@@ -97,9 +99,14 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
           [...out.files.keys()].some((f) => /\/pages\/.+\/index\.html$/.test(f)),
           'a code element is written as a page',
         );
+      // the CLI then leaves the groups folders, as convert_project does
+      const read = [...out.files]
+        .filter(([f]) => f.endsWith('.tsx') && path.dirname(f) === fwd(cli))
+        .map(([f, data]) => ({ path: f, tree: parseTsx(String(data)) }));
+      for (const f of upgrade(read, '2.0').files) out.files.set(f.path, printTree(f.tree));
       for (const [f, data] of out.files) assert.equal(String(data), fs.readFileSync(f, 'utf8'), `${path.relative(cli, f)} differs from the CLI's`);
       assert.deepEqual(out.missing, (JSON.parse(fs.readFileSync(path.join(cli, 'convert.json'), 'utf8')) as { missing: unknown[] }).missing);
-      assert.ok(read.length > 0);
+      assert.ok(asked.length > 0);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

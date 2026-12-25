@@ -16,6 +16,7 @@ import { idOf, mediaIdAt, mediaTable, MEDIA_ID } from './media-ids.ts';
 import { KINDS, type Kind } from '../core/library.ts';
 import { coded } from '../core/error-code.ts';
 import { jsonText } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 export { KINDS, type Kind };
 export type Item = { kind: Kind; name: string };
 type Store = {
@@ -80,7 +81,7 @@ const save = (p: At, s: Store) => {
     s.tags = Object.fromEntries(Object.entries(s.tags).filter(([, v]) => v.length));
   }
   const kept = { ...s, items: byId(p, s.items), ...(s.tags ? { tags: byId(p, s.tags) } : {}) };
-  fs.writeFileSync(file(p), jsonText('library/folders.json', kept));
+  writeFileAtomic(file(p), jsonText('library/folders.json', kept));
 };
 export const keyOf = (i: Item) => `${i.kind}:${i.name}`;
 

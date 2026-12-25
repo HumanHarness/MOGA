@@ -19,6 +19,8 @@ import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
+import { tsxSetLabel } from './tsx-compositions.ts';
+import { tsxOf } from './tsx-read.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { upgradeCompositions } from '../separate-compositions.ts';
 import { coded } from '../../core/error-code.ts';
@@ -131,7 +133,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change a composition\'s size (a named `format`, or width and height in pixels; `orientation` turns it), frame rate (1 to 120) or duration (seconds, or whole frames: "1f"). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.',
+      'Change a composition\'s size (a named `format`, or width and height in pixels; `orientation` turns it), frame rate (1 to 120), duration (seconds, or whole frames: "1f") or background. Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.',
     mutates: true,
     positional: ['composition'],
     run: (ctx, i) => {
@@ -139,7 +141,13 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const size = formatSize(i, { width: cur.width, height: cur.height });
       evenSides(size);
       const doc = mutateComposition(ctx, i.composition, (d) => {
-        d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}), ...(i.duration !== undefined ? { duration: i.duration } : {}) };
+        d.meta = {
+          ...d.meta,
+          ...size,
+          ...(i.fps ? { fps: i.fps } : {}),
+          ...(i.duration !== undefined ? { duration: i.duration } : {}),
+          ...(i.background ? { background: i.background } : {}),
+        };
       });
       return { composition: i.composition, meta: doc.meta };
     },
@@ -164,6 +172,8 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     positional: ['composition', 'label', 'icon'],
     run: (ctx, i) => {
       if (i.label === undefined && i.icon === undefined) throw new Error('give a label, an icon or both');
+      const tsx = tsxOf(ctx, i);
+      if (tsx) return tsxSetLabel(ctx, tsx, i);
       const set = (o: { label?: unknown; icon?: unknown }) => {
         for (const k of ['label', 'icon'] as const) {
           if (i[k] === null) delete o[k];

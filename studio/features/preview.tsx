@@ -29,7 +29,9 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { selectElement, pickedHere, pickLayer, openLayer, soundTab, writing } from './feedback';
+import { AloneSound } from './alone-sound';
+import { selectElement, pickedHere, pickLayer, soundTab, writing } from './feedback';
+import { openLayer } from './open-layer';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
@@ -637,6 +639,7 @@ export function PreviewPane() {
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
                       <ZoomedFrame zoom={zoom} stage={<StageFrame gliding={zoom.gliding} />}>
+                        <AloneSound />
                         <PickedRegion width={shown().image.width} />
                         <Canvas
                           width={shown().image.width}

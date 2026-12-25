@@ -1,0 +1,9 @@
+/* Saira (Copyright 2020 The Saira Project Authors, SIL Open Font License 1.1: SAIRA-OFL.txt beside this file), cut to
+   Latin, figures and punctuation with its width (50–125) and weight (100–900) axes kept: the same face
+   each examples/industrial-ui component bundles in its font.ts for the stage. */
+@font-face {
+  font-family: 'IU Saira';
+  src: url(saira.woff2) format('woff2');
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+}

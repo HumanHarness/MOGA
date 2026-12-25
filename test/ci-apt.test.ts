@@ -23,7 +23,9 @@ const packages = {
   formal: 'ffmpeg',
   cef: drawing,
   'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm',
+  'studio-ui': 'ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm',
   'ui-perf': 'clang llvm',
+  'linux-ffmpeg': 'mesa-vulkan-drivers ffmpeg nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev',
 };
 
 test('CI checks out the cached installer before using it, preserving native and bake-cache guards', () => {
@@ -44,6 +46,18 @@ test('CI checks out the cached installer before using it, preserving native and 
       name === 'formal' ? "${{ matrix.group.name == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
     );
   }
+});
+
+test('only a push saves the big caches: a pull request would push out those the UAT deploy restores', () => {
+  const install: typeof action = parse(fs.readFileSync(path.join(root, '.github/actions/pnpm/action.yml'), 'utf8'));
+  const steps = [...Object.values(workflow.jobs), install.runs].flatMap((s) => s.steps);
+  const saves = steps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
+  assert.ok(saves.length > 0);
+  for (const s of saves) assert.match(s.if ?? '', /github\.event_name == 'push' &&/);
+  for (const s of steps.filter((s) => s.uses?.startsWith('Swatinem/rust-cache@'))) assert.equal(s.with?.['save-if'], "${{ github.event_name == 'push' }}");
+  // the ones that save by themselves are small, and change with a version pin
+  for (const s of steps.filter((s) => s.uses?.startsWith('actions/cache@'))) assert.match(s.with?.key ?? '', /^(playwright|tla)-/);
+  for (const s of steps.filter((s) => s.uses?.startsWith('actions/setup-node@'))) assert.equal(s.with?.['package-manager-cache'], false);
 });
 
 test('a job that sets up NSH has its tools from the cache, so setup-nsh.ts asks no archive', () => {

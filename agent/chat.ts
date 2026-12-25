@@ -50,7 +50,8 @@ import { Assignments } from './assignments.ts';
 import { Held } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
-import { compositionNow, isPointed, pickLists, tsxMention, tsxShownLines } from './composition-index.ts';
+import { compositionChanged } from './composition-changed.ts';
+import { alwaysPart, compositionNow, isPointed, tsxMention, tsxShownLines } from './composition-index.ts';
 import { failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -184,24 +185,6 @@ export class Chats {
       },
     };
   }
-  /** What changed in a composition's index since the agent last had it: each line gone (-) and new (+), a changed
-   * layer's two lines together. '' when nothing did. */
-  private changed(name: string, before: string, pointed = false): string {
-    const now = this.current(name, pointed);
-    if (now === before) return '';
-    const a = before.split('\n');
-    const b = now.split('\n');
-    const key = (l: string) => l.trim().split(' ')[0];
-    const gone = a.filter((l) => !b.includes(l));
-    const out: string[] = [];
-    for (const l of b.filter((x) => !a.includes(x))) {
-      const was = gone.findIndex((g) => key(g) === key(l));
-      if (was >= 0) out.push('- ' + gone.splice(was, 1)[0].trim());
-      out.push('+ ' + l.trim());
-    }
-    out.push(...gone.map((g) => '- ' + g.trim()));
-    return `<composition-changed name="${name}" since="your last turn">\n${out.join('\n')}\n</composition-changed>`;
-  }
   /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
    * and the start of its last message: what a list of sessions shows. */
   list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string; asking?: Asking[] })[] {
@@ -299,11 +282,7 @@ export class Chats {
     for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
     for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     if (!brief)
-      parts.push(
-        on
-          ? (now ?? this.current(on, pointed) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''))
-          : projectNow(this.project),
-      );
+      parts.push(on ? (now ?? alwaysPart(this.project, on, pointed, APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator)) : projectNow(this.project));
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
     if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
@@ -332,10 +311,6 @@ export class Chats {
 
   private current(name: string, pointed = false): string {
     return compositionNow(this.project, name, pointed);
-  }
-
-  private catalog(): string {
-    return pickLists(this.project);
   }
 
   /** A moment or note with where it is in the document and everything it is about as it is now, so the agent can
@@ -468,14 +443,14 @@ export class Chats {
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'codebase') {
-        const c = summarize(splitCodeId(codebases(this.project.config), r.id).codebase);
+        const c = summarize(splitCodeId(codebases(this.project), r.id).codebase);
         return `<${tag} kind="codebase" name="${c.name}" folder="${esc(c.path)}" files="${c.files}" components="${c.components}" styles="${c.styles}">${c.tokens
           .map((t) => `\n  <tokens path="${esc(path.join(c.path, t))}"/>`)
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'code') {
         // a file or a folder of the product's source, where it is on disk: the agent reads it with its own tools
-        const { codebase, path: rel } = splitCodeId(codebases(this.project.config), r.id);
+        const { codebase, path: rel } = splitCodeId(codebases(this.project), r.id);
         const f = inside(codebase, rel);
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
@@ -538,7 +513,7 @@ export class Chats {
 
   /** What the agent is told about the product's codebases, when the project links any. */
   private codeNote(): string {
-    const all = codebases(this.project.config);
+    const all = codebases(this.project);
     if (!all.length) return '';
     return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source: read its tokens and components with your file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code">, "code-folder" or "codebase" is what the person pointed at: read it first. Never change files in a codebase.`;
   }
@@ -631,7 +606,7 @@ export class Chats {
     const seen = api ? context?.seen : c.session ? this.context(c.id)?.seen : undefined;
     const known = on && seen?.composition === on ? seen : undefined;
     const form = known ? !!known.pointed : isPointed(user);
-    const prompt = this.compose(c, user, false, known ? this.changed(known.composition, known.index, form) : undefined);
+    const prompt = this.compose(c, user, false, known ? compositionChanged(known.composition, known.index, this.current(known.composition, form)) : undefined);
     // an engine without a session of this conversation (DeepSeek before this, any engine switched to mid-conversation,
     // whose session cannot carry over) gets the conversation so far, so a switch keeps the thread
     const history =
@@ -690,7 +665,7 @@ export class Chats {
             conversation: c.id,
             turn: reply.id,
             projectDir: this.project.dir,
-            dirs: codebases(this.project.config).map((x) => x.path),
+            dirs: codebases(this.project).map((x) => x.path),
             repo: this.repo,
             signal: abort.signal,
             ...(c.model ? { model: c.model } : {}),

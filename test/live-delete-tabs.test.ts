@@ -18,7 +18,7 @@ const { createContext } = await import('../ops/context.ts');
 const { createHandler, listen } = await import('../server/http.ts');
 const { registry } = await import('../ops/registry.ts');
 const { missing } = await import('../studio/features/tabs-gone.ts');
-const { tmpProject } = await import('./helpers.ts');
+const { jsonProject } = await import('./helpers.ts');
 import type { Socket } from '../ops/live-sync.ts';
 import type { FromRoom, ToRoom } from '../hub/room.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
@@ -72,7 +72,7 @@ function memoryRoom() {
 
 test('a composition deleted on another device closes its tabs here, and only its tabs', async (t) => {
   const connect = memoryRoom();
-  const other = new LiveSync(tmpProject(), 'room-0600', { token: () => 'good', connect, gather: 0 }).start();
+  const other = new LiveSync(jsonProject(), 'room-0600', { token: () => 'good', connect, gather: 0 }).start();
   await until(() => other.status().state === 'live', 'the other device starts the room');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-here-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), '{"name":"empty"}\n');

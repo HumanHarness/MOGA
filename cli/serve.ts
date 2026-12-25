@@ -8,6 +8,7 @@ import { logError } from '../core/log.ts';
 import { SERVE_PROTOCOLS, type ServeInfo } from '../core/serve-info.ts';
 import type { Door } from '../mcp/door.ts';
 import { sessionsOpen } from '../mcp/http.ts';
+import { startBroker } from '../ops/broker.ts';
 import { downloadsRunning } from '../ops/download.ts';
 import { isLive, liveSyncStatus } from '../ops/live-sync.ts';
 import { REPO } from '../ops/project.ts';
@@ -31,12 +32,14 @@ function unsent(dir: string): boolean {
 export function shareServe(held: Held, door: Door, opened: () => string[], leaves: boolean) {
   let info: ServeInfo;
   const jobs = () => jobsRunning() + workingFolders().length + downloadsRunning();
+  const broker = startBroker((e) => logError('broker', e));
   const shared = sharedServe({
     info: () => info,
     leaves,
     uses: {
       sessions: () => sessionsOpen() + door.sessions(),
       calls: door.calls,
+      borrowers: broker.clients,
       jobs,
       unsent: () => opened().filter(unsent).length,
     },
@@ -59,7 +62,7 @@ export function shareServe(held: Held, door: Door, opened: () => string[], leave
         srv.closeAllConnections();
         door.close();
         // its page servers are told to stop first, so CEF's processes end with it (#1550); the lock is given up last
-        void endPages()
+        void Promise.all([endPages(), broker.stop()])
           .catch((e) => logError('serve.end', e))
           .finally(() => {
             held.release();

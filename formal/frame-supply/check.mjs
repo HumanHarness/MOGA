@@ -10,8 +10,12 @@
 //   ops/proxy-jobs.ts and engine/src/memory/device.rs.
 // - Quality.tla: one frame kept at a preview's resolutions and an export's. It stands for engine/src/outside/mod.rs
 //   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
-// - Broker.tla: the same account lent by one broker process (the long run of decision D1). No broker is built; it stands
-//   for the design in docs/decisions/frame-supply.md#broker.
+// - Broker.tla: the same account lent by one broker (docs/decisions/frame-supply.md#broker). It stands for
+//   ops/broker/ (the book, the thread, the client) and ops/memory-pool.ts.
+// - VideoMemory.tla: what one process keeps on the GPU under the figure the system gives it. It stands for
+//   engine/src/memory/video.rs and the caches that fill to what it allows.
+// - GrantLanding.tla: when a grant goes back after the textures it covered. It stands for
+//   engine/src/memory/device/admission.rs refresh and studio/ext/moga-native/src/stage.rs prepare.
 // - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
 //   ops/disk-budget.ts and engine/src/disk_room.rs.
 // - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
@@ -83,10 +87,15 @@ const BROKER = {
   LateGrant: 'BookCovers or NoOverLend violated',
   // what was asked back is lent again before it is given
   LendBeforeGiven: 'BookCovers or NoOverLend violated',
-  // a client with no broker takes all it needs
+  // a client with no broker takes all it needs, whatever the files say others hold
   AloneTakesAll: 'NoOverLend violated',
   // a dead client's holding returned by nobody: a job a person asked for waits for good
   NoHangup: 'temporal',
+  // what a client held when it said hello is returned and never said back (client.ts as first written): the book
+  // stays too high for as long as the process lives
+  KeptOnBook: 'BookExact violated',
+  // a grant on its way when its broker died, held without a look at the files: another took that room by them
+  LoanUnchecked: 'WithinBudget violated',
 };
 
 const WINDOWS = {
@@ -102,6 +111,28 @@ const WINDOWS = {
   ThrowOnMinimise: 'KeptUntilNeeded violated',
   // a minimised window goes on reading frames nobody sees
   ReadsMinimised: 'MinReadsNothing violated',
+};
+
+const VIDEO_MEMORY = {
+  // the design
+  VideoMemory: 'pass',
+  // what was let go and is still on the GPU taken for somebody else's: each look lets go of more than the figure asks
+  FreedIsOthers: 'NoOvershoot violated',
+  // taken for still there when it may be gone: the cache fills and empties for ever
+  FreedIsHeld: 'temporal',
+  // a refusal (out of memory) that changes nothing: the same texture is asked for again with the next frame
+  RefusedAgain: 'Heeded violated',
+  // what a refusal took is never given back: a moment short of memory leaves the preview with little for good
+  NeverRegains: 'temporal',
+};
+
+const GRANT_LANDING = {
+  // the design
+  GrantLanding: 'pass',
+  // a grant given back a refresh after its bytes went, whether the GPU had finished with them or not
+  ByTheClock: 'OutOfUse violated',
+  // what went told from the difference in what is held: one let go for another is not seen
+  ByDifference: 'OutOfUse violated',
 };
 
 const DISK_TOTAL = {
@@ -134,6 +165,8 @@ check(here, 'FrameSupply', FRAMES, [
   { module: 'Quality', expect: QUALITY },
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
+  { module: 'VideoMemory', expect: VIDEO_MEMORY },
+  { module: 'GrantLanding', expect: GRANT_LANDING },
   { module: 'DiskTotal', expect: DISK_TOTAL },
   { module: 'DecodeTurns', expect: TURNS },
 ]);

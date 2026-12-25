@@ -15,7 +15,7 @@ import { chromium } from 'playwright';
 const WAIT = Number(process.env.WAIT ?? 12000);
 const HOLD = Number(process.env.HOLD ?? (process.env.FONT ? 0 : 1));
 const FONT = Number(process.env.FONT ?? 0);
-const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const repo = path.resolve(import.meta.dirname, '../..');
 let server = null;
 let url = process.env.URL;
 if (!url) {

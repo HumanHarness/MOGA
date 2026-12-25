@@ -11,7 +11,7 @@ import path from 'node:path';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-cache-sweep-')));
 process.env.MOGA_HOME = path.join(base, 'home');
-const { noteCaches, sweepCaches } = await import('../ops/cache-sweep.ts');
+const { cachesHeld, emptyCaches, noteCaches, sweepCaches } = await import('../ops/cache-sweep.ts');
 const { freeFloor, GIB, IN_USE_MS, leavesRoom, MIB } = await import('../ops/disk-budget.ts');
 const { putBakedFrame } = await import('../ops/engine-baked.ts');
 const { forgetFootage } = await import('../ops/footage-cache.ts');
@@ -57,6 +57,38 @@ test('projects share one total: the cheapest to make again goes first, then what
   assert.ok(fs.existsSync(older) && fs.existsSync(newer) && fs.existsSync(path.join(a, 'out/footage/clip@30/1.jpg')));
   // under it, nothing goes
   assert.equal((await sweepCaches({ total: () => 340, volume: roomy }))![0].removed, 0);
+});
+
+test('a person sees what each project holds and empties one or all, and what is in use stays', async () => {
+  reset();
+  const now = Date.now();
+  const [a, b] = [project('a5'), project('b5')];
+  const film = path.join(a, 'compositions/main.tsx');
+  fs.mkdirSync(path.dirname(film), { recursive: true });
+  fs.writeFileSync(film, 'a film');
+  const exported = file(a, 'main.mp4', 70, now - HOUR);
+  const idle = file(a, 'baked/engine/idle.rgba.z', 100, now - HOUR);
+  const half = file(a, `strips/half.${gone}.part`, 10, now - HOUR);
+  const playing = file(b, 'baked/engine/playing.rgba.z', 200, now);
+  const cover = file(b, 'covers/c.webp', 30, now - HOUR);
+  const seen = await cachesHeld();
+  assert.deepEqual(
+    [seen.bytes, seen.kinds, seen.projects],
+    [
+      330,
+      { baked: 300, covers: 30 },
+      [
+        { dir: b, bytes: 230 },
+        { dir: a, bytes: 100 },
+      ],
+    ],
+  );
+  assert.ok(fs.existsSync(half), 'looking removes nothing');
+  assert.deepEqual(await emptyCaches(a), { freed: 100 });
+  assert.ok(!fs.existsSync(idle) && fs.existsSync(cover), "one project's go alone");
+  assert.deepEqual(await emptyCaches(), { freed: 30 });
+  assert.ok(!fs.existsSync(cover) && fs.existsSync(playing));
+  assert.ok(fs.existsSync(film) && fs.existsSync(exported), 'nothing of the person goes');
 });
 
 test('a file read while the sweep is at work stays', async () => {
@@ -130,7 +162,19 @@ for (const seed of process.env.SEED ? [Number(process.env.SEED)] : [2380, 2105, 
     const used = new Map<string, number>();
     const places = ['baked/engine', 'baked/pages', 'cache/frames', 'covers', 'strips'];
     const scale = (n: number) => n / UNIT;
-    const sweep = () => sweepCaches({ now: () => now, total: () => scale(total), volume: async () => ({ size, free: floor + scale(free() - floor) }) });
+    // a sweep is at work from when it asks about the volume, under the lock, until it answers
+    let atWork = 0;
+    const sweep = async () => {
+      let mine = 0;
+      const volume = async () => {
+        mine = 1;
+        assert.equal(++atWork, 1, 'two sweeps at once');
+        return { size, free: floor + scale(free() - floor) };
+      };
+      const swept = await sweepCaches({ now: () => now, total: () => scale(total), volume });
+      atWork -= mine;
+      return swept;
+    };
     let serial = 0;
     for (let i = 0; i < Number(process.env.STEPS ?? 300); i++) {
       const what = rand();
@@ -155,8 +199,16 @@ for (const seed of process.env.SEED ? [Number(process.env.SEED)] : [2380, 2105, 
         fs.writeFileSync(path.join(lock, `.part-${gone}.x`), '');
         file(pick(projects), `baked/engine/${++serial}.rgba.z.${gone}.part`, 1, now);
       } else {
-        const both = await Promise.all([sweep(), sweep()]);
-        assert.equal(both.filter(Boolean).length, 1, `step ${i}: ${both.filter(Boolean).length} sweeps at once`);
+        // now and then a person empties one project's instead, or everyone's (Empty in the model)
+        const named = what < 0.88 ? pick([...projects, undefined]) : null;
+        const empty = () => sweepCaches({ now: () => now, only: named ? path.join(named, 'out') : undefined, total: () => 0, volume: roomy });
+        const both = await Promise.all(named === null ? [sweep(), sweep()] : [empty(), sweep()]);
+        // the second finds the first at work, or comes after it is done and sweeps too
+        assert.ok(both.some(Boolean), `step ${i}: neither swept`);
+        if (named !== null) {
+          const idle = [...files].filter((f) => (!named || f.startsWith(named + path.sep)) && now - used.get(f)! >= IN_USE_MS && fs.existsSync(f));
+          assert.deepEqual(both[0] ? idle : [], [], `step ${i}: emptied, and a file no one uses stayed`);
+        }
         for (const f of files) {
           if (fs.existsSync(f)) continue;
           assert.ok(now - used.get(f)! >= IN_USE_MS, `step ${i}: a file in use went`);

@@ -1,8 +1,8 @@
 // MOGA's engine in a worker of the tab (docs: "Web engine in a worker"): the project, the operations and the HTTP
 // surface the Studio talks to, off the page, so that (with web/src/node/handles.ts) a media file can be read from
 // browser storage a range at a time instead of being held in memory. The page (boot.ts) starts it and hands it each
-// request the service worker forwards, with the port its answer streams back on. What needs a document (a stage in an
-// iframe, sound decoded by Web Audio) the worker asks the page for (stage-remote.ts, export.ts).
+// request the service worker forwards, with the port its answer streams back on. What needs a document (an
+// <Html> page drawn for an export) the worker asks the page for (pages-host.ts).
 //   page → { moga: 'start', search, settings, app?, kept? }              ← { moga: 'started', fresh, hubUrl } or { moga: 'failed', error }
 //                                                                    ← { moga: 'local', unsaved, kept? } as either changes (local-copy.ts)
 //   page → { moga: 'request', method, url, headers, body? } + port    the answer streams on the port, as boot.ts did

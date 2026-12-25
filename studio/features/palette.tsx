@@ -15,6 +15,7 @@ import { Chip } from '../ui/chip';
 import { kindInk } from './package-kinds';
 import { dialogBox } from '../ui/dialog';
 import { LOOK, kindLabel } from '../ui/labels';
+import { ownId } from '../../core/element-search.ts';
 import { rpc, projectId, type Ref } from '../api';
 import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
@@ -32,7 +33,7 @@ import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { feedbackOptions } from './chat-mentions';
 import { EffectTargets } from './palette-effect-targets';
-import { reveal } from './tsx-nodes';
+import { reveal } from './tsx-opened';
 import {
   applyEffect,
   effectCatchAll,
@@ -48,12 +49,13 @@ import {
 } from './palette-effects';
 import { DragChip } from './effect-drop-cue';
 import { iconOfEntry, inkOfEntry, Results, saidInk, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
+import { keptOf, readRecent, RECENT_MAX } from './palette-recent';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
 import { KeyCap } from '../ui/keycap';
 import { Button as Press } from 'nsh/base';
 import { drill, drillItems, DrillPath, frontLayers, goIn, goOut, opens as opensIn } from './palette-drill';
-import { askSaid, chooseSaid, enters, forgetSaid, saidEntries, SaidAround } from './palette-said';
+import { askSaid, readySaid, chooseSaid, enters, forgetSaid, saidEntries, SaidAround } from './palette-said';
 
 // ---- picking: @ in a note opens the palette to name several things at once. The arrows take the keys from the search
 // field to the cards (the highlighted one is the focused one), Space or Tab checks it, / goes back to the field to type
@@ -126,8 +128,6 @@ const PALETTE_TOP = 96;
 /** How many rows one kind shows at most, and with chips on (the list is what was asked for). */
 const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
-/** How many opened things a project keeps on this computer. */
-const RECENT_MAX = 50;
 /** Every kind the library lists: 素材 covers the components, videos, media, codebases and documents. */
 const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'document'];
 const LISTED = SHOWN.flatMap((k) => (k === 'asset' ? ASSET_KINDS : [k]));
@@ -203,7 +203,7 @@ const ofRow = (r: Row): Entry => ({
 const ofElement = (e: El): Entry => ({
   key: elementKey(e),
   chip: 'element',
-  title: e.name ?? e.id,
+  title: e.name ?? ownId(e),
   detail: [tr(e.clip ? 'palette.clip_in' : 'palette.layer_in', { composition: titleOf(e.composition) }), e.time, e.text].filter(Boolean).join(' · '),
   fields: [e.name ?? '', e.id, e.text ?? ''],
   el: e,
@@ -219,18 +219,6 @@ const project = () => projectId() || info()?.id || '';
 /** The library row a preview tab shows (a layer's tab shows none). */
 export const tabKey = (t: Tab): string | null =>
   t.kind === 'doc' ? (t.name.startsWith('layer:') ? null : t.name) : t.kind === 'market' ? null : `${t.kind}:${t.name}`;
-/** What an element opened lately keeps: enough to draw its row while nothing is typed. */
-const keptOf = (e: El): El => ({
-  composition: e.composition,
-  id: e.id,
-  ...(e.name ? { name: e.name } : {}),
-  ...(e.type ? { type: e.type } : {}),
-  ...(e.shows ? { shows: e.shows } : {}),
-  ...(e.group ? { group: e.group } : {}),
-  ...(e.in ? { in: e.in } : {}),
-  ...(e.time ? { time: e.time } : {}),
-  ...(e.text ? { text: e.text } : {}),
-});
 function remember(key: string, el?: El) {
   const id = project();
   if (!id || (recent()[0] === key && !el)) return;
@@ -240,18 +228,6 @@ function remember(key: string, el?: El) {
   recentElements.set(elements);
   void Storage.setItem(recentKey(id), JSON.stringify({ keys, elements }));
 }
-/** What was kept: { keys, elements }, or a list of keys alone. */
-function readRecent(v: string | null): { keys: string[]; elements: Record<string, El> } {
-  try {
-    const got = JSON.parse(v ?? '[]') as unknown;
-    const keys = (Array.isArray(got) ? got : ((got as { keys?: unknown })?.keys ?? [])) as unknown[];
-    const elements = (!Array.isArray(got) && (got as { elements?: Record<string, El> })?.elements) || {};
-    return { keys: keys.filter((k): k is string => typeof k === 'string').slice(0, RECENT_MAX), elements };
-  } catch {
-    return { keys: [], elements: {} };
-  }
-}
-
 // ---- the list
 const query = scoped('');
 const rows = scoped<Row[]>([]);
@@ -535,8 +511,7 @@ export function Palette() {
   // the library as it is now, each time the palette opens
   effect(() => {
     if (!paletteOpen()) return;
-    const setRows = rows.set;
-    const setCounts = counts.set;
+    const [setRows, setCounts] = [rows.set, counts.set];
     rpc('browse', { deep: true, kind: LISTED }, here()).then(
       (l) => {
         setRows(l.items);
@@ -544,6 +519,7 @@ export function Palette() {
       },
       () => setRows([]),
     );
+    if (!picking()) readySaid(here());
   });
   // elements: the search operation finds them by any field; the list keeps those whose name or words match. Moments
   // said, by the same words (palette-said.tsx). The last answer asked for wins
