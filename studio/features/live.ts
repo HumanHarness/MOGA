@@ -3,6 +3,7 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { PANEL_FILE } from '../../core/tool-panel.ts';
+import { STATUS_FILE } from '../../core/sync-told.ts';
 import { heardPanel, loadExtensionPanels } from './extension-panel';
 import { loadToolPanel } from './tool-panel';
 import type { PanelShown } from '../../core/panel-rpc.ts';
@@ -116,6 +117,8 @@ function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
   if (f === PANEL_FILE) return void loadToolPanel();
+  // the link dropped, a change waits on the room: the rail says so now, not at its next ask (cloud-sync.tsx EVERY)
+  if (f === STATUS_FILE) return cloudStatusNow();
   // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
   // asked to draw what is gone
   if (f.startsWith('compositions/') || f.startsWith('assets/')) {

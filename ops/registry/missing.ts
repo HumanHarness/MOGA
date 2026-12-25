@@ -10,11 +10,14 @@ import type { Reference } from '../references.ts';
 import { rpcOperation, runOperation } from '../operation.ts';
 import { reportTo } from '../download.ts';
 import { missingMedia, refetchMedia, relinkMedia, type Replacement } from '../media-missing.ts';
+import { tsxCompositionNames, tsxPlays } from '../media-used.ts';
 import { MG } from '../project.ts';
+import { TsxError } from '../tsx-format-reader.ts';
 import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { mutateComposition } from './editing.ts';
 import { takeUpload } from './files.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
 
 /** Every composition that still names a file by an old path names it by its new id instead. */
 function rewriteIn(ctx: Context) {
@@ -40,6 +43,17 @@ function rewriteIn(ctx: Context) {
   };
 }
 
+/** The compositions in TSX that use the linked video at `file`. */
+const filmsUsing = (dir: string, file: string) =>
+  tsxCompositionNames(dir).filter((n) => {
+    try {
+      return tsxPlays(dir, n, file);
+    } catch (e) {
+      if (e instanceof TsxError) return false; // it does not parse: lint says so
+      throw e;
+    }
+  });
+
 /** The linked videos (absolute paths) a composition's video layers use. */
 const clipsOf = (dir: string, d: Doc) =>
   MG.docLayers(resolveMedia(dir, d))
@@ -61,7 +75,10 @@ export const MISSING_OPERATIONS: Operation[] = [
         .map((f) => ({
           path: f,
           name: path.basename(f),
-          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
+          compositions: [
+            ...ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
+            ...filmsUsing(ctx.project.dir, f),
+          ],
         })),
   },
   {
@@ -92,7 +109,7 @@ export const MISSING_OPERATIONS: Operation[] = [
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      writeFileAtomic(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       for (const n of ctx.project.list('compositions'))
         if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))

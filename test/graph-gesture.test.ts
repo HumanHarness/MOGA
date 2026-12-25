@@ -220,7 +220,9 @@ test('every fixture: a box drawn round each box picks it, one drawn either way r
       assert.deepEqual(boxesIn(rectOf(z, a), g.boxes), boxesIn(rectOf(a, z), g.boxes));
     }
     // a box drawn round everything picks every box
-    assert.equal(boxesIn({ x: -1e4, y: -1e4, w: 2e4, h: 2e4 }, g.boxes).length, g.boxes.length);
+    const corner = { x: Math.max(...g.boxes.map((b) => b.x)) + 1, y: Math.max(...g.boxes.map((b) => b.y)) + 1 };
+    const all = rectOf({ x: Math.min(...g.boxes.map((b) => b.x)), y: Math.min(...g.boxes.map((b) => b.y)) }, corner);
+    assert.equal(boxesIn(all, g.boxes).length, g.boxes.length);
   }
 });
 

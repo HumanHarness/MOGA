@@ -20,6 +20,9 @@ import { dragAt, draggingTab, dropAt } from '../panels';
 import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat, openNewComposition } from './format';
+import { aloneId } from './alone';
+import { openComposition } from './open-composition';
+import { sourceComposition, sourceEntry } from './open-layer';
 import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
@@ -94,6 +97,8 @@ const tabMenu = (i: number): MenuEntries => [
       },
       testID: 'tab-menu-format',
     },
+  // the composition a placed one places, as the button on the row of the tab in front (which a narrow column has no room for)
+  i === active() && sourceEntry(aloneId()),
   ...tabItems(tabs()[i]),
   // what it shows, to the Marketplace (a media file, a skill or a rule; signed out, it asks to sign in first)
   ...publishTab(tabs()[i]),
@@ -384,6 +389,19 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                 </DragHandle>
                 {/* the others with this composition in front (presence-rows.tsx) */}
                 <If when={named() ? tabComposition(t) : undefined}>{(c) => <RowFaces who={othersOn(c())} bare testID={`tab-presence-${c()}`} />}</If>
+                {/* the tab in front shows a composition as it is placed: the one it places, edited for every use */}
+                <If when={named() && i === active() ? sourceComposition(aloneId()) : undefined}>
+                  {(name) => (
+                    <IconButton
+                      icon="external-link"
+                      label={tr('preview.open_source')}
+                      hint={`${tr('preview.open_source')}\n${tr('preview.open_source_hint')}`}
+                      size="sm"
+                      onPress={() => openComposition(name())}
+                      testID="alone-source"
+                    />
+                  )}
+                </If>
                 {/* an icon-only tab has no ×, as a browser's narrow tabs: its right-click menu closes it */}
                 <If when={named()}>
                   <IconButton

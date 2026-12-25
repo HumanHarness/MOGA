@@ -286,6 +286,7 @@ test/library-sync.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
+test/lint-pages.test.ts
 test/listed-sample.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
@@ -312,6 +313,7 @@ test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync-weak.test.ts
 test/live-sync.test.ts
+test/live-told.test.ts
 test/live-turn-left.test.ts
 test/live-twin.test.ts
 test/live-undo-delivery.test.ts
@@ -369,6 +371,7 @@ test/note-where.test.ts
 test/notes.test.ts
 test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
+test/on-path.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
@@ -446,6 +449,7 @@ test/reconnect-give-up.test.ts
 test/refs.test.ts
 test/region.test.ts
 test/registry.test.ts
+test/remote-format.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
 test/restore-whole.test.ts
@@ -565,6 +569,7 @@ test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-export-alone.test.ts
+test/tsx-folder-time-monkey.test.ts
 test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts

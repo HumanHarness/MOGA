@@ -15,11 +15,12 @@ import { Renderer } from '../../ops/render.ts';
 import { openChats } from '../../ops/open-chats.ts';
 import { AGENT_OPS } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
+import { behind, FORMAT, major, projectFormat } from '../../core/format-version.ts';
+import { upgradeProject } from '../../core/project-format.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
 import type { Context } from '../../ops/context.ts';
 import { leftInCloud } from '../../ops/media-away.ts';
 import { mediaTable } from '../../ops/media-ids.ts';
-import { moveFormat } from '../../ops/registry/convert-project.ts';
 
 /** What needs a machine of its own: a browser to draw a frame, ffmpeg, a download, a job that outlives the call. */
 const MACHINE = new Set(
@@ -140,18 +141,25 @@ function contextIn(dir: string, client: string): Context {
 
 export type Ran = { result: unknown; changes: Change[] };
 
-/** Runs one operation on a project's files; what it answered, and what it changed in them. */
+/** A project as an operation here takes it: its TSX in today's format, as opening it on a computer writes it
+ * (ops/registry/convert-project.ts). One still in JSON stays so; one of a newer format is not for this version. */
+function inToday(files: Files): Files {
+  const said = projectFormat(files);
+  if (major(said) > major(FORMAT))
+    throw new Error(`this project is in format ${said}, newer than this version of MOGA reads (${FORMAT}): open it in MOGA's newest version`);
+  return behind(said) && Object.keys(files).some((f) => f.endsWith('.tsx')) ? upgradeProject(files).files : files;
+}
+
+/** Runs one operation on a project's files; what it answered, and what it changed in them. A change to a project of an
+ * older format carries its conversion, in the same change; a read converts only what it reads. */
 export function runOn(files: Files, op: string, input: unknown, client = 'mcp'): Promise<Ran> {
   if (!runsHere(op)) throw new Error(`${op} needs MOGA on a computer or in the browser: open_in_moga gives the link`);
   return inFolder(async (dir) => {
-    writeFiles(dir, files);
-    // a project in an older format is moved to today's before anything reads or edits it, as opening it does: an edit
-    // sends the move with its own change, and a read sends nothing (its folder is gone after the call); a project a
-    // newer MOGA wrote is refused (ops/registry/convert-project.ts moveFormat)
-    const writes = describeOp(op).mutates;
-    let before = writes ? readFiles(dir) : undefined;
-    if (fs.existsSync(path.join(dir, 'moga.json'))) moveFormat(dir);
-    before ??= readFiles(dir);
+    const today = inToday(files);
+    const changes = !!OPS[op]!.mutates || !!OPS[op]!.writes;
+    writeFiles(dir, changes ? files : today);
+    const before = readFiles(dir);
+    if (changes) writeFiles(dir, today);
     const given = { ...HERE[op], ...(input && typeof input === 'object' ? input : {}) };
     const back = leftInCloud(dir, Object.fromEntries(Object.values(mediaTable(dir)).map((e) => [e.path, e.bytes])));
     const result = await registry

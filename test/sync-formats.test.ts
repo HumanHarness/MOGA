@@ -246,7 +246,8 @@ test('a version restored from before the conversion comes back in the format of 
   await settle();
   const commits = (await run(a, 'history')) as { id: string; op: string }[];
   await run(a, 'restore', { commit: commits.find((c) => c.op === 'convert_project')!.id, before: true });
-  assert.match(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8'), /"2\.0"/);
+  // in that format as it is written (ops/history-restore.ts), so nothing older is ever on the way
+  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8')).format, FORMAT);
   await agreed(room, members);
   assert.equal(format(room), FORMAT);
   assert.equal(attr(room, 'plate'), '"#111111"');

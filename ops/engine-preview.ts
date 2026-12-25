@@ -20,11 +20,12 @@ import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
+import { behind } from '../core/format-version.ts';
+import { upgradeProject } from '../core/project-format.ts';
+import { formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
-import { behind, FORMAT } from '../core/format-version.ts';
-import { inFormat } from '../core/project-format.ts';
-import { formatFiles, movedTexts } from './format-files.ts';
+import { formatFiles } from './format-files.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
@@ -43,8 +44,7 @@ export function sourceFiles(
   let root = at ? path.resolve(at.root) : path.dirname(path.resolve(file));
   while (!at && !fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
   const config = path.join(root, 'moga.json');
-  const relOf = (f: string) => path.relative(root, f).split(path.sep).join('/');
-  const read = (f: string) => (at ? at.read(relOf(f)) : fs.readFileSync(f, 'utf8'));
+  const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   if (at || fs.existsSync(config)) files[key(config)] = read(config);
   const tokens = tokensFile(files[key(config)]);
   if (tokens && (at || fs.existsSync(path.join(root, tokens))))
@@ -77,14 +77,22 @@ export function sourceFiles(
     for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
-  // a view of a public link in an earlier format is drawn as it reads once moved (ops/format-files.ts)
-  const json = parsedConfig(files[key(config)]);
-  if (json?.view && behind(json.format)) {
-    const own = Object.fromEntries(Object.entries(files).flatMap(([f, text]) => (inFormat(relOf(f)) && f.endsWith('.tsx') ? [[relOf(f), text]] : [])));
-    for (const [rel, text] of Object.entries(movedTexts(own, json.format, at ? [] : formatFiles(root)))) files[key(path.join(root, rel))] = text;
-    files[key(config)] = JSON.stringify({ ...json, format: FORMAT }, null, 2) + '\n';
-  }
-  return { entry: key(file), files };
+  return { entry: key(file), files: inToday(files, key(config), key(root), () => (at ? [] : formatFiles(root))) };
+}
+
+/** Sources read from a project of an older format, in today's (core/project-format.ts): a version or a branch from
+ * before the project was converted, or a project not opened yet (its cover, a view of a public link). `beside`: the
+ * project's files, whose names those written for a group leave alone, as they do when it is moved on disk. */
+function inToday(files: Record<string, string>, config: string, root: string, beside: () => string[]): Record<string, string> {
+  if (!files[config]) return files;
+  const said = parseFile('moga.json', files[config]);
+  if (!behind((said as { format?: unknown } | null)?.format)) return files;
+  const own = (f: string) => f.slice(root.length + 1);
+  const read: Files = Object.fromEntries(
+    Object.entries(files).flatMap(([f, text]) => (f.startsWith(`${root}/`) ? [[own(f), f === config ? said : text]] : [])),
+  );
+  const now = upgradeProject(read, beside());
+  return { ...files, ...Object.fromEntries([...now.changed, 'moga.json'].map((f) => [`${root}/${f}`, formatFile(f, now.files[f])])) };
 }
 
 /** A tune as a source can be written with it: a keyframe changed in place (`{ key, still }`, which the native stage sets
@@ -332,15 +340,4 @@ export function packSheets(dir?: string): string[] {
         .map((d) => `/engine/library/${d}/fonts.css`)
     : [];
   return [...(own ? [own] : []), ...packs];
-}
-
-/** moga.json as an object, or undefined when it does not parse (the engine says why). */
-function parsedConfig(text: string | undefined): { format?: unknown; view?: unknown } | undefined {
-  if (text === undefined) return undefined;
-  try {
-    const v = JSON.parse(text) as unknown;
-    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as { format?: unknown; view?: unknown }) : undefined;
-  } catch {
-    return undefined;
-  }
 }

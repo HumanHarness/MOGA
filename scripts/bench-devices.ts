@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { FORMAT } from '../core/format-version.ts';
 import { commit } from './baseline.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -263,6 +264,7 @@ function source(kind: Kind, [w, h]: readonly [number, number]): string {
   const half = SECONDS / 2;
   const at = (x: number, y: number) => `x={${w * x}} y={${h * y}}`;
   const full = `${at(0.5, 0.5)} w={${w}} h={${h}}`;
+  const span = (start: number) => `start={${start}} duration={${half}}`;
   const quarter = `w={${w / 2}} h={${h / 2}}`;
   const title = `<Text id="title" ${at(0.5, 0.85)} size={${h / 12}} color="#ffffff" text="MOGA 0123456789" />`;
   const body = {
@@ -273,11 +275,11 @@ function source(kind: Kind, [w, h]: readonly [number, number]): string {
     stack: [0, half]
       .map(
         (start, k) => `
-    <Group id="part${k}" start={${start}} duration={${half}}>
-      <Video id="a${k}" src="media/a.mp4" ${at(0.25, 0.25)} ${quarter} />
-      <Video id="b${k}" src="media/hevc.mp4" ${at(0.75, 0.25)} ${quarter} blur={(t) => 4 + 4 * sin(t)} />
-      <Video id="c${k}" src="media/prores.mov" ${at(0.25, 0.75)} ${quarter} rotate={(t) => 4 * sin(t)} />
-      <Video id="d${k}" src="media/b.mp4" ${at(0.75, 0.75)} ${quarter} radius={${h / 20}} opacity={(t) => 0.8 + 0.2 * sin(t * 2)} />
+    <Group id="part${k}">
+      <Video id="a${k}" ${span(start)} src="media/a.mp4" ${at(0.25, 0.25)} ${quarter} />
+      <Video id="b${k}" ${span(start)} src="media/hevc.mp4" ${at(0.75, 0.25)} ${quarter} blur={(t) => 4 + 4 * sin(t)} />
+      <Video id="c${k}" ${span(start)} src="media/prores.mov" ${at(0.25, 0.75)} ${quarter} rotate={(t) => 4 * sin(t)} />
+      <Video id="d${k}" ${span(start)} src="media/b.mp4" ${at(0.75, 0.75)} ${quarter} radius={${h / 20}} opacity={(t) => 0.8 + 0.2 * sin(t * 2)} />
     </Group>`,
       )
       .concat(`\n    ${title.replace('color=', `blur={(t) => 2 + 2 * sin(t * 3)} rotate={(t) => 2 * sin(t)} color=`)}`)
@@ -327,7 +329,7 @@ function make(out: string) {
       const film = source(p.kind, SIZES[size]);
       fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
       fs.mkdirSync(path.join(dir, 'media'));
-      fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: p.name, lang: 'en' }));
+      fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: p.name, lang: 'en', format: FORMAT }));
       fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
       // moga-play reads media beside the source, not from the project's folder
       fs.writeFileSync(path.join(dir, 'play.tsx'), film);

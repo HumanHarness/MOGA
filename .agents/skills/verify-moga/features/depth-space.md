@@ -19,13 +19,13 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
 2. `MOGA_JSON_STAGE=1 node cli/moga.ts still depth --t 0.5 --project examples/depth` and at 3.5, 6, 8, 9.6, 11.9: the title sharp, then the far card in focus, the title rushing past soft, the card passing between the stat cards, the caption in focus.
 3. On a copy: `edit-elements --composition depth --elements '[{"element":"@camera","props":{"lens":1000},"keyframes":{"focus":[{"t":5,"v":"@title"},{"t":5.6,"v":"@reach"}]}},{"element":"shot1","space":"shared"}]'`, then `get-composition` shows `camera.anim` with `"to": "@reach"`; a focus on a missing element is refused.
 4. `node --test test/depth.test.ts test/depth-render.test.ts`.
-5. In a 1920 × 1080 TSX composition, put an unsized `<Group>` inside `<Group id="box" x={100} y={100} w={400} h={300} clip>`.
-   In the inner group put a `<Camera>` and an 80 × 80 red square, both at (200, 150). Check a still at frame 0 with
+5. In a 1920 × 1080 TSX composition, place a component with `id="box" x={100} y={100} w={400} h={300} clip`.
+   In the component put a `<Camera>` and an 80 × 80 red square, both at (200, 150). Check a still at frame 0 with
    and without `lens={600}`. The square should be centred at (300, 250) in both. Remove `clip` and check again.
    The engine tests in `engine/format/tests/camera_frame.rs` also check a turned camera and fixed elements.
 6. In a 640 × 360 TSX composition at 30 fps, centre a camera and a 100 × 60 rectangle at (320, 180).
    Key `zoom={[{at:0,value:1},{at:2,value:4}]}`. At frames 0, 30 and 60 check widths of 100, 200 and 400 px
-   against the camera rig, value and box probes. Delay the camera inside a group and repeat on its own clock.
+   against the camera rig, value and box probes. Give the camera a `start` and repeat on its own clock.
 7. Add `lens={600} aperture={40} focusOn={ref("subject")}` and move the subject in depth. Compare its edges
    to the sharp frame with aperture zero and turn the camera to check view-axis distance. Check the compiler
    rejects a missing subject, a cycle and a simultaneous `focusDistance`. Run `cargo test --manifest-path engine/Cargo.toml -p moga-format --test camera_frame` and `cargo test --manifest-path engine/Cargo.toml --test camera_focus`.

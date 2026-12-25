@@ -523,6 +523,9 @@ pub enum Item {
     /// inside a push: what is drawn so far under it, copied in (CSS backdrop-filter's backdrop), so its grade and blur
     /// change what is behind it
     Backdrop,
+    /// inside the pushes of a composition's adjustments: its ground, which they change with everything else drawn before
+    /// them ([`Frame::ground`], over the whole frame)
+    Ground,
     Pop,
 }
 

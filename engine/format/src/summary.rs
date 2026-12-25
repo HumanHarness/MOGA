@@ -294,22 +294,21 @@ export default <Composition id="wrapper" width={320} height={180} fps={30} durat
   <End id="inner" start={1}/>
 </Composition>;"#;
         let end = r#"export default <Composition id="end" width={320} height={180} fps={30} duration={10}>
-  <Group id="shift" start={1} speed={2}><Rect id="g" w={(t)=>40+t} h={10}/></Group>
+  <Part id="shift" start={1} speed={2}><Rect id="g" w={(t)=>40+t} h={10}/></Part>
 </Composition>;"#;
-        let out = crate::format::compile_files("main.tsx", &|p| match p {
-            "main.tsx" => Some(main.into()),
-            "wrapper.tsx" => Some(wrapper.into()),
-            "end.tsx" => Some(end.into()),
-            _ => None,
-        });
+        let out = crate::format::compile_parts_of([
+            ("main.tsx", main),
+            ("wrapper.tsx", wrapper),
+            ("end.tsx", end),
+        ]);
         assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
         let c = out.comp.unwrap();
         for (id, w) in [
             ("g", 11.),
             ("left/g", 11.),
             ("right/g", 22.),
-            ("end/g", 46.),
-            ("outer/inner/g", 42.),
+            ("end/shift/g", 46.),
+            ("outer/inner/shift/g", 42.),
         ] {
             let expected = Some(serde_json::json!(w));
             assert_eq!(c.value_at(id, "w", 5.), expected, "{id}");

@@ -83,10 +83,12 @@ function image({ scaleX, startY, frame }: Mip) {
 
 function siblings({ width, cards, height = 120 }: Slots, extra: number) {
   function card(id: string, x: string, y: number, w: number, h: number) {
-    return `  <Group id="g${id}" x={${x}} y={${y}} opacity={0.75}>
+    return `  <Layer id="g${id}" x={${x}} y={${y}} opacity={0.75}>
     <Rect id="p${id}" w={${w}} h={${h}} fill="#6750a4" />
     <Rect id="q${id}" w={48} h={32} fill="#f5c26b" />
-  </Group>`;
+    <Draw id="draw" in={[ref("p${id}"), ref("q${id}")]} />
+    <Output id="out" in={ref("draw")} />
+  </Layer>`;
   }
   const coverHeight = Math.max(200, height + 16);
   const children = [card('panel', '1000', 600, 1900, 1000), card('bar', '1000', 1420, width + extra, height)];
@@ -104,31 +106,44 @@ ${children.join('\n')}
 `;
 }
 
+/** Each layer is a component that places the one inside it. */
 function nested({ frame, depth, width, blur, clip }: Layers) {
-  let content = `<Rect id="card" x={48} y={48} w={(t) => ${width} + t} h={84} fill="#6750a4" />
-    <Rect id="mark" x={80} y={40} w={48} h={32} fill="#f5c26b" />`;
-  for (let i = 1; i < depth; i++) content = `<Group id="g${i}" opacity={0.75}>${content}</Group>`;
-  return `export default (
+  const files: Record<string, string> = {
+    'Layer0.tsx': `export default () => (
+  <Group id="root">
+    <Rect id="card" x={48} y={48} w={(t) => ${width} + t} h={84} fill="#6750a4" />
+    <Rect id="mark" x={80} y={40} w={48} h={32} fill="#f5c26b" />
+  </Group>
+);
+`,
+  };
+  for (let i = 1; i < depth; i++) {
+    files[`Layer${i}.tsx`] = `import Layer${i - 1} from './Layer${i - 1}.tsx';
+export default () => <Layer${i - 1} id="g${i}" opacity={0.75} />;
+`;
+  }
+  const source = `import Layer${depth - 1} from './Layer${depth - 1}.tsx';
+export default (
   <Composition id="layers" width={320} height={240} fps={1} duration={${frame + 1}} background="#f8f6fc">
-    <Group id="outer" x={(t) => 12 + 16 * t} y={48} w={96} h={96} clip={${clip}} opacity={0.75} blur={${blur}}>
-      ${content}
-    </Group>
+    <Layer${depth - 1} id="outer" x={(t) => 12 + 16 * t} y={48} w={96} h={96} clip={${clip}} opacity={0.75} blur={${blur}} />
   </Composition>
 );
 `;
+  return { source, files };
 }
 
-type Run = { source: string; from: number; to: number };
+/** `files`: the components `source` imports, by the name beside it. */
+type Run = { source: string; files?: Record<string, string>; from: number; to: number };
 
 /** Frame ranges include both ends. Compare the final frame of each run. */
 export function materialize(c: GpuCase): { a: Run; b: Run; media?: string } {
   if (c.family === 'slots') {
     return { a: { source: siblings(c, 0), from: 0, to: 0 }, b: { source: siblings(c, 1), from: 0, to: 0 } };
   }
-  const source = c.family === 'mip' ? image(c) : nested(c);
+  const film = c.family === 'mip' ? { source: image(c) } : nested(c);
   return {
-    a: { source, from: c.from, to: c.frame },
-    b: { source, from: c.frame, to: c.frame },
+    a: { ...film, from: c.from, to: c.frame },
+    b: { ...film, from: c.frame, to: c.frame },
     ...(c.family === 'mip' ? { media: 'examples/product-ui' } : {}),
   };
 }

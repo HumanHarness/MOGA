@@ -7,17 +7,28 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={10}>
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
     <Video id="clip" src="media/a.mp4" offset={1} start={2} duration={2} />
   </Composition>
 );
 `;
+
+/** When a layer starts: a group has no time, so what is in it says. */
+const startOf = (c: TsxEl) => (c.tag === 'Group' ? c.children[0]! : c).attrs.start;
+
+/** A pasted group's children, which now start at `at`, put back to where the source has them. */
+const from = (c: TsxEl, at: number) =>
+  c.children.map((k) => {
+    assert.equal(k.attrs.start, `{${at}}`);
+    return { ...k, attrs: { ...k.attrs, start: '{1}' } };
+  });
 
 function project() {
   const dir = tmpProject();
@@ -40,7 +51,7 @@ test('paste_elements duplicates after the last ends, keeping their times to each
     ],
   });
   assert.deepEqual(
-    root().children.map((c) => [c.id, c.attrs.start, c.children.map((k) => k.id).join()]),
+    root().children.map((c) => [c.id, startOf(c), c.children.map((k) => k.id).join()]),
     [
       ['card', '{1}', 'plate'],
       ['clip', '{2}', ''],
@@ -104,13 +115,13 @@ test('cut keeps a TSX source version for repeated pastes and refuses a node befo
   const paste = { elements: ['clip', 'card'], fromVersion: cut.fromVersion, at: 3 };
   await run('paste_elements', paste);
   assert.deepEqual(
-    root().children.map((c) => [c.id, c.attrs.start]),
+    root().children.map((c) => [c.id, startOf(c)]),
     [
       ['card', '{3}'],
       ['clip', '{4}'],
     ],
   );
-  assert.deepEqual(root().children[0]!.children, before.children[0]!.children);
+  assert.deepEqual(from(root().children[0]!, 3), before.children[0]!.children);
   await run('paste_elements', { ...paste, at: 6 });
   assert.deepEqual(
     root().children.map((c) => c.id),
@@ -132,7 +143,7 @@ test('a copied layer survives deletion and a stale cut or split leaves a changed
   await assert.rejects(run('split_element', { element: 'clip', at: 3, base: rows.version }), /changed/);
   assert.deepEqual(root(), after);
   await run('paste_elements', { elements: ['card'], fromVersion: rows.version, at: 6 });
-  assert.deepEqual(root().children.at(-1)!.children, before.children);
+  assert.deepEqual(from(root().children.at(-1)!, 6), before.children);
 });
 
 test('a locked layer cannot be moved, trimmed, slipped, split, deleted or cut as part of a selection (#1844)', async () => {

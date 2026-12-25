@@ -9,9 +9,9 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { MG } from '../ops/project.ts';
-import { tmpProject } from './helpers.ts';
+import { jsonProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject('code'));
+const ctx = createContext(jsonProject('code'));
 const { PNG } = await import('pngjs');
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());

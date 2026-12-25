@@ -16,7 +16,7 @@ import { idOf, srcFile } from '../media-ids.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { besideCues, readTranscript } from '../transcripts.ts';
 import { readSubtitles, subtitleCues, writeSubtitles, type SubtitleCue, type SubtitleRead } from '../subtitles.ts';
-import { captionsIn, startOf } from '../../core/tsx-captions.ts';
+import { captionsIn } from '../../core/tsx-captions.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
@@ -120,7 +120,7 @@ function leftOut(r: SubtitleRead): string[] {
 function captionsOf(tree: TsxTree, name: string): SubtitleCue[] {
   const f = findElement(tree, name);
   if ('why' in f) throw refused(f);
-  const lines = captionsIn(tree, f.el, startOf(tree, f.path), true);
+  const lines = captionsIn(tree, f.el, true);
   if (!lines) throw new Error(isTrackTree(tree) ? `\`${name}\` is not a track` : `\`${name}\` is not a group of captions`);
   return lines;
 }

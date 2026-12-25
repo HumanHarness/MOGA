@@ -7,7 +7,6 @@ import { dependencies, compLayers, reads } from '../core/tsx-dependencies.ts';
 import { printTree, formatOf, freeId, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { controls } from '../core/tool-bindings.ts';
-import { upgrade } from '../core/tsx-upgrade.ts';
 import { partsFolder } from './tsx-files.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { loadFormat } from './format-load.ts';
@@ -19,6 +18,9 @@ import { createContext, type Context } from './context.ts';
 import { initProject } from './projects.ts';
 import { coverOf } from './item-covers.ts';
 import { inlineShared } from '../core/tsx-shared.ts';
+
+/** The file of a package that holds the picked layers, in the component's folder of parts. */
+const PART = 'placement';
 
 type PickLayer = { composition: string; element: string };
 type Options = PickLayer & Partial<SourceMeta> & { to?: string; preview?: boolean; expected?: string };
@@ -55,13 +57,6 @@ function selection(tree: TsxTree, id: string) {
         }
       }
     });
-  // In a masked group the first child supplies the mask for all following children.
-  const below = (node: TsxEl) => (node.tag === 'Group' || node.tag === 'Track' ? compLayers({ ...tree, root: [node] }) : [node]);
-  walk(root.children, (node) => {
-    if (node.tag !== 'Group' || !node.attrs.mask) return;
-    const [mask, ...content] = node.children.filter((c) => !['Note', 'Marker', 'Section'].includes(c.tag));
-    if (mask) for (const layer of content.flatMap(below)) for (const input of below(mask)) required.get(layer.id)?.add(input.id);
-  });
   for (const key of selected) for (const dep of required.get(key) ?? []) selected.add(dep);
   let start = 0,
     duration = format.duration;
@@ -76,7 +71,6 @@ function selection(tree: TsxTree, id: string) {
       duration = until - at;
     }
     if (container) {
-      if (seconds(n, 'speed', 1) !== 1 || seconds(n, 'offset', 0) !== 0) throw new Error('Cannot isolate a retimed group: ' + n.id);
       const children = n.children.flatMap((c) => keep(c, at, until));
       // Track mute/solo, edit locks and sync belong to the editor, not to the placed clip.
       if (n.tag === 'Track') return children;
@@ -100,18 +94,28 @@ function selection(tree: TsxTree, id: string) {
   const preview = { duration, fps: format.fps };
   const linked = controls(tree).filter((c) => typeof c.element === 'string' && selected.has(c.element));
   const meta = { preview, placement: { element: id, start, width: format.width, height: format.height }, ...(linked.length ? { controls: linked } : {}) };
+  // the layers are in a file of their own, which the component places: a folder holds them, and places nothing
+  const held: TsxTree = {
+    $tsx: 1,
+    form: 'fn',
+    name: 'Held',
+    // imported from one folder further in (`prepare` puts it in the composition's folder of parts)
+    tops: tree.tops
+      .filter((t) => t.id.startsWith('import:'))
+      .map((t) => ({ ...t, src: t.src.replace(/(["'])(\.[^"']*)\1/, (_, q: string, spec: string) => q + path.posix.join('..', spec) + q) })),
+    root: [{ id: freeId('root', ids), tag: 'Group', attrs: {}, children: nodes }],
+  };
   const top: TsxTree = {
     $tsx: 1,
     form: 'fn',
     name: 'Placement',
     tops: [
-      ...tree.tops.filter((t) => t.id.startsWith('import:')),
       { id: 'export:meta', src: 'export const meta = ' + JSON.stringify(meta) + ';' },
       { id: 'export:params', src: 'export const params = {};' },
     ],
-    root: [{ id: frame, tag: 'Group', attrs, children: nodes }],
+    root: [{ id: 'root', tag: 'Group', attrs: {}, children: [{ id: frame, tag: 'Held', attrs, children: [] }] }],
   };
-  return { top, meta, start, preview, layers: layers.filter((l) => selected.has(l.id)).map((l) => l.id) };
+  return { top, held, meta, start, preview, layers: layers.filter((l) => selected.has(l.id)).map((l) => l.id) };
 }
 
 /** A video or sound a layer draws or plays: a file of the project's media. */
@@ -143,7 +147,7 @@ function read(dir: string, rel: string) {
 async function prepare(dir: string, pick: PickLayer, name?: string) {
   await loadFormat();
   const rel = 'compositions/' + pick.composition + '.tsx';
-  const { top, meta, start, preview, layers } = selection(parseTsx(read(dir, rel)), pick.element);
+  const { top, held, meta, start, preview, layers } = selection(parseTsx(read(dir, rel)), pick.element);
   const tag =
     pick.element
       .toLowerCase()
@@ -158,7 +162,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   if (fs.existsSync(path.join(dir, graph))) {
     const data = JSON.parse(fs.readFileSync(checkedPath(dir, graph), 'utf8')) as { layers?: Record<string, unknown> };
     const entries = Object.entries(data.layers ?? {}).filter(([id]) => layers.includes(id));
-    if (entries.length) resources.set(tag + '.graph.json', JSON.stringify({ layers: Object.fromEntries(entries) }));
+    if (entries.length) resources.set(`${tag}/${PART}.graph.json`, JSON.stringify({ layers: Object.fromEntries(entries) }));
   }
   const assets = new Set<string>();
   const scoped = name ?? '@local/' + tag;
@@ -205,7 +209,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
       if (!spec.startsWith('.') && !spec.startsWith('@')) throw new Error('Unresolved dependency ' + spec);
       const child = spec.startsWith('@') ? 'packages/' + spec : path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
       if (active.has(child)) throw new Error('Circular dependency ' + child);
-      const dest = made.has(child) ? tag + '/' + path.posix.basename(child) : 'deps/' + child;
+      const dest = made.has(child) ? `${tag}/${PART}.tsx` : 'deps/' + child;
       if (!seen.has(child)) collect(child, made.get(child) ?? parseTsx(read(dir, child)), dest);
       const from = path.posix.relative(path.posix.dirname(out), dest);
       return [{ ...t, src: 'import ' + m[1] + ' from ' + JSON.stringify(from.startsWith('.') ? from : './' + from) + ';' }];
@@ -216,12 +220,13 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
     files.set(out, text);
     active.delete(file);
   }
-  // what holds the placement is a folder, and what it places is in a file of its own (core/tsx-folders.ts): that step
-  // alone, as everything else in it is written in today's format
-  const beside = fs.existsSync(path.join(dir, partsFolder(rel))) ? fs.readdirSync(path.join(dir, partsFolder(rel))).map((f) => `${partsFolder(rel)}/${f}`) : [];
-  for (const f of upgrade([{ path: rel, tree: top }], '2.0', beside, '3.0').files) made.set(f.path, f.tree);
-  const placed = made.get(rel)!;
-  collect(rel, placed, tag + '.tsx');
+  const parts = partsFolder(rel);
+  const beside = fs.existsSync(path.join(dir, parts)) ? fs.readdirSync(path.join(dir, parts)).map((f) => f.replace(/\..*$/, '')) : [];
+  const part = `${parts}/${freeId(PART, new Set(beside))}.tsx`;
+  made.set(rel, top).set(part, held);
+  const spec = `./${path.posix.relative(path.posix.dirname(rel), part)}`;
+  top.tops.unshift({ id: `import:${spec}`, src: `import Held from "${spec}";` });
+  collect(rel, top, tag + '.tsx');
   const entry = '/export/compositions/preview.tsx';
   const sources: Record<string, string> = { [entry]: componentSource('../components/' + tag + '.tsx', preview) };
   for (const [file, text] of files) sources['/export/components/' + file] = text;
@@ -234,7 +239,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   for (const [file, bytes] of resources) hash.update(JSON.stringify([file, crypto.createHash('sha256').update(bytes).digest('hex')]));
   const revision = hash.digest('hex');
   return {
-    top: placed,
+    top,
     meta,
     files,
     resources,

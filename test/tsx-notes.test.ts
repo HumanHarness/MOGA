@@ -20,8 +20,8 @@ const film = `import EndCard from "./end-card.tsx";
 
 export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
-    <Group id="card" start={1} duration={4}>
-      <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={4} w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
     <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" start={2} duration={3} />
     <EndCard id="end" start={6} duration={2} />

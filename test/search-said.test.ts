@@ -225,15 +225,15 @@ test('two people speaking at once are two moments, each opened on its own track'
   assert.equal((await open(cara!.ref)).said, 'Cara at the same time');
 });
 
-test('a caption in a group inside a group is at the seconds both groups put it', async () => {
+test('a caption in a folder inside a folder is found, and written out, at its time', async () => {
   const p = transcribed();
   fs.writeFileSync(
     path.join(p.dir, 'compositions', 'film.tsx'),
     `export default (
   <Composition id="film" width={640} height={360} fps={30} duration={20}>
-    <Group id="outer" start={5} duration={10}>
-      <Group id="lines" start={1} duration={8}>
-        <Text id="l1" text="Nested words here" start={2} duration={2} />
+    <Group id="outer">
+      <Group id="lines">
+        <Text id="l1" text="Nested words here" start={8} duration={2} />
       </Group>
     </Group>
   </Composition>
@@ -241,7 +241,7 @@ test('a caption in a group inside a group is at the seconds both groups put it',
 `,
   );
   const [hit] = await captionHits(p, 'nested');
-  assert.match(hit!.ref, /^composition:film\/outer\/lines@8(\.0)?-10(\.0)?$/, 'outer 5 + lines 1 + its own 2');
+  assert.match(hit!.ref, /^composition:film\/outer\/lines@8(\.0)?-10(\.0)?$/);
   const out = (await p.run('export_captions', { track: 'outer/lines', format: 'vtt' })) as { out: string };
   assert.match(fs.readFileSync(path.join(p.dir, out.out), 'utf8'), /00:00:08\.000 --> 00:00:10\.000/, 'export_captions puts it there too');
 });

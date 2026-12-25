@@ -171,7 +171,7 @@ for (const http of [false, true])
     version();
     await reject({ base: videoBase, by: -90 });
     // Land a short clip inside a longer clip so the old gesture would split its new subtree.
-    const group = '<Group id="a" start={0} duration={3}><Text id="child" text="Old" size={18} /></Group>';
+    const group = '<Group id="a"><Text id="child" start={0} duration={3} text="Old" size={18} /></Group>';
     save(source.replace(first, group).replace('id="b" start={3} duration={3}', 'id="b" start={3} duration={1}'));
     const split = version();
     save(read().replace('Old', 'New'));

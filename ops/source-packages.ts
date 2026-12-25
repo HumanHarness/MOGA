@@ -19,6 +19,7 @@ import { upgrade, type TsxFile } from '../core/tsx-upgrade.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { jsonText, sortedKeys } from '../core/json-tables.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** A package's files with its components in today's format; one that does not parse is left for the engine's check to
  * name. */
@@ -56,7 +57,7 @@ function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefine
   else delete all[name];
   if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, jsonText('moga.json', json));
+  writeFileAtomic(file, jsonText('moga.json', json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 

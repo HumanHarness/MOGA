@@ -18,6 +18,7 @@ import { MG, type Project } from './project.ts';
 import { compiles } from './history-check.ts';
 import { playsOf, wholeOf, type Play } from './plays.ts';
 import { conflictsIn } from './change-conflicts.ts';
+import { versionFile } from './version-files.ts';
 import { parseFile } from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree } from '../core/tsx-tree.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
@@ -44,7 +45,7 @@ function rawAt(p: Project, version: Version, file: string): unknown {
     const text = fs.readFileSync(abs, 'utf8');
     return file.endsWith('.json') ? history.current(file, parseFile(file, text)) : text;
   }
-  return history.get(p, version).tree[file] ? history.show(p, version, file) : undefined;
+  return versionFile(p, version, file);
 }
 
 /** A file's value as text again: a tree printed in canonical layout, JSON as the project writes it. */

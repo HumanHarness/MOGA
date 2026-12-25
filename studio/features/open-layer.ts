@@ -24,7 +24,7 @@ export function sourceComposition(layer: string): string | undefined {
 /** The menu entry that opens the composition an element places, where its contents are edited for every use. */
 export function sourceEntry(layer: string) {
   const name = untracked(() => sourceComposition(layer));
-  return !!name && { label: tr('preview.open_source'), icon: 'layers' as const, testID: 'open-source', onSelect: () => openComposition(name) };
+  return !!name && { label: tr('preview.open_source'), icon: 'external-link' as const, testID: 'open-source', onSelect: () => openComposition(name) };
 }
 /** Whether there is anything to open: not the element already alone in the tab in front. */
 export function opensLayer(_scene: string, layer: string) {

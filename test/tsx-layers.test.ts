@@ -12,8 +12,8 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
     <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
-    <Group id="card" start={1} duration={2}>
-      <Rect id="plate" w={200} h={100} x={200} y={200} fill="#6b4f8a" />
+    <Group id="card">
+      <Rect id="plate" start={1} duration={2} w={200} h={100} x={200} y={200} fill="#6b4f8a" />
     </Group>
   </Composition>
 );

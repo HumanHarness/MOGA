@@ -553,7 +553,7 @@ where the map puts it to the place that best continues the grain before. Grains 
 from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
 jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
 Where the map holds still (speed 0, a frozen frame) the sound is silent. A clock at another speed above a sound (a
-group's `speed` or `time`) is part of its map: each group's own time is applied on the way down, sampled 60 times a
+component's `speed` or `time`) is part of its map: each component's own time is applied on the way down, sampled 60 times a
 second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
 the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
 asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time
@@ -599,7 +599,7 @@ again as that composition's captions.
 
 **The index is kept in the web version too (#2437).** Search's inverted index (`ops/search-index.ts`, SQLite FTS5 with
 trigram tokens) runs the same queries everywhere: node:sqlite in memory on the desktop, SQLite's WebAssembly build
-(`@sqlite.org/sqlite-wasm`, 909 KB, loaded on the first search) in the web version, its databases in browser storage
+(`@sqlite.org/sqlite-wasm`, 909 KB, loaded as the Studio's search opens or on the first search, never at start) in the web version, its databases in browser storage
 through the opfs-sahpool VFS (no cross-origin isolation needed). The tab no longer goes through every line on each
 search, and after a reload the index is there: what each key was indexed with is kept beside it, so only lines whose
 words changed are worked out again. That VFS holds its files open, so the tabs of one browser take turns: a tab that
@@ -613,11 +613,11 @@ still went through every line three times: telling which had changed, reading ba
 a time, and scoring and writing out every hit before keeping a page of them. Each of the three is gone:
 
 - What is said comes as one source a file (a transcript, a subtitle file, a composition's captions track), stamped by a
-  hash of its lines (`ops/search-said.ts`). The index keeps each source's stamp and rows (`ops/search-index.ts` `Source`)
+  hash of its bytes, or a caption track's by one of its lines (`ops/search-said.ts`). The index keeps each source's stamp and rows (`ops/search-index.ts` `Source`)
   and passes over a source whose stamp it has, unread; one whose stamp changed is taken again whole, and one gone has its
-  rows removed. The stamp is of the lines and not of the file's time, because the web version writes its files into
+  rows removed. The stamp is of what is written and not of the file's time, because the web version writes its files into
   memory again on every visit: stamped by time, each reload took the whole index again (42 s at 120,000 lines).
-- A match is read back as one text of row numbers, and each row's key is known to the tab already.
+- A match is read back as one text of row numbers, and a row's key and words the first time it is found.
 - A word of one or two letters or digits is found by a second FTS5 table of the pairs side by side (`pair`, contentless,
   no positions), where it read every body by LIKE before. Pinyin initials (jt) are often that short.
 - Only the page shown is written out, and each line's fields as scored (normalized, their pinyin) stay with the line:
@@ -630,6 +630,19 @@ lines (before, then after): a word in one line 150 to 225 ms, then 15 to 35 ms; 
 the index alone for a word in a tenth of the lines 53 to 80 ms, then 9 to 15 ms; one file of 4,000 lines changed 5.7 s,
 then 2.4 s. Building the index whole takes as long as before (13 s). What a search for a very common word still costs
 is scoring each line it finds, to order them.
+
+**The first search after a reload costs what it finds too (#2437).** It took 1.8 s at 120,000 lines, to learn that
+nothing had changed: 0.9 s reading every line's key and row back from the index, and 0.4 s reading every subtitle file
+into lines to hash them. Now a source's rows are one run, kept as its first and last row; a line's key and words are
+kept by row (`line`) and read only for the rows a search finds, and its hit is made of them, so a file whose bytes have
+the stamp indexed is not read into lines at all. The Studio's search, as it opens, asks for what is said by no words,
+which finds nothing and has SQLite loaded and the project's index open for the first word typed. The index's file has
+32 KB pages and up to 64 MB of them kept in memory while it is open: each page read or written is a call to the
+browser's storage, and SQLite's own 4 KB pages and 2 MB made up more than half of building the index.
+
+Measured as above: a line said once, 34 to 53 ms after a reload with the search open, 0.45 s when nothing opened the
+index first (an agent's search); a word in an eighth of the lines 0.3 s; building the index whole 7.6 to 8.8 s where it
+took 19 s in the same run. A search after three seconds with none opens the index's file again (70 to 95 ms).
 
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU

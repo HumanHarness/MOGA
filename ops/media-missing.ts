@@ -25,6 +25,7 @@ import { followMoves } from './media-follow.ts';
 import { nowNamed } from './media-now.ts';
 import { kindInMedia, mediaKind, type MediaKind } from './references.ts';
 import { relPath } from './rel.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, ...p.split('/')));
 const isFile = (f: string) => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile();
@@ -195,7 +196,7 @@ function relinkOne(p: Project, m: MissingFile, r: Replacement, rewrite: (from: s
     const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
     const refs = ((cfg.references ?? []) as string[]).filter((x) => path.resolve(dir, x) !== path.resolve(m.path));
     cfg.references = [...new Set([...refs, to])];
-    fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+    writeFileAtomic(f, JSON.stringify(cfg, null, 2) + '\n');
     p.config.references = cfg.references;
   } else {
     const inside = 'path' in r ? relPath(dir, path.resolve(r.path)) : '';

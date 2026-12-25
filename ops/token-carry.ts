@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TokenTree } from '../core/types.ts';
 import { MG, REPO, type Project } from './project.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export const refsIn = (v: unknown, out = new Set<string>()): Set<string> => {
   if (typeof v === 'string') for (const m of v.matchAll(/\{([^{}\s]+)\}/g)) out.add(m[1]);
@@ -55,10 +56,10 @@ export function addTokens(p: Project, add: TokenTree): void {
     p.config.tokens = 'tokens.json';
     const f = path.join(p.dir, 'moga.json');
     const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-    fs.writeFileSync(f, JSON.stringify({ ...cfg, tokens: p.config.tokens }, null, 2) + '\n');
+    writeFileAtomic(f, JSON.stringify({ ...cfg, tokens: p.config.tokens }, null, 2) + '\n');
   }
   const f = path.resolve(p.dir, p.config.tokens);
   const own = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(MG.mergeTokens(own, add), null, 2) + '\n');
+  writeFileAtomic(f, JSON.stringify(MG.mergeTokens(own, add), null, 2) + '\n');
 }

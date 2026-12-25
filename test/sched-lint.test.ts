@@ -30,6 +30,8 @@ test('a worker, the machine read, a semaphore, a pool of more than one and a spa
 
 test('threads, pools, the cores read and budgets are seen in Rust, and its tests are left alone', () => {
   const text = [
+    '#[cfg(test)]',
+    'mod testing;',
     'pub const AHEAD_BYTES: usize = 1 << 30;',
     'const KEEP: usize = 16;',
     'const AAC_BYTES: u32 = 24_000;',
@@ -43,7 +45,7 @@ test('threads, pools, the cores read and budgets are seen in Rust, and its tests
   ].join('\n');
   assert.deepEqual(
     unaccounted('engine/src/x.rs', text).map((f) => f.line),
-    [1, 2, 4, 5, 6],
+    [3, 4, 6, 7, 8],
   );
 });
 

@@ -13,7 +13,7 @@ import { parseTsx, TsxError } from './tsx-format-reader.ts';
 
 /** TSX files (path in the project → text) of the format `said` as today's, with those written for them. One that does
  * not parse is left as written, as convert_project leaves it. beside: the other `.tsx` files there. */
-export function movedTexts(texts: Record<string, string>, said: unknown, beside: Iterable<string> = []): Record<string, string> {
+function movedTexts(texts: Record<string, string>, said: unknown, beside: Iterable<string> = []): Record<string, string> {
   const read: TsxFile[] = [];
   for (const [path, text] of Object.entries(texts))
     try {
