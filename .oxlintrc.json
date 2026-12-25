@@ -15,6 +15,7 @@
     "engine/library/**/*.tsx",
     "bench/particles/*.tsx",
     "engine/fixture/projects/**",
+    "test/fixtures/film/**",
     ".agents/**",
     ".claude/**",
     "examples/**/media/**",

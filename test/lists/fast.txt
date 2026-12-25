@@ -155,6 +155,7 @@ test/engine-tune.test.ts
 test/engines.test.ts
 test/error-code.test.ts
 test/events.test.ts
+test/example-tsx.test.ts
 test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts

@@ -4,21 +4,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { attrIn } from './film.ts';
+import { filmProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
+const ctx = createContext(filmProject());
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'c1', message: 'm1' } };
 const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
 const logo = { composition: 'teaser', layer: 'logo' };
-const size = async () => {
-  const d = await run('get_composition', { name: 'teaser' });
-  return d.elements.find((s: any) => s.id === 'endcard').elements.find((l: any) => l.id === 'logo').props.fontSize;
-};
+const size = async () => attrIn(ctx.project.dir, 'logo', 'size');
 
 let note: any;
 test('a note becomes a thread: the agent says what it changed, with the change it made', async () => {
   note = await run('add_note', { composition: 'teaser', t: 9, layer: 'logo', text: '结尾 logo 太小' });
-  await run('set_props', { ...logo, props: { fontSize: 200 } }, agent);
+  await run('set_props', { ...logo, props: { size: 200 } }, agent);
   const n = await run('resolve_note', { composition: 'teaser', id: note.id, resolution: '放大到 200' }, agent);
   assert.equal(n.review, 'waiting');
   const [fix] = n.thread;
@@ -34,29 +32,29 @@ test('not fixed yet: the person says why, the note opens again and the thread go
   assert.equal(n.status, 'open');
   assert.equal(n.review, 'rejected');
   assert.equal(n.thread.at(-1).text, '还是小，再大一点');
-  await run('set_props', { ...logo, props: { fontSize: 240 } }, agent);
+  await run('set_props', { ...logo, props: { size: 240 } }, agent);
   await run('resolve_note', { composition: 'teaser', id: note.id, resolution: '放大到 240' }, agent);
 });
 
 test('accepted: what the fixes changed is kept, from the first value to the last', async () => {
   const n = await run('review_note', { composition: 'teaser', id: note.id, verdict: 'accepted' });
   assert.equal(n.review, 'accepted');
-  const k = n.keep.find((x: any) => x.path === '/elements/endcard/elements/logo/props/fontSize');
-  assert.deepEqual([k.rejected, k.accepted], [160, 240]);
+  const k = n.keep.find((x: any) => x.path === '/root/teaser/children/endcard/children/logo/attrs/size');
+  assert.deepEqual([k.rejected, k.accepted], ['{160}', '{240}']);
 });
 
 test('setting an accepted value back is not blocked: the agent gets a reminder of the decision', async () => {
-  const r = await run('set_props', { ...logo, props: { fontSize: 160 } }, agent);
+  const r = await run('set_props', { ...logo, props: { size: 160 } }, agent);
   assert.equal(await size(), 160);
   assert.match(r.reminder, /结尾 logo 太小/);
   // only what the change itself did: the next change elsewhere is not reminded again
   const r2 = await run('set_props', { composition: 'teaser', layer: 'headline', props: { y: 480 } }, agent);
   assert.equal(r2.reminder, undefined);
-  await run('set_props', { ...logo, props: { fontSize: 240 } }, agent);
+  await run('set_props', { ...logo, props: { size: 240 } }, agent);
 });
 
 test('the person can set it back too, with no reminder', async () => {
-  await run('set_props', { ...logo, props: { fontSize: 160 } });
+  await run('set_props', { ...logo, props: { size: 160 } });
   assert.equal(await size(), 160);
 });
 
@@ -81,7 +79,7 @@ test('handled while its fix waits for a look: the fix is accepted, its verdict a
   const n = await run('set_note_status', { composition: 'teaser', id: n0.id, status: 'resolved' });
   assert.equal(n.status, 'resolved');
   assert.equal(n.review, 'accepted');
-  assert.ok(n.keep.some((x: any) => x.path.endsWith('/headline/props/y')));
+  assert.ok(n.keep.some((x: any) => x.path.endsWith('/headline/attrs/y')));
 });
 
 test('a note keeps what its words @-mention, and list_notes and inbox give it', async () => {

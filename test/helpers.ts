@@ -10,6 +10,14 @@ export function tmpProject(example = 'tobs') {
   return dir;
 }
 
+/** A throwaway copy of the test film (test/fixtures/film): one TSX composition, teaser, of four groups with named
+ * elements. For a test that is about something other than what a film shows. */
+export function filmProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
+  fs.cpSync(path.join(REPO, 'test/fixtures/film'), dir, { recursive: true });
+  return dir;
+}
+
 /** A complete 0.x definition for exercising package metadata before conversion. */
 export const legacyComponent = {
   code: 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.label; } }',
