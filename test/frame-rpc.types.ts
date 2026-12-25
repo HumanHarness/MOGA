@@ -6,7 +6,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 // the largest card the feedback toolbar asks for, and what a ref opens as, stay what ops/ cuts and answers
 const sameCut: Same<typeof import('../core/frame-rpc.ts').MAX_CUT, typeof import('../ops/still-cut.ts').MAX_CUT> = true;
-const sameOpened: Same<import('../core/frame-rpc.ts').OpenedRef, ReturnType<typeof import('../ops/refs.ts').open>> = true;
+const sameOpened: Same<import('../core/frame-rpc.ts').OpenedRef, Awaited<ReturnType<typeof import('../ops/refs.ts').open>>> = true;
 // the widths a card asks a cover for stay the ones ops/covers.ts shrinks to
 const sameWidths: Same<(typeof import('../core/frame-rpc.ts').COVER_WIDTH.enum)[number], import('../ops/covers.ts').CoverWidth> = true;
 void [sameCut, sameOpened, sameWidths];

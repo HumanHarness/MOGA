@@ -58,7 +58,7 @@ for (const c of [
   { name: 'longer than a picture at a fractional rate', rate: '30000/1001', fps: 30000 / 1001, frames: 61, sound: 4 },
   { name: 'shorter than the picture', rate: '30', fps: 30, frames: 60, sound: 1 },
 ])
-  test(`every frame stays when the sound is read first: ${c.name}`, posix, (t) => {
+  test(`every frame stays when the sound is read first: ${c.name}`, posix, async (t) => {
     const { dir, video, wav } = film(c.rate, c.frames, c.sound);
     const whole = fs.readFileSync(video);
     const before = read(video);
@@ -68,7 +68,7 @@ for (const c of [
     standIn(t, dir, 'exec "$FFMPEG" -readrate 15 "$@"')();
     for (let i = 0; i < 8; i++) {
       fs.writeFileSync(video, whole);
-      muxFilmSound(video, wav, 224, length);
+      await muxFilmSound(video, wav, 224, length);
       const after = read(video);
       assert.deepEqual(after.packets, before.packets, `run ${i}`);
       // AAC is written in frames of 1,024 samples
@@ -87,11 +87,11 @@ for (const c of [
   },
   { name: 'fails', script: 'for last; do :; done\necho half > "$last"\necho broken >&2\nexit 1', says: /ffmpeg: broken/ },
 ])
-  test(`a mux that ${c.name} is refused, and the picture is left as it was`, posix, (t) => {
+  test(`a mux that ${c.name} is refused, and the picture is left as it was`, posix, async (t) => {
     const { dir, video, wav } = film('30', 60, 2);
     const before = fs.readFileSync(video);
     standIn(t, dir, c.script)();
-    assert.throws(() => muxFilmSound(video, wav, 224, 2), c.says);
+    await assert.rejects(() => muxFilmSound(video, wav, 224, 2), c.says);
     assert.deepEqual(fs.readFileSync(video), before);
     assert.deepEqual(
       fs.readdirSync(dir).filter((f) => f.includes('.sound')),

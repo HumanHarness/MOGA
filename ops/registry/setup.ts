@@ -40,7 +40,7 @@ export function nodeCheck(): Check {
 /** Every need, checked now. */
 export async function checks(): Promise<Check[]> {
   const node = nodeCheck();
-  const ff = ffmpegStatus();
+  const ff = await ffmpegStatus();
   return [
     node,
     {

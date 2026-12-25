@@ -12,6 +12,7 @@ import path from 'node:path';
 import { builtFolder, COPY_FILE_MAX, COPY_MAX, hiddenName, MAX_FILES, sourcePath } from '../core/codebase-files.ts';
 import type { Codebase, CodebaseSummary } from '../core/library.ts';
 import type { Project } from './project.ts';
+import { runBeside } from './run-beside.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 export type { Codebase, CodebaseSummary } from '../core/library.ts';
 /** What a file is for, as far as a video is concerned: the product's look (tokens, styles), its parts (components), or other code. */
@@ -65,14 +66,26 @@ const listed = new Map<string, { at: number; files: { path: string; bytes: numbe
 /** Every source file of a codebase, relative to its folder: what git tracks and would track (ignores honoured) in a
  * repository, otherwise a walk that leaves out installed and built folders. Cached for a few seconds, since @ asks on
  * every key. */
-export function sourceFiles(dir: string): { path: string; bytes: number }[] {
+export async function sourceFiles(dir: string): Promise<{ path: string; bytes: number }[]> {
   const hit = listed.get(dir);
   if (hit && Date.now() - hit.at < 5000) return hit.files;
-  let rels: string[] | null = null;
-  if (fs.existsSync(path.join(dir, '.git'))) {
-    const r = spawnSync('git', ['-C', dir, 'ls-files', '-co', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-    if (r.status === 0) rels = r.stdout.split('\0').filter(Boolean);
-  }
+  const r = fs.existsSync(path.join(dir, '.git')) ? await runBeside('git', tracked(dir)) : undefined;
+  return listing(dir, r?.status === 0 ? r.stdout.toString() : undefined);
+}
+const tracked = (dir: string) => ['-C', dir, 'ls-files', '-co', '--exclude-standard', '-z'];
+
+/** sourceFiles as last listed, for the words of a chat's message, which are put together in one go. @ listed them just
+ * before; only an old message's codebase, not listed since MOGA started, is listed here and holds up this thread. */
+function sourceFilesNow(dir: string): { path: string; bytes: number }[] {
+  const hit = listed.get(dir);
+  if (hit) return hit.files;
+  const r = fs.existsSync(path.join(dir, '.git')) ? spawnSync('git', tracked(dir), { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }) : undefined;
+  return listing(dir, r?.status === 0 ? r.stdout : undefined);
+}
+
+/** The source files among those git named (NUL between them), or, without git, among all of the folder's. */
+function listing(dir: string, git: string | undefined): { path: string; bytes: number }[] {
+  let rels = git?.split('\0').filter(Boolean);
   if (!rels) {
     rels = [];
     const walk = (d: string, rel: string) => {
@@ -126,17 +139,21 @@ export function splitCodeId(all: Codebase[], id: string): { codebase: Codebase; 
   return { codebase: cb, path: k < 0 ? '' : id.slice(k + 1) };
 }
 
-export function summarize(cb: Codebase): CodebaseSummary {
+export async function summarize(cb: Codebase): Promise<CodebaseSummary> {
   if (!fs.existsSync(cb.path)) return { ...cb, missing: true, files: 0, tokens: [], components: 0, styles: 0 };
-  const files = sourceFiles(cb.path);
-  const roles = files.map((f) => roleOf(f.path));
   const git = fs.existsSync(path.join(cb.path, '.git'))
-    ? spawnSync('git', ['-C', cb.path, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
+    ? (await runBeside('git', ['-C', cb.path, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.toString().trim()
     : '';
+  return { ...cb, ...holds(await sourceFiles(cb.path)), ...(git ? { branch: git } : {}) };
+}
+
+/** What a mention of a codebase says it holds. */
+export const mentioned = (cb: Codebase) => ({ ...cb, ...holds(sourceFilesNow(cb.path)) });
+
+function holds(files: { path: string }[]): Pick<CodebaseSummary, 'files' | 'tokens' | 'components' | 'styles'> {
+  const roles = files.map((f) => roleOf(f.path));
   return {
-    ...cb,
     files: files.length,
-    ...(git ? { branch: git } : {}),
     tokens: files
       .filter((_, k) => roles[k] === 'tokens')
       .map((f) => f.path)
@@ -148,7 +165,7 @@ export function summarize(cb: Codebase): CodebaseSummary {
 
 /** Files of the linked codebases whose path has every word of q (or a fuzzy run of its letters), the look first:
  * tokens, then components, then styles, then the rest; shorter and closer matches before longer ones. */
-export function findCode(all: Codebase[], i: { codebase?: string; q?: string; role?: CodeRole; limit?: number }): CodeFile[] {
+export async function findCode(all: Codebase[], i: { codebase?: string; q?: string; role?: CodeRole; limit?: number }): Promise<CodeFile[]> {
   const words = (i.q ?? '')
     .toLowerCase()
     .split(/[\s+]+/)
@@ -158,7 +175,7 @@ export function findCode(all: Codebase[], i: { codebase?: string; q?: string; ro
   for (const cb of all) {
     if (i.codebase && cb.name !== i.codebase) continue;
     if (!fs.existsSync(cb.path)) continue;
-    for (const f of sourceFiles(cb.path)) {
+    for (const f of await sourceFiles(cb.path)) {
       const role = roleOf(f.path);
       if (i.role && role !== i.role) continue;
       const hay = `${cb.name}/${f.path}`.toLowerCase();
@@ -180,7 +197,7 @@ export function findCode(all: Codebase[], i: { codebase?: string; q?: string; ro
     // folders too: @ a whole folder of components ("components", "ui/chat")
     if (words.length && !i.role) {
       const dirs = new Map<string, number>();
-      for (const f of sourceFiles(cb.path))
+      for (const f of await sourceFiles(cb.path))
         for (let k = f.path.indexOf('/'); k > 0; k = f.path.indexOf('/', k + 1)) dirs.set(f.path.slice(0, k), (dirs.get(f.path.slice(0, k)) ?? 0) + 1);
       for (const [d, n] of dirs) {
         const base = path.basename(d).toLowerCase();
@@ -229,12 +246,12 @@ const saved = (p: Project): Codebase[] => JSON.parse(fs.readFileSync(path.join(p
 /** What link_codebase takes: a folder where it is, or its source files sent whole (from a browser). */
 export type CodebaseLink = { path?: string; name?: string; files?: { path: string; data: string }[] };
 
-export function linkCodebase(p: Project, i: CodebaseLink): CodebaseSummary {
+export async function linkCodebase(p: Project, i: CodebaseLink): Promise<CodebaseSummary> {
   if ((i.path === undefined) === (i.files === undefined)) throw new Error("link_codebase takes a folder's path, or its files");
   return i.files ? copyCodebase(p, i.files, i.name) : linkFolder(p, i.path!, i.name);
 }
 
-function linkFolder(p: Project, at: string, called?: string): CodebaseSummary {
+function linkFolder(p: Project, at: string, called?: string): Promise<CodebaseSummary> {
   if (!path.isAbsolute(at)) throw new Error('link a codebase by its absolute path');
   const dir = path.resolve(at);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${at}" is not a folder`);
@@ -257,14 +274,14 @@ function copiedBefore(p: Project, all: Codebase[], picked: string, files: { path
   const now = new Set(files.map((f) => f.path));
   return all.find((c) => {
     if (!isCopy(c.path) || !(c.name === stem || (c.name.startsWith(stem + '-') && /^\d+$/.test(c.name.slice(stem.length + 1))))) return false;
-    const was = sourceFiles(path.resolve(p.dir, c.path));
+    const was = sourceFilesNow(path.resolve(p.dir, c.path));
     return was.filter((f) => now.has(f.path)).length * 2 >= was.length;
   });
 }
 
 /** The source files of a picked folder, copied into the project's own .moga/code. The same folder picked again takes the
  * place of the copy before it: the new one is whole on disk before moga.json names it. */
-function copyCodebase(p: Project, files: { path: string; data: string }[], picked = 'code'): CodebaseSummary {
+function copyCodebase(p: Project, files: { path: string; data: string }[], picked = 'code'): Promise<CodebaseSummary> {
   const all = saved(p);
   const before = copiedBefore(p, all, picked, files);
   const name =

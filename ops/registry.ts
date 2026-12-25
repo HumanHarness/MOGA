@@ -108,7 +108,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { encodeArgs } from './encode.ts';
-import { ffmpegSync, ffmpeg, softwareH264 } from './ffmpeg.ts';
+import { ffmpegBeside, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { checkGuards, proveExample, repeatedExamples } from './registry/example-guard.ts';
 import { judgeTsx } from './registry/tsx-judge.ts';
@@ -493,7 +493,7 @@ function keepClip(ctx: Context, e: Example) {
     fs.mkdirSync(path.dirname(clip), { recursive: true });
     let strip: string | undefined;
     if (e.scope === 'reference') {
-      const p = ffmpegSync(ffmpeg(), [
+      const p = await ffmpegBeside(ffmpeg(), [
         '-v',
         'error',
         '-y',
@@ -511,7 +511,7 @@ function keepClip(ctx: Context, e: Example) {
         '-an',
         clip,
       ]);
-      if (p.status || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+      if (p.status !== 0 || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.trim());
     } else {
       const tg: Target = e.composition ? { composition: e.composition } : { asset: e.asset! };
       const r = await renderClip(ctx, tg, at, e.id, 6);
@@ -1513,7 +1513,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    run: (ctx) => codebases(ctx.project).map(summarize),
+    run: (ctx) => Promise.all(codebases(ctx.project).map(summarize)),
   }),
   {
     name: 'unlink_codebase',
@@ -1620,7 +1620,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
-      for (const c of codebases(ctx.project).map(summarize))
+      for (const c of await Promise.all(codebases(ctx.project).map(summarize)))
         rows.push({
           kind: 'codebase',
           name: c.name,
@@ -1721,7 +1721,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
-        for (const f of findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
+        for (const f of await findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
           rows.push({
             kind: 'code',
             name: `${f.codebase}/${f.path}`,

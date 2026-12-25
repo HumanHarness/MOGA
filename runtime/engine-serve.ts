@@ -10,6 +10,7 @@ import { letGo, unfinished, unsupported, type PagesDrawn, type PageWanted } from
 import { baker, type Quality } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
 import { pageBaker } from './engine-page-bake.ts';
+import { atRoot, stageRoot } from './stage-root.ts';
 
 export type { Answered, Ask, ProjectFiles };
 
@@ -65,7 +66,7 @@ const WAITING = 'waiting' as const;
  * web.md, section 4). `pages`: who draws `<Html>` pages: the desktop's page server (`server`, the default), this
  * browser with HTML-in-Canvas (`canvas`, web.md section 7a, through `drawPages`), or nobody (`none`: a browser without
  * it, which says so); `root`, the project's own address, ending in `/` (`/p/<id>/` of a server with several): its media,
- * pages and caches are read under it, the origin's root when not said; `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
+ * pages and caches are read under it, the stage's root (runtime/stage-root.ts) when not said; `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
  * `opfs`: the project's folder in OPFS, which clips, pictures and files are read from (the web version) rather than
  * the stage's routes. `files`, where the engine runs on the thread that has the project's files (the web version's
  * kernel worker, web/src/engine-draw.ts): each file as that thread reads it; never sent to a worker. */
@@ -102,9 +103,9 @@ export async function serveEngine(
     lose(gone);
     emit({ moga: 'lost', error: gone.message });
   });
-  const root = opts.root ?? new URL('/', typeof document === 'undefined' ? location.href : document.baseURI).href;
+  const root = opts.root ?? stageRoot();
   /** Where a clip or picture of the composition is read from: the project's own routes (media/…). */
-  const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), root).href);
+  const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : atRoot(src, root));
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();
   let pageEpoch = 0;
@@ -131,10 +132,10 @@ export async function serveEngine(
   let noPages = '';
   let waitingSaid = '';
   let lastAt: At | null = null;
+  const pagesUrl = atRoot('/api/pages', root);
   /** The preview's picked quality: what is drawn to be shown or baked for it is drawn so. A read back asked by an
    * export or a check says nothing of it: every pixel, with motion blur. */
   let quality: Quality = {};
-  const pagesUrl = new URL('api/pages', root).href;
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
   // some draw); the time to fetch pages and to hand them to the engine. Read as `mogaPages` in the engine's worker.
   const stats = { frames: 0, onTime: 0, asks: 0, fetchMs: 0, handMs: 0, bytes: 0 };
@@ -277,7 +278,7 @@ export async function serveEngine(
   };
   /** Which of these frames are in the project's cache (out/baked/). */
   const keptOf = async (kind: 'engine' | 'pages', names: string[]): Promise<string[]> => {
-    const res = await fetch(new URL(`api/baked-kept?kind=${kind}&names=${names.join(',')}`, root).href).catch(() => null);
+    const res = await fetch(atRoot(`/api/baked-kept?kind=${kind}&names=${names.join(',')}`, root)).catch(() => null);
     return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
   };
   // pages drawn here or by the page server: each baked whole while the preview rests (runtime/engine-page-bake.ts)

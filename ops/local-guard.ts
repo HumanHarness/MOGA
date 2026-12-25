@@ -13,6 +13,7 @@
 // so neither can be left out by a page to pass as a native caller. The MCP route keeps its own stricter rule
 // (server/http.ts: no Origin at all).
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import { SERVE_KEY } from '../core/serve-info.ts';
 
 const LOOPBACK_HOST = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
 const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
@@ -41,8 +42,16 @@ export type Caller =
   /** refused before anything runs */
   | 'refused';
 
-/** The path a request names, past a served project's /p/<id> (server/http.ts withProjects). */
-const ownPath = (url: string | undefined) => (url || '/').split('?')[0]!.replace(/^\/p\/p[0-9a-f]{10}(?=\/|$)/, '') || '/';
+/** What a request asks for, read the same way wherever it is asked. Its address begins with a slash (`guarded` refuses
+ * others) and is all path: resolved against a base, `//name/…` would be another host, and `//` alone would throw. */
+export const urlOf = (req: Pick<IncomingMessage, 'url'>) => new URL('http://x' + (req.url || '/'));
+
+/** The path a request names, past the serve's key and a served project's /p/<id> (server/http.ts withProjects). */
+const ownPath = (url: string | undefined) =>
+  (url || '/')
+    .split('?')[0]!
+    .replace(SERVE_KEY, '')
+    .replace(/^\/p\/p[0-9a-f]{10}(?=\/|$)/, '') || '/';
 
 /** Whether a request from another origin asks for something a stage page needs; `method` is the one a preflight is for. */
 export function stagePath(method: string, url: string | undefined): boolean {
@@ -81,6 +90,9 @@ export function admit(req: IncomingMessage): { ok: true; headers: Record<string,
 /** A handler that answers only the callers `admit` lets in, and the preflights for them. */
 export function guarded(handler: RequestListener): RequestListener {
   return (req: IncomingMessage, res: ServerResponse) => {
+    // a whole address (what a proxy is asked), or `*`: nothing here has one
+    if (!req.url?.startsWith('/'))
+      return void res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'Ask for a path' }));
     const a = admit(req);
     if (!a.ok) {
       res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: a.why }));

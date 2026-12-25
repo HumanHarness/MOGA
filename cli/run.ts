@@ -15,6 +15,8 @@ import { keepSwept, noteCaches } from '../ops/cache-sweep.ts';
 import { readArgs } from './args.ts';
 import { sayWaiting, serveInBackground } from './background.ts';
 import { shareServe, useServe } from './serve.ts';
+import { keyed, serveKey } from '../server/serve-key.ts';
+import { withoutKey } from '../core/serve-info.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
 import { keepLog, takeOrFind, type Held } from '../ops/shared-serve.ts';
 import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts';
@@ -182,12 +184,14 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const contextOf = (dir: string): Context => (main && path.resolve(dir) === main.project.dir ? main : served.contextOf(dir));
     const door = await openDoor(contextOf);
     const shared = shareServe(held!, door, opened, !!flags['leave-when-idle']);
-    const srv = await listen(shared.handler(handler), +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
-      if (!flags.port && e.code === 'EADDRINUSE') return listen(shared.handler(handler), 0);
+    const key = serveKey();
+    const answer = keyed(key, shared.handler(handler));
+    const srv = await listen(answer, +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
+      if (!flags.port && e.code === 'EADDRINUSE') return listen(answer, 0);
       throw e;
     });
     const port = (srv.address() as { port: number }).port;
-    const base = `http://127.0.0.1:${port}`;
+    const base = `http://127.0.0.1:${port}/k/${key}`;
     if (main) openProject(main.project.dir);
     // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
     // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)
@@ -214,7 +218,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     // every project's caches keep to one total on their disk
     keepSwept();
     shared.up(srv, base);
-    console.log(`MOGA → ${base}/${main ? `  (${main.project.dir})` : ''}`);
+    // one that keeps what it prints in a file (keepLog) writes no key there: serve.json, which only its user can read, has it
+    console.log(`MOGA → ${flags['leave-when-idle'] ? withoutKey(base) : base}/${main ? `  (${main.project.dir})` : ''}`);
     return;
   }
   const op = OPS[cmd];

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { listenFree } from './ports.ts';
-import { guarded } from './local-guard.ts';
+import { guarded, urlOf } from './local-guard.ts';
 import { REPO, type Project } from './project.ts';
 
 type Res = ServerResponse;
@@ -226,7 +226,7 @@ function fromModules(f: string): string | undefined {
 
 export function createStageHandler(project: Project): RequestListener {
   return (req, res) => {
-    const u = new URL(req.url || '/', 'http://x');
+    const u = urlOf(req);
     try {
       if (!serveStage(project, req, res, u)) res.writeHead(404).end('not found');
     } catch (e) {
