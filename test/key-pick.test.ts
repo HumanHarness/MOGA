@@ -2,7 +2,7 @@
 // leaves them, how far a drag may take them, what a box picks, and where a paste puts them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipsInBox, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
+import { clipsBetween, clipsInBox, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
 
 const a = keyId({ element: 'intro', name: 'scale', frame: 6 });
 const b = keyId({ element: 'intro', name: 'opacity', frame: 0 });
@@ -78,4 +78,18 @@ test('a box over layer rows picks the elements whose clips run into its stretch,
   // a stretch that only meets a clip's edge does not touch it
   assert.deepEqual(clipsInBox(rows, 60, 70, 4, 6), ['card']);
   assert.deepEqual(clipsInBox(rows, 0, 10, 2, 3), []);
+});
+
+test('Shift picks the clips in the rectangle two of them span, whichever was pressed first; none once either is gone', () => {
+  const clip = (element: string, start: number, end: number) => ({ element, start, end });
+  const rows = [
+    { clips: [clip('v3/title', 0, 1), clip('v3/late', 8, 9)] },
+    { clips: [clip('v2/logo', 2, 3)] },
+    { clips: [clip('v1/a', 0, 2), clip('v1/b', 2, 4), clip('v1/c', 4, 6)] },
+  ];
+  assert.deepEqual(clipsBetween(rows, 'v1/a', 'v1/c'), ['v1/a', 'v1/b', 'v1/c']);
+  // up to another row, the row between them too, and nothing past the later one's end
+  assert.deepEqual(clipsBetween(rows, 'v1/b', 'v3/title').sort(), ['v1/a', 'v1/b', 'v2/logo', 'v3/title']);
+  assert.deepEqual(clipsBetween(rows, 'v3/title', 'v1/b').sort(), ['v1/a', 'v1/b', 'v2/logo', 'v3/title']);
+  assert.deepEqual(clipsBetween(rows, 'gone', 'v1/b'), []);
 });
