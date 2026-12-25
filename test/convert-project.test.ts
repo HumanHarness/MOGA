@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, jsonProject, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { folderFiles } from '../ops/packages.ts';
@@ -58,7 +58,8 @@ test('conversion reuses one native definition and isolates a project DOM compone
   assert.match(text, /<StatTile\b[^>]*id="first"[^>]*target=\{125\}/);
   assert.match(text, /<StatTile\b[^>]*id="second"[^>]*target=\{725\}/);
   assert.match(text, /<Html\b[^>]*pages\/local-caption\/index\.html/);
-  assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
+  // the project says nothing of where the MOGA that converted it is
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'pages/local-caption/index.html'), 'utf8'), /(\.\.\/){3}/);
   assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
   assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
   await revertConversion(ctx);
@@ -203,7 +204,7 @@ test("in the tab, where only the hashes of MOGA's example components come with t
 });
 
 test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back', async () => {
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
   // a note on an element, said while the composition is in JSON
@@ -289,7 +290,7 @@ test('the JSON assets go aside with the compositions, and going back to before i
 });
 
 test('a composition with a TSX file of its name stays in JSON; one that would not compile changes nothing', async () => {
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   const ctx = createContext(dir);
   fs.writeFileSync(
     path.join(dir, 'compositions/showcase.tsx'),
@@ -312,7 +313,7 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
 });
 
 test('a project a program opens is converted before its first operation; a test or a script opening it is not', async () => {
-  const dir = tmpProject('launch');
+  const dir = jsonProject('launch');
   await registry.run('read_tsx', {}, createContext(dir));
   assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
   const opened = createContext(dir, { opened: true });

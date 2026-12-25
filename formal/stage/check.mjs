@@ -36,6 +36,10 @@ const EXPECT = {
   NoHold: 'CoverWaits violated',
   // a web view that goes left st().web set: the covers wait on a page that is gone, for good
   NoRelease: 'temporal violated',
+  // a desktop's stage, drawn in the Studio's own process: never started again, and drawn in the end
+  NativeStage: 'pass',
+  // the same stage watched as a page is (before #2770): one that is only slow is started again
+  NativeWatched: 'NeverCut violated',
 };
 
 // StageContent starts after initial paint. StageHello's outer ready flag does

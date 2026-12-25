@@ -1118,6 +1118,8 @@ pub struct Stage {
     play_corrections: Option<u64>,
     /// how evenly this play's film frames reached the screen, logged when it stops
     stats: crate::play_stats::PlayStats,
+    /// what the caches had done when this play started: its draws' sources, logged when it stops
+    play_sources: Option<crate::play_stats::Sources>,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
@@ -1836,21 +1838,23 @@ fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::o
 // sched: exempt a count of layouts, not a resource held here
 const LAYOUTS: usize = 4;
 
-/// Asks for each page at the next film frame that lacks it, laid out as it will be drawn.
+/// Asks for each page at the next film frames that lack it, laid out as they will be drawn: the film is `at` this frame
+/// (and a part of it) now. While an ask is out, one more frame is laid out for the next.
 fn ask_ahead(
     pages: &mut crate::pages::Pages,
     session: &mut Session,
     plan: &crate::pages::Plan,
     origin: &str,
-    (rate, ends, sizes, placed): (RateIn, i64, Sizes, Option<Placed>),
+    (at, rate, ends, sizes, placed): (f64, RateIn, i64, Sizes, Option<Placed>),
     persistent: bool,
     kept: impl Fn(i64) -> bool,
 ) {
-    if !pages.available() {
+    let busy = pages.busy();
+    if !busy && !pages.available() {
         return;
     }
     let mut next = pages.upcoming(plan, ends, persistent, &kept);
-    for n in 0..LAYOUTS {
+    for n in 0..if busy { 1 } else { LAYOUTS } {
         let Some(f) = next.layout.filter(|_| n == 0 || next.asks.is_empty()) else {
             break;
         };
@@ -1862,7 +1866,10 @@ fn ask_ahead(
         pages.laid(f, Handed::preview(&jobs));
         next = pages.upcoming(plan, ends, persistent, &kept);
     }
-    pages.want_ahead(origin, next.asks, |wanted| persistent && plan.holds(wanted));
+    let fps = rate.num as f64 / rate.den.max(1) as f64;
+    pages.want_ahead(origin, next.asks, (at, fps), |wanted| {
+        persistent && plan.holds(wanted)
+    });
 }
 
 fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
@@ -2238,6 +2245,19 @@ impl GpuRenderer for Stage {
             }
             return;
         };
+        if self.playback.playing() != self.play_sources.is_some() {
+            let now = crate::play_stats::Sources {
+                frames: (shelf.frames.as_ref()).map_or_else(Default::default, FrameCache::stats),
+                layers: gpu.layer_stats(),
+            };
+            match self.play_sources.take() {
+                Some(start) => {
+                    let held = moga_gpu::memory::Ledger::shared().used();
+                    log::info!("{}", now.since(&start, held));
+                }
+                None => self.play_sources = Some(now),
+            }
+        }
         let Some(shown) = &mut self.shown else {
             // nothing loaded yet: the view's background shows through
             clear(frame);
@@ -2307,7 +2327,7 @@ impl GpuRenderer for Stage {
                     session,
                     &self.page_plan,
                     &self.origin,
-                    (*rate, ends, sizes, placed),
+                    (t * fps, *rate, ends, sizes, placed),
                     persistent,
                     kept,
                 );
@@ -2448,9 +2468,7 @@ impl GpuRenderer for Stage {
             }
         };
         // Sample the next layout rather than adding one frame to a page's local clock.
-        if let Some(pages) = &mut self.pages
-            && pages.available()
-        {
+        if let Some(pages) = &mut self.pages {
             let playing = self.playback.playing();
             if playing {
                 let kept = |f: i64| cache.holds_place(place_of(f, sizes, placed, seen));
@@ -2459,7 +2477,7 @@ impl GpuRenderer for Stage {
                     session,
                     &self.page_plan,
                     &self.origin,
-                    (*rate, ends, sizes, placed),
+                    (t * fps, *rate, ends, sizes, placed),
                     persistent,
                     kept,
                 );
@@ -2472,7 +2490,8 @@ impl GpuRenderer for Stage {
                         Handed::preview(&session.painter.layout_only(&drawn).outside)
                     });
                 }
-            } else if let Some(prims) = &prims
+            } else if pages.available()
+                && let Some(prims) = &prims
                 && !prims.outside.is_empty()
             {
                 let wanted = session.handed.borrow_mut().take_wanted();

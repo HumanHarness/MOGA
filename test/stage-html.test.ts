@@ -22,7 +22,7 @@ function scoped<T>(value: T) {
     },
   });
 }
-function windowStage() {
+function windowStage(native = false) {
   const address = scoped('one');
   const base = Object.assign(address, { of: () => address });
   const activeTab = scoped({ kind: 'tsx', name: 'poster' });
@@ -46,8 +46,9 @@ function windowStage() {
     base,
     activeTab,
     previewRevision,
-    WEB: true,
-    supportsNativePreview: false,
+    WEB: !native,
+    supportsNativePreview: native,
+    handsDoc: noop,
     enginePreview: noop,
     inAppStage: noop,
     stageTune,
@@ -103,14 +104,16 @@ function windowStage() {
     assert.equal(request.url, project + '/runtime/engine-stage.html');
     return request;
   }
+  /** A desktop's stage: there is no page to ask for. */
+  const open = () => void (cleanup = effects.get('fetchStage')!());
   function silence() {
     const stop = effects.get('watchStage')!();
     time += stage.HELLO_MS;
-    tick!();
+    tick?.();
     stop?.();
     assert.equal(tick, undefined);
   }
-  return { ...stage, show, tasks, requests, held, silence, previewRevision };
+  return { ...stage, open, show, tasks, requests, held, silence, previewRevision };
 }
 
 test('only a frame containing the write removes its overlay, including when two writes share a redraw', () => {
@@ -229,6 +232,19 @@ test('silent restart yields to a newer answer and releasing a view never release
   assert.equal(s.ready(), false);
   assert.equal(s.st().web, null);
   assert.equal(s.tasks.length, 0);
+});
+
+test("a desktop's preview, drawn in the Studio's own process, is never started again however long it takes", () => {
+  const s = windowStage(true);
+  s.open();
+  const view = {};
+  s.attachStage(view);
+  s.trace.set({ seq: 1 });
+  for (let i = 0; i < 20; i++) s.silence();
+  assert.equal(s.stageHtml(), 'native');
+  assert.equal(s.tasks.length, 0, 'no restart is under way');
+  assert.equal(s.st().web, view);
+  assert.equal(s.held(), true, 'the covers still wait for it');
 });
 
 test('seeded project, response, restart and release interleavings', async () => {

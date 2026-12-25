@@ -4,12 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beside, landedAs, markFresh, rename, settled, type Known, type Names } from '../core/sync-beside.ts';
+import { movedNames, nameNow, withMoved } from '../core/sync-names.ts';
 import { applyAll, isBytes, same, type Change, type Files } from '../core/sync-patch.ts';
 import { projectMove } from '../core/tsx-refactor.ts';
 import type { Cached } from './cloud.ts';
 import type { Flight } from './live-link.ts';
 import { sameBytes } from './live-sealed.ts';
-import { pickFiles } from './live-files.ts';
+import { pickFiles, widen } from './live-files.ts';
 import { comingPointer } from './media-later.ts';
 import { fingerprint, onTheWay, type MediaEntry } from './media-ids.ts';
 
@@ -24,18 +25,25 @@ export class Overlays {
   of(flight: Flight | undefined, shadow: Files | null): Change[] {
     if (!flight) return [];
     const files = shadow ?? {};
-    return this.at.get(flight.changes) ?? beside(files, rename(flight.changes, landedAs(flight.changes, files))).changes;
+    return this.at.get(flight.changes) ?? withMoved(files, beside(files, rename(flight.changes, landedAs(flight.changes, files))).changes);
   }
 
   /** The change on its way (sent; the flight, unless it landed) on top of the room's files now, and what it has under
    * another name there. dirty: the files changed here since, whose names are not free. */
   onTop(sent: Change[], flight: Flight | undefined, files: Files, dirty: Iterable<string>): { overlay: Change[]; names: Names } {
-    if (!flight) return { overlay: sent, names: landedAs(sent, files) };
+    if (!flight) return landed(sent, files);
     const moved = flight.refactor ? projectMove(files, sent, flight.refactor).changes : sent;
-    const { changes: overlay, names } = beside(files, moved, dirty);
+    const { changes, names } = beside(files, moved, dirty);
+    const overlay = withMoved(files, changes);
     this.at.set(flight.changes, overlay);
     return { overlay, names };
   }
+}
+
+/** This copy's change as the room took it (files: its project with it), and what took another name there. */
+export function landed(sent: Change[], files: Files): { overlay: Change[]; names: Names } {
+  const names = landedAs(sent, files);
+  return { overlay: nameNow(files, rename(sent, names)), names };
 }
 
 /** Another copy's files whose entries come before their bytes, noted while they are on their way (ops/media-ids.ts
@@ -85,15 +93,20 @@ function still(dir: string, mine: Change[], was: Known, next: Files): Change[] {
 
 /** This copy's changes not sent yet, as they go on top of the room's project (now) and its change on its way (next).
  * names: what that change has under another name already. sent: that change, or the one just answered. moved: a file here is under another name now, or
- * is to be sent again where it is. */
-export function besideThese(dir: string, edits: Change[], was: Known, names: Names, now: Files, next: Files, sent: Change[] = []) {
+ * is to be sent again where it is. What the project names by where a file moved here was is put right in next (paths: the
+ * files in it), as the room does when it takes the move. */
+export function besideThese(dir: string, edits: Change[], was: Known, names: Names, now: Files, next: Files, paths: Set<string>, sent: Change[] = []) {
   const kept = still(dir, [...sent, ...edits], was, next);
   const marked = rename(markFresh([...edits, ...kept], was), names);
   // most of what is here says nothing of where a file is (a keyframe being dragged)
-  const files = marked.some((c) => c.file === TABLE || 'fresh' in c || 'of' in c || 'id' in c) ? { ...now, ...next } : now;
+  const files = marked.some((c) => c.file === TABLE || 'fresh' in c || 'of' in c || 'id' in c || 'names' in c) ? { ...now, ...next } : now;
   const mine = files === now ? marked : settled(files, marked);
-  const r = mine.some((c) => 'fresh' in c || 'id' in c) ? beside(files, mine) : { changes: mine, names: new Map() as Names };
+  const r = mine.some((c) => 'fresh' in c || 'id' in c || 'names' in c || c.file === TABLE)
+    ? beside(files, mine)
+    : { changes: mine, names: new Map() as Names };
   const all: Names = new Map([...names, ...r.names]);
+  const follow = movedNames(files, r.changes);
+  applyAll(widen(next, paths, now, follow), follow);
   return { mine: all.size ? [...r.changes, ...entries(dir, r.changes, all, next[TABLE] ?? now[TABLE])] : r.changes, moved: all.size + kept.length > 0 };
 }
 

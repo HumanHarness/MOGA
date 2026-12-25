@@ -436,6 +436,17 @@ A file put in `media/` outside MOGA has no entry until something names it. When 
 - One moves or removes a file, and another file is at that path by now: that one stays.
 - The same bytes brought in again where a file was, under an id of their own, stay when another device's move or deletion removes them there.
 
+<a id="named-files"></a>
+
+**A file named in TSX** (#2680, `core/sync-names.ts`). TSX names a file by its path, and by the time a change lands that path may be nobody's or another file's: an element added on one device while another moves its picture showed nothing, and of two pictures brought in as `logo.png` at once, both devices' elements showed the first. So what a name means is settled by the file's id, in the change itself:
+
+- A change that names files says which (`names`: path to id, from the media table its copy had), and the room writes each name as the path that file has with the change in.
+- Before a change that moves a file, the room renames what the project says of it already, and puts that in the change it publishes. A copy does the same for its own moves not answered yet, on top of what it hears.
+- A copy measures what changed in a name by the file it means. An element that follows a file moved here is no change of its own; one given another file, brought in where the first was, is one, though its text is the same.
+- A file moved on two devices at once keeps every place it was at (`was` in `library/media.json`), so a text kept from before, in the history or in a file that did not parse, still finds it.
+
+No copy sends a correction of its own, so nobody's value or step is said to be written over. `formal/media-ids/Names.tla` checks it for two devices, two files and any order; each of the four parts left out breaks it. A room from before ignores `names`, so the Hub is deployed first.
+
 A file is brought in under a deleted file's name with that file's id, as a replacement, and the entry then has the new file's size and hash, so it is still found when it is moved on disk. A note or mark keeps the id of the file it is on (`file`, `ops/note-file.ts`) and is read with the path that file has now, so one written while another device moves the file stays on it. A media file's folder and tags are kept by its id too (`media:logo` in `library/folders.json`, `ops/organize.ts`, #2561), so they hold wherever another device moves it meanwhile (`formal/media-ids/Filing.tla`); everyone who asks names the file by its path. Filing or tagging a path that names no file any more (moved or deleted while it was asked for) is refused, not kept for the next file there. An entry whose id the media table does not have is kept: its file may still be on its way. A file with no id yet is kept by its path, and by its id once it has one and the library is written. Files still being copied in (`<name>.part-<pid>`) stay on the device that copies them. `move_media` of a file another device has just deleted, or whose bytes are still on their way, says it is not on this device.
 
 A room from before ignores all of these. Checked in `formal/media-ids/TwoMoves.tla` and `Replaced.tla` (each with a cfg for every rule left out), `test/moved-files.test.ts`, and at random in `test/note-files-monkey.test.ts`.

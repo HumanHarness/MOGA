@@ -14,6 +14,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { explicitLayers } from '../engine/explicit.ts';
 import { engineBinary } from '../ops/engine-render.ts';
+import { jsonProject, tmpProject } from './helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const bin = engineBinary();
@@ -79,11 +80,11 @@ test('every example converted draws the same frames in the explicit form', { ski
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-explicit-'));
   let made = 0;
   try {
+    const kept = fs.readdirSync(path.join(REPO, 'test/fixtures/json-projects'));
     for (const p of fs.readdirSync(path.join(REPO, 'examples'))) {
       if (!fs.existsSync(path.join(REPO, 'examples', p, 'compositions'))) continue;
-      // a copy: opening a project may write it (a migration), and the examples stay as they are
-      const project = path.join(out, 'projects', p);
-      fs.cpSync(path.join(REPO, 'examples', p), project, { recursive: true });
+      // a copy, as it was in JSON: opening a project may write it (a migration), and the examples stay as they are
+      const project = kept.includes(p) ? jsonProject(p) : tmpProject(p);
       const dir = path.join(project, 'compositions');
       for (const c of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
         const name = c.slice(0, -5),
