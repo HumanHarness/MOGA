@@ -46,7 +46,7 @@ export const diagnosticsInputs = {
 } as const;
 
 /** One thing MOGA needs on this computer, whether it is met, and the command that meets it. */
-export type Check = { id: 'node' | 'ffmpeg'; ok: boolean; detail: string; need: string; fix?: string };
+export type Check = { id: 'node' | 'engine' | 'ffmpeg'; ok: boolean; detail: string; need: string; fix?: string };
 /** How many entries a packed log holds, and where they came from. */
 export type LogCounts = { entries: number; errors: number; fromDisk: number; fromApp: number; conversations?: number };
 

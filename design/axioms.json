@@ -486,6 +486,8 @@
       "modules": [
         "ops/render.ts",
         "ops/sheet.ts",
+        "ops/engine-package.ts",
+        "ops/engine-check.ts",
         "ops/engine-render.ts",
         "ops/engine-draw.ts",
         "ops/engine-run.ts",

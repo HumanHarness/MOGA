@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore } from 'effect';
+import { engineMissing } from './engine-package.ts';
 import { engineBinary, engineEnv, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
@@ -119,7 +120,7 @@ function start(dir: string, memory: string[]): Engine {
   // exit can precede the last complete answer. Only close proves no more bytes will arrive.
   let pipe: Retired | undefined;
   p.on('exit', retire);
-  p.on('error', (e) => end(new Error(`moga-gpu (${engineBinary()}): ${e.message}`)));
+  p.on('error', (e) => end(new Error(fs.existsSync(engineBinary()) ? `moga-gpu (${engineBinary()}): ${e.message}` : engineMissing())));
   p.on('close', (code) => end(pipe ?? new Error(`moga-gpu ended (${code}): ${err.trim().split('\n').at(-1) ?? ''}`)));
   p.stdin.on('error', (e: NodeJS.ErrnoException) => {
     retire();
