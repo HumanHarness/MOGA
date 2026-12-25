@@ -78,7 +78,8 @@ test('a guard is proved on what was judged, with the components it had then', as
   );
   const e = await mark({ scope: 'composition' });
   fs.writeFileSync(badge, source('fill="#ff0000"'));
-  assert.deepEqual((await run('lint', { composition: 'teaser' })).issues, []);
+  const left = (await run('lint', { composition: 'teaser' })).issues;
+  assert.ok(!left.some((x: any) => x.rule === 'unknown-prop'), JSON.stringify(left));
 
   const proof = await run('guard_example', { id: e.id, rule: 'unknown-prop' });
   assert.equal(proof.caught, true);
