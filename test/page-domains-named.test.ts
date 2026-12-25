@@ -1,6 +1,6 @@
 // The 4.0 → 5.0 step of the format (core/page-domains-named.ts): a project from before pages were held to a list of
 // domains is given those its pages write out, once, and shown to the person as any list that came from elsewhere.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +15,10 @@ import { registry } from '../ops/registry.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { versionFile } from '../ops/version-files.ts';
 import { jsonProject, legacyComponent, seedComponent } from './helpers.ts';
+
+// where a cloud agent's call works (hub/engine/run.ts): the container's own folder is not there to write in on a computer
+process.env.MOGA_ENGINE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-calls-'));
+after(() => fs.rmSync(process.env.MOGA_ENGINE_ROOT!, { recursive: true, force: true }));
 
 const film = (html: string) => `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={1}>
