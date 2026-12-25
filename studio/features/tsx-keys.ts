@@ -10,6 +10,7 @@ import { attributes } from '../../core/tsx-properties.ts';
 export { attributes };
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
+import { fitKeys, insertKey } from '../../core/tsx-key-motion.ts';
 import { trackKind, isDiscrete, keyable, lensPx, resting } from '../../core/tsx-inputs.ts';
 import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../core/keyframe-domain.ts';
 import { findElement } from '../../core/tsx-attr.ts';
@@ -305,14 +306,14 @@ export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fp
  * - t (or ts) and an ease: the curve into that keyframe (a name, a token, or four numbers);
  * - t and remove: the keyframe goes; the last one going leaves the value resting at it (N6: a value with keyframes has
  *   at least one);
- * - t and split: a keyframe where the value already is, the motion unchanged: only on a straight stretch (one whose
- *   keyframe after has no ease), where the value is the straight line's; on an eased stretch it is refused, not
- *   approximated;
- * - fit is not offered for a node value yet, and is refused. */
+ * - t and split: a keyframe where the value already is, the motion unchanged (core/tsx-key-motion.ts insertKey); on a
+ *   curve that has no exact halves (a spring) it is refused, not approximated;
+ * - fit: a run of a number's keyframes replaced by fewer (fitKeys); a run that jumps is refused. */
 export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domain?: { tag?: string; attr: string }): { src: string } | { refused: KeyRefusal } {
   const v = valueOf(src);
   if (v.kind !== 'keys') return { refused: 'not_keyed' };
   const bounded = !!domain && keyDomain(domain.tag, domain.attr).range !== null;
+  const geometric = domain?.tag === 'Camera' && domain.attr === 'zoom';
   const stops = v.stops.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at);
   const at = (t: number) => stops.findIndex((s) => (bounded ? Math.abs(s.at - t) < 1e-6 : frame(s.at, fps) === frame(t, fps)));
   const out = (next: Stop[]): { src: string } | { refused: KeyRefusal } => {
@@ -327,7 +328,10 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domai
       }),
     };
   };
-  if (ask.fit !== undefined) return { refused: 'no_fit' };
+  if (ask.fit !== undefined) {
+    const r = geometric ? { why: 'jump' } : fitKeys(stops, fps, ask.fit as Parameters<typeof fitKeys>[2]);
+    return 'why' in r ? { refused: 'no_fit' } : out(r.stops);
+  }
   if (ask.ts && ask.ease !== undefined) {
     if (!isEase(ask.ease)) return { refused: 'bad_ease' };
     const is = ask.ts.map(at);
@@ -338,18 +342,8 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domai
   const i = at(ask.t);
   if (ask.split) {
     if (i >= 0) return { src };
-    if (!v.numeric) return { refused: 'eased_split' };
-    const after = stops.findIndex((s) => s.at > ask.t!);
-    // the keyframes either side of t: past the last one there is none after
-    const a = after < 0 ? stops.at(-1) : stops[after - 1];
-    const b = after < 0 ? undefined : stops[after];
-    if (b?.ease !== undefined && a) return { refused: 'eased_split' };
-    const n = !a
-      ? (b!.value as number)
-      : !b
-        ? (a.value as number)
-        : (a.value as number) + (((b.value as number) - (a.value as number)) * (ask.t - a.at)) / (b.at - a.at);
-    return out([...stops, { at: onFrame(ask.t, fps), value: +n.toFixed(6) }].sort((x, y) => x.at - y.at));
+    const next = insertKey(stops, bounded ? ask.t : onFrame(ask.t, fps), geometric);
+    return next ? out(next) : { refused: 'eased_split' };
   }
   if (ask.remove) {
     if (i < 0) return { refused: 'no_key' };

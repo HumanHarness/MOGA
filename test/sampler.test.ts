@@ -29,9 +29,11 @@ const STOPS: Stop[] = [
   { t: 3.9, v: 2, ease: [0.4, 1.6, 0.6, 1] },
 ];
 
+const close = (a: number, b: number, at: string) => assert.ok(Math.abs(a - b) < 1e-9, `${a} for ${b} ${at}`);
+
 test('read anywhere, a sampler gives what keyedAt gives', () => {
   const s = sampler(STOPS, TOKENS);
-  for (let t = -0.5; t <= 5; t += 0.0137) assert.equal(s.numberAt(t), Number(keyed(STOPS, t)), `at ${t}`);
+  for (let t = -0.5; t <= 5; t += 0.0137) close(s.numberAt(t), Number(keyed(STOPS, t)), `at ${t}`);
   // on each stop exactly
   for (const x of STOPS) assert.equal(s.numberAt(x.t), Number(keyed(STOPS, x.t)), `on ${x.t}`);
 });
@@ -58,7 +60,7 @@ test('stops out of order are read in time order', () => {
   const shuffled = [STOPS[3]!, STOPS[0]!, STOPS[5]!, STOPS[1]!, STOPS[2]!, STOPS[4]!];
   const s = sampler(shuffled, TOKENS);
   const sorted = [...shuffled].sort((a, b) => a.t - b.t);
-  for (let t = 0; t <= 3; t += 0.05) assert.equal(s.numberAt(t), Number(keyed(sorted, t)));
+  for (let t = 0; t <= 3; t += 0.05) close(s.numberAt(t), Number(keyed(sorted, t)), `at ${t}`);
 });
 
 test('before, after and nearest find stops by their moment', () => {

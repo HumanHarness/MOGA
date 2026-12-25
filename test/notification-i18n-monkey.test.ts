@@ -265,9 +265,9 @@ for (const seed of SEEDS)
         call: () => run('set_param', { composition: 'layers', element: 'box', name: 'x', value: 50 }),
       },
       {
-        name: 'key_unsupported_fit',
+        name: 'key_no_fit',
         file: layersFile,
-        expected: ['key/unsupported'],
+        expected: ['key/no_fit'],
         call: () => run('set_param', { composition: 'layers', element: 'box', name: 'x', fit: { count: 2 } }),
       },
       {

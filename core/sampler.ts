@@ -6,7 +6,7 @@
 // engine's own easeAt and mixValue: what it gives is what keyedAt gives, value for value.
 import { easeAt, easeSpec, mixValue, resolve } from './core.ts';
 import { segmentsOf, type Stop } from './params.ts';
-import type { EaseSpec, Tokens, Value } from './types.ts';
+import type { EaseSpec, Segment, Tokens, Value } from './types.ts';
 
 export type Sampler = {
   /** The stops, in time order. */
@@ -33,6 +33,10 @@ export type Sampler = {
   extent(from: number, to: number): [number, number] | null;
 };
 
+/** `in`, `out` and `inOut` by themselves are cubic in the engine (engine/format/src/eval/keys.rs `Ease::named`). */
+const CUBIC: Record<string, string> = { in: 'inCubic', out: 'outCubic', inOut: 'inOutCubic' };
+const asDrawn = (g: Segment): Segment => (typeof g.ease === 'string' && Object.hasOwn(CUBIC, g.ease) ? { ...g, ease: CUBIC[g.ease] as Segment['ease'] } : g);
+
 /** The sampler of a value's stops (seconds from the element's start, the ease into each; as element_params gives
  * them), read in `theme`'s colours. */
 export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light'): Sampler {
@@ -40,9 +44,9 @@ export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light')
   const n = s.length;
   const ts = Float64Array.from(s, (x) => x.t);
   const nums = Float64Array.from(s, (x) => Number(resolve(x.v, tokens, theme)));
-  // the ease into stop i parsed as keyedAt parses the segment from stop i - 1 (its time rounded as segmentsOf writes it)
-  const segs = n > 1 ? segmentsOf('v', s as Stop[]) : [];
-  const specs: (EaseSpec | null)[] = [null, ...segs.map((g) => easeSpec(g, tokens))];
+  // the ease into stop i, over the exact time between the two: a move across two frames would show a rounded one
+  const segs = n > 1 ? segmentsOf('v', s as Stop[]).map((g, i) => ({ ...g, dur: ts[i + 1]! - ts[i]! })) : [];
+  const specs: (EaseSpec | null)[] = [null, ...segs.map((g) => easeSpec(asDrawn(g), tokens))];
 
   const before = (t: number) => {
     let lo = 0,

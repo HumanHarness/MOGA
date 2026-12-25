@@ -61,12 +61,39 @@ test('set_param refuses what it cannot do, writing nothing', async () => {
     [{ name: 'x', value: 3 }, /has keyframes: give t/],
     [{ name: 'x', t: 0.5, remove: true }, /no keyframe at 0.5s/],
     [{ name: 'x', t: 0, to: 2 }, /same time/],
-    [{ name: 'x', t: 0, split: true }, /split is not yet/],
+    [{ name: 'y', t: 0, split: true }, /no keyframes/],
+    [{ name: 'x', fit: {} }, /at least one between/],
+    [{ name: 'x', t: 1, split: true, value: 3 }, /no value/],
     [{ name: 'id', value: 'other' }, /rename it/],
   ] as const) {
     await assert.rejects(run('set_param', i), why, JSON.stringify(i));
     assert.equal(fs.readFileSync(file, 'utf8'), SOURCE);
   }
+});
+
+test('split and fit keep the motion the engine draws', async () => {
+  const { file, run } = project();
+  const at = async () => {
+    const out: number[] = [];
+    for (let f = 0; f <= 60; f += 5) out.push(((await run('element_params', { t: f / 30, stops: false })) as { now: { x: number } }).now.x);
+    return out;
+  };
+  for (const ease of ["'out'", "'in'", '[0.2, 0, 0, 1]', "'hold'"]) {
+    fs.writeFileSync(file, SOURCE.replace('value: 1000 }', `value: 1000, ease: ${ease} }`));
+    const was = await at();
+    await run('set_param', { name: 'x', t: 0.7, split: true });
+    const is = await at();
+    for (const [i, x] of is.entries()) assert.ok(Math.abs(x - was[i]!) < 0.01, `${ease} at ${i * 5}: ${was[i]} → ${x}`);
+  }
+  // a swing baked at twenty moments, drawn with three
+  const baked = Array.from({ length: 21 }, (_, i) => `{ at: ${i / 10}, value: ${(600 + 400 * Math.sin(i * 0.15 - 0.6)).toFixed(2)} }`);
+  fs.writeFileSync(file, SOURCE.replace(/x=\{\[.*?\]\}/, `x={[${baked.join(', ')}]}`));
+  const was = await at();
+  const r = (await run('set_param', { name: 'x', fit: { count: 3 } })) as { fitted: number; missed_by: number };
+  assert.equal(r.fitted, 3);
+  const is = await at();
+  for (const [i, x] of is.entries()) assert.ok(Math.abs(x - was[i]!) <= r.missed_by + 0.05, `frame ${i * 5}: ${was[i]} → ${x}, said ${r.missed_by}`);
+  assert.ok(r.missed_by < 8, String(r.missed_by));
 });
 
 test('set_props writes several attributes in one change, null taking one away', async () => {
