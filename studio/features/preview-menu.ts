@@ -6,11 +6,11 @@
 // composition (only a composition opens), and 预合成 moves the elements picked into a new composition (precompose.ts).
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { composition, info, playhead, selection, timeline } from '../store';
+import { activeTab, composition, info, playhead, selection, shownComposition, timeline } from '../store';
 import { frameCoverEntry } from './project-cover';
 import { keysFor } from '../shortcuts';
 import type { MenuEntries } from '../ui/menu';
-import { openLayer, opensLayer } from './open-layer';
+import { openLayer, opensLayer, sourceEntry } from './open-layer';
 import { copy } from './copy';
 import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
@@ -56,10 +56,12 @@ function selectLayerEntry(picks: { layer: string }[]): MenuEntries[number] {
 
 /** What the menu offers for what is picked now (or the frame, with nothing picked). */
 export function previewMenu(): MenuEntries {
-  // a TSX tab sets no JSON composition: its frame picks, hides and comments the same way, while deleting, precomposing,
-  // exporting and the cover go through the JSON composition and are left out there
+  // a TSX tab sets no JSON composition: its frame picks, hides and comments the same way, while deleting, precomposing
+  // and exporting go through the JSON composition and are left out there
   const json = !!composition();
   if (!json && !tsxShown()) return [];
+  // the project's cover is a frame of a whole composition, in either format, not of an element shown alone
+  const whole = activeTab()?.only ? '' : shownComposition();
   const s = selection();
   const picks = picksOf(s);
   const under = selectLayerEntry(picks);
@@ -100,9 +102,9 @@ export function previewMenu(): MenuEntries {
         onSelect: quotePreviewed,
         testID: 'menu-quote',
       },
-      json && { type: 'separator' as const },
-      // the project's cover: this frame of this composition (a composition's own preview, not an element's)
-      json && frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
+      !!whole && { type: 'separator' as const },
+      // the project's cover: this frame of this composition
+      !!whole && frameCoverEntry(whole, info()?.compositions.find((c) => c.name === whole)?.title ?? whole, untracked(playhead)),
     ];
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;
@@ -119,6 +121,7 @@ export function previewMenu(): MenuEntries {
         onSelect: () => openLayer(one.scene, one.layer),
         testID: 'menu-open',
       },
+    one && sourceEntry(one.layer),
     json &&
       precomposable().length > 0 && {
         label: tr('menu.preview.precompose'),

@@ -163,6 +163,21 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s.
+- **On Windows the Studio's preview stays on D3D12, exports on Vulkan** (decided 2026-12-24, #2401). The preview draws on
+  the device NSH opens for the Studio, D3D12; `moga-gpu` and `moga-play` draw on what wgpu picks there, Vulkan. The same packaged app with the
+  preview on each, medians of five starts on an i5-12600KF with an RTX 3090, launch animation off:
+
+  |                                             | D3D12   | Vulkan  |
+  | ------------------------------------------- | ------- | ------- |
+  | whole picture, an ordinary start            | 1627 ms | 1708 ms |
+  | whole picture, first start after installing | 1801 ms | 2886 ms |
+  | app CPU until then, an ordinary start       | 3.1 s   | 1.8 s   |
+  | app memory at rest                          | 500 MB  | 457 MB  |
+
+  They draw the same film to within 1/255 in every channel. D3D12's price is about 1.3 s of CPU on shaders at every
+  start, as nothing keeps what its compiler made; that is taken down by compiling less (#2681, #2712), and by keeping
+  it once wgpu can.
+
 - **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
   the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
   both. A frame asks when it begins and when it is submitted, and what the device refuses in between is caught too
@@ -426,12 +441,16 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
   - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
-    each page at the first film frame within 256 of the playhead that has neither its picture nor a kept picture of
-    the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at most an
-    eighth of the budget. Each page goes ahead on its own: one slower than the film stays at the frame due next, and
-    the others go on past it (asked for whole film frames, one slow page kept every other at the playhead). The page
-    server answers once those due next have come, within the budget, and one page is done, so that one goes on to its
-    next. Placements of one page go together, as
+    each page at the first eight film frames within 256 of the playhead that have neither its picture nor a kept
+    picture of the whole, one ask at a time, and holds the answers in the memory ledger as the clips' read-ahead, at
+    most an eighth of the budget. The page server draws each page's frames one after another and sends each as soon as
+    it is drawn, so an ask's trip (48 of 65 ms on Windows, #2643) is paid once for several frames: with one frame an
+    ask, a page quicker than the film was still late at every frame after an edit while it played. Each page goes ahead
+    on its own (asked for whole film frames, one slow page kept every other at the playhead). A frame that would come
+    when it is no longer on screen, going by how long the page took for the one before, is passed over, and not asked
+    for again until the film comes round: the page would have to go back. An ask lasts half as long as its eight frames
+    are shown for, so no page waits long for a slow one, and a seek, an edit or a stop ends it after the frame being
+    drawn. Placements of one page go together, as
     they share a browser. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another
     project drops them all. The page shows its last picture until the new one comes. Played from its kept frames a film
     asks for no page, and the page server ends its browser after 30 s without an ask, so the frame shown is asked for

@@ -337,7 +337,7 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>, alon
         }
         let t = Instant::now();
         let got = if urgent {
-            decoder.urgent(i)
+            super::cpu::raised(|| decoder.urgent(i))
         } else {
             decoder.frame(i)
         };
@@ -490,7 +490,10 @@ impl Reader {
                     backend.open_clip(file, colour)
                 }
             };
-            match super::proxy::select(project.as_deref(), &path, open) {
+            // something waits on it opening: the drawing, or a cut soon due
+            let opening =
+                super::cpu::raised(|| super::proxy::select(project.as_deref(), &path, open));
+            match opening {
                 Ok(super::proxy::Opened {
                     decoder: mut d,
                     timing,

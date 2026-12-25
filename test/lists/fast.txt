@@ -103,6 +103,7 @@ test/convert-project.test.ts
 test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
+test/convert-turn.test.ts
 test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
@@ -214,6 +215,7 @@ test/home-account.test.ts
 test/home-link.test.ts
 test/hub-admins.test.ts
 test/hub-at-rest.test.ts
+test/hub-billing-check.test.ts
 test/hub-billing-dodo.test.ts
 test/hub-billing-live.test.ts
 test/hub-billing.test.ts
@@ -226,12 +228,15 @@ test/hub-org-billing.test.ts
 test/hub-org-earlier.test.ts
 test/hub-org-ending.test.ts
 test/hub-org-give.test.ts
+test/hub-org-grace.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-money.test.ts
 test/hub-org-owed.test.ts
 test/hub-org-paging.test.ts
 test/hub-org-plan-change.test.ts
+test/hub-org-receipts.test.ts
 test/hub-orgs.test.ts
+test/hub-payment-review.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
 test/hub-review.test.ts
@@ -252,6 +257,8 @@ test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
+test/keep-same.test.ts
+test/kept-params-monkey.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
@@ -300,11 +307,13 @@ test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync-weak.test.ts
 test/live-sync.test.ts
+test/live-turn-left.test.ts
 test/live-twin.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-unread.test.ts
+test/live-upload-wait.test.ts
 test/live-view.test.ts
 test/live-watch.test.ts
 test/local-guard.test.ts
@@ -380,6 +389,7 @@ test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
+test/placed-edits-monkey.test.ts
 test/playbar.test.ts
 test/plays.test.ts
 test/pointing-words.test.ts
@@ -476,6 +486,7 @@ test/speech-crew-monkey.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
 test/stage-asks-monkey.test.ts
+test/stage-clock.test.ts
 test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
@@ -534,6 +545,7 @@ test/tsx-camera-focus-monkey.test.ts
 test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
+test/tsx-ci.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts
@@ -553,6 +565,7 @@ test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-matte.test.ts
+test/tsx-media.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
 test/tsx-move-origin.test.ts

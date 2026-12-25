@@ -527,7 +527,10 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   (shown until the next edit). Closing a tab lets its accepted edits finish. Reopening joins the same queue.
   Deleting the composition or leaving the project cancels unsent edits. The Studio saves the origin returned by
   `info` with each TSX pin. It follows that origin across renames within this copy and supplies it as `ifOrigin`
-  on reads and edits. The operation checks it again under the write lock before changing the file. A new
+  on reads and edits. The operation checks it again under the write lock before changing the file. An origin names
+  the path the composition began at and the commit that took the one before it there, never the commit that added it
+  (`ops/registry/tsx-origin.ts`): a file written outside MOGA is listed before the history has it, and a tab opened
+  on it then stays on it once the history does. A new
   composition at the old path therefore cannot inherit the old edits. Older pins without an origin can only
   follow a missing path through history until their first refresh.
 

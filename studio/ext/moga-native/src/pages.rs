@@ -9,9 +9,10 @@
 //! server; playing, the pages are asked for ahead of the playhead ([`AHEAD`]), so a page is loaded and drawn before
 //! its first frame is due.
 //!
-//! Each page goes ahead on its own ([`Stream`]): an ask names, for every page, the first film frame that lacks it. A
-//! page slower than the film stays at the frame due next, and the others go on past it. A page's placements go
-//! together, as they share a browser, which would step back and forth between two frames.
+//! Each page goes ahead on its own ([`Stream`]): playing, an ask names, for every page, the next film frames that lack
+//! it ([`STEPS`]), and each comes as soon as it is drawn, so pages are drawn one frame after another and not one a draw
+//! of the view. The page server passes over the frames a slow page would give when they are no longer on screen. A
+//! page's placements go together, as they share a browser, which would step back and forth between two frames.
 //!
 //! What is shown and what is kept are apart. Any picture of the right size that is newer than the one shown is shown:
 //! a page slower than the film is late but moves, and a page that fails takes nothing from the others. A frame is kept
@@ -19,6 +20,9 @@
 //! ([`Delivery::complete`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -27,7 +31,7 @@ use moga_gpu::outside::handed::{Handed, Wanted};
 use nsh_gpu::GpuWaker;
 use serde_json::json;
 
-/// How long the page server may take over the pages of one ask (ms): playing, about a frame's time, as the web's
+/// How long the page server may take over one frame of each page (ms): playing, about a frame's time, as the web's
 /// engine page asks; resting, long enough for a page that is still loading to give its frame.
 // sched: exempt a time the page server is given to draw, as the engine page gives it, not a resource held here
 const PLAYING_BUDGET: u64 = 12;
@@ -42,6 +46,12 @@ const STILL_TRIES: u32 = 100;
 /// start and the page's load (650 ms on a Mac mini, 20 frames at 30 fps), so they start well before it is shown.
 // sched: ahead via ledger
 const AHEAD: i64 = 256;
+
+/// How many film frames of a page one ask names, playing. One a draw of the view gave a page no more frames than the
+/// film has, however quick it is: it never got ahead again after a slow one. An ask lasts half as long as these are
+/// shown for, so a page that is through with its own is asked for more while it still has some.
+// sched: ahead via ledger
+const STEPS: usize = 8;
 
 /// How long pages that need nothing drawn go unasked, playing. The page server ends its browser after 30 s without an
 /// ask (server/pages.ts `PAGE_IDLE_MS`), and a film played from its kept frames asks for none: an edit made then waited
@@ -86,6 +96,21 @@ struct Asked {
     budget: u64,
     /// how many times in a row the page server failed before it
     failures: u32,
+    /// several film frames of each page, answered one by one: for how long each demand's is still on screen (ms)
+    gone: Option<Vec<f64>>,
+    /// set when nothing more of such an ask is wanted
+    stop: Arc<AtomicBool>,
+}
+
+/// What came of an ask, or (`more`) of a part of it.
+struct Told {
+    demands: Vec<Demand>,
+    answer: Answer,
+    alone: Option<Alone>,
+    /// the ask goes on: more of its frames may come
+    more: bool,
+    /// the film frames of the same page passed over before this one
+    passed: Vec<i64>,
 }
 
 /// A page server that failed: how many times in a row, and until when it is left alone. The thread that asks sets it
@@ -108,8 +133,6 @@ struct Demand {
     film: i64,
     idle: bool,
     persistent: bool,
-    /// of the film frame shown or the one after it
-    due: bool,
     /// asked for only so that the page stays open ([`Pages::keep_warm`]): its pictures are not used
     warming: bool,
     wanted: Vec<Wanted>,
@@ -300,6 +323,8 @@ struct Stream {
     lacking: u32,
     /// the page server names no version for it (it reads the network or the clock): it is not asked for early
     live: bool,
+    /// what came since the last draw, playing
+    came: Vec<Delivery>,
     ready: Option<Delivery>,
     /// pictures of a film frame gone by, or of a page still on its way to one: shown until better ones come
     late: Option<Delivery>,
@@ -316,6 +341,7 @@ impl Default for Stream {
             ahead: BTreeMap::new(),
             lacking: 0,
             live: false,
+            came: vec![],
             ready: None,
             late: None,
             newest: i64::MIN,
@@ -331,11 +357,15 @@ impl Stream {
         if self.held.as_ref().is_some_and(|d| d.film != film) {
             self.held = None;
         }
+        let mut came = std::mem::take(&mut self.came);
         // a film played round again starts over without a seek
         if !playing || back {
             // what came for the frame it stops at is still to be shown
-            if self.ready.is_none() {
-                self.ready = self.ahead.remove(&film);
+            let here = |r: &Delivery| r.demand.idle || r.demand.film == film;
+            for answer in came.drain(..).chain(self.ahead.remove(&film)) {
+                if !self.ready.as_ref().is_some_and(here) {
+                    self.ready = Some(answer);
+                }
             }
             self.ahead.clear();
             // the rest of them may have given their good pages back
@@ -352,30 +382,34 @@ impl Stream {
         }
         self.ahead.retain(|&f, _| f >= film);
         let mut more = false;
-        if let Some(answer) = self.ready.take()
-            && !answer.demand.idle
-        {
+        for answer in self.ready.take().into_iter().chain(came) {
+            if answer.demand.idle {
+                continue;
+            }
             let target = answer.demand.film;
             let settled = answer.settled();
             if settled {
                 self.lacking = 0;
                 self.live |= !answer.versioned();
-                more = !self.live;
+                more |= !self.live;
             } else {
                 self.lacking = self.lacking.saturating_add(1);
-                more = self.lacking < STILL_TRIES;
+                more |= self.lacking < STILL_TRIES;
             }
             if settled && target > film && answer.versioned() {
                 self.ahead.insert(target, answer);
             } else if settled && target >= film {
-                self.ready = Some(answer);
+                if (self.ready.as_ref()).is_none_or(|r| r.demand.film >= target) {
+                    self.ready = Some(answer);
+                }
             } else if target <= film + 1 && target >= self.newest {
                 let answer = if target > film {
                     answer.early()
                 } else {
                     answer
                 };
-                if !answer.pages.is_empty() {
+                let newer = (self.late.as_ref()).is_none_or(|l| l.demand.film <= target);
+                if !answer.pages.is_empty() && newer {
                     self.late = Some(answer);
                 }
             }
@@ -454,7 +488,7 @@ impl Stream {
 /// What is next to do for the pages ahead of the playhead ([`Pages::upcoming`]).
 #[derive(Debug, Default)]
 pub(crate) struct Upcoming {
-    /// the pages to ask for, each its placements in the first film frame that lacks it
+    /// the pages to ask for, each its placements in a film frame that lacks it, the frames of a page in order
     pub(crate) asks: Vec<(i64, Vec<Wanted>)>,
     /// the film frame whose layout ([`Pages::laid`]) would say more
     pub(crate) layout: Option<i64>,
@@ -463,9 +497,11 @@ pub(crate) struct Upcoming {
 /// The pages asked of the page server, a thread of its own asking.
 pub(crate) struct Pages {
     asks: Sender<Asked>,
-    answers: Receiver<(Vec<Demand>, Answer, Option<Alone>)>,
+    answers: Receiver<Told>,
     /// an ask is out
     busy: bool,
+    /// ends the last ask, if it is of several film frames
+    stop: Arc<AtomicBool>,
     wake: Option<GpuWaker>,
     waiting: Option<std::sync::Arc<moga_gpu::memory::RoomWake>>,
     generation: u64,
@@ -482,7 +518,7 @@ pub(crate) struct Pages {
     failed: Option<Alone>,
     /// what counts the memory the pages hold: the process's
     ledger: std::sync::Arc<Ledger>,
-    /// what the last ask ahead of the playhead took of the ledger
+    /// what a film frame of the last ask ahead of the playhead took of the ledger
     ahead_bytes: u64,
     /// the still frame last asked for, and how many times
     still: (i64, u32),
@@ -506,7 +542,14 @@ impl Pages {
             .spawn(move || {
                 let mut next = asked.recv().ok();
                 while let Some(one) = next {
-                    let got = ask(&one.origin, &one.demands, one.budget);
+                    let mut one = one;
+                    let got = ask(&mut one, &mut |told| {
+                        let heard = answer.send(told).is_ok();
+                        if let Some(waker) = &waker {
+                            waker.wake();
+                        }
+                        heard
+                    });
                     let alone = matches!(got, Answer::Failed(_)).then(|| {
                         let times = one.failures + 1;
                         let until = Instant::now() + left_alone(times);
@@ -515,7 +558,14 @@ impl Pages {
                     if matches!(got, Answer::Waiting) {
                         std::thread::sleep(Duration::from_secs(1));
                     }
-                    if answer.send((one.demands, got, alone)).is_err() {
+                    let told = Told {
+                        demands: one.demands,
+                        answer: got,
+                        alone,
+                        more: false,
+                        passed: vec![],
+                    };
+                    if answer.send(told).is_err() {
                         return;
                     }
                     if let Some(waker) = &waker {
@@ -543,6 +593,7 @@ impl Pages {
             asks,
             answers,
             busy: false,
+            stop: Default::default(),
             wake,
             waiting: None,
             generation: 0,
@@ -571,11 +622,17 @@ impl Pages {
         events: &mut Vec<(&'static str, serde_json::Value)>,
     ) {
         loop {
-            let (demands, got, alone) = match self.answers.try_recv() {
-                Ok(got) => got,
+            let Told {
+                demands,
+                answer: got,
+                alone,
+                more,
+                passed,
+            } = match self.answers.try_recv() {
+                Ok(told) => told,
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
             };
-            self.busy = false;
+            self.busy = more;
             self.failed = alone;
             if demands.iter().any(|d| d.warming) {
                 self.warmed(&demands, &got);
@@ -623,7 +680,13 @@ impl Pages {
                             if !idle && delivery.settled() && !delivery.failed.is_empty() {
                                 stream.spent.insert(delivery.demand.film);
                             }
-                            stream.ready = Some(delivery);
+                            // the page is past them: asked for them again, it would go back
+                            stream.spent.extend(&passed);
+                            if idle {
+                                stream.ready = Some(delivery);
+                            } else {
+                                stream.came.push(delivery);
+                            }
                         }
                     }
                     for (key, error) in errors {
@@ -653,6 +716,9 @@ impl Pages {
             self.landed = true;
         } else if film > self.playhead {
             self.landed = false;
+        }
+        if !playing || back {
+            self.stop.store(true, Ordering::Relaxed);
         }
         self.playhead = film;
         self.layouts.retain(|&f, _| f >= film);
@@ -686,8 +752,8 @@ impl Pages {
         more
     }
 
-    /// The pages to ask for, playing: each at the first film frame within [`AHEAD`] that has neither its pictures nor a
-    /// kept picture of the whole (`kept`). A page no version names stays one frame ahead, as nothing says its pictures
+    /// The pages to ask for, playing: each at the first [`STEPS`] film frames within [`AHEAD`] that have neither its
+    /// pictures nor a kept picture of the whole (`kept`). A page no version names stays one frame ahead, as nothing says its pictures
     /// are still right. What a film frame holds is known once it is laid out ([`Pages::laid`]).
     pub(crate) fn upcoming(
         &self,
@@ -704,12 +770,16 @@ impl Pages {
             1
         };
         let mut next = Upcoming::default();
-        let mut found: HashSet<&str> = HashSet::new();
+        let mut found: HashMap<&str, usize> = HashMap::new();
+        let through = |found: &HashMap<&str, usize>, src: &str| {
+            found.get(src).is_some_and(|&n| n >= STEPS)
+                || self.streams.get(src).is_some_and(|s| s.live)
+        };
         let mut bytes = 0u64;
         for f in from..ends.min(film + 1 + window) {
             let ahead = f > film + 1;
-            // each page has its frame: a later one says nothing more
-            if ahead && plan.sources.iter().all(|src| found.contains(src.as_str())) {
+            // each page has its frames: a later one says nothing more
+            if ahead && plan.sources.iter().all(|src| through(&found, src)) {
                 break;
             }
             if !plan.includes(f) || kept(f) {
@@ -724,8 +794,8 @@ impl Pages {
             };
             for (src, wanted) in by_page(layout) {
                 let stream = self.streams.get(src);
-                if found.contains(src)
-                    || stream.is_some_and(|s| s.has(f) || s.spent.contains(&f) || (ahead && s.live))
+                if (ahead && through(&found, src))
+                    || stream.is_some_and(|s| s.has(f) || s.spent.contains(&f))
                 {
                     continue;
                 }
@@ -735,7 +805,7 @@ impl Pages {
                 }
                 bytes = bytes.saturating_add(size);
                 if let Some(w) = layout.iter().find(|w| w.src == src) {
-                    found.insert(&w.src);
+                    *found.entry(&w.src).or_default() += 1;
                 }
                 next.asks.push((f, wanted));
             }
@@ -790,6 +860,11 @@ impl Pages {
 
     pub(crate) fn available(&self) -> bool {
         !self.busy && self.failed.is_none_or(|a| Instant::now() >= a.until)
+    }
+
+    /// An ask is out: the next one's film frames may be laid out meanwhile.
+    pub(crate) fn busy(&self) -> bool {
+        self.busy
     }
 
     /// Asks for the pages of one film frame, at rest: the frame shown, or (`idle`) one to fill the cache with.
@@ -848,14 +923,16 @@ impl Pages {
             self.still.1 += 1;
         }
         let budget = if idle { PLAYING_BUDGET } else { RESTING_BUDGET };
-        self.send(origin, demands, budget);
+        self.send(origin, demands, budget, None);
     }
 
-    /// Asks for the pages of [`Pages::upcoming`], playing. `persistent`: whether a page's pictures may be kept.
+    /// Asks for the pages of [`Pages::upcoming`], playing: the film is `at` this frame (and a part of it) now, `fps`
+    /// of them a second. `persistent`: whether a page's pictures may be kept.
     pub(crate) fn want_ahead(
         &mut self,
         origin: &str,
         asks: Vec<(i64, Vec<Wanted>)>,
+        (at, fps): (f64, f64),
         persistent: impl Fn(&[Wanted]) -> bool,
     ) {
         if !self.available() || origin.is_empty() {
@@ -863,8 +940,8 @@ impl Pages {
         }
         self.waiting = None;
         let ledger = self.ledger.clone();
-        let mut demands = vec![];
-        let mut ahead_bytes = 0;
+        let (mut demands, mut gone) = (vec![], vec![]);
+        let (mut bytes_asked, mut films) = (0, HashSet::new());
         for (film, wanted) in asks {
             let ahead = film > self.playhead + 1;
             let class = if ahead { Class::Ahead } else { Class::Now };
@@ -872,14 +949,17 @@ impl Pages {
             let Some(bytes) = size_of(&wanted).filter(|&b| b > 0 && b <= ledger.budget()) else {
                 continue;
             };
-            ahead_bytes += bytes;
+            bytes_asked += bytes;
+            films.insert(film);
             if ledger.room_for(class, bytes) && (persistent || !ahead) {
                 demands.push(self.demand(film, wanted, class, false, persistent));
+                gone.push((film as f64 + 1.0 - at) * 1000.0 / fps);
             }
         }
-        self.ahead_bytes = ahead_bytes;
+        self.ahead_bytes = bytes_asked / films.len().max(1) as u64;
         if !demands.is_empty() {
-            self.send(origin, demands, PLAYING_BUDGET);
+            let budget = (STEPS as f64 / 2.0 * 1000.0 / fps) as u64;
+            self.send(origin, demands, budget.max(PLAYING_BUDGET), Some(gone));
         }
     }
 
@@ -905,7 +985,7 @@ impl Pages {
         // not kept, and so not read back either: that would open no browser
         let mut demand = self.demand(self.playhead, wanted, Class::Later, false, false);
         demand.warming = true;
-        self.send(origin, vec![demand], PLAYING_BUDGET);
+        self.send(origin, vec![demand], PLAYING_BUDGET, None);
     }
 
     /// An answer to [`Pages::keep_warm`]: asked again until every page has given its frame, as a page loads only while
@@ -948,7 +1028,6 @@ impl Pages {
             film,
             idle,
             persistent,
-            due: film <= self.playhead.saturating_add(1),
             warming: false,
             _charge: self.ledger.charge(class, size_of(&wanted).unwrap_or(0)),
             wanted,
@@ -981,17 +1060,21 @@ impl Pages {
         self.folders.clone_from(folders);
     }
 
-    fn send(&mut self, origin: &str, demands: Vec<Demand>, budget: u64) {
+    fn send(&mut self, origin: &str, demands: Vec<Demand>, budget: u64, gone: Option<Vec<f64>>) {
+        self.stop = Default::default();
         let ask = Asked {
             origin: origin.to_owned(),
             demands,
             budget,
             failures: self.failed.map_or(0, |a| a.times),
+            gone,
+            stop: self.stop.clone(),
         };
         self.busy = self.asks.send(ask).is_ok();
     }
 
     pub(crate) fn cancel(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
         self.waiting = None;
         self.generation = self.generation.wrapping_add(1);
         self.streams.clear();
@@ -1081,46 +1164,131 @@ fn preview_name(w: &Wanted, folder: u128) -> String {
     moga_gpu::outside::preview_name(&w.preview_request(), folder)
 }
 
-/// The page server's frames for `wanted` (server/pages.ts): `[u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]`, the
-/// JSON naming where in the bytes each page's frame is.
-fn ask(origin: &str, demands: &[Demand], budget: u64) -> Answer {
+/// The page server's frames for what `one` asks (server/pages.ts). Asked for several film frames of each page, those
+/// that came are told one by one (`tell`, false when nobody hears it) and leave `one.demands`, which keeps what the last
+/// answer, returned, is of.
+fn ask(one: &mut Asked, tell: &mut dyn FnMut(Told) -> bool) -> Answer {
+    let demands = &one.demands;
     let wanted: Vec<_> = demands.iter().flat_map(|d| &d.wanted).collect();
     let bytes: u64 = demands.iter().map(|d| d._charge.bytes()).sum();
+    let limit = bytes.saturating_add(1024 * 1024);
     let first = demands.first();
-    // Playing, each page is asked for the frame it lacks, and one that has given it is sent to its next at once: a page
-    // slower than the film holds up none that is ahead of it. Those due next are waited for, all of them within the
-    // budget: answered one at a time, each of several quick pages came once in as many asks, and all but one late.
-    let due = (budget == PLAYING_BUDGET && first.is_some_and(|d| !d.idle)).then(|| {
-        let each = demands
-            .iter()
-            .flat_map(|d| std::iter::repeat_n(d.due, d.wanted.len()));
-        each.collect::<Vec<bool>>()
+    let gone = one.gone.as_ref().map(|gone| {
+        (demands.iter().zip(gone))
+            .flat_map(|(d, &gone)| std::iter::repeat_n(gone, d.wanted.len()))
+            .collect::<Vec<f64>>()
     });
     let body = json!({
         "pages": wanted,
         "decimals": wanted.iter().map(|w| w.decimals()).collect::<Vec<_>>(),
-        "budget": budget, "due": due, "sequence": demands.iter().any(|d| d.persistent),
+        "budget": one.budget, "gone": gone, "sequence": demands.iter().any(|d| d.persistent),
         "generation": first.map(|d| d.generation), "film": demands.iter().map(|d| d.film).min(),
         "idle": first.is_some_and(|d| d.idle)
     });
-    let bytes = match ureq::post(format!("{origin}/api/pages"))
+    let mut got = match ureq::post(format!("{}/api/pages", one.origin))
         .config()
         .timeout_global(Some(ANSWERED))
         .build()
         .send_json(body)
-        .and_then(|mut r| {
-            r.body_mut()
-                .with_config()
-                .limit(bytes.saturating_add(1024 * 1024))
-                .read_to_vec()
-        }) {
-        Ok(bytes) => bytes,
+    {
+        Ok(got) => got,
         Err(e) => return Answer::Failed(format!("the page server: {e}")),
     };
-    match parse(&bytes) {
-        Ok(answer) => answer,
-        Err(e) => Answer::Failed(format!("the page server's answer: {e}")),
+    let from = &mut got.body_mut().as_reader();
+    // dropped before its end, the connection closes, and the server tells the page server to stop
+    let answer = if gone.is_some() {
+        read_ahead(from, limit, &mut one.demands, &one.stop, tell)
+    } else {
+        read(from, limit).map(|message| message.answer)
+    };
+    answer.unwrap_or_else(|e| Answer::Failed(format!("the page server's answer: {e}")))
+}
+
+/// Reads the answers to an ask of several film frames of each page, until its last. Each demand that settles is told
+/// and leaves `demands`; the page's before it go too, as the page server passed over them. What is left for the answer
+/// returned: of each page not through, the frame it was at, with the older pictures it gave.
+fn read_ahead(
+    from: &mut impl Read,
+    limit: u64,
+    demands: &mut Vec<Demand>,
+    stop: &AtomicBool,
+    tell: &mut dyn FnMut(Told) -> bool,
+) -> Result<Answer, String> {
+    // each with the place of its first picture in the ask
+    let mut place = 0;
+    let mut left: Vec<(usize, Demand)> = (demands.drain(..))
+        .map(|d| {
+            let at = place;
+            place += d.wanted.len();
+            (at, d)
+        })
+        .collect();
+    let mut came: BTreeMap<usize, Page> = BTreeMap::new();
+    let mut failed: BTreeMap<usize, (String, String)> = BTreeMap::new();
+    let nothing = || Answer::Drawn {
+        pages: vec![],
+        errors: vec![],
+    };
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(nothing());
+        }
+        let message = read(from, limit)?;
+        let Answer::Drawn { pages, errors } = message.answer else {
+            return Ok(message.answer);
+        };
+        let (places, failures) = message.at;
+        came.extend(places.into_iter().zip(pages));
+        failed.extend(failures.into_iter().zip(errors));
+        let settled = |(at, d): &(usize, Demand)| {
+            (d.wanted.iter().enumerate()).all(|(i, w)| {
+                failed.contains_key(&(at + i)) || came.get(&(at + i)).is_some_and(|p| exact(p, w))
+            })
+        };
+        let done: Vec<usize> = left.iter().filter(|d| settled(d)).map(|d| d.0).collect();
+        for at in done {
+            let Some(n) = left.iter().position(|d| d.0 == at) else {
+                continue;
+            };
+            let (_, demand) = left.remove(n);
+            let mut passed = vec![];
+            left.retain(|(other, d)| {
+                let before = *other < at && d.wanted[0].src == demand.wanted[0].src;
+                if before {
+                    passed.push(d.film);
+                }
+                !before
+            });
+            let own = at..at + demand.wanted.len();
+            let told = Told {
+                answer: Answer::Drawn {
+                    pages: own.clone().filter_map(|i| came.remove(&i)).collect(),
+                    errors: own.filter_map(|i| failed.remove(&i)).collect(),
+                },
+                demands: vec![demand],
+                alone: None,
+                more: true,
+                passed,
+            };
+            if !tell(told) {
+                return Ok(nothing());
+            }
+        }
+        if message.last {
+            break;
+        }
     }
+    let (mut pages, mut errors) = (vec![], vec![]);
+    for (at, d) in left {
+        if (demands.iter()).any(|other| other.wanted[0].src == d.wanted[0].src) {
+            continue;
+        }
+        let own = at..at + d.wanted.len();
+        pages.extend(own.clone().filter_map(|i| came.remove(&i)));
+        errors.extend(own.filter_map(|i| failed.remove(&i)));
+        demands.push(d);
+    }
+    Ok(Answer::Drawn { pages, errors })
 }
 
 #[derive(serde::Deserialize)]
@@ -1131,6 +1299,8 @@ struct Head {
     pages: Vec<Placed>,
     #[serde(default)]
     errors: Vec<Failed>,
+    #[serde(default)]
+    last: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -1142,35 +1312,63 @@ struct Placed {
     height: u32,
     offset: usize,
     len: usize,
+    /// its place in the ask, of an ask answered in parts
+    #[serde(default)]
+    at: usize,
 }
 
 #[derive(serde::Deserialize)]
 struct Failed {
     key: String,
     error: String,
+    #[serde(default)]
+    at: usize,
 }
 
-/// An answer of the page server, read.
-fn parse(bytes: &[u8]) -> Result<Answer, String> {
-    let part = |at: usize| -> Result<(&[u8], usize), String> {
-        let len = bytes
-            .get(at..at + 4)
-            .ok_or("cut short")?
-            .try_into()
-            .map(u32::from_le_bytes)
-            .map_err(|_| "cut short")? as usize;
-        let body = bytes.get(at + 4..at + 4 + len).ok_or("cut short")?;
-        Ok((body, at + 4 + len))
+/// One message of the page server.
+struct Message {
+    answer: Answer,
+    /// the places in the ask of the answer's pages, and of its errors
+    at: (Vec<usize>, Vec<usize>),
+    /// nothing more comes of an ask answered in parts
+    last: bool,
+}
+
+/// Reads one message of the page server: `[u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]`, the JSON naming where in the
+/// bytes each page's frame is.
+fn read(from: &mut impl Read, limit: u64) -> Result<Message, String> {
+    let mut part = || -> Result<Vec<u8>, String> {
+        let mut len = [0; 4];
+        from.read_exact(&mut len).map_err(|e| e.to_string())?;
+        let len = u32::from_le_bytes(len) as u64;
+        if len > limit {
+            return Err("too long".into());
+        }
+        let mut bytes = vec![];
+        let got = (from.by_ref().take(len))
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        (got as u64 == len)
+            .then_some(bytes)
+            .ok_or("cut short".into())
     };
-    let (json, next) = part(0)?;
-    let head: Head = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+    let head: Head = serde_json::from_slice(&part()?).map_err(|e| e.to_string())?;
+    let rgba = part()?;
+    let whole = |answer| Message {
+        answer,
+        at: Default::default(),
+        last: true,
+    };
     if let Some(error) = head.error {
-        return Ok(Answer::Failed(error));
+        return Ok(whole(Answer::Failed(error)));
     }
     if head.waiting.is_some() {
-        return Ok(Answer::Waiting);
+        return Ok(whole(Answer::Waiting));
     }
-    let (rgba, _) = part(next)?;
+    let at = (
+        head.pages.iter().map(|p| p.at).collect(),
+        head.errors.iter().map(|e| e.at).collect(),
+    );
     let pages = head
         .pages
         .into_iter()
@@ -1197,9 +1395,11 @@ fn parse(bytes: &[u8]) -> Result<Answer, String> {
             })
         })
         .collect::<Result<_, String>>()?;
-    Ok(Answer::Drawn {
-        pages,
-        errors: head.errors.into_iter().map(|e| (e.key, e.error)).collect(),
+    let errors = head.errors.into_iter().map(|e| (e.key, e.error)).collect();
+    Ok(Message {
+        answer: Answer::Drawn { pages, errors },
+        at,
+        last: head.last,
     })
 }
 
@@ -1214,6 +1414,21 @@ mod tests {
         out.extend((bytes.len() as u32).to_le_bytes());
         out.extend(bytes);
         out
+    }
+
+    fn parse(mut bytes: &[u8]) -> Result<Answer, String> {
+        read(&mut bytes, 1 << 20).map(|message| message.answer)
+    }
+
+    /// All of an answer, or its last part.
+    fn told(demands: Vec<Demand>, answer: Answer, alone: Option<Alone>) -> Told {
+        Told {
+            demands,
+            answer,
+            alone,
+            more: false,
+            passed: vec![],
+        }
     }
 
     #[test]
@@ -1299,7 +1514,6 @@ mod tests {
                 film: 90,
                 persistent: true,
                 idle: false,
-                due: true,
                 warming: false,
                 wanted,
                 _charge: ledger.charge(Class::Now, 16),
@@ -1341,7 +1555,7 @@ mod tests {
         kept: impl Fn(i64) -> bool,
     ) -> Option<i64> {
         let asks = asks(pages, plan, 100, persistent, kept, |f| layout(f, 2));
-        assert!(asks.len() <= 1);
+        assert!(asks.len() <= STEPS && asks.is_sorted_by(|a, b| a.0 < b.0));
         asks.first().map(|(f, _)| *f)
     }
 
@@ -1366,7 +1580,7 @@ mod tests {
             if seek {
                 pages.cancel();
             }
-            tx.send((
+            tx.send(told(
                 vec![delivery.demand],
                 Answer::Drawn {
                     pages: delivery.pages,
@@ -1625,7 +1839,7 @@ mod tests {
     /// A page server the test answers for: what was asked of it, and where its answers go.
     struct Server {
         asked: Receiver<Asked>,
-        answer: Sender<(Vec<Demand>, Answer, Option<Alone>)>,
+        answer: Sender<Told>,
     }
 
     fn served() -> (Pages, Server) {
@@ -1643,26 +1857,77 @@ mod tests {
     impl Server {
         /// Answers the ask that is out: `at(i)` is what page `i` gives, Some(exact) for a picture and None for a
         /// failure.
-        fn give(&self, demands: Vec<Demand>, at: impl Fn(usize) -> Option<bool>) {
-            let (mut pages, mut errors) = (vec![], vec![]);
-            for (i, w) in demands.iter().flat_map(|d| &d.wanted).enumerate() {
+        fn give(&self, asked: Asked, at: impl Fn(usize) -> Option<bool>) {
+            for told in gives(asked, at, |_| false) {
+                self.answer.send(told).unwrap();
+            }
+        }
+    }
+
+    /// The messages of the page server to `asked`, as the thread that asks tells them ([`Server::give`]). Asked for
+    /// several film frames, a page gives one after another, passing over those at the places `passes` names, until one
+    /// where it gives a picture that is not of it.
+    fn gives(
+        mut asked: Asked,
+        at: impl Fn(usize) -> Option<bool>,
+        passes: impl Fn(usize) -> bool,
+    ) -> Vec<Told> {
+        let message = |own: &[(usize, &Wanted)], last: bool| {
+            let (mut pages, mut errors, mut bytes) = (vec![], vec![], 0);
+            for &(i, w) in own {
                 let Some(exact) = at(i) else {
-                    errors.push((w.key.clone(), "threw".to_owned()));
+                    errors.push(json!({ "key": w.key, "error": "threw", "at": i }));
                     continue;
                 };
-                pages.push(Page {
-                    version: exact.then(|| w.names.first().cloned()).flatten(),
-                    key: w.key.clone(),
-                    frame: if exact { w.frame } else { -1 },
-                    width: w.width,
-                    height: w.height,
-                    rgba: vec![0; (w.width * w.height * 4) as usize],
-                });
+                let len = w.width as usize * w.height as usize * 4;
+                pages.push(json!({
+                    "key": w.key, "frame": if exact { w.frame } else { -1 }, "at": i,
+                    "version": w.names.first().filter(|_| exact),
+                    "width": w.width, "height": w.height, "offset": bytes, "len": len,
+                }));
+                bytes += len;
             }
-            self.answer
-                .send((demands, Answer::Drawn { pages, errors }, None))
-                .unwrap();
+            framed(
+                json!({ "pages": pages, "errors": errors, "last": last }),
+                &vec![0; bytes],
+            )
+        };
+        let mut place = 0;
+        let mut steps = vec![];
+        for d in &asked.demands {
+            let own: Vec<_> = (d.wanted.iter().enumerate())
+                .map(|(i, w)| (place + i, w))
+                .collect();
+            place += own.len();
+            steps.push(own);
         }
+        if asked.gone.is_none() {
+            let bytes = message(&steps.concat(), true);
+            let answer = parse(&bytes).unwrap();
+            return vec![told(asked.demands, answer, None)];
+        }
+        let mut bytes = vec![];
+        let mut stuck: HashSet<&str> = HashSet::new();
+        for own in &steps {
+            let src = own[0].1.src.as_str();
+            if stuck.contains(src) || passes(own[0].0) {
+                continue;
+            }
+            if own.iter().any(|&(i, _)| at(i) == Some(false)) {
+                stuck.insert(src);
+            }
+            bytes.extend(message(own, false));
+        }
+        bytes.extend(message(&[], true));
+        let mut out = vec![];
+        let (stop, limit) = (asked.stop.clone(), 1 << 20);
+        let tell = &mut |told| {
+            out.push(told);
+            true
+        };
+        let answer = read_ahead(&mut &bytes[..], limit, &mut asked.demands, &stop, tell).unwrap();
+        out.push(told(asked.demands, answer, None));
+        out
     }
 
     /// The layout of film frame `film`: `n` placements of one page, each at a time of its own.
@@ -1686,7 +1951,7 @@ mod tests {
         let two = layout(90, 2);
         pages.follow(90, false);
         pages.want("o", two.clone(), 90, false, true);
-        let demand = server.asked.try_recv().unwrap().demands;
+        let demand = server.asked.try_recv().unwrap();
         server.give(demand, |i| (i == 0).then_some(true));
         let mut events = vec![];
         pages.take(false, &mut events);
@@ -1712,8 +1977,8 @@ mod tests {
         let (mut pages, server) = served();
         let mut handed = Handed::default();
         pages.follow(90, true);
-        pages.want_ahead("o", vec![(90, layout(90, 2))], |_| true);
-        let demand = server.asked.try_recv().unwrap().demands;
+        pages.want_ahead("o", vec![(90, layout(90, 2))], (90.0, 30.0), |_| true);
+        let demand = server.asked.try_recv().unwrap();
         // one page is there, the other a picture behind, and by now the film is a frame on
         server.give(demand, |i| Some(i == 0));
         pages.take(true, &mut vec![]);
@@ -1723,8 +1988,8 @@ mod tests {
         assert!(handed.has("media/a.html#0") && handed.has("media/a.html#1"));
         assert!(!pages.arrived(91), "shown once");
         // one of a frame before what is shown is not shown over it
-        pages.want_ahead("o", vec![(93, layout(93, 2))], |_| true);
-        let demand = server.asked.try_recv().unwrap().demands;
+        pages.want_ahead("o", vec![(93, layout(93, 2))], (93.0, 30.0), |_| true);
+        let demand = server.asked.try_recv().unwrap();
         stream(&mut pages).newest = 94;
         server.give(demand, |_| Some(false));
         pages.take(true, &mut vec![]);
@@ -1823,10 +2088,7 @@ mod tests {
         let mut asks = 0;
         for _ in 0..STILL_TRIES + 5 {
             pages.want("o", layout(90, 1), 90, false, true);
-            if let Ok(Asked {
-                demands: demand, ..
-            }) = server.asked.try_recv()
-            {
+            if let Ok(demand) = server.asked.try_recv() {
                 asks += 1;
                 server.give(demand, |_| Some(false));
                 pages.take(false, &mut vec![]);
@@ -1844,12 +2106,12 @@ mod tests {
         for playing in [false, true] {
             pages.follow(90, playing);
             if playing {
-                pages.want_ahead("o", vec![(90, layout(90, 2))], |_| true);
+                pages.want_ahead("o", vec![(90, layout(90, 2))], (90.0, 30.0), |_| true);
             } else {
                 pages.want("o", layout(90, 2), 90, false, true);
             }
             assert_eq!(ledger.used(), 16);
-            let demand = server.asked.try_recv().unwrap().demands;
+            let demand = server.asked.try_recv().unwrap();
             server.give(demand, |_| Some(true));
             pages.take(playing, &mut vec![]);
             pages.follow(90, playing);
@@ -1897,19 +2159,15 @@ mod tests {
             let mut there = false;
             for _ in 0..2 {
                 let next = asks(&mut pages, &plan, 90, true, |_| false, two_pages);
-                pages.want_ahead("o", next, |_| true);
-                let demands = server
-                    .asked
-                    .try_recv()
-                    .expect("the slow page's ask")
-                    .demands;
-                let of = |src: &str| demands.iter().find(|d| d.wanted[0].src == src);
+                pages.want_ahead("o", next, (film as f64, 30.0), |_| true);
+                let demands = server.asked.try_recv().expect("the slow page's ask");
+                let of = |src: &str| demands.demands.iter().find(|d| d.wanted[0].src == src);
                 let due = of(B).expect("the slow page").film;
                 assert!((film..=film + 1).contains(&due), "{due} at {film}");
                 if let Some(quick) = of(A) {
                     assert_eq!(quick.wanted.len(), 2, "its placements go together");
                 }
-                let quick: Vec<_> = (demands.iter().flat_map(|d| &d.wanted))
+                let quick: Vec<_> = (demands.demands.iter().flat_map(|d| &d.wanted))
                     .map(|w| w.src == A)
                     .collect();
                 server.give(demands, |i| Some(quick[i]));
@@ -1945,7 +2203,7 @@ mod tests {
             };
             let (mut pages, server) = served();
             let ledger = pages.ledger.clone();
-            let mut out: Option<Vec<Demand>> = None;
+            let mut out: Option<Asked> = None;
             let (mut film, mut playing) = (0, false);
             for step in 0..200 {
                 match r(8) {
@@ -1957,7 +2215,7 @@ mod tests {
                     // the while goes by
                     2 => pages.warm = pages.warm.and_then(|at| at.checked_sub(WARM)),
                     3..=5 => {
-                        if let Some(demands) = out.take() {
+                        if let Some(asked) = out.take() {
                             match r(5) {
                                 0 => {
                                     let alone = Alone {
@@ -1965,13 +2223,21 @@ mod tests {
                                         until: Instant::now(),
                                     };
                                     let failed = Answer::Failed("it stopped".into());
-                                    let _ = server.answer.send((demands, failed, Some(alone)));
+                                    let _ = server.answer.send(told(
+                                        asked.demands,
+                                        failed,
+                                        Some(alone),
+                                    ));
                                 }
                                 1 => {
-                                    let _ = server.answer.send((demands, Answer::Waiting, None));
+                                    let _ = server.answer.send(told(
+                                        asked.demands,
+                                        Answer::Waiting,
+                                        None,
+                                    ));
                                 }
-                                2 => server.give(demands, |i| Some(i == 0)),
-                                _ => server.give(demands, |_| Some(true)),
+                                2 => server.give(asked, |i| Some(i == 0)),
+                                _ => server.give(asked, |_| Some(true)),
                             }
                         }
                     }
@@ -1994,10 +2260,10 @@ mod tests {
                     playing && free && cold,
                     "seed {seed} step {step}"
                 );
-                if let Some(Asked { demands, .. }) = asked {
+                if let Some(asked) = asked {
                     warmed += 1;
                     assert!(out.is_none(), "seed {seed} step {step}: two asks out");
-                    out = Some(demands);
+                    out = Some(asked);
                 }
             }
             drop(out);
@@ -2017,6 +2283,7 @@ mod tests {
     fn random_playing_seeking_and_answers_never_take_a_frame_that_is_not_whole() {
         const ENDS: i64 = 40;
         let (mut wholes, mut lates, mut fails, mut drops, mut apart) = (0, 0, 0, 0, 0);
+        let (mut skips, mut cuts) = (0, 0);
         for seed in 0..400u64 {
             let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
             let mut r = |n: u64| {
@@ -2029,7 +2296,9 @@ mod tests {
             let ledger = pages.ledger.clone();
             bind_both(&mut pages);
             let plan = two_sources(5..30);
-            let mut out: Option<Vec<Demand>> = None;
+            let mut out: Option<Asked> = None;
+            // what the page server still has to say to the ask that is out
+            let mut parts: (std::collections::VecDeque<Told>, Arc<AtomicBool>) = Default::default();
             let (mut film, mut playing) = (0i64, false);
             // the film frames each page answered in whole, by the generation they were asked in
             let mut came: HashSet<(String, i64, u64)> = HashSet::new();
@@ -2051,9 +2320,7 @@ mod tests {
                         bind_both(&mut pages);
                     }
                     3..=7 => {
-                        if let Some(demands) = out.take() {
-                            let of = demands[0].generation == pages.generation;
-                            drops += u32::from(!of);
+                        if let Some(asked) = out.take() {
                             if r(8) == 0 {
                                 // the page server is not ready, or failed and may be asked again by now
                                 let alone = (r(2) == 0).then(|| Alone {
@@ -2064,34 +2331,68 @@ mod tests {
                                     Some(_) => Answer::Failed("it stopped".into()),
                                     None => Answer::Waiting,
                                 };
-                                server.answer.send((demands, got, alone)).unwrap();
+                                server.answer.send(told(asked.demands, got, alone)).unwrap();
                             } else {
-                                // each page's own fate: what each of its placements gives
-                                let mut gives = vec![];
-                                for d in &demands {
-                                    let src = d.wanted[0].src.clone();
+                                // each page's own fate, a film frame at a time: what each of its placements gives
+                                let (mut fates, mut passes) = (vec![], vec![]);
+                                for d in &asked.demands {
                                     let last = d.wanted.len() - 1;
-                                    let fate = r(6);
-                                    match fate {
-                                        0 => {
-                                            fails += 1;
-                                            if of && playing && d.film > film {
-                                                failed.insert((src, d.film));
-                                            }
-                                        }
-                                        1 => lates += 1,
-                                        _ => {
-                                            came.insert((src, d.film, d.generation));
-                                        }
-                                    }
-                                    gives.extend((0..=last).map(|i| match fate {
+                                    let fate = r(10);
+                                    fates.extend((0..=last).map(|i| match fate {
                                         0 if i == last => None,
                                         1 if i == last => Some(false),
                                         _ => Some(true),
                                     }));
+                                    passes.extend((0..=last).map(|_| fate == 2));
                                 }
-                                server.give(demands, |i| gives[i]);
+                                parts.1 = asked.stop.clone();
+                                parts.0 = gives(asked, |i| fates[i], |i| passes[i]).into();
                             }
+                        }
+                        // some of it now, the rest on later draws
+                        for _ in 0..r(5) {
+                            if parts.1.load(Ordering::Relaxed) && parts.0.len() > 1 {
+                                // nobody wants the rest
+                                parts.0.clear();
+                                let nothing = Answer::Drawn {
+                                    pages: vec![],
+                                    errors: vec![],
+                                };
+                                parts.0.push_back(told(vec![], nothing, None));
+                                cuts += 1;
+                            }
+                            let Some(told) = parts.0.pop_front() else {
+                                break;
+                            };
+                            let of = told
+                                .demands
+                                .iter()
+                                .all(|d| d.generation == pages.generation);
+                            drops += u32::from(!of);
+                            let Answer::Drawn { pages: got, errors } = &told.answer else {
+                                panic!("drawn")
+                            };
+                            for d in &told.demands {
+                                let src = d.wanted[0].src.clone();
+                                let threw =
+                                    |w: &Wanted| errors.iter().any(|(key, _)| *key == w.key);
+                                let here = |w: &Wanted| got.iter().any(|p| exact(p, w));
+                                let mut gone = told.passed.clone();
+                                skips += gone.len();
+                                if d.wanted.iter().all(here) {
+                                    came.insert((src.clone(), d.film, d.generation));
+                                } else if d.wanted.iter().any(threw) {
+                                    fails += 1;
+                                    gone.push(d.film);
+                                } else {
+                                    lates += 1;
+                                }
+                                if of && playing {
+                                    let ahead = gone.into_iter().filter(|&f| f > film);
+                                    failed.extend(ahead.map(|f| (src.clone(), f)));
+                                }
+                            }
+                            server.answer.send(told).unwrap();
                         }
                     }
                     _ if playing => {
@@ -2121,41 +2422,56 @@ mod tests {
                 if pages.available() {
                     if playing {
                         let next = asks(&mut pages, &plan, ENDS, true, |_| false, two_pages);
-                        for (f, own) in &next {
+                        for (n, (f, own)) in next.iter().enumerate() {
                             let src = own[0].src.clone();
                             assert!(plan.includes(*f) && *f >= film, "seed {seed} step {step}");
-                            // every frame before it has come, or failed: none is passed over
+                            // every frame before it has come or failed, or is asked for before it: none is passed over
                             let stream = pages.streams.get(&src);
+                            let before = |g: i64| {
+                                (next[..n].iter()).any(|(other, o)| *other == g && o[0].src == src)
+                            };
                             for g in (film + 1..*f).filter(|&g| plan.includes(g)) {
                                 assert!(
-                                    stream.is_some_and(|s| s.has(g) || s.spent.contains(&g)),
+                                    before(g)
+                                        || stream.is_some_and(|s| s.has(g) || s.spent.contains(&g)),
                                     "seed {seed} step {step}: {src} passed over {g} for {f}"
                                 );
                             }
+                            assert!(!before(*f), "seed {seed} step {step}: {f} twice");
                             assert!(
                                 *f == film || !failed.contains(&(src, *f)),
                                 "seed {seed} step {step}: {f} asked again after it failed"
                             );
                         }
-                        if let [(a, _), (b, _)] = next[..] {
-                            apart += u32::from(a != b);
+                        let of = |src: &str| -> Vec<i64> {
+                            (next.iter().filter(|(_, own)| own[0].src == src))
+                                .map(|(f, _)| *f)
+                                .collect()
+                        };
+                        let (a, b) = (of(A), of(B));
+                        if !a.is_empty() && !b.is_empty() {
+                            // the film frames asked of one page and not of the other
+                            apart += a.iter().filter(|f| !b.contains(f)).count();
+                            apart += b.iter().filter(|f| !a.contains(f)).count();
                         }
-                        pages.want_ahead("o", next, |_| true);
+                        pages.want_ahead("o", next, (film as f64, 30.0), |_| true);
                     } else if on && !whole {
                         // a page shown whole is not owed
                         pages.want("o", shown, film, false, true);
                     }
                 }
-                if let Ok(Asked { demands, .. }) = server.asked.try_recv() {
-                    assert!(out.is_none(), "seed {seed} step {step}: two asks out");
-                    out = Some(demands);
+                if let Ok(asked) = server.asked.try_recv() {
+                    let free = out.is_none() && parts.0.is_empty();
+                    assert!(free, "seed {seed} step {step}: two asks out");
+                    out = Some(asked);
                 }
             }
-            drop(out);
+            drop((out, parts));
             pages.cancel();
             pages.take(false, &mut vec![]);
             assert_eq!(ledger.used(), 0, "seed {seed}");
         }
+        assert!(skips > 500 && cuts > 100, "{skips} {cuts}");
         assert!(
             wholes > 1000 && lates > 500 && fails > 500 && drops > 100 && apart > 1000,
             "{wholes} {lates} {fails} {drops} {apart}"

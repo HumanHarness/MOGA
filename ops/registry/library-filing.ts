@@ -180,14 +180,14 @@ export const DESCRIBE_OPERATION = rpcOperation('describe', {
 
 /** Describes and tags a media file just brought in, as import_file was asked to: the answer without its "not described
  * yet" hint once it is described, undefined when nothing was said of it. */
-export function aboutImported<R extends { kind: string | null; path: string; src: string }>(
+export function aboutImported<R extends { kind: string | null; path: string; id: string }>(
   p: Project,
   r: R,
   i: { description?: string; tags?: unknown },
 ): R | undefined {
   if (i.tags) tagMade(p, r.kind === 'video' ? 'reference' : 'media', r.path, i.tags);
   if (!i.description?.trim()) return undefined;
-  writeDescription(p, r.src, { text: i.description });
+  writeDescription(p, `media:${r.id}`, { text: i.description });
   return r;
 }
 

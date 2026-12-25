@@ -381,19 +381,20 @@ export function createHandler(
         for await (const c of req) chunks.push(c as Buffer);
         const pages = pagesFor(project.dir);
         const waiting = pages && pagesWaiting();
+        const ask: unknown = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+        // sent as they come: each page frame is wanted as soon as it is drawn
+        const left = new AbortController();
+        res.on('close', () => left.abort());
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+        const hearing = { part: (b: Buffer) => void res.write(b), left: left.signal };
         const answer = waiting
           ? waiting
           : pages
-            ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
+            ? await pages.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
             : frame({
                 error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing',
               });
-        res
-          .writeHead(200, {
-            'content-type': 'application/octet-stream',
-            'cache-control': 'no-store',
-          })
-          .end(answer);
+        res.end(answer);
         return;
       }
       if (u.pathname === '/api/events') {

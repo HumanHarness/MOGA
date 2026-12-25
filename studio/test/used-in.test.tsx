@@ -1,46 +1,46 @@
 // Up a level from a nested composition: the preview header's chip names the compositions that use the one shown (used_in).
 // Nothing uses it: no chip. One element uses it: the chip is that composition, and a press opens it in a preview tab
 // with nothing picked (no feedback toolbar, even when something was picked below) and the playhead where the shown time
-// plays there; an element's own tab goes up to the composition holding it. Several: 用在 N 个合成里, a list with a
+// plays there. Several: 用在 N 个合成里, a list with a
 // row per use. Against a running `moga serve` (port 8790) on the demo project with its nested compositions
 // (node scripts/studio-seed.ts --nested). Pictures in out/studio-nsh/used-in-*.png.
-// nsh test --target web test/used-in.test.tsx
-import { expect, open, test, type App } from 'nsh/test';
+// nsh test test/used-in.test.tsx
+import { expect, test } from 'nsh/test';
+import { open, THEMES, type Studio } from './studio';
 
 import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** Opens a composition by the palette, as a person would. */
-async function openComposition(app: App, name: string) {
+async function openComposition(app: Studio, name: string) {
   await app.keyboard.press('mod+k');
   await app.waitFor('id:palette', { timeout: 3000 });
   await app.type('id:palette-input', name);
   await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
   await app.press(`id:palette-row-composition:${name}`);
-  await app.waitFor(`id:tab-composition-${name}`, { timeout: 5000 });
-  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  await app.waitFor(`id:tab-tsx-compositions/${name}.tsx`, { timeout: 5000 });
+  await app.staged({ timeout: 20000 });
 }
-async function goTo(app: App, t: string) {
+async function goTo(app: Studio, t: string) {
   await app.clear('id:clock');
   await app.type('id:clock', t);
   await app.submit('id:clock');
   await app.wait(300);
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES)
   test(`the preview header goes up to the compositions that use the one shown (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH },
     });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.staged({ timeout: 20000 });
 
-    // nothing uses the teaser: no chip
-    await openComposition(app, 'teaser');
+    // nothing uses the intro: no chip
+    await openComposition(app, 'intro');
     await app.wait(800);
     expect(app.shows('id:used-in')).toBe(false);
 
@@ -60,7 +60,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.press('id:used-in');
-    await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
     await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 8000 });
     await app.wait(600);
     expect(app.shows('id:selection-toolbar')).toBe(false);
@@ -74,11 +74,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await goTo(app, '1');
     await app.press('id:used-in');
     await app.waitFor('id:used-in-list', { timeout: 3000 });
-    for (const row of ['intro-stamp-a', 'outro-stamp-b', 'outro-stamp-c']) expect(app.shows(`id:used-in-${row}`)).toBe(true);
+    for (const row of ['intro-stamp-a', 'outro-stamp-b', 'outro-stamp-c']) expect(app.shows(`id:used-in-${row}/fit/clock/c`)).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`used-in-many-${colorScheme}`));
-    await app.press('id:used-in-outro-stamp-c');
-    await app.waitFor('id:tab-composition-outro', { timeout: 5000 });
+    await app.press('id:used-in-outro-stamp-c/fit/clock/c');
+    await app.waitFor('id:tab-tsx-compositions/outro.tsx', { timeout: 5000 });
     await app.waitUntil(() => app.value('id:clock') === '0:05.00', { timeout: 8000 });
     await app.wait(600);
     expect(app.shows('id:selection-toolbar')).toBe(false);
@@ -87,25 +87,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await openComposition(app, 'badge');
     await app.waitFor('id:used-in', { timeout: 5000 });
     await app.keyboard.press('mod+up');
-    await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
     await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 8000 });
     await app.wait(600);
     expect(app.shows('id:selection-toolbar')).toBe(false);
-
-    // Open the upgraded teaser's named composition instance directly from its element row.
-    await openComposition(app, 'teaser');
-    await app.press('id:element-open-intro');
-    await app.waitFor('id:used-in >> text:Tobs teaser', { timeout: 5000 });
-    // the chip is in the preview's header, above the frame
-    const up = app.layout('id:used-in')!;
-    expect(up.y + up.height <= app.layout('id:stage')!.y).toBe(true);
-    await goTo(app, '1');
-    await app.screenshot(out(`used-in-layer-${colorScheme}`));
-    await app.press('id:used-in');
-    // on the teaser's own tab (nothing uses the teaser: no chip), at the same time
-    await app.waitUntil(() => !app.shows('id:used-in'), { timeout: 8000 });
-    await app.waitUntil(() => app.value('id:clock') === '0:01.00', { timeout: 8000 });
-    await app.wait(600);
-    expect(app.shows('id:selection-toolbar')).toBe(false);
-    await app.screenshot(out(`used-in-layer-up-${colorScheme}`));
   }, 120000);

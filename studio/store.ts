@@ -4,6 +4,7 @@ import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, s
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { readTimeline, reviseProject } from './timeline-read';
 import { heardVersions } from './landed';
+import { UNREAD } from './keep-same';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -273,12 +274,12 @@ export function clearProject(id: string) {
   closeCache(here());
   tsxEvent({ type: 'abandon' });
   batch(() => {
-    for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
+    for (const s of [tabs, versions, examples, itemNotes] as const) s.set([]);
+    chats.set(UNREAD);
     for (const s of [composition, asset, reference] as const) s.set('');
     for (const s of [info, timeline, lint, selection, chat, opening] as const) s.set(null);
-    active.set(0);
+    for (const s of [active, playhead] as const) s.set(0);
     playing.set(false);
-    playhead.set(0);
     projectId.set(id);
   });
   views().clear();
@@ -343,11 +344,11 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     references.set(rf);
     media.set(md);
   });
-  if (!target) return;
-  void loadVersions();
+  if (target) void loadVersions();
+  else if (!timelineComposition()) return; // a composition in TSX is linted by its file, as the timeline's operations take it
   // a reference is pixels, a sound sound: nothing to lint
   if (reference() || mediaFile()) return lint.set(null);
-  rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
+  rpc('lint', { ...(target ?? { composition: timelineComposition() }), render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
 const poster = perScope(() => ({ name: '' }));
@@ -474,7 +475,7 @@ export async function sendSaid(text: string) {
 // ---- conversations
 export const engines = signal<Engine[]>([]);
 export const skills = scoped<Skill[]>([]);
-export const chats = scoped<ChatSummary[]>([]);
+export const chats = scoped<ChatSummary[]>(UNREAD);
 export const chat = scoped<Chat | null>(null);
 export const draftQuotes = scoped<Quote[]>([]);
 export const draftRefs = scoped<Ref[]>([]);

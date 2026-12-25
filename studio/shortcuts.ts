@@ -7,7 +7,7 @@ import { actionsIn, normal, slot, type Action, type Scope } from './key-presets'
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
-import { composition, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
+import { noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
 import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { newWindow } from './windows';
@@ -539,7 +539,7 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.up_level');
     },
-    run: () => composition() && upOneLevel(),
+    run: () => upOneLevel(),
   },
   {
     id: 'clear',

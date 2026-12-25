@@ -5,6 +5,7 @@
 import { keymap } from 'nsh';
 import { rpc } from '../api';
 import { loadProject, openTab, playhead } from '../store';
+import { openComposition } from '../features/open-composition';
 import '../App';
 
 const ALL = { start: 0, end: 4 };
@@ -41,12 +42,12 @@ keymap.bind(
         .then(() => loadProject())
         .then(() => {
           for (const id of ['wave', 'grade', 'star']) openTab({ kind: 'doc', name: `layer:icons-demo##${id}` });
-          openTab({ kind: 'composition', name: 'icons-demo' });
+          openComposition('icons-demo');
           playhead.set(1);
         }),
     // another composition in front: the element tabs keep their own icons
-    f8: () => openTab({ kind: 'composition', name: 'teaser' }),
-    f9: () => openTab({ kind: 'composition', name: 'icons-demo' }),
+    f8: () => openComposition('teaser'),
+    f9: () => openComposition('icons-demo'),
     f7: () => void rpc('delete_composition', { name: 'icons-demo' }).then(() => loadProject()),
   },
   { when: 'always' },

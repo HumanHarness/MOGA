@@ -94,6 +94,18 @@ test("a composition written in TSX is searched too: its layers by their attribut
   assert.deepEqual([slate.composition, slate.id, slate.text, slate.clip], ['reel', 'slate', 'Clapboard', true]);
 });
 
+test('an element of a TSX composition that places another names it; one that places a component does not', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dir = path.join(ctx.project.dir, 'compositions');
+  const at = new URL('../engine/fixture/projects/kinds/compositions/', import.meta.url);
+  fs.cpSync(at, dir, { recursive: true });
+  const [placed] = await run({ q: 'id: intro-02', composition: 'kinds' });
+  assert.deepEqual([placed.type, placed.shows], ['composition', 'intro']);
+  const [badge] = await run({ q: 'id: nameplate', composition: 'kinds' });
+  assert.deepEqual([badge.type, badge.shows], ['badge', undefined]);
+});
+
 test('an element of a component the composition places is found by the id it had before it was moved there', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
