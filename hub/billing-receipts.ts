@@ -30,6 +30,13 @@ export function amountOff(checkouts: CheckoutRow[], data: Record<string, unknown
 export async function takeReceipt(env: Env, binding: CheckoutRow, r: Receipt): Promise<Taken> {
   const org = binding.org_id!;
   if (r.eventType === 'subscription.payment_succeeded') {
+    // a change of seats is paid on an order of its own before the change is told: known from now on, as a scheduled one is
+    if (binding.kind === 'change')
+      await env.DB.prepare(
+        "UPDATE billing_test_checkouts SET order_id = ?1, updated_at = ?2 WHERE external_id = ?3 AND order_id IS NULL AND origin_order_id != ?1 AND status = 'pending'",
+      )
+        .bind(r.orderId, now(), binding.external_id)
+        .run();
     const { results } = await env.DB.prepare(
       'SELECT * FROM billing_test_checkouts WHERE org_id = ? AND (external_id = ? OR order_id = ? OR origin_order_id = ?)',
     )

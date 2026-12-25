@@ -92,8 +92,13 @@ const money = {
   MoneySold: 'Sold violated',
   // a charge that failed, the end of its order and another one, in the days of grace
   MoneyGrace: 'pass',
+  // the order a change of seats opened, with its own charges and end, beside the one it replaced
+  MoneySwap: 'pass',
   // given days of grace after its order ended, and a new order paid for in them was held for a person
   MoneyAgain: 'Opens violated',
+  // before: a change of seats opened an order of its own, the end of the one before it came first and stopped the
+  // organization, and the paid change was held for a person
+  MoneyAnew: 'Opens violated',
   // that refused, with no way to find out the old one is over
   MoneyStuck: 'temporal violated',
 };

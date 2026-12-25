@@ -44,6 +44,10 @@ Charges(o) == kind[o] = "sub" /\ prov[o] \in {"live","failing","stopping"}
 Tell(k,o,n) == /\ Cardinality(news) < MaxNews
                /\ \E s \in {t,t+1} : /\ t' = s
                                      /\ news' = news \cup {[k |-> k, o |-> o, n |-> n, at |-> s]}
+\* Two pieces of news of one act, each delivered by itself.
+Tell2(a,b) == /\ Cardinality(news) + 2 <= MaxNews
+              /\ \E s \in {t,t+1} : /\ t' = s
+                                    /\ news' = news \cup {[k |-> a[1], o |-> a[2], n |-> a[3], at |-> t], [k |-> b[1], o |-> b[2], n |-> b[3], at |-> s]}
 Quiet1 == UNCHANGED <<clock,kind,answered,heard,lost,h,d,given,moved,stuck,noise>>
 \* beside an unpaid checkout, or once it stopped; an older Hub names no order before it
 Open == /\ origin[2] = 5 /\ (State(h,clock) \in {"pending","suspended"} \/ Lapsed(h)) /\ ~(F("guard") /\ h.ren)
@@ -77,6 +81,13 @@ OpenChange(c) == /\ chg[c] = 0 /\ (c = 1 \/ chg[1] # 0) /\ Works(h) /\ h.gift = 
 PayChange(c) == /\ chg[c] \in Orders /\ prov[chg[c]] = "live" /\ ~\E m \in news : m.k = "change" /\ m.n = c
                 /\ Tell("change",chg[c],c)
                 /\ UNCHANGED <<prov,pend,origin,chg,base>> /\ Quiet1
+\* The same as Waffo really does it: the change opens an order of its own for what is left of the period, and the one it
+\* replaces ends, which is told too, first.
+PayAnew(c) == /\ chg[c] = 1 /\ prov[1] = "live" /\ kind[2] = "sub" /\ origin[2] = 5 /\ ~\E m \in news : m.k = "change" /\ m.n = c
+              /\ prov' = [prov EXCEPT ![1] = "ended", ![2] = "live"] /\ pend' = [pend EXCEPT ![2] = pend[1]]
+              /\ origin' = [origin EXCEPT ![2] = 1]
+              /\ Tell2(<<"cancel",1,0>>,<<"change",2,c>>)
+              /\ UNCHANGED <<chg,base>> /\ Quiet1
 \* A period does not end while news of money for it is still being delivered: the provider retries for 45 minutes.
 Tick == /\ clock < MaxClock /\ \A m \in news \ (answered \cup lost) : Paying(m.k) => (m.k # "change" /\ m.n > clock+1)
         /\ clock' = clock+1
@@ -118,8 +129,9 @@ Applies(m) ==
   /\ h.st # "deleted"
   /\ IF kind[m.o] = "once" THEN h.cur # m.o /\ Named(m.o) /\ Vacant /\ m.n > clock
      ELSE /\ ~Dead(m.o)
-          /\ CASE m.k = "change" -> /\ m.o = h.cur /\ h.gift = "no" /\ Works(h)
-                                    /\ m.at >= h.sold
+          /\ CASE m.k = "change" -> /\ h.gift = "no"
+                                    /\ IF m.o = h.cur THEN Works(h) /\ m.at >= h.sold
+                                       ELSE chg[m.n] = h.cur /\ h.end > clock /\ (Works(h) \/ F("anew"))
                [] m.o = h.cur -> h.gift = "no" /\ m.at >= h.at /\ (m.k \in {"open","renew"} => m.n > clock /\ m.n >= h.end)
                [] OTHER -> /\ m.k \in {"open","renew"} /\ m.n > clock /\ Named(m.o)
                            /\ Vacant
@@ -146,7 +158,9 @@ After(m) ==
      ELSE IF key \in h.held \/ (key \in h.rec /\ NeedsReceipt(m)) \/ (F("once") /\ m.k # "change" /\ m.n <= h.til[m.o]) THEN h
      ELSE IF Applies(m) /\ Fits(m)
      THEN IF m.k = "change"
-          THEN [h EXCEPT !.seats = base[m.n] + m.n, !.sold = m.at, !.got = @ \cup {m.n}, !.rec = @ \cup {key}]
+          THEN LET s == [h EXCEPT !.seats = base[m.n] + m.n, !.sold = m.at, !.got = @ \cup {m.n}, !.rec = @ \cup {key}]
+               IN IF m.o = h.cur THEN s
+                  ELSE [s EXCEPT !.st = "active", !.cur = m.o, !.ren = TRUE, !.due = FALSE, !.at = m.at, !.til[m.o] = h.end]
           ELSE [h EXCEPT !.st = "active", !.cur = m.o, !.gift = "no", !.due = FALSE, !.ren = (kind[m.o] = "sub"), !.at = m.at,
                          !.end = m.n, !.rec = @ \cup {key}, !.til[m.o] = m.n,
                          !.seats = IF m.o = h.cur THEN @ ELSE 1, !.sold = IF m.o = h.cur THEN @ ELSE m.at]
@@ -175,7 +189,9 @@ Deliver(m,how) ==
         /\ moved' = (moved \/ (Paying(m.k) /\ m \in answered /\ s # h))
         /\ noise' = (noise \/ (holds /\ ~was /\ m \in given'))
         /\ stuck' = (stuck \/ (holds /\ ~was /\ m.k = "open" /\ (State(h,clock) = "suspended" \/ Lapsed(h)) /\ h.gift = "no"
-                               /\ ~Dead(m.o) /\ m.n > clock /\ origin[m.o] \in {h.cur,Older}))
+                               /\ ~Dead(m.o) /\ m.n > clock /\ origin[m.o] \in {h.cur,Older})
+                           \/ (holds /\ ~was /\ m.k = "change" /\ m.o # h.cur /\ chg[m.n] = h.cur /\ Fits(m) /\ h.gift = "no"
+                               /\ h.st # "deleted" /\ ~Dead(m.o) /\ h.end > clock))
   /\ answered' = IF how = "whole" THEN answered \cup {m} ELSE answered
   /\ UNCHANGED <<clock,t,prov,pend,kind,origin,chg,base,news,lost>>
 \* WorkOS stayed out of reach for as long as the provider retried.
@@ -184,7 +200,7 @@ Lose(m) == /\ m \in heard \ (answered \cup lost) /\ NeedsWorkOS(m) /\ lost = {} 
 
 Next == \/ Open \/ Ask \/ Tick \/ Give \/ GiftEnds \/ Look \/ Remove \/ RemoveUnset \/ Gone
         \/ \E o \in Orders : Pay(o) \/ Renew(o) \/ Fail(o) \/ End(o) \/ Vanish(o)
-        \/ \E c \in Changes : OpenChange(c) \/ PayChange(c)
+        \/ \E c \in Changes : OpenChange(c) \/ PayChange(c) \/ PayAnew(c)
         \/ \E m \in news : Lose(m) \/ \E how \in {"whole","cut","down"} : Deliver(m,how)
 Spec == Init /\ [][Next]_vars
 \* Fair: the provider delivers again until it is answered or gives up. Nothing else has to happen.
@@ -210,13 +226,16 @@ Safe == h.by # "look"
 Clear == [][(h.st # "deleted" /\ h'.st = "deleted") => \A o \in Orders : ~(Known(o) /\ prov'[o] \in {"live","failing"})]_vars
 \* 6. The seats paid for and given are there, and nothing works unpaid.
 Seats == (Works(h) /\ h.gift = "no") => h.seats >= 1 /\ \A c \in h.got : chg[c] = h.cur => h.seats >= base[c]+c
-Free == (Works(h) /\ h.gift = "no") => \E m \in given : m.o = h.cur /\ m.k # "change" /\ m.n >= h.end
-\* A checkout, an older Hub's too, opens an organization that stopped, or is in the days after its order ended.
+\* the order paying now took over from o by a change of seats, and with it what o was paid until
+Took(o) == \E c \in h.got : chg[c] = o /\ o # h.cur /\ origin[h.cur] = o
+Free == (Works(h) /\ h.gift = "no") => \E m \in given : m.k # "change" /\ m.n >= h.end /\ (m.o = h.cur \/ Took(m.o))
+\* A checkout, an older Hub's too, opens an organization that stopped, or is in the days after its order ended; so does a
+\* paid change of seats with an order of its own, once the order it replaces ended.
 Opens == ~stuck
 \* Nothing brings back an order the space heard the end of.
 Ends == [][\A o \in h.dead : ~(h'.cur = o /\ h'.gift = "no" /\ h'.st = "active" /\ (h.cur # o \/ h.st # "active"))]_vars
 \* 7. Nothing is sold while the order that stopped may still charge.
-Sold == [][origin'[2] # origin[2] => (h.cur = 0 \/ ~Charges(h.cur))]_vars
+Sold == [][(origin'[2] # origin[2] /\ prov'[2] = "none") => (h.cur = 0 \/ ~Charges(h.cur))]_vars
 \* 8. One that stopped can be paid for again some day, or works.
 Back == (State(h,clock) = "suspended" /\ h.ren) ~> (~h.ren \/ State(h,clock) # "suspended")
 \* A payment lost to an outage is kept for a person (hub/billing-review.ts).
@@ -227,6 +246,9 @@ Settles == <>[](\A m \in Money : m \in given \/ m \in lost \/ (Key(m) \in h.held
 \* A charge that failed, the end of its order and another one take four pieces of news: looked at with no seat changes
 \* and no owner who leaves, which the three of Money cross with everything else.
 Lean == chg' = chg /\ h'.st # "deleted" /\ ~h'.going
+\* What becomes of the order a change of seats opened: its own charges and end cross the news of the change and of the
+\* order before it, four pieces in all, with one change and nothing given, deleted or lost.
+Swap == chg'[2] = 0 /\ h'.gift = "no" /\ h'.st # "deleted" /\ ~h'.going /\ lost' = {} /\ (prov'[2] # "none" => origin'[2] = 1 /\ chg'[1] = 1)
 ------------------------------------------------------------------------
 \* Known not to hold yet (docs/decisions/hub.md#org-gift).
 \* Two orders never charge for one organization at once: two checkouts opened before either was paid still can. The second
