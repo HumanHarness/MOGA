@@ -42,7 +42,11 @@ export const editInputs = {
               description:
                 'TSX Camera layer id or element id (timeline lists them). For JSON, "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
             },
-            name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
+            name: {
+              type: ['string', 'null'],
+              description:
+                'A new name for it, what people and the agent call it: in JSON unique in the composition; in TSX any text beside its id, which stays (displayName). null removes it',
+            },
             mapping: mappingInput,
             props: {
               type: 'object',

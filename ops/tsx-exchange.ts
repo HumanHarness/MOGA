@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxImports as imports } from './tsx-imports.ts';
 import { mediaNamed } from '../core/tsx-values.ts';
@@ -19,6 +20,9 @@ import { hasParts, partsFolder, tsxFiles } from './tsx-files.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { behind, FORMAT } from '../core/format-version.ts';
 import { upgrade } from '../core/tsx-upgrade.ts';
+import { tokensNamed } from '../core/own-tokens.ts';
+import { addTokens, flatRefs, kitTokens, tokensNeeded } from './token-carry.ts';
+import { MG } from './project.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
 const fileOf = (name: string) => `compositions/${name}.tsx`;
@@ -147,6 +151,16 @@ function inToday(dir: string, comps: Read[], files: string[], said: unknown) {
   return { comps: own.filter(isComp), files: [...new Set([...files, ...own.filter((f) => !isComp(f)).map((f) => f.rel)])], tmp, notes: now.notes };
 }
 
+/** The tokens these files of the project at `dir` name, as the refs `tokensNeeded` reads. */
+const tokensOf = (dir: string, files: string[]) => [
+  ...new Set(
+    files
+      .filter((f) => f.endsWith('.tsx') && fs.existsSync(path.join(dir, f)))
+      .flatMap((f) => tokensNamed(fs.readFileSync(path.join(dir, f), 'utf8')))
+      .map((name) => `{${name}}`),
+  ),
+];
+
 /** import_item of a TSX composition: copied from the project (or unpacked bundle) at `src` into `dst`. */
 export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: string; from?: Origin } = {}): ImportResult {
   if (path.resolve(src.dir) === path.resolve(dst.dir)) throw new Error(`"${name}" is in this project already`);
@@ -228,6 +242,17 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     }
   }
   write(dst.dir, writes);
+  // the project's own tokens it names: one not here comes with it, one here with another value stays as it is here
+  const refs = tokensOf(src.dir, [...written.map((r) => r.rel), ...files]);
+  const mine = MG.flattenTokens(dst.tokens());
+  const theirs = MG.flattenTokens(src.tokens());
+  const add = tokensNeeded(src, refs, mine);
+  addTokens(dst, add);
+  result.tokens = flatRefs(add);
+  for (const ref of refs) {
+    const [a, b] = [mine[ref.slice(1, -1)], theirs[ref.slice(1, -1)]];
+    if (a && b && !isDeepStrictEqual(a, b)) result.warnings.push(`${ref} 在这里的值不同，保留了这里的：画面可能和原来不一样`);
+  }
   return result;
 }
 
@@ -254,9 +279,12 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
     }
     for (const f of new Set(files.map(unitOf))) if (fs.existsSync(path.join(p.dir, f))) fs.cpSync(path.join(p.dir, f), path.join(out, f), { recursive: true });
   }
+  const tokens = tokensNeeded(p, tokensOf(p.dir, [...comps.map((r) => r.rel), ...all]), kitTokens());
+  const named = flatRefs(tokens);
   const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
   write(out, [
-    ['moga.json', json({ name: p.name, lang: p.sourceLang, format: FORMAT })],
+    ['moga.json', json({ name: p.name, lang: p.sourceLang, format: FORMAT, ...(named.length ? { tokens: 'tokens.json' } : {}) })],
+    ...(named.length ? [['tokens.json', json(tokens)] as [string, string]] : []),
     ['moga-bundle.json', json({ kind: 'compositions', name, from })],
   ]);
   return {
@@ -266,7 +294,7 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
     media: media.filter((m) => !missing.includes(m)),
     languages: [],
     presets: [],
-    tokens: [],
+    tokens: named,
     ...(outside.length ? { outside } : {}),
     ...(missing.length ? { missing } : {}),
   };
