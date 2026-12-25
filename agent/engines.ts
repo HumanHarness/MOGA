@@ -9,13 +9,14 @@
 //             OpenAI, Gemini, any OpenAI-compatible URL), set up in Settings; MCP tools passed as functions, with
 //             file and shell tools beside them (files.ts) so it reads and edits files like the two agents above
 //   deepseek  The newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), the same way
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { rpcChild, type RpcChild } from './rpc-child.ts';
 import { apiTurn, type Tool, type Tools } from './api-chat.ts';
 import { askTools, questionsOf } from './ask.ts';
 import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { fileTools, joinTools } from './files.ts';
+import { programOnPath } from './on-path.ts';
 import { active, listModels, OPENCODE_GO, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
 import { CLI } from '../ops/project.ts';
@@ -57,25 +58,11 @@ const mcpCommand = (i: TurnInput, lintAtEnd = true) => ({
     ...(lintAtEnd ? ['--lint', 'end'] : []),
   ],
 });
-const onPath = (bin: string) => {
-  try {
-    execFileSync(process.platform === 'win32' ? 'where' : 'which', [bin], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
 /** Where Claude Code is for the Agent SDK: its own bundled copy, or (the desktop app's MOGA, which leaves that copy
  * out: MOGA_DESKTOP) the `claude` on the PATH. */
 const claudeExecutable = (): { pathToClaudeCodeExecutable?: string } => {
-  if (!process.env.MOGA_DESKTOP) return {};
-  try {
-    const out = execFileSync(process.platform === 'win32' ? 'where' : 'which', ['claude'], { encoding: 'utf8' });
-    const first = out.split(/\r?\n/).find(Boolean);
-    return first ? { pathToClaudeCodeExecutable: first.trim() } : {};
-  } catch {
-    return {};
-  }
+  const found = process.env.MOGA_DESKTOP ? programOnPath('claude') : undefined;
+  return found ? { pathToClaudeCodeExecutable: found } : {};
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
@@ -200,7 +187,9 @@ const claude: Engine = {
   id: 'claude',
   label: 'Claude Code',
   available: () =>
-    onPath('claude') ? { ok: true, detail: 'uses your Claude Code login' } : { ok: false, detail: 'install Claude Code and run `claude` once to sign in' },
+    programOnPath('claude')
+      ? { ok: true, detail: 'uses your Claude Code login' }
+      : { ok: false, detail: 'install Claude Code and run `claude` once to sign in' },
   async models() {
     return (await this.catalog!()).models;
   },
@@ -404,7 +393,7 @@ const skipped = (input: Record<string, unknown>) =>
 const codex: Engine = {
   id: 'codex',
   label: 'Codex',
-  available: () => (onPath('codex') ? { ok: true, detail: 'uses your Codex login' } : { ok: false, detail: 'install Codex and run `codex login`' }),
+  available: () => (programOnPath('codex') ? { ok: true, detail: 'uses your Codex login' } : { ok: false, detail: 'install Codex and run `codex login`' }),
   async models() {
     return (await this.catalog!()).models;
   },
