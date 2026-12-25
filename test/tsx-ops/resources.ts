@@ -142,8 +142,10 @@ const SIZES: Record<string, number> = { '': 1 / MB, K: 1 / 1024, M: 1, G: 1024 }
 const size = (s: string) => Number.parseFloat(s) * SIZES[/[KMG]?$/.exec(s)![0]]!;
 /** What this process uses, in MB. On a Mac, the bytes malloc has handed out and the pages V8 and Wasm wrote to (region
  * tag 16), as vmmap counts them, whether they are in RAM or were compressed. RSS there also counts what malloc keeps
- * after a free and leaves out what was compressed, so it moves by hundreds of MB with nothing kept. Elsewhere, RSS. */
-export function inUse(): number {
+ * after a free and leaves out what was compressed, so it moves by hundreds of MB with nothing kept. On Linux, RSS once
+ * glibc has given back the pages it kept after frees (up to 300 MB of them after 20 walks, #2888). Elsewhere, RSS. */
+export async function inUse(): Promise<number> {
+  if (process.platform === 'linux') await giveBackFreed();
   if (process.platform !== 'darwin') return process.memoryUsage().rss / MB;
   const said = execFileSync('/usr/bin/vmmap', ['-summary', String(process.pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
   // REGION TYPE  VIRTUAL RESIDENT DIRTY SWAPPED …   and   MALLOC ZONE  VIRTUAL RESIDENT DIRTY SWAPPED COUNT ALLOCATED …
@@ -153,6 +155,16 @@ export function inUse(): number {
   const used = v8 && malloc ? size(v8[1]!) + size(v8[2]!) + size(malloc[1]!) : Number.NaN;
   if (!(used > 0)) throw new Error('vmmap says it in another way than this reads: see inUse in test/tsx-ops/resources.ts');
   return used;
+}
+
+/** glibc's malloc_trim: every whole page that is free, in any thread's arena, goes back to the system. */
+async function giveBackFreed() {
+  if (!process.execArgv.includes('--experimental-ffi'))
+    throw new Error('this measures memory with node:ffi: run it with node scripts/tests.ts fast <file>, or give node --experimental-ffi');
+  const { dlopen } = await import('node:ffi');
+  const { lib, functions } = dlopen('libc.so.6', { malloc_trim: { arguments: ['u64'], return: 'i32' } });
+  functions.malloc_trim(0n);
+  lib.close();
 }
 
 export async function held(): Promise<Held> {
@@ -167,7 +179,7 @@ export async function held(): Promise<Held> {
   for (const e of process.eventNames()) listeners[String(e)] = process.listenerCount(e);
   return {
     heapMB: mem.heapUsed / MB,
-    nativeMB: inUse(),
+    nativeMB: await inUse(),
     externalMB: (mem.external + mem.arrayBuffers) / MB,
     handles,
     timers: live.size,
