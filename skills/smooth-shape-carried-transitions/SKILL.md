@@ -15,7 +15,7 @@ The depth guide says what a carried cut is. This guide is how to make a whole fi
 
 ## 1. Hand-overs: the carrier is the element
 
-- One `m3e-shape` component in the outer depth space carries every cut. Between cuts it is hidden. It never appears from nowhere.
+- One shape in the depth space all the shots share carries every cut (a `<Morph>` when it changes form). Between cuts it is hidden. It never appears from nowhere.
 - **Copy the element every frame.** A hand-over is a few frames (about 0.12 s) in which the carrier and the shot's element are the same thing. The carrier copies the element on every frame: place, turn, size, form with its morph, and colour. Read these from the element's own evaluated props. Never use a snapshot from one moment: a snapshot crossfaded over an element that is still moving, morphing or settling shows two shapes and a jump.
 - **Lift off:** fade the carrier in over the element while it copies the element, then clip the element away. Fade out whatever sits on the element (a number, a label, a card's text) over about 0.25 s before the lift-off, not all at once.
 - **Land:** land when the next shot is already in (opacity ≥ 0.97). Reveal the next element under the carrier a frame or two before the carrier lands. Then fade the carrier while it keeps copying the element.
@@ -25,7 +25,7 @@ The depth guide says what a carried cut is. This guide is how to make a whole fi
 - **Stacking:** give the carrier `front: 1` while it flies, so that it is drawn over every card in the space (and under fixed layers). It then never flickers behind a shot it flies past or one that is still fading out. Do the stacking with `front`. Never change the carrier's `z` to make it stack.
 - **Colour:** on the way, the carrier changes colour to blend into what it lands on (the shape's colour, a trail's stroke). Keep the carrier's own colour for most of the flight and change it in the last fifth. Otherwise the line fades into the ground in mid-air.
 - **Spin:** a spin always ends on whole turns that finish at the element's own rotation.
-- **Shot backgrounds:** a nested shot's own background paints over the space. Give every shot `meta.background: "transparent"`, so that the carrier and the shots further down the road show through.
+- **Shot backgrounds:** a nested shot's own background paints over the space. Give every shot `background="transparent"`, so that the carrier and the shots further down the road show through.
 
 ## 2. Path and pace: one smooth curve, car-like speed
 
