@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { editFilm } from './film.ts';
+import { filmProject } from './helpers.ts';
 
 test('the chat panel starts, lists, opens, renames, stops and deletes conversations through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(jsonProject());
-  const other = createContext(jsonProject());
+  const ctx = createContext(filmProject());
+  const other = createContext(filmProject());
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(
     withProjects(createHandler(ctx.project, { registry, ctx }), (id) => {
@@ -78,18 +79,18 @@ test('the chat panel starts, lists, opens, renames, stops and deletes conversati
     assert.deepEqual([badEngine.ok, badEngine.error], [false, 'invalid input for list_agent_models: engine must be one of "api", "claude", "codex"']);
 
     // lint reads the composition of the project the URL names, and names the element each issue is on
-    await registry.run('add_code', { composition: 'teaser', id: 'spin', html: '<script>requestAnimationFrame(() => {});</script>', w: 400, h: 300 }, other);
+    editFilm(other.project.dir, (s) => s.replace('  </Composition>', '    <Text id="extra" size={32} text="Extra" />\n  </Composition>'));
     const checked = await (await requestOperation(scoped, 'lint', { composition: 'teaser', render: false })).json();
     assert.ok(checked.ok);
-    const spin = checked.result.issues.filter((x) => x.element === 'spin');
+    const extra = checked.result.issues.filter((x) => x.element === 'extra');
     assert.deepEqual(
-      spin.map((x) => [x.rule, x.severity, 'layer' in x, typeof x.fix]),
-      [['code/clock', 'review', false, 'string']],
+      extra.map((x) => [x.rule, x.severity, 'layer' in x, typeof x.fix]),
+      [['token/raw-size', 'review', false, 'string']],
     );
     const clean = await (await requestOperation(base, 'lint', { composition: 'teaser', render: false })).json();
-    assert.deepEqual(clean.ok ? clean.result.issues.filter((x) => x.element === 'spin') : null, []);
+    assert.deepEqual(clean.ok ? clean.result.issues.filter((x) => x.element === 'extra') : null, []);
     const nothing = await (await requestOperation(scoped, 'lint', { composition: 'nope', render: false })).json();
-    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "nope" not found. The compositions: teaser, teaser-slash');
+    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "nope" not found. The compositions: teaser');
     const render = await (await plain(scoped, 'lint', { composition: 'teaser', render: 'no' })).json();
     assert.deepEqual([render.ok, render.error], [false, 'invalid input for lint: render must be boolean (render came as the text "no": send a boolean)']);
   } finally {

@@ -12,8 +12,9 @@ import type { Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifest } from '../ops/package-format.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
-import { jsonProject } from './helpers.ts';
+import { jsonProject, tmpProject } from './helpers.ts';
 import { checkGrain, picture, shaderFiles } from './shader-files.ts';
 import { grainPreview, grainPng } from './shader-preview.ts';
 
@@ -29,8 +30,7 @@ const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<
 
 /** The sample project with what a project package leaves out added: a chat, a render, judgements, unused footage and a
  * linked codebase on this computer. */
-function sample() {
-  const ctx = createContext(jsonProject('sample'));
+function sample(ctx = createContext(tmpProject('sample'))) {
   const d = ctx.project.dir;
   for (const [rel, text] of [
     ['chats/c1.json', '{}'],
@@ -56,11 +56,11 @@ test('pack_project_package takes the compositions and what they need, and says w
   assert.equal(r.kind, 'project');
   assert.equal(r.title, ctx.project.name);
   assert.equal(r.compositions[0], 'promo');
-  assert.deepEqual([...r.compositions].sort(), ctx.project.list('compositions'));
+  assert.deepEqual([...r.compositions].sort(), compositionNames(ctx.project));
   for (const f of [
     'moga.json',
     'TASTE.md',
-    'compositions/promo.json',
+    'compositions/promo.tsx',
     'components/m3e-button/schema.json',
     'media/app.webm',
     'media/coffee.webp',
@@ -83,9 +83,9 @@ test('pack_project_package takes the compositions and what they need, and says w
 });
 
 test('a project written in TSX packs every composition, its media and the compositions it imports, and counts them all', async () => {
-  const ctx = createContext(jsonProject('sample'));
+  const ctx = createContext(tmpProject('sample'));
   const d = ctx.project.dir;
-  for (const f of fs.readdirSync(path.join(d, 'compositions'))) fs.rmSync(path.join(d, 'compositions', f));
+  for (const f of fs.readdirSync(path.join(d, 'compositions'))) fs.rmSync(path.join(d, 'compositions', f), { recursive: true });
   fs.writeFileSync(
     path.join(d, 'compositions/orbit.tsx'),
     `export default <Composition id="orbit" width={1920} height={1080} fps={24} duration="2s">\n  <Image id="cup" src="media/coffee.webp" />\n</Composition>\n`,
@@ -101,12 +101,15 @@ test('a project written in TSX packs every composition, its media and the compos
   for (const f of ['compositions/tracks.tsx', 'compositions/linked.tsx', 'compositions/orbit.tsx', 'media/coffee.webp']) assert.ok(r.files.includes(f), f);
   assert.equal(Object.fromEntries(r.skipped.map((s: { path: string; why: string }) => [s.path, s.why]))['media/app.webm'], 'no composition uses it');
   // opening it brings back the same three
-  const opened = await run(createContext(jsonProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'TSX orbit' });
+  const opened = await run(createContext(tmpProject('sample')), 'open_pack', {
+    data: Buffer.from(fs.readFileSync(r.file)).toString('base64'),
+    name: 'TSX orbit',
+  });
   assert.deepEqual(compositionNames(createContext(opened.dir).project), ['linked', 'orbit', 'tracks']);
 });
 
 test('a project package carries the picture an imported shader samples', async () => {
-  const ctx = createContext(jsonProject('sample'));
+  const ctx = createContext(tmpProject('sample'));
   const d = ctx.project.dir;
   fs.mkdirSync(path.join(d, 'components'), { recursive: true });
   fs.copyFileSync(path.join(d, 'media/coffee.webp'), path.join(d, 'media/noise.webp'));
@@ -127,7 +130,7 @@ export default <Composition id="film" width={320} height={180} fps={30} duration
 </Composition>;`,
   );
   const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'grain', composition: 'grain', preview: false });
-  const opened = await run(createContext(jsonProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'Grain' });
+  const opened = await run(createContext(tmpProject('sample')), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'Grain' });
   for (const f of ['components/grain.tsx', 'media/noise.webp']) assert.deepEqual(fs.readFileSync(path.join(opened.dir, f)), fs.readFileSync(path.join(d, f)));
 });
 
@@ -135,20 +138,20 @@ test('a project package opens as a new project; it never goes into an open one',
   const ctx = sample();
   const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', preview: false });
   const data = Buffer.from(fs.readFileSync(r.file)).toString('base64');
-  const other = createContext(jsonProject());
+  const other = createContext(tmpProject('sample'));
   await assert.rejects(run(other, 'import_package', { data }), /whole project: open it as a new project/);
   assert.throws(() => readPackage(new Uint8Array(fs.readFileSync(r.file))), /whole project/);
   const opened = await run(other, 'open_pack', { data, name: 'From the market' });
   assert.notEqual(opened.dir, ctx.project.dir);
   assert.equal(path.basename(opened.dir), 'From the market');
   const there = createContext(opened.dir);
-  assert.deepEqual(there.project.list('compositions'), ctx.project.list('compositions'));
+  assert.deepEqual(compositionNames(there.project), compositionNames(ctx.project));
   assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'app.webm')).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', 'app.webm'))));
   const config = JSON.parse(fs.readFileSync(path.join(opened.dir, 'moga.json'), 'utf8'));
   assert.deepEqual(config.from, { package: 'moga-sample', version: '1.0.0', hash: r.hash, title: r.title, license: 'MIT' });
   assert.ok(!fs.existsSync(path.join(opened.dir, 'chats')));
   // its compositions still read where it opened
-  assert.ok(there.project.compiled({ composition: 'promo' }));
+  assert.ok((await compileTsx(opened.dir, 'compositions/promo.tsx')).composition);
 });
 
 test('a project package is checked whole: a changed file or a path a project package never holds is refused', async () => {
@@ -189,13 +192,13 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   assert.deepEqual(Object.keys(slim.remote).sort(), ['media/app.webm', 'media/launch-sequence.mp3', 'media/music.mp3', 'media/studio-take.webm']);
   assert.ok(slim.files['media/coffee.webp']);
 
-  const user = createContext(jsonProject());
+  const user = createContext(tmpProject('sample'));
   // a search with no kind lists what one imports into a project, so a MOGA from before never sees a project
   assert.deepEqual((await run(user, 'hub_search', { query: 'moga-sample' })).packages, []);
   const [card] = (await run(user, 'hub_search', { query: 'launch film', kind: 'project' })).packages;
   assert.equal(card.kind, 'project');
-  assert.equal(card.compositions.length, ctx.project.list('compositions').length);
-  assert.deepEqual(card.contents, { composition: ctx.project.list('compositions').length, component: 7, media: 8 });
+  assert.equal(card.compositions.length, compositionNames(ctx.project).length);
+  assert.deepEqual(card.contents, { composition: compositionNames(ctx.project).length, component: 7, media: 8 });
   assert.equal((await fetch(`${base}/v1/packages?kind=nope`)).status, 400);
   // all lists it beside what one imports (the Marketplace's 全部), a page at a time
   const all = (await run(user, 'hub_search', { kind: 'all', limit: 100 })).packages as { name: string; kind: string }[];
@@ -232,7 +235,7 @@ test('a project goes to the Hub: listed under kind project only, its card counts
 test('hub_outdated lists the project package a project was opened from once the Hub has a newer one', async () => {
   const ctx = sample();
   await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'outdated-sample', preview: false });
-  const got = await run(createContext(jsonProject()), 'hub_import', { name: 'outdated-sample' });
+  const got = await run(createContext(tmpProject('sample')), 'hub_import', { name: 'outdated-sample' });
   const copy = createContext(got.dir);
   const projectRows = async () => ((await run(copy, 'hub_outdated')) as { project?: true }[]).filter((o) => o.project);
   assert.deepEqual(await projectRows(), [], 'the newest version is the one it came from');
@@ -250,9 +253,10 @@ test('hub_outdated lists the project package a project was opened from once the 
 });
 
 test('a file of a project opened from the Hub, lost from where it was, is downloaded again (refetch_media)', async () => {
-  const ctx = sample();
+  // a JSON film until missing_media lists what a TSX film names (#2680)
+  const ctx = sample(createContext(jsonProject('sample')));
   const r = await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'refetch-sample', preview: false });
-  const opened = await run(createContext(jsonProject()), 'open_pack', { url: `${base}/v1/blobs/${r.hash}` });
+  const opened = await run(createContext(tmpProject('sample')), 'open_pack', { url: `${base}/v1/blobs/${r.hash}` });
   const copy = createContext(opened.dir);
   await run(copy, 'fetch_media', {});
   // lost from the browser's storage: a video kept as pieces on the Hub, and a picture kept in the package
@@ -267,14 +271,14 @@ test('a file of a project opened from the Hub, lost from where it was, is downlo
 });
 
 test('a project package reopens a shader imported by package name without unused pictures', async (t) => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(tmpProject('sample'));
   const bytes = grainPng(32);
   for (const [rel, data] of Object.entries({ ...shaderFiles, [picture]: bytes, 'media/unused.png': bytes })) {
     fs.mkdirSync(path.dirname(path.join(ctx.project.dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(ctx.project.dir, rel), data);
   }
   const pack = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'texture', composition: 'plate', preview: false });
-  const copy = await run(createContext(jsonProject()), 'open_pack', { data: fs.readFileSync(pack.file).toString('base64'), name: 'Texture' });
+  const copy = await run(createContext(tmpProject('sample')), 'open_pack', { data: fs.readFileSync(pack.file).toString('base64'), name: 'Texture' });
   fs.writeFileSync(path.join(ctx.project.dir, picture), grainPng(200));
   await checkGrain(copy.dir, bytes);
   const preview = await grainPreview(t, copy.dir);

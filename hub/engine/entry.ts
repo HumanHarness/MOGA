@@ -13,4 +13,4 @@ for (const [f, t] of Object.entries(REPO_FILES as Record<string, string>)) {
   fs.writeFileSync(f, t);
 }
 
-export { runOn, newProjectFiles, REMOTE_CORE, offered, runsHere, describeOp } from './run.ts';
+export { runOn, newProjectFiles, treeOf, REMOTE_CORE, offered, runsHere, describeOp } from './run.ts';

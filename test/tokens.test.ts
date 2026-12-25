@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 type Tok = { ref: string; type: string; value: unknown; dark?: unknown; own?: boolean; uses?: number };
@@ -88,7 +88,7 @@ test('a token in use is deleted only with another put in its place; a kit token 
 });
 
 test("undoing a project's first token takes back its file and moga.json naming it, and redo puts both back", async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const has = async () => ((await run('list_tokens', {})) as Tok[]).some((t) => t.ref === '{brand.red}');
   await run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' });
@@ -116,12 +116,12 @@ test('lint names the token a raw size already is, the project’s own first', as
 
 test("tokens of another project's are copied in like files: the same one shared, a different one replaced or kept as a copy", async () => {
   const { openProject } = await import('../ops/projects.ts');
-  const from = createContext(jsonProject());
+  const from = createContext(filmProject());
   await registry.run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' }, from);
   await registry.run('put_token', { ref: '{brand.ink}', type: 'color', value: '#1f1f1f' }, from);
   await registry.run('put_token', { ref: '{size.display}', type: 'dimension', value: 160 }, from);
   const id = openProject(from.project.dir).id;
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const value = async (ref: string) => ((await run('list_tokens', {})) as Tok[]).find((t) => t.ref === ref)?.value;
   await run('put_token', { ref: '{brand.red}', type: 'color', value: '#ff0000' });
@@ -174,7 +174,7 @@ test("tokens of another project's are copied in like files: the same one shared,
 });
 
 test('a search without kind finds a token by its id, name, pinyin, value and folder, and lookup opens it', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (n: string, i: Record<string, unknown>) => registry.run(n, i, ctx) as Promise<any>;
   await run('put_token', { ref: '{brand.primary}', type: 'color', value: '#d93025', name: '品牌主色' });
   await run('move_to_folder', { folder: '品牌色', items: [{ kind: 'token', name: 'brand.primary' }] });

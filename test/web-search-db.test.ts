@@ -1,7 +1,8 @@
 // Search's index in the web version is only a cache (web/src/search-db.ts, #2437): losing it costs time, never the
 // answer. In Chromium, through the store as the engine worker has it (test/web-search-db/): many projects over many
 // visits keep finding their lines while the pool keeps only the indexes used last; a write that fills the storage, and
-// an index file damaged between visits, each still find the right lines, and the index is built again after.
+// an index file damaged between visits, each still find the right lines, and the index is built again after; an index an earlier
+// version left is removed, and the new one is built in its place at once.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -48,6 +49,18 @@ const files = (page: Page) =>
     const names: string[] = [];
     for await (const [name] of (await dir.getDirectoryHandle('.opaque')) as unknown as AsyncIterable<[string]>) names.push(name);
     return names.length;
+  });
+
+/** The scopes' files in the pool, by the name it writes at the start of each: read while no tab has them open. */
+const indexes = (page: Page) =>
+  page.evaluate(async () => {
+    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('.moga-search')).getDirectoryHandle('.opaque');
+    const names: string[] = [];
+    for await (const [, handle] of dir as unknown as AsyncIterable<[string, FileSystemFileHandle]>) {
+      const name = (await (await handle.getFile()).slice(0, 512).text()).split('\0')[0]!;
+      if (/^\/index-.*\.sqlite3$/.test(name)) names.push(name);
+    }
+    return names;
   });
 
 /** A project's lines: one says the project's own word, the rest are alike in every project. */
@@ -124,5 +137,22 @@ test('an index file damaged between visits still finds the right lines, and is b
   assert.deepEqual(await search(again.page, '/p', lines(1, '损坏'), '损坏'), ['own']);
   assert.deepEqual(await search(again.page, '/p', lines(1, '损坏'), '九十二度'), ['heat']);
   assert.deepEqual(again.warned, []);
+  await context.close();
+});
+
+test('an index an earlier version left is removed, and the first visit after an update keeps the new one', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const first = await visit(context);
+  // the name version 2 gave the file of the scope /p
+  const old = '/index-5fd1fd6a-2.sqlite3';
+  await first.page.evaluate((f) => (globalThis as unknown as { writeOld: (f: string) => Promise<void> }).writeOld(f), old);
+  assert.deepEqual(await indexes(first.page), [old]);
+  assert.deepEqual(await search(first.page, '/p', lines(1, '更新'), '更新'), ['own']);
+  assert.deepEqual(first.warned, []);
+  await first.page.close();
+  const { page } = await visit(context);
+  const now = await indexes(page);
+  assert.equal(now.length, 1, now.join(', '));
+  assert.notEqual(now[0], old);
   await context.close();
 });

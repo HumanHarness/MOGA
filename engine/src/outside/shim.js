@@ -6,7 +6,10 @@
   if (window.__moga) return;
   const EPOCH = Date.UTC(2026, 0, 1);
   const FAILED = 0xffff,
-    LATE = 0xfffe;
+    LATE = 0xfffe,
+    LOST = 0xfffd;
+  // what the renderer reads: the console as the browser made it, since a page may silence its own
+  const say = console.debug.bind(console);
   let now = 0,
     frame = -1,
     target = -1,
@@ -54,7 +57,7 @@
   const live = (what) => {
     if (alive) return;
     alive = what;
-    console.debug('moga:live ' + what);
+    say('moga:live ' + what);
   };
   const lives = (what, names) => {
     for (const name of names)
@@ -85,6 +88,76 @@
         return audio.get.call(this);
       },
     });
+  // The WebGL contexts the page draws with. One the browser takes away (a driver reset, its GPU process ended, too many
+  // open) leaves its canvas blank from then on, though the page runs on: nothing this document draws is the page's
+  // picture any more, and the renderer loads it again (docs/decisions/html-pages.md#a-lost-webgl-context). Held weakly:
+  // a canvas the page let go of still goes.
+  let gone = false,
+    contexts = [];
+  // those the page gave up itself (WEBGL_lose_context, as three.js's forceContextLoss does)
+  const given = new WeakSet();
+  // the GL errors `whole` met before the page read them, each kind once, as GL keeps them
+  const errors = new WeakMap();
+  const lost = () => {
+    if (gone) return;
+    gone = true;
+    say('moga:lost ' + asked);
+  };
+  const getErrors = new Map();
+  for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+    const proto = window[name] && window[name].prototype;
+    if (!proto) continue;
+    const { getError, getExtension } = proto;
+    getErrors.set(proto, getError);
+    proto.getError = function () {
+      const met = errors.get(this) || new Set();
+      const error = getError.call(this);
+      if (error) met.add(error);
+      const [first = 0] = met;
+      met.delete(first);
+      errors.set(this, met);
+      return first;
+    };
+    proto.getExtension = function (what) {
+      const got = getExtension.call(this, what);
+      if (got && got.loseContext && !Object.hasOwn(got, 'loseContext')) {
+        const lose = got.loseContext;
+        got.loseContext = () => {
+          given.add(this);
+          lose.call(got);
+        };
+      }
+      return got;
+    };
+  }
+  for (const name of ['HTMLCanvasElement', 'OffscreenCanvas']) {
+    const proto = window[name] && window[name].prototype;
+    if (!proto) continue;
+    const { getContext } = proto;
+    proto.getContext = function (...a) {
+      const gl = getContext.apply(this, a);
+      if (gl && getErrors.has(Object.getPrototypeOf(gl)) && !contexts.some((c) => c.deref() === gl)) {
+        contexts.push(new WeakRef(gl));
+        this.addEventListener('webglcontextlost', () => given.has(gl) || lost(), true);
+        this.addEventListener('webglcontextrestored', () => given.delete(gl), true);
+      }
+      return gl;
+    };
+  }
+  // Whether every context is still there. The event of a loss comes after it, and a picture can come between: asking for
+  // a context's error waits for the GPU's own answer, so what was drawn before this said yes was drawn.
+  const whole = () => {
+    contexts = contexts.filter((c) => {
+      const gl = c.deref();
+      if (!gl) return false;
+      if (given.has(gl) || gone) return true;
+      const error = getErrors.get(Object.getPrototypeOf(gl)).call(gl);
+      if (gl.isContextLost()) lost();
+      else if (error) errors.set(gl, (errors.get(gl) || new Set()).add(error));
+      return true;
+    });
+    return !gone;
+  };
   const realRAF = window.requestAnimationFrame.bind(window);
   const realTimeout = window.setTimeout.bind(window);
   performance.now = () => now;
@@ -319,7 +392,8 @@
       },
     );
   };
-  // the frame shown is in the cells' green, the ask it is of in their red
+  // the frame shown is in the cells' green, the ask it is of in their red, and whether the page has a WebGL context in
+  // their blue
   // the marker lives in a closed shadow root under an element of its own, so the page's CSS cannot reach its cells
   let cells = null;
   const mark = (v, of) => {
@@ -346,8 +420,10 @@
       bare.replaceSync('html{scrollbar-width:none!important}');
       document.adoptedStyleSheets.push(bare);
     }
-    for (let i = 0; i < 16; i++) cells[i].style.background = 'rgb(' + ((of >> (15 - i)) & 1) * 255 + ' ' + ((v >> (15 - i)) & 1) * 255 + ' 0)';
+    for (let i = 0; i < 16; i++)
+      cells[i].style.background = 'rgb(' + ((of >> (15 - i)) & 1) * 255 + ' ' + ((v >> (15 - i)) & 1) * 255 + ' ' + (contexts.length ? 255 : 0) + ')';
   };
+  const says = () => (gone ? LOST : ready ? shown : 0);
   window.__moga = {
     goto(n, fps, s, of) {
       if (fps > 0) step = 1000 / fps;
@@ -355,12 +431,17 @@
       state = s || null;
       asked = of || 0;
       dirty = true;
+      // said before this ask, it may have been taken for the document before this one
+      if (gone) say('moga:lost ' + asked);
       if (shown === FAILED || shown === LATE) shown = 0;
     },
     frame: () => frame,
-    // what the marker shows: the frame shown plus one, 0 while loading or working, FAILED or LATE (a page drawn by
+    // what the marker shows: the frame shown plus one, 0 while loading or working, FAILED, LATE or LOST (a page drawn by
     // HTML-in-Canvas reads it here rather than from its pixels)
-    shown: () => (ready ? shown : 0),
+    shown: () => says(),
+    whole,
+    // asked by the CEF renderer once it has a picture of a page with a WebGL context
+    held: (of) => say('moga:held ' + of + ' ' + (whole() ? 1 : 0)),
     live: () => alive,
   };
   // a frame a promise finished is shown for one tick before a newer one starts, so a page slower than the frames asked
@@ -372,13 +453,13 @@
       dirty = false;
       reach();
     }
-    mark(ready ? shown : 0, drawn);
+    mark(says(), drawn);
     realRAF(tick);
   };
   realRAF(tick);
   document.fonts.ready.then(() => {
     ready = true;
     // the renderer goes back in time by seeking such a page, not reloading it
-    if (typeof window.seek === 'function') console.debug('moga:seeks');
+    if (typeof window.seek === 'function') say('moga:seeks');
   });
 })();

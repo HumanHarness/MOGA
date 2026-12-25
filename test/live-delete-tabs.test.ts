@@ -18,7 +18,8 @@ const { createContext } = await import('../ops/context.ts');
 const { createHandler, listen } = await import('../server/http.ts');
 const { registry } = await import('../ops/registry.ts');
 const { missing } = await import('../studio/features/tabs-gone.ts');
-const { jsonProject } = await import('./helpers.ts');
+const { filmProject } = await import('./helpers.ts');
+const { editFilm, retitled } = await import('./film.ts');
 import type { Socket } from '../ops/live-sync.ts';
 import type { FromRoom, ToRoom } from '../hub/room.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
@@ -72,14 +73,19 @@ function memoryRoom() {
 
 test('a composition deleted on another device closes its tabs here, and only its tabs', async (t) => {
   const connect = memoryRoom();
-  const other = new LiveSync(jsonProject(), 'room-0600', { token: () => 'good', connect, gather: 0 }).start();
+  const project = filmProject();
+  fs.writeFileSync(
+    path.join(project, 'compositions/teaser-slash.tsx'),
+    'export default <Composition id="teaser-slash" width={1920} height={1080} duration={4} fps={30} />;\n',
+  );
+  const other = new LiveSync(project, 'room-0600', { token: () => 'good', connect, gather: 0 }).start();
   await until(() => other.status().state === 'live', 'the other device starts the room');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-here-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), '{"name":"empty"}\n');
   const here = new LiveSync(dir, 'room-0600', { token: () => 'good', connect, gather: 0, onRemote: (files) => reportRemote(dir, files) }).start();
   // macOS may drop every event in a burst. Exercise the same direct notification as moga serve.
   t.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
-  await until(() => fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.json')), 'this device joins and gets the project');
+  await until(() => fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.tsx')), 'this device joins and gets the project');
 
   const ctx = createContext(dir);
   const srv = await listen(createHandler(ctx.project, { registry, ctx }));
@@ -99,18 +105,17 @@ test('a composition deleted on another device closes its tabs here, and only its
   // the other device (a cloud agent there) deletes teaser-slash and, in the same change, edits teaser and the
   // project's settings: here the files are removed and written together, the deleted one first
   const at = (f: string) => path.join(other.dir, f);
-  fs.rmSync(at('compositions/teaser-slash.json'));
-  other.noteWrite(at('compositions/teaser-slash.json'));
-  const teaser = JSON.parse(fs.readFileSync(at('compositions/teaser.json'), 'utf8'));
-  fs.writeFileSync(at('compositions/teaser.json'), JSON.stringify({ ...teaser, meta: { ...teaser.meta, title: 'Renamed' } }, null, 2) + '\n');
-  other.noteWrite(at('compositions/teaser.json'));
+  fs.rmSync(at('compositions/teaser-slash.tsx'));
+  other.noteWrite(at('compositions/teaser-slash.tsx'));
+  editFilm(other.dir, retitled('Renamed'));
+  other.noteWrite(at('compositions/teaser.tsx'));
   const moga = JSON.parse(fs.readFileSync(at('moga.json'), 'utf8'));
   fs.writeFileSync(at('moga.json'), JSON.stringify({ ...moga, name: 'Edited elsewhere' }, null, 2) + '\n');
   other.noteWrite(at('moga.json'));
-  await until(() => !fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.json')), 'the delete reaches this device');
+  await until(() => !fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.tsx')), 'the delete reaches this device');
   await until(() => files().includes('moga.json'), 'the Studio hears of the change');
-  await until(() => files().includes('compositions/teaser-slash.json'), 'the Studio hears of the deleted composition');
-  await until(() => files().includes('compositions/teaser.json'), 'the Studio also hears of the edit');
+  await until(() => files().includes('compositions/teaser-slash.tsx'), 'the Studio hears of the deleted composition');
+  await until(() => files().includes('compositions/teaser.tsx'), 'the Studio also hears of the edit');
 
   // and what is left takes the deleted composition's tab, its elements' tabs and its pin, and nothing else
   const answer = await fetch(`http://127.0.0.1:${port}/api/ops/info`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
@@ -118,9 +123,8 @@ test('a composition deleted on another device closes its tabs here, and only its
   const open = [
     { kind: 'composition', name: 'teaser' },
     { kind: 'composition', name: 'teaser-slash' },
-    { kind: 'doc', name: 'layer:teaser-slash#s1#headline' },
-    { kind: 'doc', name: 'layer:teaser#s1#headline' },
-    { kind: 'asset', name: 'ctaButton' },
+    { kind: 'doc', name: 'layer:teaser-slash#intro#headline' },
+    { kind: 'doc', name: 'layer:teaser#intro#headline' },
     { kind: 'compare', name: 'abc..now' },
   ];
   assert.deepEqual(missing(open, info), [{ kind: 'composition', name: 'teaser-slash' }]);

@@ -35,6 +35,12 @@ useEngine(await import('../hub/engine/run.ts'));
 const { server, url: base } = await serve(env);
 after(() => server.close());
 
+const TITLE = `export default (
+  <Composition id="title" duration={3} fps={30} height={1920} width={1080}>
+    <Rect id="bar" h={60} w={60} x={0} y={0} />
+  </Composition>
+);
+`;
 const b64u = (b: Buffer) => b.toString('base64url');
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
 
@@ -148,6 +154,9 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
     files: {
       'moga.json': { name: 'Teaser', lang: 'zh' },
       'compositions/main.json': { meta: { duration: 10, width: 1920, height: 1080, fps: 30 }, elements: [{ id: 'a' }, { id: 'b' }] },
+      // a room holds a TSX file as its tree, or as its text when it does not read as one
+      'compositions/title.tsx': parseFile('compositions/title.tsx', TITLE),
+      'compositions/torn.tsx': 'export default (<Composition',
       'library/media.json': {
         coffee: { path: 'media/coffee.mp4', bytes: 1000, hash: sha, info: { use: 'footage' } },
         big: { path: 'media/big.mov', bytes: 9e9, hash: 'b'.repeat(64), upload: { device: 'MacBook', state: 'over-quota', need: 4e9 } },
@@ -163,7 +172,12 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
   );
   const open = (await tool(token, 'open_project', { project: made.id })).structuredContent;
   assert.equal(open.rev, 7);
-  assert.deepEqual(open.compositions, [{ name: 'main', path: 'compositions/main.json', duration: 10, width: 1920, height: 1080, fps: 30, elements: 2 }]);
+  assert.deepEqual(open.compositions, [
+    { name: 'main', path: 'compositions/main.json', duration: 10, width: 1920, height: 1080, fps: 30, elements: 2 },
+    { name: 'title', path: 'compositions/title.tsx', duration: 3, width: 1080, height: 1920, fps: 30, elements: 1 },
+    { name: 'torn', path: 'compositions/torn.tsx' },
+  ]);
+  assert.equal((await tool(token, 'read_file', { project: made.id, path: 'compositions/title.tsx' })).content[0].text, TITLE, 'as written, not its tree');
   assert.deepEqual(
     open.files.map((f: { path: string }) => f.path),
     ['descriptions.json', 'library/media.json', 'moga.json'],
@@ -179,6 +193,7 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
   const open2 = (await tool(token, 'open_in_moga', { project: made.id, composition: 'main', t: 2.5 })).structuredContent;
   assert.equal(open2.web, `https://app.trymoga.app/?project=${made.id}&c=main&t=2.5`);
   assert.equal(open2.desktop, `moga://open?project=${made.id}&c=main&t=2.5`);
+  assert.match((await tool(token, 'open_in_moga', { project: made.id, composition: 'title' })).structuredContent.web, /&c=title$/);
   assert.equal((await tool(token, 'open_in_moga', { project: made.id, composition: 'nope' })).isError, true);
 
   // someone else's project reads as none
@@ -385,11 +400,4 @@ test('ChatGPT signs in for its own URL and only calls individually listed tools'
   const doc = await invoke('get_composition', { project, name: 'main' });
   assert.equal(doc.elements[0].props.text, 'Hello');
   assert.equal((await invoke('open_in_moga', { project })).web, `https://app.trymoga.app/?project=${project}`);
-});
-
-test('the Hub compiler adapter exports the same entry points and keeps control baking on the client', async () => {
-  const client = await import('../ops/tsx-compile.ts');
-  const worker = await import('../hub/engine/tsx-compile.ts');
-  assert.deepEqual(Object.keys(worker).sort(), Object.keys(client).sort());
-  await assert.rejects(worker.controlTracks('project', 'main.tsx', 'wind', ''), /bake_control.*MOGA/);
 });

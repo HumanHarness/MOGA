@@ -9,10 +9,10 @@ import { unzipSync } from 'fflate';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { recordUsage } from '../ops/usage.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const read = (files: Record<string, Uint8Array>, f: string) => JSON.parse(new TextDecoder().decode(files[f]));
 
@@ -70,6 +70,6 @@ test('the export holds the project, the feedback as trails, the model calls and 
 
   // the project opens again from it, its feedback with it
   const project = unzipSync(files['project.moga']!);
-  assert.ok(project['moga.json'] && project['compositions/teaser.json']);
+  assert.ok(project['moga.json'] && project['compositions/teaser.tsx']);
   assert.ok(Object.keys(project).some((f) => f.startsWith('library/') && f.includes(bad.id)));
 });

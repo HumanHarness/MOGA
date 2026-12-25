@@ -6,7 +6,7 @@
 // loads is read here and goes in with it (runtime/page-files.ts). Only the page's thread can do this: the engine worker
 // asks it (runtime/engine-worker.ts).
 
-import { FAILED, framed, LATE, MARKER, pageDocument, PROJECT, type PageParts } from './page-document.ts';
+import { FAILED, framed, LATE, LOST, MARKER, pageDocument, PROJECT, type PageParts } from './page-document.ts';
 import { pageFiles, readPage } from './page-files.ts';
 import type { MogaSheets } from './stage-fonts.ts';
 
@@ -75,6 +75,7 @@ export function deviceDocument(src: string, html: string, shim: string) {
           window.__moga.goto(frame, fps, state);
           function check() {
             const shown = window.__moga.shown();
+            if (shown === ${LOST}) return port.postMessage({ lost: true });
             if (shown === 65535 || shown === 65534) return port.postMessage(null);
             if (shown !== frame + 1) return tick(check);
             try {
@@ -83,6 +84,7 @@ export function deviceDocument(src: string, html: string, shim: string) {
               const g = target.getContext('2d');
               g.globalAlpha = Number(getComputedStyle(source).opacity);
               g.drawImage(source, 0, 0, source.width, source.height * (innerHeight - ${MARKER}) / innerHeight, 0, 0, width, height);
+              if (!window.__moga.whole()) return port.postMessage({ lost: true });
               const bitmap = target.transferToImageBitmap();
               try { port.postMessage({ frame, bitmap }, [bitmap]); }
               catch (error) { bitmap.close(); throw error; }
@@ -162,11 +164,13 @@ function captureDocument(html: string, shim: string, nonce: string) {
       const port = e.ports[0];
       // the frame asked for last: asked again while it draws, or once it is drawn, it is not drawn anew
       let job;
+      const lost = job => { job.over = true; port.postMessage({generation:job.data.generation,lost:true}); };
       const answer = (job) => {
         const {generation,frame,width,height} = job.data;
         const fail = error => { job.over = true; port.postMessage({generation,frame,error}); };
         try {
           if (presented !== frame) return fail('${unpresented}');
+          if (!clock.whole()) return lost(job);
           if (!complete(surface)) return fail('${unsupported}');
           active = false;
           job.drawn = true;
@@ -174,6 +178,7 @@ function captureDocument(html: string, shim: string, nonce: string) {
           const g = target.getContext('2d');
           g.globalAlpha = Number(getComputedStyle(surface).opacity);
           g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
+          if (!clock.whole()) return lost(job);
           const bitmap = target.transferToImageBitmap();
           try { port.postMessage({generation,frame,width,height,bitmap,live:clock.live()},[bitmap]); }
           catch (error) { bitmap.close(); throw error; }
@@ -196,6 +201,7 @@ function captureDocument(html: string, shim: string, nonce: string) {
           if (job !== mine) return;
           try {
             const shown = clock.shown();
+            if (shown === ${LOST}) return lost(mine);
             if (shown === ${FAILED} || shown === ${LATE}) return fail('page clock failed');
             if (shown !== frame + 1 || clock.frame() !== frame) return tick(check);
           } catch { return fail('page capture failed'); }
@@ -213,6 +219,8 @@ const OPENING = 60_000;
 const SIDE = 16_384;
 /** The error of a frame nobody waits for any more: its page was let go (another document, an edit, a newer frame). */
 export const letGo = 'closed';
+/** The error of a page that lost its WebGL context, and again at the same frame once it was opened again. */
+export const lostAgain = 'the page lost its WebGL context, and again once it was opened again (a page keeps 16 at most)';
 /** The error of a page that has not shown the frame yet: it stays open, and goes on. */
 export const unfinished = 'the page has not shown this frame yet';
 
@@ -287,6 +295,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     release: () => void;
   };
   const pages = new Map<string, Page>();
+  /** The pages opened again for a WebGL context they lost, each with the frame it was at, until they give one. */
+  const lost = new Map<string, string>();
   type Read = { html: string; from: URL; files?: ReturnType<typeof pageFiles>; parts?: Promise<PageParts>; folder?: string | null };
   /** The pages an export has read (`fixed`), by src. */
   const kept = new Map<string, Promise<Read>>();
@@ -363,6 +373,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       const mine = !!job && (typeof device === 'string' || (numbers.length > 0 && numbers.every((n) => n === job.id)));
       if (!mine) return void (data?.bitmap instanceof ImageBitmap && data.bitmap.close());
       if (data?.again) return job.end(undefined, 'again');
+      if (data?.lost) return job.end(undefined, 'lost');
       const [, , width, height, frame] = JSON.parse(job.key) as [number, unknown, number, number, number];
       const b: unknown = data?.bitmap;
       const said = typeof device === 'string' || (data?.width === width && data?.height === height);
@@ -525,10 +536,14 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
           }),
         ]);
         if (page.job === job) page.job = undefined;
+        lost.delete(w.key);
         return bitmap;
       } catch (e) {
         const why = (e as Error).message;
-        if (why === 'again' && pages.get(w.key) === page) {
+        // nothing it draws is its picture any more: opened again it draws this frame anew, once
+        if (why === 'lost' && lost.get(w.key) === job.key) throw new Error(lostAgain);
+        if ((why === 'again' || why === 'lost') && pages.get(w.key) === page) {
+          if (why === 'lost') lost.set(w.key, job.key);
           close(w.key);
           p = undefined;
           continue;
@@ -574,6 +589,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       }
       const keep = new Set(wanted.map((w) => w.key));
       for (const key of pages.keys()) if (!keep.has(key)) close(key);
+      for (const key of lost.keys()) if (!keep.has(key)) lost.delete(key);
       return out;
     });
     chain = run.catch(() => {});

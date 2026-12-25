@@ -6,10 +6,15 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { Library } from '../ops/library.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
+
+// a picture of the library, for feedback on something other than a film
+const TITLE = 'media:media/title.svg';
 
 function project() {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/title.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>');
   const run = (name: string, input: Record<string, unknown>, agent = false): Promise<any> =>
     registry.run(name, input, agent ? { ...ctx, surface: 'mcp' } : ctx);
   return { ctx, run };
@@ -46,16 +51,15 @@ test('tags are searchable in the original words and never settle, choose or judg
 });
 
 test('a note is answered and fixed by its id alone, on whatever it is on, and one held stays unknown to an agent', async () => {
-  const { ctx, run } = project();
+  const { run } = project();
   const n = await run('add_note', at);
   const answered = await run('note', { id: n.id, text: 'Which one?' }, true);
   assert.equal(answered.thread.at(-1).text, 'Which one?');
   const fixed = await run('note', { id: n.id, text: 'Moved it', resolve: true }, true);
   assert.equal(fixed.review, 'waiting');
 
-  const asset = ctx.project.list('assets')[0];
-  const on = await run('add_note', { on: `asset:${asset}`, text: 'Too tall' });
-  assert.equal((await run('note', { id: on.id, text: 'Shorter now' }, true)).on, `asset:${asset}`);
+  const on = await run('add_note', { on: TITLE, text: 'Too tall' });
+  assert.equal((await run('note', { id: on.id, text: 'Shorter now' }, true)).on, TITLE);
 
   const held = await run('add_note', { ...at, held: true });
   for (const id of [held.id, 'nothing']) await assert.rejects(run('note', { id, text: 'Hello' }, true), new RegExp(`note ${id} not found`));
@@ -99,7 +103,7 @@ test('not planned ends the discussion without accepting a pending fix, reopening
 
 test('old closures on library items remain resolved and explicit verdicts survive tag edits', async () => {
   const { ctx, run } = project();
-  const on = 'asset:title';
+  const on = TITLE;
   const n = await run('add_note', { on, text: 'Title', verdict: 'good', tags: ['👎'] });
   const lib = new Library(ctx.project);
   const old = lib.example(n.id);
@@ -120,7 +124,7 @@ test('project feedback tags span closed discussions and library items, and follo
   const n = await run('add_note', { ...at, tags: [' Keep  Space ', '节奏'] });
   const ref = { composition: at.composition, id: n.id };
   await run('set_note_status', { ...ref, status: 'resolved', reason: 'not_planned' });
-  await run('add_note', { on: 'asset:title', text: 'Cover', tags: ['节奏', '👎'] });
+  await run('add_note', { on: TITLE, text: 'Cover', tags: ['节奏', '👎'] });
   const held = await run('add_note', { ...at, held: true, tags: ['Private'] });
   assert.deepEqual(await project().run('list_feedback_tags', {}), []);
   assert.deepEqual(await run('list_feedback_tags', {}, true), ['Keep  Space', '节奏', '👎']);
@@ -150,7 +154,7 @@ test('a suggestion from an agent stays attributed to the agent and outside the p
   const n = await run('note', { ...at, text: 'Suggested tag: faster' }, true);
   assert.equal(n.by.kind, 'agent');
   assert.equal(n.author, 'agent');
-  for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
+  for (const input of [at, { on: TITLE, text: 'Cover' }]) {
     for (const fields of [{ author: 'human' }, { author: 'agent', verdict: 'good' }, { tags: ['👍'] }]) {
       await assert.rejects(registry.run('add_note', { ...input, ...fields }, { ...ctx, surface: 'cli' }), /only a person/);
     }
@@ -167,7 +171,7 @@ test('a suggestion from an agent stays attributed to the agent and outside the p
 test('an explicit CLI verdict is personal, and a chat cannot give one through a CLI context', async () => {
   const { ctx } = project();
   const cli = { ...ctx, surface: 'cli' as const };
-  for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
+  for (const input of [at, { on: TITLE, text: 'Cover' }]) {
     const judged = { ...input, verdict: 'bad' };
     await assert.rejects(registry.run('add_note', judged, { ...cli, by: { chat: 'agent', message: 'reply' } }), /only a person/);
     const n = (await registry.run('add_note', judged, cli)) as { author: string; by: { kind: string }; verdict: string };

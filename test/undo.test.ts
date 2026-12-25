@@ -4,22 +4,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { attrIn, editFilm, readFilm, retitled, titleIn } from './film.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const ctx = createContext(jsonProject());
+const ctx = createContext(filmProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
-const size = () => MG.findElement(ctx.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize;
+const size = () => attrIn(ctx.project.dir, 'logo', 'size');
 
 test('undo takes back the last change, redo puts it back, a new change clears what could be redone', async () => {
   const was = size();
-  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 200 } });
-  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 240 } });
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 200 } });
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 240 } });
   assert.equal(size(), 240);
   const u = await run('undo', {});
   assert.equal(size(), 200);
@@ -30,7 +30,7 @@ test('undo takes back the last change, redo puts it back, a new change clears wh
   assert.equal(size(), 200);
   assert.match(r.message, /重做/);
   // a new change: the undone 240 can no longer come back
-  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 180 } });
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 180 } });
   await assert.rejects(run('redo', {}), /nothing to redo/);
   await run('undo', {});
   assert.equal(size(), 200);
@@ -42,33 +42,27 @@ test('undo takes back the last change, redo puts it back, a new change clears wh
 });
 
 test('after a change outside MOGA, undo_state says what undo and redo will do: take back that change, and nothing to redo', async () => {
-  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 150 } });
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 150 } });
   await run('undo', {});
   assert.equal((await run('undo_state', {})).redo.op, 'set_props');
   // the composition saved again in an editor
-  const f = path.join(ctx.project.dir, 'compositions/teaser.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.title = 'saved by hand';
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2) + '\n');
+  editFilm(ctx.project.dir, retitled('saved by hand'));
   const state = await run('undo_state', {});
   assert.equal(state.redo, null);
   assert.equal(state.undo.op, 'outside');
   await assert.rejects(run('redo', {}), /nothing to redo/);
   assert.equal((await run('undo', {})).message, '撤回：在 MOGA 之外改的');
-  assert.notEqual(JSON.parse(fs.readFileSync(f, 'utf8')).meta.title, 'saved by hand');
+  assert.notEqual(titleIn(readFilm(ctx.project.dir)), 'saved by hand');
 });
 
 test("with live sync, undo takes back only this copy's change: another device's later change to the same file stays", async () => {
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
-  const at = () => MG.findElement(c.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize;
+  const at = () => attrIn(c.project.dir, 'logo', 'size');
   const was = at();
-  await go('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 210 } });
+  await go('set_props', { composition: 'teaser', layer: 'logo', props: { size: 210 } });
   // another device's change arrives (as live sync writes it): the title, in the same file
-  const f = path.join(c.project.dir, 'compositions/teaser.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.title = 'from the iMac';
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2) + '\n');
+  editFilm(c.project.dir, retitled('from the iMac'));
   history.record(c.project, {
     author: { kind: 'person', surface: 'studio' },
     op: 'set_meta',
@@ -79,34 +73,30 @@ test("with live sync, undo takes back only this copy's change: another device's 
   assert.equal((await go('undo_state')).undo.op, 'set_props', "what undo would take back is this copy's change");
   await go('undo');
   assert.equal(at(), was);
-  assert.equal(c.project.get('compositions', 'teaser').meta?.title, 'from the iMac', "the other device's change is kept");
+  assert.equal(titleIn(readFilm(c.project.dir)), 'from the iMac', "the other device's change is kept");
   // and the other device's change is never undone here
   await assert.rejects(go('undo'), /nothing to undo/);
   c.renderer.close();
 });
 
 test('undo skips a superseded edit even when the remote value matches an older local edit', async (t) => {
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   t.after(() => c.renderer.close());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
-  const setSize = (fontSize: number) => go('set_props', { composition: 'teaser', element: 'logo', props: { fontSize } });
+  const setSize = (size: number) => go('set_props', { composition: 'teaser', element: 'logo', props: { size } });
   await setSize(180);
   await setSize(210);
-  const f = path.join(c.project.dir, 'compositions/teaser.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  MG.findElement(doc, 'logo')!.el.props!.fontSize = 180;
-  const remote = JSON.stringify(doc);
-  fs.writeFileSync(f, remote);
+  const remote = editFilm(c.project.dir, (text) => text.replace('size={210}', 'size={180}'));
   const latest = history.record(c.project, { author: { kind: 'person' }, op: 'sync', message: 'other device', synced: true })!;
   assert.deepEqual(await go('undo_state'), { undo: null, redo: null });
   assert.deepEqual(history.stacks(c.project), { done: [], undone: [] });
   await assert.rejects(go('undo'), /nothing to undo/);
-  assert.equal(fs.readFileSync(f, 'utf8'), remote);
+  assert.equal(readFilm(c.project.dir), remote);
   assert.equal(history.head(c.project)?.id, latest.id);
 });
 
 test("undo and redo skip superseded steps and move only what each actually changed, including a local agent's edit", async (t) => {
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const file = path.join(p.dir, 'locales/undo.json');
@@ -143,7 +133,7 @@ test("undo and redo skip superseded steps and move only what each actually chang
 });
 
 test('a file changed, removed or recreated elsewhere survives undo of an earlier local change', async (t) => {
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const files = ['made', 'removed', 'recreated', 'invalid'].map((s) => path.join(p.dir, 'assets', s + '.json'));
@@ -170,7 +160,7 @@ test('a file changed, removed or recreated elsewhere survives undo of an earlier
 });
 
 test('undo prepares every file before replacing any, including when a directory is no longer available', async (t) => {
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const first = path.join(p.dir, 'TASTE.md');
@@ -192,7 +182,7 @@ test('undo prepares every file before replacing any, including when a directory 
 });
 
 test('a remote property change survives undo and redo of a local reorder', (t) => {
-  const c = createContext(jsonProject());
+  const c = createContext(filmProject());
   t.after(() => c.renderer.close());
   const p = c.project;
   const file = path.join(p.dir, 'assets/order.json');

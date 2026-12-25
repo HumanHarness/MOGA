@@ -10,13 +10,21 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { covers, coversDir } from '../ops/covers.ts';
 import { bakeFrameKeyer, fingerprint } from '../core/bake-key.ts';
-import { jsonProject } from './helpers.ts';
+import { editFilm } from './film.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 
 /** The clock the sample's and the fixture's compositions count frames at. */
 const FPS = 30;
 
+/** The test film (teaser), and a second one beside it (short). */
+function twoFilms() {
+  const dir = filmProject();
+  fs.writeFileSync(path.join(dir, 'compositions/short.tsx'), 'export default <Composition id="short" width={640} height={360} duration={2} fps={30} />;\n');
+  return dir;
+}
+
 test('a cover is drawn once, kept across openings, and drawn again once its frame changes', async () => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   let drawn = 0;
   const cover = async (composition: string) => {
     const ctx = createContext(dir);
@@ -29,18 +37,15 @@ test('a cover is drawn once, kept across openings, and drawn again once its fram
     };
     return (await covers(ctx.project, ctx.outDir, { composition }, [30], FPS, 'light', draw))[0]!.file;
   };
-  const a = await cover('promo');
-  assert.equal(await cover('promo'), a);
+  const a = await cover('teaser');
+  assert.equal(await cover('teaser'), a);
   assert.equal(drawn, 1);
   assert.ok(fs.existsSync(a));
   // another composition, and the same one in an edited state, each draw once
-  await cover('el-outro');
+  await cover('short');
   assert.equal(drawn, 2);
-  const f = path.join(dir, 'compositions/promo.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.background = '#123456';
-  fs.writeFileSync(f, JSON.stringify(doc));
-  assert.notEqual(await cover('promo'), a);
+  editFilm(dir, (text) => text.replace('background="{md.sys.color.surface}"', 'background="#123456"'));
+  assert.notEqual(await cover('teaser'), a);
   assert.equal(drawn, 3);
 });
 
@@ -62,7 +67,7 @@ test('a cover kept by a version that drew the same frame differently is drawn ag
 });
 
 test('parallel covers keep their own pixels when both render frame zero', async (t) => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   let release!: () => void;
@@ -79,7 +84,7 @@ test('parallel covers keep their own pixels when both render frame zero', async 
       await bothDrawn;
       return [{ frame: 0, t: 0, file }];
     });
-  const names = ['promo', 'el-outro'];
+  const names = ['teaser', 'short'];
   const both = await Promise.all(names.map(cover));
   assert.deepEqual(
     both.map(([s]) => fs.readFileSync(s!.file, 'utf8')),
@@ -88,12 +93,11 @@ test('parallel covers keep their own pixels when both render frame zero', async 
 });
 
 test('duplicate frames and matching cover keys return every time in order and draw only missing files', async (t) => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
-  const target = { composition: 'promo' };
-  const fps = ctx.project.compiled(target).meta.fps;
-  // Two times before the first group both have the empty frame's content key.
+  const target = { composition: 'teaser' };
+  const fps = FPS;
   const requested = [0, -1, -2, -1, 0];
   const calls: number[][] = [];
   const draw = async (out: string, frames: number[]) => {
@@ -116,19 +120,16 @@ test('duplicate frames and matching cover keys return every time in order and dr
     result.map((s) => s.t),
     requested.map((frame) => frame / fps),
   );
-  assert.equal(new Set(result.map((s) => s.file)).size, 2);
+  assert.equal(new Set(result.map((s) => s.file)).size, 3);
   assert.deepEqual(await read(), result);
-  assert.deepEqual(
-    calls.map((frames) => frames.length),
-    [1, 1],
-  );
+  assert.deepEqual(calls, [[0], [-1, -2]]);
 });
 
 test('a failed draw drops its partial covers and a retry publishes a complete one', async (t) => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
-  const target = { composition: 'promo' };
+  const target = { composition: 'teaser' };
   let partial = '';
   await assert.rejects(
     covers(ctx.project, ctx.outDir, target, [0], FPS, 'light', async (out) => {
@@ -243,7 +244,7 @@ function png(w: number, h: number) {
 }
 
 test('a card gets its cover shrunk to its width as a WebP, kept without the whole one', async (t) => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   let drawn = 0;
@@ -256,7 +257,7 @@ test('a card gets its cover shrunk to its width as a WebP, kept without the whol
       return { frame, t: frame / 30, file };
     });
   };
-  const ask = (width?: 320 | 640) => covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', draw, width);
+  const ask = (width?: 320 | 640) => covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, 'light', draw, width);
   const [card] = await ask(640);
   assert.match(card!.file, /@640\.webp$/);
   const webp = fs.readFileSync(card!.file);
@@ -276,7 +277,7 @@ test('a card gets its cover shrunk to its width as a WebP, kept without the whol
 });
 
 test('still: width shrinks a cover, and is refused without one', async (t) => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   ctx.renderer.stills = async (_tg, frames, o) => {
@@ -287,13 +288,13 @@ test('still: width shrinks a cover, and is refused without one', async (t) => {
       return { frame, t: frame / 30, file };
     });
   };
-  const [s] = (await registry.run('still', { composition: 'promo', t: [1], cover: true, width: 320 }, ctx)) as { file: string }[];
+  const [s] = (await registry.run('still', { composition: 'teaser', t: [1], cover: true, width: 320 }, ctx)) as { file: string }[];
   assert.match(s.file, /^out\/covers\/.+@320\.webp$/);
-  await assert.rejects(registry.run('still', { composition: 'promo', t: [1], width: 320 }, ctx), /width is for a cover/);
+  await assert.rejects(registry.run('still', { composition: 'teaser', t: [1], width: 320 }, ctx), /width is for a cover/);
 });
 
 test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept at it alone', async (t) => {
-  const dir = jsonProject('sample');
+  const dir = twoFilms();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   const asked: (number | undefined)[] = [];
@@ -306,7 +307,7 @@ test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept a
       return { frame, t: frame / 30, file };
     });
   };
-  const [card] = await covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', draw, 640);
+  const [card] = await covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, 'light', draw, 640);
   assert.deepEqual(asked, [640]);
   assert.equal(webpWidth(fs.readFileSync(card!.file)), 640);
   assert.deepEqual(
@@ -315,7 +316,7 @@ test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept a
     'no whole PNG beside it',
   );
   // asked whole, it is drawn whole
-  const [whole] = await covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', draw);
+  const [whole] = await covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, 'light', draw);
   assert.deepEqual(asked, [640, undefined]);
   assert.equal(PNG.sync.read(fs.readFileSync(whole!.file)).width, 1920);
 });

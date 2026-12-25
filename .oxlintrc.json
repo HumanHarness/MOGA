@@ -22,6 +22,7 @@
     ".claude/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
+    "examples/product-ui/pages/**",
     "web/dist/**",
     "engine/format/dist/**",
     "packages/player/dist/**",

@@ -5,11 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO, jsonProject } from './helpers.ts';
+import { REPO, filmProject } from './helpers.ts';
 import { syncKind, syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { patchJson } from './patch-json.ts';
 
 function files(dir: string, rel = ''): string[] {
   return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
@@ -28,11 +27,11 @@ test('every file of every example project is named by a row', () => {
 });
 
 test('every file operations write is named by a row', async () => {
-  const dir = jsonProject();
+  const dir = filmProject();
   const ctx = createContext(dir);
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   await registry.run('import_file', { name: 'dot.png', data: png }, ctx);
-  await patchJson((o, i, c) => registry.run(o, i, c), { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'Synced' }] }, ctx);
+  await registry.run('set_props', { composition: 'teaser', layer: 'headline', props: { text: 'Synced' } }, ctx);
   assert.deepEqual(unnamed(dir), []);
 });
 
@@ -101,7 +100,7 @@ test("a chat ask's result kept aside on its home (.moga/) never leaves the compu
   assert.ok(!syncedNow(rel) && !syncedBytes(rel), rel);
   assert.equal(leftOut(rel), true, 'an upload leaves it out');
   assert.equal(leftOut('.moga', true), true, 'and its folder');
-  const dir = jsonProject();
+  const dir = filmProject();
   fs.mkdirSync(path.join(dir, '.moga/fenced/ask-1/chats'), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), '{}');
   assert.equal(manifestOf(dir, 'kept-aside').manifest.files[rel], undefined, 'a private save leaves it out');
