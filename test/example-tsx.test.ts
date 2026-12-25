@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
+import { leftOut } from '../ops/cloud.ts';
 import { createContext } from '../ops/context.ts';
+import { livePaths } from '../ops/live-files.ts';
+import { tsxNames } from '../ops/tsx-where.ts';
 import { editFilm } from './film.ts';
 import { filmProject } from './helpers.ts';
 
@@ -84,6 +87,24 @@ test('a guard is proved on what was judged, with the components it had then', as
     [[e.id, true]],
   );
   assert.deepEqual(fs.readdirSync(path.join(dir, 'compositions')), ['teaser.tsx']);
+});
+
+test('no list, live sync or upload takes the files a guard is proved on, and being itself proves nothing', async (t) => {
+  const { dir, run, mark } = film();
+  const e = await mark({ scope: 'element', element: 'cta' });
+  const written: string[] = [];
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof write>) => {
+    write(...args);
+    const rel = path.relative(dir, String(args[0]));
+    if (!rel.includes(e.id) || rel.startsWith('library')) return;
+    written.push(rel);
+    assert.deepEqual(tsxNames(createContext(dir).project), ['teaser']);
+    assert.ok(!livePaths(dir, () => true).includes(rel), `${rel} is live`);
+    assert.ok(leftOut(rel), `${rel} is uploaded`);
+  });
+  assert.equal((await run('guard_example', { id: e.id, rule: 'example/repeat' })).caught, false);
+  assert.ok(written.length);
 });
 
 test('a project rule guards an example only while it finds it in what was judged', async () => {
