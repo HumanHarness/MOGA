@@ -1,7 +1,7 @@
 // Return in the feedback card's words and the chat's composer in a real browser, as an iPad (touch, a coarse pointer, no
 // hover) and as a desktop (ui/send-keys.ts, ui/keyboard.ts). Against the packaged web Studio and a seeded project, so not
 // in the fast tests:
-//   pnpm studio:web && node scripts/studio-seed.ts --lang en   then   node cli/moga.ts serve --project <dir> --port 8790
+//   pnpm studio:web && node scripts/studio-seed.ts --lang en   then   node scripts/studio-bench.ts --project <dir> --port 8790
 //   MOGA_STUDIO_URL=http://127.0.0.1:8790/ node --test test/return-key-ipad.test.ts
 // MOGA_SHOTS=<dir> also saves a picture of each, light and dark.
 import { test, after } from 'node:test';

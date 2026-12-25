@@ -110,6 +110,9 @@ export function foundProjects(): ProjectEntry[] {
   return out;
 }
 
+/** The projects on their way to the Trash: nothing opens one again meanwhile. */
+const leaving = new Set<string>();
+
 /** Every project: the ones opened here, the one opened last first (a folder that is gone is listed as missing), then the
  * ones found in the indexed folders. */
 export function listProjects(): ProjectEntry[] {
@@ -117,7 +120,9 @@ export function listProjects(): ProjectEntry[] {
     .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, ...metaIn(e.dir) } : { ...e, missing: true }))
     .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   const folders = indexedFolders();
-  return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))].map((e) => (e.missing ? e : { ...e, ...placeOf(e.dir, folders) }));
+  return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))]
+    .filter((e) => !leaving.has(e.id))
+    .map((e) => (e.missing ? e : { ...e, ...placeOf(e.dir, folders) }));
 }
 
 /** Where the cover of a project is kept whole, in each theme (project_cover makes it), relative to its folder: what its
@@ -290,16 +295,21 @@ export function closeProject(id: string, dir: string) {
 /** Deletes a project: its whole folder (compositions, media, history, conversations, renders) goes to the system's Trash,
  * or for good with trash false, and it leaves the list. What serves it lets it go first, so no watch holds the folder.
  * A project whose folder is gone already only leaves the list. */
-export function deleteProject(id: string, trash: boolean, toTrash: (dir: string) => void): ProjectEntry & { trashed: boolean } {
+export async function deleteProject(id: string, trash: boolean, toTrash: (dir: string) => Promise<void>): Promise<ProjectEntry & { trashed: boolean }> {
   const e = listProjects().find((x) => x.id === id);
   if (!e) throw new Error(`no project with id "${id}" (list_projects lists them)`);
   const gone = !fs.existsSync(path.join(e.dir, 'moga.json'));
-  closeProject(id, e.dir);
-  if (!gone) {
-    if (trash) toTrash(e.dir);
-    else fs.rmSync(e.dir, { recursive: true, force: true });
+  leaving.add(id);
+  try {
+    closeProject(id, e.dir);
+    if (!gone) {
+      if (trash) await toTrash(e.dir);
+      else fs.rmSync(e.dir, { recursive: true, force: true });
+    }
+    forgetProject(id);
+  } finally {
+    leaving.delete(id);
   }
-  forgetProject(id);
   return { ...e, trashed: trash && !gone };
 }
 

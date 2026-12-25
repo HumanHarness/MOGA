@@ -43,27 +43,22 @@ const freePort = () =>
 const ended = (p: ChildProcess) =>
   new Promise<number | null>((resolve) => (p.exitCode !== null || p.signalCode ? resolve(p.exitCode) : p.once('exit', resolve)));
 
-/** `node <args>` answering on `port` of this machine, until `stop`; its output goes to `at`. */
-async function answering(args: string[], port: number, at: string, env: NodeJS.ProcessEnv = {}) {
+/** `node <args>`, until `stop`, once it says the address it answers at (`says` finds it in its output, kept in `at`). */
+async function answering(args: string[], says: RegExp, at: string, env: NodeJS.ProcessEnv = {}) {
   const log = fs.openSync(at, 'w');
   const p = spawn(process.execPath, args, {
     cwd: REPO,
     env: { ...process.env, MOGA_FILE_MANAGER: 'off', ...env },
     stdio: ['ignore', log, log],
   });
-  const url = `http://127.0.0.1:${port}`;
   const stop = async () => {
     p.kill();
     await ended(p);
     fs.closeSync(log);
   };
   const until = Date.now() + 60_000;
-  while (
-    !(await fetch(url).then(
-      () => true,
-      () => false,
-    ))
-  ) {
+  let url: string | undefined;
+  while (!(url = says.exec(fs.readFileSync(at, 'utf8'))?.[1])) {
     if (p.exitCode !== null || Date.now() > until) {
       await stop();
       throw new Error(`${args.slice(0, 2).join(' ')} did not start:\n${fs.readFileSync(at, 'utf8')}`);
@@ -80,7 +75,8 @@ const NO_KEYS = Object.fromEntries(PROVIDERS.flatMap((p) => (p.env ? [[p.env, ''
 async function serve(project: string, at: string, model: string) {
   const port = await freePort();
   const args = ['cli/moga.ts', 'serve', '--project', project, '--port', String(port)];
-  return answering(args, port, path.join(at, 'serve.log'), {
+  // its address has a key in it (docs/decisions/shared-serve.md#door)
+  return answering(args, /^MOGA → (http:\/\/\S+?)\/(?:\s|$)/m, path.join(at, 'serve.log'), {
     ...NO_KEYS,
     MOGA_HOME: path.join(at, 'home'),
     MOGA_HUB_URL: NOBODY,
@@ -143,7 +139,11 @@ if (import.meta.main) {
     });
     const demo = seeded.trim().split('\n').at(-1)!;
     const port = await freePort();
-    const model = await answering(['scripts/slow-model.ts', '--port', String(port), '--steps', '2'], port, path.join(scratch, 'model.log'));
+    const model = await answering(
+      ['scripts/slow-model.ts', '--port', String(port), '--steps', '2'],
+      /^slow model on (http:\/\/\S+)\/v1$/m,
+      path.join(scratch, 'model.log'),
+    );
     // opened once, which converts it to TSX, and its library read until every picture has its placeholder: each copy then
     // opens at once, where it ran ffmpeg some twenty times, beside as many for every other test
     const first = await serve(demo, scratch, model.url);

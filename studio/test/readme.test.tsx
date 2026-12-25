@@ -1,8 +1,8 @@
 import { openHistoryMenu } from './place';
 // The README's Studio pictures: one per feature, in English and Chinese, light and dark, on the web target.
 // Each language runs against its own seeded project (see "Desktop app" in AGENTS.md):
-//   node scripts/studio-seed.ts --lang en   then   node cli/moga.ts serve --project <dir> --port 8791
-//   node scripts/studio-seed.ts             then   node cli/moga.ts serve --project <dir> --port 8790
+//   node scripts/studio-seed.ts --lang en   then   node scripts/studio-bench.ts --project <dir> --port 8791
+//   node scripts/studio-seed.ts             then   node scripts/studio-bench.ts --project <dir> --port 8790
 //   nsh test --target web test/readme.test.tsx            (or --filter "readme en" for one language)
 // Japanese and the other added languages (--filter "readme ja", "readme de", …) run against the English project on 8791;
 // only the Studio's words change.

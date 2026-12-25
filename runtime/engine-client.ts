@@ -7,6 +7,7 @@ import { pageFolder } from './engine-page-frames.ts';
 import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 import { threeFiles } from './page-files.ts';
 import { mogaSheets } from './stage-fonts.ts';
+import { stageRoot } from './stage-root.ts';
 
 export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 
@@ -34,7 +35,7 @@ export async function openEngine(
   onPlay: (e: PlayEvent) => void,
   opts: { page?: boolean } & EngineOptions = {},
 ): Promise<EngineClient> {
-  const { page: _page, ...engineOpts } = opts;
+  const { page: _page, ...engineOpts } = { root: stageRoot(), ...opts };
   // a page that hands its canvas over (canvas-v1) needs no HTML-in-Canvas
   engineOpts.marketBitmap =
     engineOpts.pages === 'canvas' &&
@@ -55,8 +56,7 @@ export async function openEngine(
     drawer = null;
     market = files;
   };
-  const folder = (src: string) =>
-    /^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root ?? new URL('/', document.baseURI).href, true);
+  const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, engineOpts.root, true));
   const sheets = mogaSheets(new URL('./stage.html', document.baseURI).href);
   const shipped = () => ({ three: threeFiles(document.baseURI), sheets });
   const own = () => ({ folder, ...shipped() });

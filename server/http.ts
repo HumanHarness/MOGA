@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import stream from 'node:stream';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
+import { urlOf } from '../ops/local-guard.ts';
 import { Project, REPO } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
@@ -168,7 +169,7 @@ export function withProjects(main: RequestListener, of: (id: string) => RequestL
   };
 }
 
-// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at (studio/api.ts).
+// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at, the key in it (studio/api.ts).
 // A checkout that has not built it says how to.
 function sendStudio(res: ServerResponse, dir: string) {
   const f = path.join(dir, 'index.html');
@@ -206,7 +207,7 @@ export function createHandler(
   if (!inTab) placeholdersLater.tell = (dir) => heard.forEach((f) => f(path.resolve(dir), 'out/placeholders.json'));
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
-    const u = new URL(req.url || '/', 'http://x');
+    const u = urlOf(req);
     if (mcp && u.pathname === '/mcp') {
       // Local harnesses use a loopback URL. Browser origins never need this transport.
       if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin) return json(res, 403, { error: 'Local MCP clients only' });
@@ -366,7 +367,7 @@ export function createHandler(
           return json(res, 404, { error: (e as Error).message });
         }
         return json(res, 200, {
-          ...enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir),
+          ...(await enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir)),
           ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
