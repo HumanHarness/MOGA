@@ -4013,10 +4013,39 @@ mod tests {
         }
         // it is read ahead from the frame sampled, never from its first frames behind the playhead (shown and let go,
         // on BEAR-PC they were read again with a seek back four times in a second)
-        assert_eq!(
-            p.cuts.get(&("d.mp4".to_owned(), String::new(), 0)),
-            Some(&None)
-        );
+        let cut = p.cuts.get(&("d.mp4".to_owned(), String::new(), 0));
+        assert_eq!(cut.map(|c| c.first), Some(None));
+    }
+
+    /// #2778: a clip on screen from the film's start was read ahead for the loop from the frame each sample landed on,
+    /// so its decoder went forward and back while the last cuts needed it.
+    #[test]
+    fn a_loop_reads_ahead_a_clips_first_frames_whichever_frame_is_sampled() {
+        let (m, decoded) = counted(400, 1, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        // it plays from the start, and is found on screen there
+        p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
+        p.preroll_from(0.0, 0.5, &film(0.5), |_, t| film(t));
+        for k in 1..=29 {
+            p.media.as_mut().unwrap().next_frame();
+            p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
+        }
+        // the cut to c.mp4 has come, and d.mp4 is let go
+        for k in 300..310 {
+            p.media.as_mut().unwrap().next_frame();
+            p.media.as_mut().unwrap().still("c.mp4", k, 30.0).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        decoded.lock().unwrap().clear();
+        // near the film's end, samples past the loop land 6 frames in, then 2, then 9
+        for soon in [0.21, 0.08, 0.31] {
+            for _ in 0..2 {
+                p.preroll_from(1.9, soon, &film(soon), |_, t| film(t));
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+        assert_eq!(*decoded.lock().unwrap(), [0, 1, 2, 3]);
     }
 
     /// A random film of cuts between three clips at 30 fps: (src, the clip's still at its first frame, frames long).
