@@ -7,20 +7,21 @@
 // picture where it is shown, as for a mark.
 import fs from 'node:fs';
 import path from 'node:path';
-import { PNG } from 'pngjs';
 import { stillOf } from '../media-read.ts';
-import { encodeWebpLossless } from '../webp.ts';
+import { readPng } from '../png-work.ts';
+import { losslessWebp } from '../webp-work.ts';
 import type { Context } from '../context.ts';
 import { Library, type Example } from '../library.ts';
 import { runInside } from '../operation.ts';
 import { relPath } from '../rel.ts';
 import { keeping } from './background.ts';
 
-/** The rendered PNG (or, if the renderer gave another format, the picture read as one) as a lossless WebP. */
+/** The rendered PNG (or, if the renderer gave another format, the picture read as one) as a lossless WebP, made
+ * beside the server's thread. */
 async function webpOf(file: string): Promise<Uint8Array> {
   const bytes = fs.readFileSync(file);
-  const png = PNG.sync.read(bytes[0] === 0x89 && bytes[1] === 0x50 ? bytes : Buffer.from(await stillOf({ bytes }, { format: 'png' })));
-  return encodeWebpLossless(new Uint8ClampedArray(png.data.buffer, png.data.byteOffset, png.data.length), png.width, png.height);
+  const { data, width, height } = await readPng(bytes[0] === 0x89 && bytes[1] === 0x50 ? bytes : await stillOf({ bytes }, { format: 'png' }));
+  return losslessWebp(data, width, height);
 }
 
 /** Renders the note's frame (and a stretch's last) after it is saved, and adds them to the note if it is still there. */

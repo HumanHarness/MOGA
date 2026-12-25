@@ -31,10 +31,11 @@ async function encoded(rgba: Uint8ClampedArray, width: number, height: number, o
 /** RGBA pixels as a lossy WebP at `quality` (0–100). */
 export const encodeWebp = (rgba: Uint8ClampedArray, width: number, height: number, quality: number) => encoded(rgba, width, height, { quality });
 
-/** RGBA pixels as a lossless WebP: every pixel kept, transparent ones' colour too (`exact`). quality and method are the
- * effort, not the fidelity: 75 and 4 come within a few per cent of the smallest file at a fraction of the time. */
-export const encodeWebpLossless = (rgba: Uint8ClampedArray, width: number, height: number) =>
-  encoded(rgba, width, height, { lossless: 1, exact: 1, quality: 75, method: 4 });
+/** Every pixel kept, transparent ones' colour too (`exact`). quality and method are the effort, not the fidelity: 75 and
+ * 4 come within a few per cent of the smallest file at a fraction of the time. */
+export const LOSSLESS: Partial<EncodeOptions> = { lossless: 1, exact: 1, quality: 75, method: 4 };
+/** RGBA pixels as a lossless WebP. It takes seconds for a whole frame: a server asks ops/webp-work.ts. */
+export const encodeWebpLossless = (rgba: Uint8ClampedArray, width: number, height: number) => encoded(rgba, width, height, LOSSLESS);
 
 /** A WebP file's RGBA pixels. */
 export async function decodeWebp(bytes: Uint8Array): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
