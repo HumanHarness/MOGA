@@ -78,27 +78,3 @@ test("a video's params are its sound: volume (keyframed) and muted", () => {
   );
   assert.equal(paramsOf('video', {})[0]!.value, 1);
 });
-
-test('an audio element that repeats a video in step with it is flagged: it would be heard twice', async () => {
-  const { lintDoc } = await import('../core/lint.ts');
-  const c = compile(
-    {
-      version: 2,
-      meta,
-      elements: [
-        clip('talk', { start: 1 }, { in: 2 }),
-        // as one had to add it before: the same file, from the same moment of it
-        { id: 'talk-sound', type: 'audio', start: 1, props: { src: '/media/talk.mp4', in: 2 } },
-        // the same file elsewhere in it is another use, not a repeat
-        { id: 'later', type: 'audio', start: 1, props: { src: '/media/talk.mp4', in: 4 } },
-      ],
-    } as never,
-    {},
-  );
-  assert.deepEqual(
-    lintDoc(c, { flight: false })
-      .filter((i) => i.rule === 'sound/twice')
-      .map((i) => i.layer),
-    ['talk-sound'],
-  );
-});

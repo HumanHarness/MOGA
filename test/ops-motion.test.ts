@@ -1,4 +1,4 @@
-// Taste and motion operation tests: TASTE.md, motion presets and the rules that audit motion, springs, curves,
+// Taste and motion operation tests: TASTE.md, motion presets, springs, curves,
 // stagger, compare, taste from feedback. No browser, no ffmpeg. Split from ops.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ const fsT = await import('node:fs');
 const pathT = await import('node:path');
 const taste = (text: string) => fsT.writeFileSync(pathT.join(ctx.project.dir, 'TASTE.md'), text);
 
-test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the speed limit only tightens', async () => {
+test('TASTE.md extends a style; bad fields are dropped with a diagnostic, and limits written before 1.0 are left alone', async () => {
   const keep = fsT.readFileSync(pathT.join(ctx.project.dir, 'TASTE.md'), 'utf8');
   try {
     let t = await run('taste', {});
@@ -27,10 +27,7 @@ test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the
       '---\nextends: m3-expressive@0000\nmaxHold: soon\nmotion:\n  limits: { maxSpeed: 99999, overshoot: { enter: 0.3 } }\n  presets:\n    Bad: { role: enter, steps: [] }\n---\nQuiet.\n',
     );
     t = await run('taste', {});
-    assert.equal(t.maxHold, 3);
-    assert.equal(t.limits.maxSpeed, 1800);
-    assert.equal(t.limits.overshoot.enter, 0.3);
-    assert.equal(t.diagnostics.length, 4, t.diagnostics.join('\n'));
+    assert.equal(t.diagnostics.length, 2, t.diagnostics.join('\n'));
     assert.ok(t.diagnostics.some((d: string) => /pinned m3-expressive@0000/.test(d)));
     taste('---\nextends: nowhere\n---\n');
     t = await run('taste', {});
@@ -43,19 +40,13 @@ test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the
     taste('---\nextends: still-life\n---\n');
     t = await run('taste', {});
     assert.equal(t.style.name, 'still-life');
-    assert.equal(t.maxHold, 8);
     assert.ok((await run('list_styles', {})).some((s: any) => s.name === 'still-life' && !s.builtin));
   } finally {
     taste(keep);
   }
 });
 
-test('motion presets expand into keyframes that remember their preset; the motion table measures them', async () => {
-  const rows = await run('motion', { composition: 'teaser', element: 'intro' });
-  // the headline enters letter by letter: each letter rises 24 px
-  const y = rows.find((r: any) => r.element === 'headline' && r.prop === 'char:y');
-  assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
-  assert.equal(y.peakSpeed, Math.round(24 * 7.5)); // out(3) over 0.4 s starts at 3 / 0.4 moves a second
+test('the motion presets of the style and the project are listed with their springs measured', async () => {
   const presets = await run('list_motion', { role: 'emphasis' });
   assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'halo', 'press', 'shift', 'squish', 'tap']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
@@ -64,8 +55,6 @@ test('motion presets expand into keyframes that remember their preset; the motio
 test('label lists in components (m3e-list rows) are translated, keeping their icons', async () => {
   const s = (await registry.run('list_strings', { lang: 'en', composition: 'teaser-slash' }, createContext(tmpProject()))) as any[];
   assert.equal(s.find((x: any) => x.source === '周报').translation, 'Weekly report');
-  const c = await run('motion', { composition: 'teaser-slash' });
-  assert.ok(c.some((m: any) => m.element === 'field' && m.preset === 'type-on' && m.role === 'progress'));
 });
 
 test('a spring by feel: bounce and perceived duration map to stiffness and damping and back', async () => {

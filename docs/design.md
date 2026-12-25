@@ -372,10 +372,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint.
   - `core/lint.ts`
   - `core/taste-rules.ts`
-  - `core/design-features.ts`
-  - `core/inertia.ts`
-  - `core/flight-lint.ts`
-  - `core/component-lint.ts`
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
     DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
@@ -430,7 +426,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/golden.ts`
   - `ops/frame-diff.ts`
   - `ops/compare.ts`
-  - `ops/code-rules.ts`
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.
     DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged.
   - **FR5.3** Say in numbers how far a stretch of video is from a reference.
@@ -464,7 +459,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/search-graph.ts`
   - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
-  - `ops/tsx-token-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
   - `ops/market-examples.ts`

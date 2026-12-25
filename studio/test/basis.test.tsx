@@ -26,12 +26,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(1500);
     await app.screenshot(out(`basis-card-${colorScheme}`));
     // a rule: its doc, and the element it shaped
-    await app.press('id:basis-rule:motion/shape-morph');
+    await app.press('id:basis-rule:example/repeat');
     await app.waitFor('id:basis-detail', { timeout: 5000 });
     await app.wait(1200);
     await app.screenshot(out(`basis-rule-${colorScheme}`));
     // an earlier piece of feedback: its note, and a way to it on the timeline
-    await app.press('id:basis-rule:motion/shape-morph');
+    await app.press('id:basis-rule:example/repeat');
     await app.press('text:收尾 logo 放大落定很干净');
     await app.waitFor('id:basis-detail', { timeout: 5000 });
     await app.wait(1200);

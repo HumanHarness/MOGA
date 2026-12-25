@@ -46,17 +46,6 @@ export type MotionPreset = {
   description?: string;
   steps: MotionStep[];
 };
-/** Numbers the motion rules check (a style sets them, TASTE.md adjusts them). Pixels are for a 1080-pixel-tall frame. */
-export type MotionLimits = {
-  /** Largest swing past the target, as a fraction of the move, per role. */
-  overshoot: Record<MotionRole, number>;
-  /** Longest settle time in seconds, per role. */
-  settle: Record<MotionRole, number>;
-  /** Fastest an edge may travel, px/s. A craft floor: a taste can lower it, never raise it. */
-  maxSpeed: number;
-  /** Two entrances of different layers start at least this many seconds apart. */
-  minStagger: number;
-};
 /** A layer using a preset: when, and optionally how far ("by" replaces N in the preset's relative "+N"/"-N" values). */
 export type MotionUse = { use: string; at?: Time; by?: number };
 /** Where a stagger starts: the first or last unit, the centre, the edges (outside in), a seeded random order, a unit's index, or a point [x, y] as fractions of the group's box. */
@@ -283,7 +272,7 @@ export type CloseReason = 'resolved' | 'not_planned';
 
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
- * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
+ * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what an agent reads to propose taste
  * rules, and what an accepted rule is checked against. It is a view of a feedback record in the library (ops/feedback.ts):
  * `mark` says the record is a good or bad mark, which keeps a snapshot of what was judged.
  */
@@ -462,7 +451,7 @@ export type Who = {
   chat?: string;
 };
 /**
- * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
+ * A rule of a person's taste, written in TASTE.md (rules:) by hand or with accept_rule. It bounds one measured
  * feature of a layer (or of a scene, for scene.* features): max/min for numbers, not/only for names. cases are the
  * good and bad notes it came from ("<composition>#<note id>") with the value measured when it was accepted: a frozen
  * regression set, so an edit that loosens or tightens the rule past what the person said fails CI.
@@ -505,8 +494,7 @@ export type Meta = {
   from?: Origin;
   /**
    * Rules the whole composition opts out of, each with the reason a reviewer reads (as a layer's `allow`). film: it is
-   * not a film but a sheet to look at, such as a storyboard of shots looping side by side, so the rules that judge a
-   * film's cut, pacing and reading at 1080p are left out (core/lint.ts FILM_ONLY); errors in what it draws stay.
+   * not a film but a sheet to look at, such as a storyboard of shots looping side by side, read from old documents.
    */
   allow?: { film?: string };
   /**

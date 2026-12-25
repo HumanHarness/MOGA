@@ -74,7 +74,7 @@ const CLOUD_ONLY = new Set(
     'delete_elements delete_keyframes delete_lint_rule delete_reference delete_token delete_track ' +
     'diff ease_keyframes elements_at find_media folder freeze_frame get_example ' +
     'group_elements hub_outdated hub_search link_value list_codebases list_compositions list_examples ' +
-    'list_features list_media list_motion list_notes list_packages list_presets list_references ' +
+    'list_media list_motion list_notes list_packages list_presets list_references ' +
     'list_styles list_tokens make_folder mark_example mark_read missing_references move_elements ' +
     'move_keyframes move_media move_to_folder move_track package_tags paste_elements paste_keyframes ' +
     'performance_keys place_nodes presence proxy_settings put_token read_item read_tsx ' +

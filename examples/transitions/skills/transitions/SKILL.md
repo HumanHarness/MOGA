@@ -33,8 +33,7 @@ The cut is where one shot (a nested composition) ends and the next begins. Put t
   "type": "component",
   "start": 4.4,
   "end": 5.6,
-  "props": { "tag": "shape-reveal", "x": 960, "y": 540, "w": 1920, "h": 1080, "attrs": { "shape": "cookie", "hole": "flower" } },
-  "allow": { "overlap": "a transition covers the shots on purpose" }
+  "props": { "tag": "shape-reveal", "x": 960, "y": 540, "w": 1920, "h": 1080, "attrs": { "shape": "cookie", "hole": "flower" } }
 }
 ```
 
@@ -56,10 +55,6 @@ Every transition takes `progress`: -1 runs it on its own clock. Keyframe `"attr:
 ## When the person asks for a change
 
 "Faster" is a shorter element; "the cut shows" is a cut not at the middle (move the element) or `flash` too low; "too busy" is fewer `panels`, larger `size` or fewer `drops`; "should come from the button" is `x`, `y`. Look at the stretch again with `look` (`--from`/`--to` around the cut) after each change.
-
-## Lint
-
-The `allow.overlap` above is expected: a transition covers the shots on purpose. `lint` still checks the shots themselves.
 
 ## Move the shots themselves
 

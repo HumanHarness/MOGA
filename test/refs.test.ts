@@ -23,8 +23,8 @@ test('search finds rules, feedback and changes in brief, each a ref that lookup 
   const note = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'logo', text: '标志和标语挤在一起了，'.repeat(12) });
   await run('set_props', { composition: 'teaser', layer: 'logo', props: { size: 180 }, feedback: [note.id], message: '标志缩小，让开标语' }, agent);
 
-  const rules = await run('search', { q: 'collision', kind: 'rule' });
-  assert.equal(rules[0].ref, 'rule:layout/collision');
+  const rules = await run('search', { q: 'relink_media', kind: 'rule' });
+  assert.equal(rules[0].ref, 'rule:media/missing');
   assert.ok(rules[0].detail.length <= 140, 'one line, not the whole doc');
 
   const fb = await run('search', { q: '标语', kind: 'example' });
@@ -45,7 +45,7 @@ test('search finds rules, feedback and changes in brief, each a ref that lookup 
   assert.ok((await run('search', { q: '' })).every((h: { kind: string }) => h.kind !== 'rule' && h.kind !== 'commit'));
 
   const opened = await run('lookup', { ref: [rules[0].ref, hit.ref, changes[0].ref] });
-  assert.match(opened[0].detail.doc, /overlap/i);
+  assert.match(opened[0].detail.doc, /gone from where it was/);
   assert.match(opened[1].detail.note, /标志和标语/);
   assert.equal(opened[2].detail.message, '标志缩小，让开标语');
   assert.deepEqual(opened[2].detail.feedback, [`feedback:${note.id}`]);
@@ -67,7 +67,7 @@ test('a change names what it was based on; changes shows each ref in brief with 
       layer: 'logo',
       props: { size: 170 },
       message: '按碰撞规则让开标语',
-      basis: ['rule:layout/collision', 'taste', `commit:${earlier.slice(0, 8)}`],
+      basis: ['rule:media/missing', 'taste', `commit:${earlier.slice(0, 8)}`],
     },
     agent,
   );
@@ -76,7 +76,7 @@ test('a change names what it was based on; changes shows each ref in brief with 
   assert.deepEqual(
     c.basis.map((r: { ref: string; kind: string; units: string[] }) => [r.ref, r.kind, r.units]),
     [
-      ['rule:layout/collision', 'rule', ['c:teaser/endcard/logo']],
+      ['rule:media/missing', 'rule', ['c:teaser/endcard/logo']],
       ['taste', 'taste', ['c:teaser/endcard/logo']],
       // a commit named by the start of its id is kept by its whole id
       [`commit:${earlier}`, 'commit', ['c:teaser/endcard/logo']],
@@ -84,8 +84,8 @@ test('a change names what it was based on; changes shows each ref in brief with 
   );
   assert.ok(c.basis[0].summary, 'a line to show beside it');
   // the commit keeps them, and the history can be searched by them
-  assert.deepEqual((await run('lookup', { ref: `commit:${to}` })).detail.basis, ['rule:layout/collision', 'taste', `commit:${earlier}`]);
-  assert.equal((await run('search', { q: 'layout/collision', kind: 'commit' }))[0].id, to);
+  assert.deepEqual((await run('lookup', { ref: `commit:${to}` })).detail.basis, ['rule:media/missing', 'taste', `commit:${earlier}`]);
+  assert.equal((await run('search', { q: 'media/missing', kind: 'commit' }))[0].id, to);
 
   // a made-up ref links the change to nothing: refused, and nothing changes
   await assert.rejects(

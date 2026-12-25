@@ -31,7 +31,7 @@
 
 Every marketing video starts from scratch. You explain the same things again ("the cards bounce too much", "that lands too early"), the agent fixes this one, and the next video makes the same mistake.
 
-MOGA treats a video like code. A video is a text document, rendering is a pure function, and every capability is an operation an agent can call. When you say what's off, MOGA keeps it as a test case, turns it into a lint rule, and checks every later video against it. **Code has lint. Now taste does too.**
+MOGA treats a video like code. A video is a text document, rendering is a pure function, and every capability is an operation an agent can call. When you say what's off, MOGA keeps it as a test case, and a limit you agree on becomes a lint rule every later video is checked against. **Code has lint. Now taste does too.**
 
 ## Download
 
@@ -89,7 +89,7 @@ See what a change did, side by side, before you keep it.
 
 ### Turn a feeling into a rule
 
-One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
+"Titles are too small" becomes a bound you agree on (`Text size ≥ 40`), kept with your project in `lint/rules.json`.
 
 ### Checked on every video after
 
@@ -110,13 +110,13 @@ Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They fi
 
 ## You say what's off, once
 
-A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
+A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. The agent can look your cases up, and an element you marked bad that comes back unchanged is an error. A limit you agree on goes into `lint/rules.json`, and `moga lint` checks it in every video. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
 ## Why it holds up
 
 - **The video is a document.** Compositions are TSX files and reusable assets are JSON. Colours, corners and springs are design tokens (M3 Expressive's), so a video can't drift off its design system.
 - **Frame-exact and headless.** Every frame renders the same way on a laptop or in CI, with no display and no GPU.
-- **Lint for motion.** Data rules and render rules check every sampled frame, in light and dark: too fast, never settles, text too small, outside the safe area, low contrast, overlapping layout, a pointer that misses its button.
+- **Your rules, not ours.** `moga lint` checks that a film can be drawn as written (syntax, missing media, missing translations) and the rules you set. MOGA has no built-in opinion on how it should look.
 - **Taste is measured.** Good and bad marks are regression cases. A bad example that comes back unchanged is an error, not a judgement call. Copying a reference? `compare` reports when each element arrives and lands against it.
 - **One registry, three surfaces.** Each operation has a JSON Schema in `ops/registry.ts`. The CLI, the MCP server and the Studio's HTTP API are all generated from it, so an agent can do anything a person can.
 - **Multilingual.** One composition, many languages, each checked against its own golden frames.
@@ -477,9 +477,9 @@ In any MOGA project folder:
 
 ```bash
 moga help                          # every operation
-moga lint teaser                   # scene lint: data and render rules, light and dark
+moga lint teaser                   # what the compiler refuses, missing files, and your own rules
 moga add-note --composition teaser --t 6.4 --element cta --verdict bad --text "the button presses too fast"
-moga distill                       # propose rules from good and bad notes
+moga cases                         # list what was marked good and bad
 moga still teaser 4.4 --theme dark # render one frame
 moga render teaser                 # MP4
 moga ci                            # lint, golden frames and contact sheets for every composition

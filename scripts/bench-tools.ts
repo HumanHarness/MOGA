@@ -54,7 +54,7 @@ async function cases(ctx: Context, composition: string): Promise<Case[]> {
     { name: 'browse', tool: 'browse', input: () => ({}) },
     { name: 'browse q', tool: 'browse', input: () => ({ q: 'title', deep: true }) },
     { name: 'lookup composition', tool: 'lookup', input: () => ({ ref: `composition:${composition}` }) },
-    { name: 'lookup rule', tool: 'lookup', input: () => ({ ref: 'rule:layout/collision' }) },
+    { name: 'lookup rule', tool: 'lookup', input: () => ({ ref: 'rule:media/missing' }) },
     { name: 'list_notes', tool: 'list_notes', input: () => c },
     { name: 'lint static', tool: 'lint', input: () => ({ ...c, render: false }) },
     { name: 'lint', tool: 'lint', input: () => c, browser: true },

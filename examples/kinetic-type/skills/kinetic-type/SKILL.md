@@ -81,5 +81,3 @@ Its animatable props are keyframed as `"attr:<prop>"` in `anim`, on a spring tok
 Change the attrs and keys, not the layout: "more punch" is `effect: slam` or `pop`; "calmer" is `rise` or `blur-in`; "types too fast" is `cps`; "the caption is late" is its cue; "the word should change on the beat" is keying `index`. Look at the moment again with `look` after each change.
 
 ## Lint
-
-`lint` checks what these draw (safe area, text size, contrast) like any layer. Two review notes are expected and need no fix: `motion/hand-keyed` on the keys above, and `motion/dead-hold` across a component's hold, since lint cannot see the motion inside it.

@@ -78,7 +78,6 @@ const ICON: Record<string, IconName> = {
   load_tools: 'search',
   read_item: 'file-code',
   lint: 'ruler',
-  check_lint_rule: 'ruler',
   compare: 'git-compare',
   reference_frame: 'video',
   render: 'video',

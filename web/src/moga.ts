@@ -19,7 +19,6 @@ import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary,
 import { localCopy } from '../../ops/cloud-sync.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
-import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
 import { formatReady, loadFormat } from './node/format-load.ts';
 import { host, resumeLiveSync, roomOf, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
@@ -92,7 +91,6 @@ export async function start(
   };
   setHubUrl(configureWebHub(hubConfig));
   if (isUatRuntime(hubConfig)) disableAnalytics();
-  runFlightInWorker();
   step('project');
   const r = await boot(o.kept);
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second

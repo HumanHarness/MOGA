@@ -72,5 +72,3 @@ A chart says one thing. Make it the one coloured thing: `highlight` the bar the 
 Change the attrs, not the layout: "too slow" is `start` or a shorter `draw`; "I can't read it" is a bigger box or fewer rows; "make the winner pop" is `highlight`; "show the growth" is `dumbbell-chart` or `bar-chart` columns; "the number should land on the beat" moves `start`. Look at the moment again with `look` after each change.
 
 ## Lint
-
-`lint` checks what these draw (safe area, text size, contrast) like any layer. Two review notes are expected and need no fix: `motion/hand-keyed` on the keys above, and `motion/dead-hold` across a component's hold, since lint cannot see the motion inside it.

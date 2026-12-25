@@ -63,5 +63,3 @@ Every other attr (`side`, `accent`, `marker`, `align`, `kicker`, `pace`, `size`,
 Change the attrs and keys, not the layout: "the strap leaves too early" is the element's `end` or `hold`; "slower list" is `pace`; "put the name on the right" is `side`; "less loud" is `focus` or `accent`. Look at the moment again with `look` after each change.
 
 ## Lint
-
-`lint` checks what these draw (safe area, text size, contrast) like any layer. Two review notes are expected and need no fix: `motion/hand-keyed` on the keys above, and `motion/dead-hold` across a component's hold, since lint cannot see the motion inside it (each of them pushes in, or holds still on purpose while it is read).

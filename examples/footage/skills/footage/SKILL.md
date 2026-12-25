@@ -17,7 +17,7 @@ These six clips are B-roll: footage that sets a mood while the words and the pro
 | `paper-light.mp4`             | a window's light gliding over textured, folded paper       | light         | writing, documents, stationery, a quiet title  |
 | `bokeh-night.mp4`             | out-of-focus city lights drifting and twinkling            | dark          | night, the city, an event, a closing line      |
 
-Match the clip to the theme the shot is in: a dark clip under a light title kills the contrast check, so pick the dark ones for dark shots.
+Match the clip to the theme the shot is in: a dark clip under a light theme's dark title is hard to read, so pick the dark ones for dark shots.
 
 ## Put it in a shot
 

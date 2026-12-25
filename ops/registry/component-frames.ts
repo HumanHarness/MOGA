@@ -4,9 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { COMPONENT_ERRORS, lintDoc } from '../../core/lint.ts';
 import { componentSource } from './component-source.ts';
-import { previewDoc, previewHint } from '../component-build.ts';
+import { faultsIn, previewDoc, previewHint } from '../component-build.ts';
 import { readProjectComponents } from '../components.ts';
 import type { Context } from '../context.ts';
 import { trimRect, trimStills } from '../ink.ts';
@@ -100,8 +99,8 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
   }
   const dur = o.dur ?? previewHint(schema).dur ?? 2;
   const doc = previewDoc(name, schema, { dur, attrs: o.attrs, animate: o.animate ?? schema['x-moga-source'] === 'project' });
-  const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components }).filter((x) => COMPONENT_ERRORS.has(x.rule));
-  if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
+  const faults = faultsIn(name, o.attrs ?? previewHint(schema).attrs ?? {}, schema);
+  if (faults.length) throw new Error(faults.join('; '));
   const frames = samples(o, dur);
   await ctx.convertReady?.();
   const dir = path.join(tmp, crypto.randomUUID());
