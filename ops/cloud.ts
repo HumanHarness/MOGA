@@ -205,7 +205,7 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
   const refs = (config.references as string[] | undefined) ?? [];
   const bases = (config.codebases as { name: string; path: string }[] | undefined) ?? [];
-  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => b.path)];
+  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => (path.isAbsolute(b.path) ? b.path : b.name))];
   return { entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)), outside };
 }
 
@@ -536,7 +536,7 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
   const message = b.error ?? `the online library answered ${res.status}`;
   if (res.status === 413) throw spaceFull(message, b);
-  throw hubAnswer(res.status, message);
+  throw hubAnswer(res.status, message, res);
 }
 
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk); sealed, in a sealed

@@ -9,3 +9,6 @@ export function keepSame<T>(was: readonly T[], now: readonly T[], keyOf: (t: T) 
     return old !== undefined && JSON.stringify(old) === JSON.stringify(t) ? old : t;
   });
 }
+
+/** A list the server was not asked for yet, or has not said: told from one it said is empty by being this one. */
+export const UNREAD: never[] = [];

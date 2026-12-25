@@ -4,7 +4,7 @@
 // core (node-edits.ts addNode), as the node search adds one. Their words are the Studio's (studio/locales/effects.yml);
 // here are only the node and the values, so what an agent and a person add is the same node. Pure.
 import { addNode } from './node-edits.ts';
-import type { TsxEl } from './tsx-tree.ts';
+import type { TsxEl, TsxTree } from './tsx-tree.ts';
 
 /** One preset: its id (the words' key), the effect it adds and the values it writes. */
 export type EffectPreset = { id: string; tag: 'Blur' | 'Glow' | 'Shadow' | 'Grade'; attrs: Record<string, string> };
@@ -43,9 +43,9 @@ export const EFFECT_PRESETS: readonly EffectPreset[] = [
   p('grade-film', 'Grade', { saturation: 0.85, contrast: 0.15, temperature: 0.1 }),
 ];
 
-/** Whether a preset's effect can go on this layer as it is now, and why not when it cannot (a picture or a video, which
+/** Whether a preset's effect can go on this layer of the tree as it is now, and why not when it cannot (a picture or a video, which
  * has no chain from Draw to Output, refuses the core's write). */
-export function presetFits(layer: TsxEl, preset: EffectPreset): { ok: true } | { ok: false; why: string } {
-  const w = addNode(layer, { id: `${preset.id}-check`, tag: preset.tag, attrs: preset.attrs });
+export function presetFits(layer: TsxEl, preset: EffectPreset, tree?: TsxTree): { ok: true } | { ok: false; why: string } {
+  const w = addNode(layer, { id: `${preset.id}-check`, tag: preset.tag, attrs: preset.attrs }, [], tree);
   return w.ok ? { ok: true } : { ok: false, why: w.why };
 }

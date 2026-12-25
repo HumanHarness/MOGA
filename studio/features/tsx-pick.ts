@@ -3,6 +3,7 @@
 // there (deleted here, by an agent or on another device) reads as the nearest thing that still is. Pure; the pick itself
 // is tsx-picked.ts.
 import { refsOf } from '../../core/node-edits.ts';
+import { findElement } from '../../core/tsx-attr.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import { compLayers, namedIn } from './graph-model.ts';
 
@@ -38,6 +39,26 @@ export function effectLayerAt(tree: TsxTree | undefined, ids: string[], takes: (
   }
   // The usual notice names the unsupported target.
   return ids[0] ?? null;
+}
+
+/** The composition's layers these names stand for: a clip is named by its track too (`v1/card`), and what is inside a
+ * layer stands for it. */
+export function layersNamed(tree: TsxTree | null | undefined, names: string[]): string[] {
+  if (!tree) return [];
+  const layers = new Set(compLayers(tree).map((l) => l.id));
+  return [
+    ...new Set(
+      names.flatMap((name) => {
+        const at = findElement(tree, name);
+        return 'why' in at
+          ? []
+          : at.path
+              .slice(1)
+              .filter((id) => layers.has(id))
+              .slice(0, 1);
+      }),
+    ),
+  ];
 }
 
 /** A `<Layer>` of the composition by id, or null (findLayer's match that is a layer). */

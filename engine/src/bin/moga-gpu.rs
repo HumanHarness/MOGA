@@ -1345,6 +1345,7 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
                         }
                     }
                 }
+                session.leave(&mut gpu, &step);
                 Ok(step)
             })
             .and_then(|step| match step {
@@ -1380,7 +1381,7 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
                         size,
                     ))?;
                     let mut v = session.read_back(w, h);
-                    v["layout"] = "nv12".into();
+                    v["layout"] = session.layout().into();
                     Ok((v, px))
                 }
             });

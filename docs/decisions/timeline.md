@@ -253,7 +253,10 @@ over that stretch once they are gone, else on a new track right above it (answer
 what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
 would cover it. What it costs: a clip of an unpicked track between the lowest and the highest picked one, at the same
 time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
-change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
+change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The clip
+is placed by the middle of its frame (`x`, `y`, `anchorX` and `anchorY` are half its size), so nothing moves when it is
+nested and it is scaled and turned about that middle, as a picture or a film is (#2727); `add_elements` places a
+composition the same way. A placed composition written without them keeps the format's own rule, its top left corner. The
 Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
 the clip alone) and on a track's (all of its clips), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
 clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks

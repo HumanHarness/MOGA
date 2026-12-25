@@ -917,6 +917,9 @@ struct Page {
     /// words) has one browser, which draws one placement after another, each whole.
     turn: Option<Turn>,
     turns: VecDeque<Turn>,
+    /// it was asked for a picture that no [`OutsideRenderer::pump`] has seen it give yet. From the ask on: a quick page
+    /// has drawn by the time the pump first looks, and is one that is done all the same (#2730)
+    waits: bool,
     /// what each preview target holds: a bake's is thrown away, and not here
     shown: HashMap<Target, Shown>,
     /// a preview's last begin-frame: when, and the page's paints then
@@ -1225,6 +1228,7 @@ impl Cef {
                 asks: 0,
                 turn: None,
                 turns: VecDeque::new(),
+                waits: false,
                 shown: HashMap::new(),
                 begun: None,
                 used: self.frames,
@@ -1318,6 +1322,7 @@ impl Cef {
         } else {
             page.turns.push_back(turn);
         }
+        page.waits = true;
         self.step(key);
         Ok(got)
     }
@@ -1444,6 +1449,11 @@ fn want(id: i32, turn: &Turn) {
 }
 
 impl Page {
+    /// whether a preview waits for a picture of it
+    fn owes(&self) -> bool {
+        self.turn.is_some() || !self.turns.is_empty()
+    }
+
     /// Before frame `n` is sent: an earlier frame than the clock is at is reached by the page's `seek`, or by loading
     /// it again. True when it loads again, and has to be waited for.
     fn go_back(&mut self, n: i64, reloads: &mut usize) -> bool {
@@ -1614,14 +1624,17 @@ impl OutsideRenderer for Cef {
         // one pass of CEF's work may wait on the display (about a refresh, under a window's event loop): pages are
         // pumped together, not each in turn
         let start = Instant::now();
-        let mut keys: Vec<_> = self.pages.keys().map(|key| (key.clone(), false)).collect();
+        let keys: Vec<_> = self.pages.keys().cloned().collect();
         loop {
             do_message_loop_work();
             let (mut waiting, mut late, mut done) = (false, false, false);
-            for (key, waited) in &mut keys {
+            for key in &keys {
                 let waits = self.step(key);
-                done |= *waited && !waits;
-                *waited = waits;
+                if let Some(page) = self.pages.get_mut(key) {
+                    done |= page.waits && !waits;
+                    // one that loads with no one asking for it any more is waited on, and gives nothing
+                    page.waits = waits && page.owes();
+                }
                 waiting |= waits;
                 late |= waits
                     && due.is_some_and(|due| {
@@ -1671,6 +1684,7 @@ impl OutsideRenderer for Cef {
                     }
                 });
             }
+            page.waits &= page.owes();
         }
         let idle: Vec<_> = self
             .pages

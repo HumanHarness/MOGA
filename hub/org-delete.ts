@@ -4,8 +4,7 @@
 // (org-recovery.ts), since its owner no longer sees it, and goes on once a day until WorkOS let go of all of it.
 import { audit } from './audit.ts';
 import { fail, json, now, type Env, type Who } from './base.ts';
-import { cancelOrder } from './billing-pay.ts';
-import { checkoutConfig } from './billing.ts';
+import { cancelOrder, checkoutConfig } from './billing.ts';
 import { renews } from './org-pay.ts';
 import { orgAsk, type OrgProfile } from './space.ts';
 import { pendingInvitations, refreshOrgs, workos, workosGone, type Invitation } from './workos.ts';

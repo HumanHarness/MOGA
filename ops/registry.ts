@@ -17,7 +17,7 @@ import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../cor
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { saidSources } from './search-said.ts';
-import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, tsxSrc, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,7 +50,7 @@ import { clipTimeline } from './registry/clip-timeline.ts';
 import { renamedArgs } from './registry/renamed-args.ts';
 import { checkedInput, unquoteJson } from './registry/coerce.ts';
 export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
-import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { S, background, fpsOf, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
@@ -59,10 +59,11 @@ import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
+import { check as lint, keyFrames, proveGuard } from './verify.ts';
+import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
-import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
+import { codebases, findCode, inside, linkCodebase, splitCodeId, summarize, unlinkCodebase } from './codebases.ts';
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
@@ -75,7 +76,8 @@ import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedIte
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
-import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
+import { compareSeries, measure, MEASURED, type FrameStats } from './compare.ts';
+import { pictureGrey, videoGreys, type Greys } from './media-read.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { carried } from './feedback-carry.ts';
@@ -987,7 +989,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         };
       }
       if (i.kind === 'code') {
-        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project), i.name);
         const f = inside(codebase, rel);
         if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
         if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
@@ -1176,7 +1178,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src (its path in the project, what a TSX composition writes).',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -1190,7 +1192,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       ctx.project.config.references = cfg.references;
       const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
       prepareProxy(ctx.project.dir, r.path);
-      return { ...withColour(ctx.project.dir, r), ...identified, src: `media:${identified.id}` };
+      return { ...withColour(ctx.project.dir, r), ...identified, src: tsxSrc(ctx.project.dir, r.path) };
     },
   },
   {
@@ -1221,7 +1223,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         .split(path.sep)
         .join('/');
       if (!to.startsWith('media/') || to.includes('..')) throw new Error(`to is a path under media/ (${i.to})`);
-      if (to === from) return { id, src: `media:${id}`, from, to };
+      if (to === from) return { id, src: to, from, to };
       if (path.extname(to).toLowerCase() !== path.extname(from).toLowerCase()) throw new Error(`keep the extension: ${path.extname(from)}`);
       const f = path.join(dir, to);
       if (fs.existsSync(f)) throw new Error(`${to} exists already`);
@@ -1229,7 +1231,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
       moveMedia(dir, id, from, to);
       followFile(dir, from, to);
-      return { id, src: `media:${id}`, from, to };
+      return { id, src: to, from, to };
     },
   },
   {
@@ -1256,7 +1258,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
     run: filingImports(async (ctx, given) => {
       if (!given.data && !given.upload && !given.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
@@ -1280,13 +1282,13 @@ export const OPERATIONS: Operation[] = tsxRouted([
           name: base,
           path: p,
           id: identified.id,
-          src: `media:${identified.id}`,
+          src: tsxSrc(ctx.project.dir, p),
           ...(identified.autoColour ? { autoColour: true as const } : {}),
         });
-        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
+        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, `media:${r.id}`);
         return (
           aboutImported(ctx.project, r, i) ??
-          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r)
+          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe media:${r.id}` } : r)
         );
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
@@ -1527,52 +1529,27 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('link_codebase', {
     fr: 'FR1',
     description:
-      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied). Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied); files, the source of a folder sent whole from a browser, which cannot say where it is: a copy stays in the project on this device, and the same folder sent again replaces it. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
     positional: ['path'],
-    run: (ctx, i) => {
-      if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
-      const dir = path.resolve(i.path);
-      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      const all: Codebase[] = cfg.codebases ?? [];
-      const same = all.find((c) => path.resolve(c.path) === dir);
-      if (same) return summarize(same);
-      const taken = all.map((c) => c.name);
-      const name = i.name ?? nameFor(dir, taken);
-      checkCodebaseName(name);
-      if (taken.includes(name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
-      const cb: Codebase = { name, path: dir };
-      cfg.codebases = [...all, cb];
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.codebases = cfg.codebases;
-      return summarize(cb);
-    },
+    run: (ctx, i) => linkCodebase(ctx.project, i),
   }),
   rpcOperation('list_codebases', {
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    run: (ctx) => codebases(ctx.project.config).map(summarize),
+    run: (ctx) => codebases(ctx.project).map(summarize),
   }),
   {
     name: 'unlink_codebase',
     destructive: true,
     fr: 'FR1',
-    description: 'Stop using a linked codebase. Its folder on disk is left alone.',
+    description: 'Stop using a linked codebase. Its folder on disk is left alone; a copy a browser made of a picked folder is deleted.',
     mutates: true,
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
     run: (ctx, i) => {
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      const all: Codebase[] = cfg.codebases ?? [];
-      if (!all.some((c) => c.name === i.name)) throw new Error(`no codebase "${i.name}" (list_codebases)`);
-      cfg.codebases = all.filter((c) => c.name !== i.name);
-      if (!cfg.codebases.length) delete cfg.codebases;
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.codebases = cfg.codebases;
+      unlinkCodebase(ctx.project, i.name);
       forget(ctx.project, { kind: 'codebase', name: i.name });
       return { unlinked: i.name };
     },
@@ -1668,7 +1645,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
-      for (const c of codebases(ctx.project.config).map(summarize))
+      for (const c of codebases(ctx.project).map(summarize))
         rows.push({
           kind: 'codebase',
           name: c.name,
@@ -1769,7 +1746,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
-        for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
+        for (const f of findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
           rows.push({
             kind: 'code',
             name: `${f.codebase}/${f.path}`,
@@ -2202,21 +2179,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   },
   ...JOB_OPERATIONS,
-  {
-    name: 'ci',
-    writes: true,
-    fr: 'FR5',
-    description:
-      'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare them with the golden frames, and write contact sheets and out/ci/report.json. It renders, so it is slow: while working use lint on one composition, and run ci before you finish. update=true rewrites the goldens with what renders now; do that only once the person agreed to the new look.',
-    input: {
-      type: 'object',
-      properties: {
-        update: { type: 'boolean', default: false, description: 'Replace the golden frames with the ones rendered now' },
-        composition: S.composition,
-      },
-    },
-    run: (ctx, i) => ci(ctx, i),
-  },
+  CI,
   {
     name: 'compare',
     fr: 'FR5',
@@ -2252,25 +2215,19 @@ export const OPERATIONS: Operation[] = tsxRouted([
       }
       if (!i.reference || i.ref_t === undefined || !i.dur) throw new Error('give example, or reference, ref_t and dur');
       i.t ??= i.ref_t;
-      const c = ctx.project.compiled(target(i));
-      const fps = c.meta.fps;
+      const fps = fpsOf(ctx, i);
       const first = toFrame(ctx, i, i.t);
-      const n = Math.min(Math.round(i.dur * fps), c.frames - first);
+      const n = Math.min(Math.round(i.dur * fps), range(ctx, { composition: i.composition }).frames - first);
       const ref = referenceFile(ctx.project.dir, i.reference);
-      const region = i.region as Region | undefined;
+      const greys: Greys = { ...MEASURED, region: i.region };
       const stills = await ctx.renderer.stills(
         target(i),
         Array.from({ length: n }, (_, k) => first + k),
         { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
       );
-      const r = compareSeries(
-        videoFrames(ref, i.ref_t, n, fps, region).map(measure),
-        imageFrames(
-          stills.map((s) => s.file),
-          region,
-        ).map(measure),
-        fps,
-      );
+      const candidate: FrameStats[] = [];
+      for (const s of stills) candidate.push(measure(await pictureGrey(s.file, greys)));
+      const r = compareSeries((await videoGreys(ref, { ...greys, from: i.ref_t, frames: n, fps })).map(measure), candidate, fps);
       return {
         ...(i.example ? { example: i.example, reference: i.reference, ref_t: i.ref_t, dur: i.dur, region: i.region } : {}),
         ...(i.rows ? r : { ...r, rows: undefined }),
