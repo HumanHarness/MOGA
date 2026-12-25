@@ -5,7 +5,7 @@ import { ownCopy } from './live-owner.ts';
 import { Fences } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, diffFiles, formatFile, isBytes, same } from '../core/sync-patch.ts';
+import { applyAll, diffFiles, isBytes, same } from '../core/sync-patch.ts';
 import type { Applied, Ask, Bytes, Change, Device, Files, FromRoom, Kept, Origin, Over, RoomPresence, ToRoom } from '../core/sync-patch.ts';
 import { tsxIntent, followMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
@@ -27,7 +27,7 @@ import { ANSWER_MS } from './live-answer.ts';
 import { before, meet, stands, wholly } from './live-format.ts';
 import { formatAfter, projectFormat } from '../core/format-version.ts';
 import { branchHash } from '../core/branch-file.ts';
-import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles, widen } from './live-files.ts';
+import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles, widen, placeDocument } from './live-files.ts';
 import { Uploads } from './live-upload.ts';
 import { FileStamps, type Stamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
@@ -782,15 +782,8 @@ export class LiveSync {
           } else this.fetches.fetch(f, want[f], from, have[f]);
           continue;
         }
-        if (want[f] === undefined) {
-          this.fetching.delete(f);
-          this.received.delete(f);
-          this.away.delete(f);
-          fs.rmSync(p, { force: true });
-        } else {
-          fs.mkdirSync(path.dirname(p), { recursive: true });
-          fs.writeFileSync(p, formatFile(f, want[f]));
-        }
+        if (want[f] === undefined) for (const at of [this.fetching, this.received, this.away]) at.delete(f);
+        placeDocument(f, p, want[f]);
         wrote.push(f);
       }
       const superseded = this.undo.superseded(theirs, lost);

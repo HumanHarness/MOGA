@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
+import { AT_START, moved } from '../studio/features/stage-clock.ts';
 import { stageTune } from '../studio/features/stage-tune.ts';
 
 function bridge(file: string) {
@@ -47,6 +48,8 @@ function studio() {
     geometryQueries: () => ({ reset: noop }),
     holdWhile: noop,
     stageTune,
+    AT_START,
+    moved,
     shown: noop,
     hoverAgain: () => hover.push('again'),
     clearHover: () => hover.push('clear'),
@@ -68,6 +71,7 @@ function studio() {
     activeTab: noop,
     duration: () => 10,
     timeline: () => ({ fps: 30 }),
+    frameRate: () => 30,
     layerSpan: span,
     comparing: noop,
     asset: noop,

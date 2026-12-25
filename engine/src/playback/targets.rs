@@ -53,6 +53,24 @@ fn exact_clock_does_not_count_recovery_twice() {
     }
 }
 
+#[test]
+fn a_slowed_film_runs_on_from_where_it_got_to_when_another_source_comes() {
+    let mut p = Playback::new();
+    p.aim_pace(0.5);
+    p.set_playing(true);
+    let rate = Rate { num: 30, den: 1 };
+    let mut film = 0.;
+    for n in 0..120u64 {
+        let last = (film * 30. + 1e-9_f64).floor() as i64;
+        film = p
+            .now(Duration::from_millis(n * 16), 10., Some((last, rate)))
+            .t;
+    }
+    assert!(film < 1.3, "slowed: {film} after 1.9 s");
+    let next = p.now(Duration::from_millis(120 * 16), 10., None).t;
+    assert!(next > film && next < film + 0.012, "{film} then {next}");
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Op {
     Tick,
@@ -66,13 +84,15 @@ enum Op {
     Slow,
     Loop,
     Real,
+    /// Another source, or another view of it: no frame drawn before to hold to.
+    Source,
 }
 
 #[test]
 fn seeded_target_sequences() {
     use Op::*;
-    const OPS: [Op; 11] = [
-        Tick, Repeat, Earlier, Pause, Seek, Restart, Card, End, Slow, Loop, Real,
+    const OPS: [Op; 12] = [
+        Tick, Repeat, Earlier, Pause, Seek, Restart, Card, End, Slow, Loop, Real, Source,
     ];
     for seed in [2232u64, 1911, 45] {
         let mut state = seed;
@@ -89,7 +109,7 @@ fn seeded_target_sequences() {
             seen[index] += 1;
             let op = OPS[index];
             match op {
-                Tick | Card => clock += 17,
+                Tick | Card | Source => clock += 17,
                 Repeat => {}
                 Earlier => clock = clock.saturating_sub(7),
                 Pause => {
@@ -130,7 +150,8 @@ fn seeded_target_sequences() {
             if correct {
                 p.follow(t, card);
             }
-            let exact = (slow && high.is_some())
+            let source = matches!(op, Source);
+            let exact = (slow && high.is_some() && !source)
                 .then_some(((film * 30.).floor() as i64, Rate { num: 30, den: 1 }));
             let from = p.from();
             let n = p.now(t, 1., exact);
@@ -149,7 +170,10 @@ fn seeded_target_sequences() {
                     }
                 }
                 Some(_) => {
-                    assert!(n.t >= film && n.t <= film + 2. / 30.);
+                    assert!(
+                        n.t >= film && n.t <= film + 2. / 30.,
+                        "{seed} {step} {op:?} {n:?} after {film}"
+                    );
                     n.t
                 }
             };
