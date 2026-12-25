@@ -307,7 +307,6 @@ studio/test/timeline-gaps.test.tsx
 studio/test/timeline-group.test.tsx
 studio/test/timeline-halves.test.tsx
 studio/test/timeline-key-pick.test.tsx
-studio/test/timeline-key-shape.test.tsx
 studio/test/timeline-kinds.test.tsx
 studio/test/timeline-lower-half.test.tsx
 studio/test/timeline-move.test.tsx
@@ -355,6 +354,5 @@ studio/test/used-in-window.test.tsx
 studio/test/value-fields.test.tsx
 studio/test/version-grid.test.tsx
 studio/test/visibility-rows.test.tsx
-studio/test/visibility.test.tsx
 studio/test/volume.test.tsx
 studio/test/windows.test.tsx

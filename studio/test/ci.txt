@@ -120,4 +120,5 @@ studio/test/unplayable-notice.test.tsx
 studio/test/used-in.test.tsx
 studio/test/values-units.test.tsx
 studio/test/video-sound-shots.test.tsx
+studio/test/visibility.test.tsx
 studio/test/window-launch.test.tsx
