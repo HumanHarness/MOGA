@@ -98,8 +98,8 @@ const ROUTES: Routes = {
   group_elements: { run: tsxGroupElements },
   nest_elements: { run: tsxNestElements },
   ungroup_elements: { run: tsxUngroupElements },
-  restore: { of: (ctx, i) => (i.composition && i.element ? tsxOf(ctx, { composition: i.composition }) : null), run: tsxRestore },
   set_group: { run: tsxSetGroup },
+  restore: { of: (ctx, i) => (i.composition && i.element ? tsxOf(ctx, { composition: i.composition }) : null), run: tsxRestore },
 };
 
 /** Operations whose input has no schema of its own in core/operation-rpc.ts. */

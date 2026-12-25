@@ -4,6 +4,7 @@
 // keyframe set at a moment, as set_param with t). Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
+import { idsIn } from '../../core/tsx-tracks.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { textSource } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -50,7 +51,8 @@ export function tsxGroupElements(ctx: Context, rel: string, i: { elements: strin
   if (fs.some((f) => f.path.slice(0, -1).join('/') !== parent.join('/'))) throw new Error('group_elements groups elements side by side, in the same parent');
   const list = children(tree, parent);
   const order = fs.map((f) => list.findIndex((c) => c.id === f.el.id)).sort((a, b) => a - b);
-  const id = freeId('group', new Set(list.map((c) => c.id)));
+  // free in the whole composition, so the group can move anywhere in it without taking another's id
+  const id = freeId('group', idsIn(tree));
   // its name, any text, beside the id it is given
   const shown = i.name?.replace(/\s+/g, ' ').trim();
   const attrs = shown ? { displayName: textSource(shown) } : undefined;
