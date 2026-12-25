@@ -45,3 +45,14 @@ for (const colorScheme of THEMES)
     await app.wait(500);
     await app.screenshot(out(`scheme-panels-${colorScheme}`));
   }, 60000);
+
+test('a press on a section is kept while the project is read again under it', async () => {
+  const app = await open('./settings-entry.tsx', { locale: 'zh-CN', width: 1440, height: 900, storage: { 'moga.settings': ZH } });
+  await app.staged({ timeout: 20000 });
+  await app.press('id:rail-settings');
+  await app.waitFor('id:settings-screen');
+  await app.dragAndHold('id:settings-nav-panels', { x: 0, y: 0 }, { hold: 50 });
+  await app.keyboard.press('f6');
+  await app.drop();
+  await app.waitFor('id:preset-simple', { timeout: 5000 });
+}, 60000);

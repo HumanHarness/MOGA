@@ -755,23 +755,24 @@ export function SettingsScreen() {
         </View>
         {/* the sections scroll when the window is too short for all of them, the title and back arrow stay */}
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-3)" testID="settings-nav">
-          {available()
-            .filter((x) => x.id !== 'community')
-            .map((x) => (
+          {/* keyed: the project's info or the beta's answer arriving keeps the row under a press */}
+          <Each of={available().filter((x) => x.id !== 'community')} key={(x) => x.id}>
+            {(x) => (
               <Press
-                ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
-                onPress={() => section.set(x.id)}
-                selected={shown() === x.id}
-                accessibilityLabel={x.title}
+                ref={spot(`settings-nav-${x().id}`, () => () => section.set(x().id))}
+                onPress={() => section.set(x().id)}
+                selected={shown() === x().id}
+                accessibilityLabel={x().title}
                 class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
-                testID={`settings-nav-${x.id}`}
+                testID={`settings-nav-${x().id}`}
               >
-                <Icon name={x.icon} size={20} tone={shown() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
+                <Icon name={x().icon} size={20} tone={shown() === x().id ? 'on-secondary-container' : 'muted-foreground'} />
                 <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
-                  {x.title}
+                  {x().title}
                 </Text>
               </Press>
-            ))}
+            )}
+          </Each>
         </Scroll>
         {/* where MOGA's people are: their marks stacked at the foot, under the sections, always in view */}
         <View class="pb-(--space-3)">
