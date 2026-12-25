@@ -485,6 +485,7 @@
         "ops/render-encoder.ts",
         "ops/proxy-jobs.ts",
         "ops/attached-picture.ts",
+        "ops/webp-work.ts",
         "ops/speech-job.ts",
         "ops/waveform.ts",
         "ops/denoise-job.ts",
