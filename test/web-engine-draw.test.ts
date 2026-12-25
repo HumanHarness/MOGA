@@ -233,7 +233,53 @@ test(
       }
       seen['h265 encoded'] = Number(has265);
 
-      // half the size: the same film made smaller (the desktop shrinks its film with ffmpeg)
+      // WebM (issue #2791): the same film in VP9 with its sound in Opus
+      const webm = await op(page, 'render', { composition: 'film', quality: 'final', encode: { codec: 'vp9' }, out: 'out/film.webm' });
+      assert.ok(webm.ok, JSON.stringify(webm).slice(0, 600));
+      const webWebm = path.join(tmp, 'web.webm');
+      fs.writeFileSync(webWebm, await stored(page, 'out/film.webm'));
+      assert.deepEqual(streams(webWebm), ['vp9 640x360', 'opus']);
+      const vp9 = frameList(webWebm, 640, 360).map((f, i) => psnr(f, b[i]!));
+      assert.equal(vp9.length, 60);
+      seen['webm worst'] = Math.min(...vp9);
+      assert.ok(Math.min(...vp9) >= 36, `the WebM's frames: ${vp9.join(', ')} dB`);
+      assert.ok(Math.abs(Math.max(...loudness(webWebm)) - Math.max(...heard)) / full < 0.08, 'as loud as the MP4');
+
+      // transparent: the film without its ground, its colours and its alpha as moga-gpu draws them; one element alone,
+      // cut to where it is over the film, without the film's sound
+      const clearDir = path.join(tmp, 'native-clear');
+      fs.mkdirSync(clearDir);
+      native('--from', '30', '--to', '30', '--out', clearDir, '--no-ground');
+      const drawn = raw(path.join(clearDir, '00030.png'), 'rgba');
+      const clear = await op(page, 'render', { composition: 'film', quality: 'final', transparent: true, out: 'out/clear.webm' });
+      assert.ok(clear.ok, JSON.stringify(clear).slice(0, 600));
+      const clearWebm = path.join(tmp, 'clear.webm');
+      fs.writeFileSync(clearWebm, await stored(page, 'out/clear.webm'));
+      const frame30 = clearFrame(clearWebm, 30);
+      seen['clear film, alpha'] = psnr(channel(frame30, 3), channel(drawn, 3));
+      assert.ok(seen['clear film, alpha'] >= 36, `alpha ${seen['clear film, alpha']} dB from moga-gpu's`);
+      seen['clear film, colours'] = psnr(over(frame30), over(drawn));
+      assert.ok(seen['clear film, colours'] >= 34, `colours ${seen['clear film, colours']} dB from moga-gpu's`);
+
+      const bar = await op(page, 'render', { composition: 'film', quality: 'final', element: 'bar', alone: true, transparent: true, out: 'out/bar.webm' });
+      assert.ok(bar.ok, JSON.stringify(bar).slice(0, 600));
+      const barWebm = path.join(tmp, 'bar.webm');
+      fs.writeFileSync(barWebm, await stored(page, 'out/bar.webm'));
+      // the bar goes from x 240–440 to 420–620 at y 288–312
+      const [size, ...more] = streams(barWebm);
+      assert.deepEqual(more, [], 'no sound');
+      const [bw, bh] = size!.replace('vp9 ', '').split('x').map(Number) as [number, number];
+      assert.ok(bw >= 370 && bw <= 384 && bh >= 24 && bh <= 28, `cut to ${bw}×${bh}`);
+      const bar30 = clearFrame(barWebm, 30);
+      const barAt = (x: number, y: number) => [...bar30.subarray((y * bw + x) * 4, (y * bw + x) * 4 + 4)];
+      // at 1 s it spans 330–530 of the film: 90–290 of the cut
+      assert.ok(barAt(20, bh / 2)[3]! < 12 && barAt(bw - 20, bh / 2)[3]! < 12, `clear beside it: ${barAt(20, bh / 2)} ${barAt(bw - 20, bh / 2)}`);
+      assert.ok(
+        barAt(190, bh / 2).every((v, k) => Math.abs(v - [0x30, 0x50, 0xc8, 255][k]!) <= 12),
+        `its own colour: ${barAt(190, bh / 2)}`,
+      );
+
+      // half the size: the same film made smaller, all of it shown again after one element alone (the desktop shrinks its film with ffmpeg)
       const half = await op(page, 'render', { composition: 'film', quality: 'final', scale: 0.5, out: 'out/half.mp4' });
       assert.ok(half.ok, JSON.stringify(half).slice(0, 600));
       const halfMp4 = path.join(tmp, 'half.mp4');
@@ -393,6 +439,29 @@ async function stored(page: Page, rel: string): Promise<Buffer> {
     await page.waitForTimeout(100);
   }
 }
+
+/** What a film holds: its picture's codec and size, its sound's codec. */
+function streams(file: string): string[] {
+  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_type,width,height', '-of', 'json', file]);
+  assert.equal(r.status, 0, r.stderr?.toString());
+  const found = JSON.parse(r.stdout.toString()).streams as { codec_name: string; codec_type: string; width?: number; height?: number }[];
+  return found.map((x) => (x.codec_type === 'video' ? `${x.codec_name} ${x.width}x${x.height}` : x.codec_name));
+}
+
+/** A frame of a transparent WebM as RGBA (libvpx reads its alpha; ffmpeg's own VP9 decoder leaves it out). */
+function clearFrame(file: string, frame: number): Buffer {
+  const pick = ['-vf', `select=eq(n\\,${frame})`, '-frames:v', '1'];
+  const r = spawnSync(ffmpeg(), ['-v', 'error', '-c:v', 'libvpx-vp9', '-i', file, ...pick, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 26 });
+  assert.equal(r.status, 0, r.stderr?.toString());
+  return r.stdout;
+}
+const channel = (rgba: Buffer, c: number) => Buffer.from(Uint8Array.from({ length: rgba.length / 4 }, (_, k) => rgba[k * 4 + c]!));
+/** RGBA over mid grey, where a clear pixel's colour does not count. */
+const over = (rgba: Buffer) => {
+  const out = Buffer.alloc((rgba.length / 4) * 3);
+  for (let k = 0; k < rgba.length / 4; k++) for (let c = 0; c < 3; c++) out[k * 3 + c] = 128 + ((rgba[k * 4 + c]! - 128) * rgba[k * 4 + 3]!) / 255;
+  return out;
+};
 
 /** What a film says its colour is. */
 function tags(file: string): Record<string, string> {

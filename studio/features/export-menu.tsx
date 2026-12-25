@@ -10,7 +10,7 @@ import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { scopedComputed } from '../scope';
 import { exportFile } from './export-files';
-import { EXPORTS, keepsAlpha, openComps, openExport, openFrameExport, openLayerExport, pct, pickedLayer, renderNow, running, waiting } from './export';
+import { EXPORTS, openComps, openExport, openFrameExport, openLayerExport, pct, pickedLayer, renderNow, running, waiting } from './export';
 
 /** What is open and picked, for the panel's shortcuts: the composition on screen, and the element picked on the
  * timeline or the preview when it is made from an asset or draws one of the project's own components. */
@@ -39,7 +39,7 @@ export const moreItems = () => {
       value: 'layer',
       title: tr('export.offer_layer'),
       icon: 'layers' as const,
-      disabled: !shownComposition() || !keepsAlpha(shownComposition()) || !pickedLayer(),
+      disabled: !shownComposition() || !pickedLayer(),
     },
     { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !shownComposition() },
     { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
