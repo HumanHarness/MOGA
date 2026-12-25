@@ -16,6 +16,8 @@
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
 import { rpc } from '../api';
+import { openAlone } from '../features/alone';
+import { tsxOpen } from '../features/tsx-open';
 import { st } from '../features/preview-stage';
 import { loadProject, openTab, playhead } from '../store';
 import { timeZoom, viewRange } from '../features/preview-time';
@@ -77,7 +79,7 @@ async function stageSize(): Promise<unknown> {
     composition: 'params-demo',
     element: 'spinner',
   });
-  return p.params.find((x) => x.name === 'size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
+  return p.params.find((x) => x.name === 'param:size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
 }
 
 /** The same element with its angle baked: a keyframe every 4 frames, 600 of them over 80 s. */
@@ -162,28 +164,37 @@ const VIDEO_TRACK = film(
   `<Video id="talk" src="media/talk.mp4" x=${swing(750)} y={540} w={1100} h={800} muted={true} volume={0.8} />`,
 );
 
-/** Writes a composition, then opens `tab`: its element's own tab unless another is named. */
-const show = (name: string, tsx: string, tab: Parameters<typeof openTab>[0]) =>
+/** Opens an element of a composition in a tab of its own, its values unfolded: once the composition's file is read. */
+async function alone(composition: string, element: string) {
+  const name = `compositions/${composition}.tsx`;
+  openTab({ kind: 'tsx', name });
+  while (tsxOpen()?.path !== name) await new Promise((done) => setTimeout(done, 50));
+  openAlone(element);
+}
+/** Writes a composition, then opens `element` of it alone. */
+const show = (name: string, tsx: string, element: string) =>
   rpc('put_composition', { name, tsx })
     .then(() => loadProject())
-    .then(() => openTab(tab));
-const layer = (composition: string, element: string) => ({ kind: 'doc' as const, name: `layer:${composition}##${element}` });
+    .then(() => alone(name, element));
 
 keymap.bind(
   {
-    'shift+f2': () => void show('params-video', VIDEO, { kind: 'reference', name: 'media/talk.mp4' }),
-    'shift+f5': () => void show('params-video-track', VIDEO_TRACK, layer('params-video-track', 'talk')),
-    'shift+f10': () => void show('params-video', VIDEO, layer('params-video', 'talk')),
-    'shift+f6': () => void show('params-graded', GRADED, layer('params-graded', 'spinner')),
+    'shift+f2': () =>
+      void rpc('put_composition', { name: 'params-video', tsx: VIDEO })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'reference', name: 'media/talk.mp4' })),
+    'shift+f5': () => void show('params-video-track', VIDEO_TRACK, 'talk'),
+    'shift+f10': () => void show('params-video', VIDEO, 'talk'),
+    'shift+f6': () => void show('params-graded', GRADED, 'spinner'),
     // the grade's own tab: what it does as values (params.test.tsx)
-    'shift+f3': () => void openTab(layer('params-graded', 'grade')),
-    'shift+f9': () => void show('params-shapes', SHAPES, layer('params-shapes', 'star')),
-    f10: () => void show('params-baked', BAKED, layer('params-baked', 'spinner')),
+    'shift+f3': () => void alone('params-graded', 'grade'),
+    'shift+f9': () => void show('params-shapes', SHAPES, 'star'),
+    f10: () => void show('params-baked', BAKED, 'spinner'),
     f11: () => void rpc('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
-    'shift+f4': () => void show('params-demo', MANY, layer('params-demo', 'spinner')),
-    f9: () => void show('params-dense', DENSE, layer('params-dense', 'spinner')),
-    f3: () => void show('params-jitter', JITTER, layer('params-jitter', 'spinner')),
-    f6: () => void show('params-demo', DEMO, layer('params-demo', 'spinner')).then(watchStage),
+    'shift+f4': () => void show('params-demo', MANY, 'spinner'),
+    f9: () => void show('params-dense', DENSE, 'spinner'),
+    f3: () => void show('params-jitter', JITTER, 'spinner'),
+    f6: () => void show('params-demo', DEMO, 'spinner').then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
       void Promise.all(
