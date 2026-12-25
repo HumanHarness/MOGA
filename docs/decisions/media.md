@@ -107,6 +107,9 @@ the decoding pool decoded 15.9 times a second throttled, all of it on the 4 effi
 and 74.5 with the throttling off. Decoders are what the player and an export wait on, so each keeps its lower priority
 and opts out: Windows' execution speed throttling off for each decoding thread and the ffmpeg process, user-initiated
 quality of service on Apple (under the drawing thread's user-interactive, above utility).
+The Studio itself opts out as it starts (#2770): Windows takes a process whose window other windows cover for background
+work too, at whatever priority its threads run. On BEAR-PC with the efficiency cores kept busy, a project opened under
+another window took 59 s to over a minute, and 11 to 13 s with the throttling off.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
