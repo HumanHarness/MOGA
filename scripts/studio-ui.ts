@@ -108,7 +108,7 @@ async function run(file: string, demo: string, scratch: string, model: string, m
   try {
     const p = spawn('nsh', ['test', path.relative('studio', file)], {
       cwd: path.join(REPO, 'studio'),
-      env: { ...process.env, MOGA_TEST_THEME: 'light', ...(served && { MOGA_SERVER: served.url }) },
+      env: { ...process.env, MOGA_TEST_THEME: 'light', ...(served && { MOGA_SERVER: served.url, MOGA_HOME: path.join(at, 'home') }) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (out += d));

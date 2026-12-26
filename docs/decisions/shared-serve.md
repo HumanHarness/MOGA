@@ -738,8 +738,10 @@ In a room, a change sent before it is named reaches the other copies as made out
 **Step 3 as built** (2026-12-23, #2501): one serve for a MOGA home, found by its file and nobody's child.
 
 - **Held and found** (`ops/shared-serve.ts`): `serve.lock` is a lock of the kind live sync takes for a folder (`ops/process-lock.ts`,
-  a SQLite reservation the system drops with the process); `serve.json` is written once the serve listens. They lie in a
-  folder of their own because NSH lets an app read folders, not single files, and the home also holds the Hub's session. Whoever reads it asks
+  a SQLite reservation the system drops with the process); `serve.json` is written once the serve listens. The
+  app reads that file through `moga-native` (`Outside.written`), which finds the home as the serve does (`MOGA_HOME`,
+  else `~/.moga`): looking in `~/.moga` always, it never saw the serve it had started for a `MOGA_HOME` (#2982), and
+  the app's own scripts need no leave to read the person's home. Whoever reads it asks
   the address (`GET /api/serve`) and takes the answer only from the pid and start time the file names, so another
   program on that port is not taken for a serve. None of this knows the broker, which can use the same lock.
 - **Started**: `moga serve --background` finds the serve or starts one in a session of its own (on Windows with a hidden
