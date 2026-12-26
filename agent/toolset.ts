@@ -29,7 +29,7 @@ export const AGENT_OPS: ReadonlySet<string> = new Set([...pinned.sent, ...pinned
  * waiting on the person's feedback, handing work to assignments, and the app's own reads it reports from. */
 export const OUTSIDE_OPS: ReadonlySet<string> = new Set(
   (
-    'inbox list_projects working_projects open_project new_project export_project pack_project layer_dependencies pack_layer jobs cancel ci info logs list_skills ' +
+    'inbox list_projects working_projects open_project new_project export_project pack_project layer_dependencies pack_layer pack_preset jobs cancel ci info logs list_skills ' +
     'wait_feedback pending_changes create_assignment send_to_assignment resolve_assignment wait_assignments list_assignments ' +
     'read_assignment chat_context prompt_preview cut_still proxy_demand upload_part add_font list_fonts timeline_rows convert_path'
   ).split(' '),
@@ -95,6 +95,7 @@ export const AREAS: [string, string[]][] = [
       'pack_project',
       'layer_dependencies',
       'pack_layer',
+      'pack_preset',
       'jobs',
       'cancel',
       'ci',

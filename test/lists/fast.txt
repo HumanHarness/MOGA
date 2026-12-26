@@ -398,6 +398,7 @@ test/pr-evidence.test.ts
 test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
+test/preset-package.test.ts
 test/presets.test.ts
 test/preview-canvas-monkey.test.ts
 test/preview-framing.test.ts

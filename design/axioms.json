@@ -665,6 +665,7 @@
         "core/clients.ts",
         "ops/item-covers.ts",
         "ops/layer-package.ts",
+        "ops/preset-package.ts",
         "ops/refs.ts",
         "cli/",
         "mcp/",

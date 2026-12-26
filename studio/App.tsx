@@ -72,6 +72,7 @@ import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { MissingDialog } from './features/missing';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { AskFirst } from './ui/ask';
+import { SavePresetDialog } from './features/save-preset';
 import { FeedbackShareDialog } from './features/feedback-share';
 import { CopySharedDialog, PublicShareDialog, ViewBanner } from './features/public-share';
 import { LayoutDialog } from './features/setup';
@@ -564,6 +565,8 @@ function App() {
       </If>
       {/* the 工程 menu's 工程设置…: this window's project, its name and about */}
       <ProjectSettingsDialog />
+      {/* a layer's menu, 导出预设… and 存成预设…: its nodes as a preset */}
+      <SavePresetDialog />
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
       <If when={!phone()}>

@@ -3,17 +3,16 @@
 // presets/<name>.layer.tsx; list_presets says, for the layer shown, whether each preset fits and which nodes each of its
 // ports could take; apply_preset writes it into the layer, each port bound to the node chosen (the first that fits,
 // until another is pressed), and the ids it had to write anew are said. The file is read again after either.
-import { signal, Text, View } from 'nsh';
+import { cleanup, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { scoped } from '../scope';
 import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
+import { listPresets, nameOf, presetList, presetPath, titleOf, type Fits, type Preset } from './presets';
+import { exportPreset } from './save-preset';
 import { tsxEvent, tsxState } from './tsx-open';
-
-type Fits = { fits: boolean; ports: Record<string, { type: string; candidates: string[] }> } | { why: string };
-type Row = { path: string; id: string; ports: Record<string, string> | null; why?: string; problems: string[]; fits?: Fits };
 
 /** The presets row is open under the crumbs. */
 export const presetsOpen = scoped(false);
@@ -21,7 +20,6 @@ export const presetsOpen = scoped(false);
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const nameOf = (path: string) => path.replace(/^presets\//, '').replace(/\.layer\.tsx$/, '');
 
 /** The node each port takes: the one pressed, else the first that fits. */
 export function bindOf(fits: Fits | undefined, chosen: Record<string, string>): Record<string, string> {
@@ -34,20 +32,20 @@ export function bindOf(fits: Fits | undefined, chosen: Record<string, string>): 
   );
 }
 
+/** The presets of one layer, whose list says which fit it: another layer has a row of its own. */
 export function PresetsRow(props: { layer: TsxEl }) {
-  const rows = signal<Row[] | null>(null);
   const said = signal<string | null>(null);
   const name = signal('');
   const effects = signal(false);
   const chosen = signal<Record<string, Record<string, string>>>({});
   const path = () => tsxState().path!;
-  const load = () =>
-    op<{ presets: Row[] }>('list_presets', { path: path(), layer: props.layer.id }).then(
-      (r) => rows.set(r.presets),
-      (e) => said.set(why(e)),
-    );
+  const { id } = props.layer;
+  const load = () => listPresets(path(), props.layer.id);
+  const rows = () => presetList()?.rows;
   void load();
-  const taken = () => rows()?.some((r) => nameOf(r.path) === name().trim()) ?? false;
+  // the row of the next layer may be there already, with its own list
+  cleanup(() => presetList()?.layer === id && presetList.set(null));
+  const taken = () => rows()?.some((r) => r.path === presetPath(name().trim())) ?? false;
   const save = () => {
     const n = name().trim();
     if (!n) return;
@@ -59,7 +57,7 @@ export function PresetsRow(props: { layer: TsxEl }) {
       (e) => said.set(why(e)),
     );
   };
-  const apply = (r: Row) =>
+  const apply = (r: Preset) =>
     void op<{ renamed?: Record<string, string> }>('apply_preset', {
       path: path(),
       layer: props.layer.id,
@@ -107,9 +105,9 @@ export function PresetsRow(props: { layer: TsxEl }) {
           testID="graph-preset-save"
         />
       </View>
-      <If when={said()}>
+      <If when={said() ?? presetList()?.error}>
         <Text class={`${SMALL} text-muted-foreground`} testID="graph-preset-said">
-          {said()}
+          {said() ?? presetList()?.error}
         </Text>
       </If>
       <If when={rows() && !rows()!.length}>
@@ -124,7 +122,7 @@ export function PresetsRow(props: { layer: TsxEl }) {
           return (
             <View class="gap-(--space-1) rounded-(--radius) bg-surface-container-high p-(--space-2)" testID={`graph-preset-${nameOf(r().path)}`}>
               <View class="flex-row items-center gap-(--space-2)">
-                <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{nameOf(r().path)}</Text>
+                <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{titleOf(r().path)}</Text>
                 <Text class={`${SMALL} text-muted-foreground`}>
                   {r().ports
                     ? Object.entries(r().ports!)
@@ -132,6 +130,13 @@ export function PresetsRow(props: { layer: TsxEl }) {
                         .join(' · ') || tr('graph.preset_takes_none')
                     : (r().why ?? '')}
                 </Text>
+                <IconButton
+                  size="sm"
+                  icon="download"
+                  label={tr('graph.preset_export')}
+                  onPress={() => void exportPreset({ preset: r().path })}
+                  testID={`graph-preset-export-${nameOf(r().path)}`}
+                />
                 <Button
                   size="sm"
                   variant="tonal"
