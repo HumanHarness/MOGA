@@ -1,6 +1,5 @@
 // How a group looks while it comes in over the group before it, or goes out under the next in a 0.x project, for the converter (convert-core.ts): its
-// transform, opacity, filters, clip and mask for each transition type (core/types.ts TRANSITIONS says what each does
-// on the frame). Pure: the same phase always gives the same look.
+// transform, opacity, filters, clip and mask for each transition type. Pure: the same phase always gives the same look.
 import { clamp } from '../core/core.ts';
 import type { TransitionType } from '../core/types.ts';
 
