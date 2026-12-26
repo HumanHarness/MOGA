@@ -64,3 +64,9 @@ test("a layer's nodes are exported as a preset's file from its menu, saving none
   expect(app.texts().some((t) => t.includes('.mogapkg'))).toBe(true);
   expect(sent(app, 'save_preset')).toEqual([]);
 }, 90000);
+
+test('the menu offers them while the file is read again', async () => {
+  const app = await started();
+  await app.keyboard.press('f7');
+  await app.waitFor('text:read true: export-layer export-preset save-preset publish-layer', { timeout: 5000 });
+}, 90000);

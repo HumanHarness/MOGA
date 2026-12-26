@@ -309,7 +309,7 @@ function Clip(props: {
       {/* while slipped: how far its source moved, in seconds */}
       <If when={slipped() !== null}>
         <Text
-          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${look().on}`}
+          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${picked() ? 'text-background' : look().on}`}
           testID={`timeline-slip-${c.element}`}
         >
           {tr('timeline.slip_by', { by: `${slipped()! > 0 ? '+' : ''}${slipped()!.toFixed(2)}` })}
@@ -319,7 +319,7 @@ function Clip(props: {
   );
   return (
     <View
-      class={`absolute overflow-hidden rounded-(--radius-xs) ${face() ? `flex-col ${look().fillSoft}` : `flex-row items-center px-(--space-2) ${fill()}`} ${dimmed() ? 'opacity-40' : ''}`}
+      class={`absolute overflow-hidden rounded-(--radius-xs) ${face() ? `flex-col ${picked() ? look().solid : look().fillSoft}` : `flex-row items-center px-(--space-2) ${fill()}`} ${dimmed() ? 'opacity-40' : ''}`}
       style={{
         top: ROW_GAP / 2,
         bottom: ROW_GAP / 2,

@@ -1,8 +1,11 @@
 // A test-only entry: the app, plus F6, which writes a composition of a layer with effects, one without and a plain
-// text, and opens it. save-preset.test.tsx saves and exports the layers' presets on it.
+// text, and opens it. save-preset.test.tsx saves and exports the layers' presets on it. F7 has the file read again, as
+// a change of it does, and says what the dot's menu offers in that moment.
 import { keymap } from 'nsh';
 import { op } from '../api';
-import { openTab } from '../store';
+import { layerMenu } from '../features/layer-menu';
+import { tsxEvent, tsxState } from '../features/tsx-open';
+import { openTab, tell } from '../store';
 import '../App';
 
 const SOURCE = `export default (
@@ -27,6 +30,16 @@ const SOURCE = `export default (
 keymap.bind(
   {
     f6: () => void op('put_composition', { name: 'preset-shot', tsx: SOURCE }).then(() => openTab({ kind: 'tsx', name: 'compositions/preset-shot.tsx' })),
+    f7: () => {
+      tsxEvent({ type: 'reread' });
+      const { flight, tree } = tsxState();
+      const dot = tree!.root[0]!.children.find((x) => x.id === 'dot')!;
+      tell(
+        `read ${!!flight?.read}: ${layerMenu(dot)
+          .flatMap((x) => (x && 'testID' in x ? [x.testID] : []))
+          .join(' ')}`,
+      );
+    },
   },
   { when: 'always' },
 );
