@@ -338,9 +338,10 @@ fn shader_id(job: &crate::ShaderJob) -> u64 {
     job.key | 1 << 63
 }
 
-/// The texture id of an `<Html>` page's frame: its key in a range no picture or shader uses.
-fn outside_id(job: &crate::OutsideJob) -> u64 {
-    (job.key & !(1 << 63)) | 1 << 62
+/// The texture id of an `<Html>` page's frame: its key in a range no picture or shader uses, `apart` in one of its own
+/// ([`Renderer::with_outside`]).
+fn outside_id(job: &crate::OutsideJob, apart: bool) -> u64 {
+    (job.key & !(0b111 << 61)) | 1 << 62 | u64::from(apart) << 61
 }
 
 /// One render pass: a target (0 the frame, then one per push or scratch texture), cleared or kept, and its draws in order.
@@ -451,6 +452,8 @@ pub struct Renderer {
     shader_vs: wgpu::ShaderModule,
     /// what draws `<Html>` pages (`crate::outside`); none: they draw nothing, with a note
     pub outside: Option<Box<dyn crate::outside::OutsideRenderer>>,
+    /// `outside` stands in for the one before ([`Renderer::with_outside`])
+    outside_apart: bool,
     /// how long a page's frame may take: an export's exact frame unless set
     pub outside_mode: crate::outside::Mode,
     /// what went wrong drawing pages, in order (an export fails on any); a page with no renderer is noted once
@@ -978,6 +981,7 @@ impl Renderer {
             step_groups: HashMap::new(),
             shader_vs,
             outside: None,
+            outside_apart: false,
             outside_mode: crate::outside::Mode::Export,
             outside_errors: vec![],
             outside_fresh: 0,
@@ -1087,6 +1091,20 @@ impl Renderer {
     /// What is said of the last frame drawn is not of one that may not be drawn at all.
     pub(crate) fn forget_refusal(&mut self) {
         self.refused_frame = None;
+    }
+
+    /// What `draw` draws has its pages from `outside`, into textures of their own: a renderer knows which picture it wrote
+    /// into a page's texture last, and shows that one again without writing it.
+    pub fn with_outside<R>(
+        &mut self,
+        outside: Box<dyn crate::outside::OutsideRenderer>,
+        draw: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let own = self.outside.replace(outside);
+        let apart = std::mem::replace(&mut self.outside_apart, true);
+        let drawn = draw(self);
+        (self.outside, self.outside_apart) = (own, apart);
+        drawn
     }
 
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
@@ -1418,7 +1436,10 @@ impl Renderer {
                     let id = if b.picture & crate::SHADER_PICTURE != 0 {
                         shader_id(&prims.shaders[(b.picture & !crate::SHADER_PICTURE) as usize])
                     } else if b.picture & crate::OUTSIDE_PICTURE != 0 {
-                        outside_id(&prims.outside[(b.picture & !crate::OUTSIDE_PICTURE) as usize])
+                        outside_id(
+                            &prims.outside[(b.picture & !crate::OUTSIDE_PICTURE) as usize],
+                            self.outside_apart,
+                        )
                     } else {
                         prims.pictures[b.picture as usize].id
                     };
@@ -2466,7 +2487,7 @@ impl Renderer {
     fn draw_outside(&mut self, prims: &Prims, mode: crate::outside::Mode, count: bool) {
         let frame = self.frame;
         for job in &prims.outside {
-            let id = outside_id(job);
+            let id = outside_id(job, self.outside_apart);
             let fresh = match self.textures.get(&id) {
                 Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
                 None => true,
