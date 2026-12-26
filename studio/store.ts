@@ -3,6 +3,7 @@ import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage, untracked } from 'nsh';
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { readTimeline, reviseProject } from './timeline-read';
+import { loadChanges } from './changes-read';
 import { heardVersions } from './landed';
 import { UNREAD } from './keep-same';
 import { langTag, pickLanguage } from './languages';
@@ -102,7 +103,13 @@ export { previewRevision, reviseProject, revision } from './timeline-read';
 export async function loadVersions() {
   const s = here();
   const v = await rpc('history', { limit: 200 }, s).catch(() => []);
-  s.run(() => (heardVersions(versions(), v), versions.set(v)));
+  s.run(() => {
+    const before = versions();
+    heardVersions(before, v);
+    versions.set(v);
+    const looked = activeTab()?.compare;
+    if (looked && !looked.grid && before.length && before[0]!.id !== v[0]?.id) void loadChanges(looked.from, looked.to);
+  });
 }
 /** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
 export async function restoreTo(commit: string, before = false, message?: string) {
@@ -309,8 +316,8 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     references.set(rf);
     media.set(md);
   });
-  if (target) void loadVersions();
-  else if (!timelineComposition()) return; // a composition in TSX is linted by its file, as the timeline's operations take it
+  void loadVersions();
+  if (!target && !timelineComposition()) return; // a composition in TSX is linted by its file, as the timeline's operations take it
   // a reference is pixels, a sound sound: nothing to lint
   if (reference() || mediaFile()) return lint.set(null);
   rpc('lint', { ...(target ?? { composition: timelineComposition() }), render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));

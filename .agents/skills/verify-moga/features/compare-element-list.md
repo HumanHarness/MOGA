@@ -19,7 +19,7 @@ Open 历史, press a version that wrote a composition; the preview opens it befo
 
 ## Driving it with verify-moga
 
-Studio (web target, against `moga serve`): `nsh test --target web test/element-revert.test.tsx` changes a layer, opens the version in the compare tab and takes the change back from its row; outlines are `compare-mark-<before|after>-<status>` after pressing `compare-marks`. With the extra turns from `scripts/studio-seed-turns.ts`, run `nsh test --target web test/turn-frames.test.tsx` for the pair in chat, the list toggle, jumping to a part and whole-film playback.
+Studio: `node scripts/studio-ui.ts studio/test/element-revert.test.tsx` writes a composition three times, compares each change and takes it back from its row (at once, and with a field changed again since), then undoes that; outlines are `compare-mark-<before|after>-<status>` after pressing `compare-marks`. `studio/test/turn-frames.test.tsx` (the same way) covers the pair in chat, an orchestrator's reply, the parts, jumping to one and whole-film playback.
 
 The timeline: `node scripts/studio-ui.ts studio/test/compare-timeline.test.tsx` writes a track and a layer composition twice, compares each and reads its rows (`timeline-compare-row-<id>`, `timeline-compare-badge-<id>-<kind>`), with `--target web` for pictures.
 

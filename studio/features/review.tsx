@@ -10,23 +10,16 @@ import { computed, effect, Storage, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton, SplitButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
-import { base, rpc, type Batch, type Changes, type Message, type Turn, type Unit } from '../api';
+import { base, rpc, type Batch, type Message, type Turn, type Unit } from '../api';
 import { active, activeTab, launching, loadVersions, playhead, playing, refresh, reviseProject, tabs, tell, versions } from '../store';
 import { openComposition } from './open-composition';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { phone } from './phone-mode';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { changes, keyOf, loadChanges } from '../changes-read';
 
-// ---- what a change did, loaded once per from..to and again after every decision
-export const changes = scoped<Record<string, Changes>>({});
-export const keyOf = (from: string, to: string) => `${from}..${to}`;
-export async function loadChanges(from: string, to: string) {
-  const w = here();
-  const c = await rpc('changes', { from, to }, w).catch(() => null);
-  if (c) w.run(() => changes.set({ ...changes(), [keyOf(from, to)]: c }));
-  return c;
-}
+export { changes, keyOf, loadChanges };
 
 export const KIND_ICON: Record<Exclude<Unit['kind'], 'layer'>, IconName> = {
   composition: DEFAULT_ICON,

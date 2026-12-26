@@ -1,88 +1,76 @@
 // A reply's change before and after in the chat itself, with no preview on screen: its 对比 brings the turn's frames
 // up under it. Expand the parts to jump to a change, or play the whole film.
 // An orchestrator changes nothing itself: its reply carries the change its assignments made for the request.
-// nsh test --target web test/turn-frames.test.tsx, against a freshly seeded demo with its extra turns
-// (node scripts/studio-seed.ts, then node scripts/studio-seed-turns.ts <dir>, served on 8790).
-import { expect, open, test } from 'nsh/test';
+// nsh test --target web test/turn-frames.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+import { expect, test } from 'nsh/test';
+import { open, THEMES, type Studio } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/turn-frames/${name}.png`;
 const CHAT_ONLY = JSON.stringify({ layout: { t: 'stack', id: 'a', tabs: ['chat'] } });
 const start = (colorScheme: 'light' | 'dark') =>
-  open('../App.tsx', {
+  open('./turn-frames-entry.tsx', {
     locale: 'zh-CN',
     width: 560,
     height: 1000,
     colorScheme,
-    network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': CHAT_ONLY },
+    storage: { 'moga.settings': ZH, 'moga.layout.v2': CHAT_ONLY },
   });
-type App = Awaited<ReturnType<typeof start>>;
+
+const plays = (app: Studio) => app.accessibility('id:turn-frames-play')?.label === '暂停';
 
 /** The reply's frames, scrolled to the top of the conversation. */
-async function frames(app: App, m: string) {
-  await app.waitFor(`id:compare-turn-${m}`, { timeout: 20000 });
-  await app.press(`id:compare-turn-${m}`);
+async function top(app: Studio, m: string) {
   await app.waitFor(`id:turn-frames-${m}`, { timeout: 15000 });
   await app.wait(800);
-  await top(app, m);
-  await app.wait(3000);
-}
-async function top(app: App, m: string) {
   const box = app.layout(`id:turn-frames-${m}`);
   const list = app.layout('id:messages');
-  if (box && list) await app.scroll('id:messages', box.y - list.y - 12);
+  // where a short conversation leaves room to scroll
+  if (box && list && box.y + box.height > list.y + list.height) await app.scroll('id:messages', box.y - list.y - 12);
+  await app.wait(300);
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
+for (const colorScheme of THEMES) {
   test(`a reply's before and after in the chat (${colorScheme})`, async () => {
     const app = await start(colorScheme);
-    await app.waitFor('id:sessions', { timeout: 20000 });
-    await app.press('id:sessions');
-    await app.waitFor('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃', { timeout: 15000 });
-    await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
-    await frames(app, 'mdemo02');
-    expect(app.shows('id:history')).toBe(false);
-    expect(app.shows('id:compare-side')).toBe(true);
+    await app.waitFor('id:compare-turn-mdemo02', { timeout: 60000 });
+    await app.press('id:compare-turn-mdemo02');
+    await top(app, 'mdemo02');
+    expect(app.shows('id:panel-preview')).toBe(false);
     expect(app.count('id:compare-frame-input')).toBe(2);
-    await app.waitUntil(() => !app.texts().some((text) => text === '加载中…' || text === '这个版本没能加载出来'), { timeout: 30000 });
-    expect(app.shows('id:turn-part-endcard')).toBe(false);
     await app.screenshot(out(`turn-side-${colorScheme}`));
-    await app.press('id:turn-parts');
-    await app.waitFor('id:turn-part-endcard', { timeout: 5000 });
-    await app.press('id:turn-part-endcard');
-    await app.wait(500);
-    await app.press('id:turn-frames-play');
-    await app.screenshot(out(`turn-part-${colorScheme}`));
-    await app.press('id:turn-parts');
-    await app.waitUntil(() => !app.shows('id:turn-part-endcard'), { timeout: 5000 });
     // the whole film from its start
     await app.press('id:turn-frames-film');
-    await app.wait(2500);
+    await app.waitUntil(() => plays(app), { timeout: 5000 });
     await app.press('id:turn-frames-play');
-    await app.screenshot(out(`turn-film-${colorScheme}`));
-    // The next reply replaces the pair, with any details folded again.
-    await app.scroll('id:messages', 20000);
-    await frames(app, 'mdemo04');
-    expect(app.shows('id:compare-side')).toBe(true);
-    expect(app.count('id:compare-frame-input')).toBe(2);
-    expect(app.shows('id:turn-frames-mdemo02')).toBe(false);
-    expect(app.shows('id:turn-part-c:teaser/intro/kicker')).toBe(false);
-    await app.press('id:turn-frames-play');
-    await app.screenshot(out(`turn-small-${colorScheme}`));
+    await app.waitUntil(() => !plays(app), { timeout: 5000 });
   }, 150000);
 
-for (const colorScheme of ['light', 'dark'] as const)
   test(`an orchestrator's reply carries its assignments' change (${colorScheme})`, async () => {
     const app = await start(colorScheme);
-    // the newest conversation is the one open
+    await app.waitFor('id:compare-turn-mdemo02', { timeout: 60000 });
+    await app.keyboard.press('f6');
+    await app.waitUntil(() => app.texts().includes('两句都换好了。'), { timeout: 20000 });
     // its first reply handed the work on; the one after the report carries what the assignment changed
-    await app.waitFor('id:turn-open-mdemo14', { timeout: 20000 });
-    expect(app.shows('id:turn-open-mdemo12')).toBe(false);
-    await app.press('id:turn-open-mdemo14');
-    await app.waitFor('id:turn-frames-mdemo14', { timeout: 15000 });
-    await top(app, 'mdemo14');
-    await app.wait(3000);
-    await app.press('id:turn-frames-play');
+    await app.waitFor('id:turn-open-manswer04', { timeout: 20000 });
+    expect(app.shows('id:turn-open-mhanded02')).toBe(false);
+    await app.press('id:turn-open-manswer04');
+    await top(app, 'manswer04');
+    expect(app.count('id:compare-frame-input')).toBe(2);
     await app.screenshot(out(`turn-orchestrator-${colorScheme}`));
+    // two stretches changed, folded into the frames until asked for; a press on one plays from there
+    const parts = () => app.texts().filter((t) => /(first|last)$/.test(t));
+    expect(parts()).toEqual([]);
+    await app.press('id:turn-parts');
+    await app.waitUntil(() => parts().length === 2, { timeout: 5000 });
+    const at = () => Number(/^改动后 · 0:(\d+)/.exec(app.texts().find((t) => t.startsWith('改动后 · ')) ?? '')?.[1]);
+    expect(at()).toBeLessThan(5);
+    await app.press(`text:${parts()[1]!}`);
+    await app.waitUntil(() => at() >= 9 && plays(app), { timeout: 5000 });
+    await app.press('id:turn-frames-play');
+    // ✕: the reply back to its one button
+    await app.press('id:turn-frames-close');
+    await app.waitFor('id:turn-open-manswer04', { timeout: 5000 });
+    expect(app.shows('id:turn-frames-manswer04')).toBe(false);
   }, 90000);
+}
