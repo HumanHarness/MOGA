@@ -5,6 +5,7 @@
 import type { Unit } from '../../core/change-review.ts';
 import { shiftedTo, type Shift } from '../../core/time-shift.ts';
 import type { RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import { trackMoves } from './change-ranges.ts';
 import { treeRows } from './timeline-tree.ts';
 
 /** follows: it only moved along because time was put in or cut out before it (顺延). */
@@ -94,18 +95,18 @@ export function markRows(before: TimelineRows, after: TimelineRows, units: reado
   if (after.layout === 'tracks') {
     const clips = (r: TimelineRows) => new Map(r.rows.flatMap((row) => row.clips.map((clip) => [clip.element, { row: row.id, clip }] as const)));
     const [was, is] = [clips(before), clips(after)];
-    // a clip put on another track is written there and taken out here, under the same id of its own
-    const own = (id: string) => id.slice(id.indexOf('/') + 1);
-    const gone = new Map([...was].filter(([id]) => !is.has(id)).map(([id, x]) => [own(id), x]));
+    const missing = (from: typeof was, other: typeof was) => [...from.keys()].filter((id) => !other.has(id));
+    const gone = new Set(missing(was, is));
+    const moves = trackMoves(gone, missing(is, was));
     const of = (id: string) => (byLayer.has(id) ? [byLayer.get(id)!] : []);
     const inner = (id: string, c: RowClip) =>
       under(id).flatMap((u) => fieldsOf(u, c.nodes?.find((n) => n.id === u.layer)?.tag ?? '', u.layer!.slice(id.length + 1)));
     const marks = [...is].map(([id, now]) => {
       const then = was.get(id);
-      const from = then ? undefined : gone.get(own(id));
+      const from = moves.has(id) ? was.get(moves.get(id)!) : undefined;
       const tag = now.clip.tsx?.tag ?? now.clip.type;
       if (from) {
-        gone.delete(own(id));
+        gone.delete(from.clip.element);
         const us = [...of(id), ...of(from.clip.element)];
         const fields = us.length === 2 ? fieldsBetween(us[1]!, us[0]!) : [];
         return mark(id, from, now, { units: us, fields, inside: placed(now.clip), from: from.row });
@@ -114,7 +115,7 @@ export function markRows(before: TimelineRows, after: TimelineRows, units: reado
       const fields = then ? [...of(id).flatMap((u) => fieldsOf(u, tag)), ...inner(id, now.clip)] : [];
       return mark(id, then, now, { units: us, fields, inside: then ? under(id).length + placed(now.clip) : 0 });
     });
-    for (const x of gone.values()) marks.push(mark(x.clip.element, x, undefined, { units: of(x.clip.element), fields: [], inside: 0 }));
+    for (const id of gone) marks.push(mark(id, was.get(id), undefined, { units: of(id), fields: [], inside: 0 }));
     const rows = withGone(after.rows, before.rows);
     return rows.map((row) => ({
       row,
