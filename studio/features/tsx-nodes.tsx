@@ -12,6 +12,7 @@ import { AloneHeader } from './alone-header';
 import { compositionIcon } from './labels';
 import { groupKey, opened, remember, reveal, toggle } from './tsx-opened';
 import { openLayer, sourceComposition } from './open-layer';
+import { OpenSource } from './open-source';
 import { secondPress } from './double-press';
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -531,6 +532,9 @@ function LayerRow(props: { layer: TsxEl }) {
                   testID={'tsx-depth-' + props.layer.id}
                   onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
                 />
+              </If>
+              <If when={source()}>
+                {(name) => <OpenSource composition={name()} layer={props.layer.id} title={displayNameOf(props.layer) || props.layer.id} />}
               </If>
             </>
           }

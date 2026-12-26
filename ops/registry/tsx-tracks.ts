@@ -3,6 +3,8 @@
 // and ripple; adding, moving, deleting and setting the tracks themselves; and separating a video's own sound onto a
 // track. Same inputs and answers as on a JSON composition; each is one change of the file, printed back canonically, and
 // keeps I4 to I7 (core/tsx-tracks.ts does the editing). Part of the operation registry (DP6).
+import { insideSource } from '../../core/tsx-source.ts';
+import { compositionLength } from '../tsx-length.ts';
 import { framesOf, picked, checkedOrder, planTrackMove, planTrackTrim } from '../../core/tsx-clip-edit.ts';
 import { LABELS } from '../../core/labels.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
@@ -83,7 +85,13 @@ function trackMove(ctx: Context, rel: string, source: TsxTree, i: MoveInput) {
 }
 
 export function trackTrim(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {
-  const plan = planTrackTrim(readTsx(ctx.project.dir, rel).tree, i);
+  const before = readTsx(ctx.project.dir, rel).tree;
+  const plan = planTrackTrim(before, i);
+  const paths = [...plan.ids].flatMap((id) => {
+    const { clip } = clipOf(before, id);
+    return [[before.root[0]!.id, clip.track, clip.id]];
+  });
+  insideSource(before, plan.tree, rel, paths, i.edge, compositionLength(ctx.project.dir));
   writeTsxTree(ctx.project.dir, rel, plan.tree);
   const { tree, ids, changed, removed } = plan;
   return { elements: timed(tree, ids), ...(removed.length ? { removed } : {}), ...others(tree, changed, ids, removed) };

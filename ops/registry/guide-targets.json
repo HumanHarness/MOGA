@@ -12105,11 +12105,7 @@
       "id": "tsx-layer-*",
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
-      "kind": "RowSwitch",
-      "label": {
-        "en": "Make flat (2D)",
-        "zh": "改为平面（2D）"
-      },
+      "kind": "OpenSource",
       "file": "studio/features/tsx-nodes.tsx"
     },
     {
