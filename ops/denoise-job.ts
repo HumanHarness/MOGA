@@ -18,6 +18,7 @@ import path from 'node:path';
 import type { SoundEffect } from '../core/sound-effect.ts';
 import { log, logError } from '../core/log.ts';
 import { denoiseBinary, denoiseModel, denoiseOf, denoisedPath, onDenoiseWanted, type Denoise } from './denoise.ts';
+import { engineMissing } from './engine-package.ts';
 import { addedToClip } from './footage-cache.ts';
 import { holdMemory, nextTry, type MemoryClass } from './memory-lease.ts';
 import { holdPlace } from './proxy-jobs.ts';
@@ -62,7 +63,7 @@ export async function denoised(dir: string, file: string, d: Denoise | null, o: 
   }
   const job: Job = { cls: o.class, run: null as unknown as Promise<Conformed>, asked: new AbortController() };
   job.run = (async () => {
-    if (!fs.existsSync(denoiseBinary())) throw new Error('taking noise out needs moga-denoise built: run cargo build --release -p moga-denoise in engine/');
+    if (!fs.existsSync(denoiseBinary())) throw new Error(engineMissing('moga-denoise'));
     const args = [d.model, String(d.reduce), c.file, out];
     // fetched before it is lent anything: a download is the network's work, not the computer's
     if (d.model === 'deepFilterNet3') args.push(await denoiseModel(o.signal ? { signal: o.signal } : {}));

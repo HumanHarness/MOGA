@@ -16,7 +16,6 @@ import { dropMade, dropMarks } from './made.ts';
 import { evenSides, formatSize } from './editing.ts';
 import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
-import { tsxOf } from './tsx-read.ts';
 import { IMPORT, tsxUsedIn } from './tsx-used-in.ts';
 import { metaOf, withMeta, type TsxMeta } from '../tsx-meta.ts';
 import { hasParts, partsFolder, tsxFiles } from '../tsx-files.ts';
@@ -82,16 +81,13 @@ export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name:
 }
 
 /** The TSX composition `name` names (get_composition and delete_composition call it name, not composition). */
-export const byName = (ctx: Context, i: { name?: string }) => tsxOf(ctx, { composition: i.name });
-
 /** rename of a TSX composition: its file (with its graph view's places and the folder of its parts) under the new name,
  * its root's id, and every file of a film that imports it importing the new file, by the same tag. */
 export function tsxRenameComposition(ctx: Context, rel: string, i: { kind: string; from: string; to: string }) {
   const dir = ctx.project.dir;
   if (!/^[A-Za-z0-9][\w-]*$/.test(i.to)) throw new Error(`"${i.to}" is not a composition's name: letters, digits, - and _`);
   const to = `compositions/${i.to}.tsx`;
-  if (fs.existsSync(path.join(dir, to)) || ctx.project.list('compositions').includes(i.to))
-    throw coded('composition/taken', { name: i.to }, `there is already a composition "${i.to}"`);
+  if (fs.existsSync(path.join(dir, to))) throw coded('composition/taken', { name: i.to }, `there is already a composition "${i.to}"`);
   if (hasParts(dir, to)) throw new Error(`${partsFolder(to)}/ is there already: "${i.to}" would take its files as its parts`);
   const now = (f: string) => (f === rel ? to : f.startsWith(`${partsFolder(rel)}/`) ? partsFolder(to) + f.slice(partsFolder(rel).length) : f);
   /** a file's tree with its imports of the composition and its parts from where both are now */

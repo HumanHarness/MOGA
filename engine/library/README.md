@@ -35,15 +35,14 @@ shaders (one `<Shader>` a shot): edit the shaders in `examples/footage/component
 4. Text that rises out of its mask word by word is `split="auto" unitMask unitY=… unitOpacity=…`; `lineHeight`,
    `letterSpacing` (em), `balance`, `mark`/`markColor`/`markProgress` follow the CSS. `font="flex"` is Google Sans
    Flex. CSS `line-height: normal` for it is about 1.27.
-5. Convert an example that uses it and compare it with the stage, frame by frame:
+5. Convert a project that uses it and draw it:
 
    ```sh
-   node engine/convert.ts examples/motion showcase --out /tmp/conv/motion
-   node engine/compare.ts examples/motion showcase --frames 30,60,90 --source /tmp/conv/motion/showcase.tsx --out /tmp/cmp
+   node engine/convert.ts <project> <composition> --out /tmp/conv
+   engine/target/release/moga-gpu --source /tmp/conv/<composition>.tsx --frames 30,60,90 --out /tmp/conv/gpu
    ```
 
-   The converter writes a component whose tag has a file here as an instance of it. Fades read a few dB lower than
-   still frames: the engine blends in linear light.
+   The converter writes a component whose tag has a file here as an instance of it.
 
 A component made of a list becomes several elements, each on screen for its own time: `subtitle-track` is one
 `subtitle-line.tsx` instance a line, written by the converter (`subtitleTrack`). A prop that is a list of what one

@@ -1,7 +1,7 @@
-// A sound in the web version's preview is heard (DP9). The preview is a frame with no origin of its own, handed its
-// media as files that become its own blob: URLs (runtime/host.ts). A browser lets that frame start no sound, so it hands
-// its sounds to the app to play (runtime/sound.ts hand, studio/features/stage-sound.ts), and a blob:null/… URL is one
-// the app cannot fetch: every sound in a project played silent on the web. It hands the file's path instead.
+// A sound in the web version's preview is heard (DP9). The preview is the engine's page in a frame with no origin of its
+// own, which a browser lets start no sound, so it hands its sounds to the app to play (runtime/sound.ts hand,
+// studio/features/stage-sound.ts) by an address the app can read: a blob:null/… URL is one it cannot fetch, and every
+// sound in a project once played silent on the web.
 // Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,20 +72,16 @@ test("a sound in the preview is handed to the app as a file it can read, not the
     let bin = '';
     for (const b of new Uint8Array(wav.buffer)) bin += String.fromCharCode(b);
     const tone = await op('import_file', { name: 'tone.wav', data: btoa(bin) });
-    await op('put_composition', {
+    const put = await op('put_composition', {
       name: 'sound-check',
-      composition: {
-        version: 2,
-        meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#ffffff' },
-        elements: [{ id: 'tone', type: 'audio', start: 0, end: 1, props: { src: tone.result.src } }],
-      },
+      tsx: `export default <Composition id="sound-check" width={320} height={180} fps={30} duration={1}><Audio id="tone" src="${tone.result.src}" /></Composition>;`,
     });
-    // as the Studio's web view loads the stage: a frame with no origin, its media handed as files (preview-stage.ts)
-    const stage = await (await fetch('/api/stage?composition=sound-check&inline=refs')).json();
-    const html = await (await fetch('/runtime/stage.html')).text();
+    if (!put.ok) throw new Error(JSON.stringify(put));
+    // as the Studio's web view loads the stage: a frame with no origin, which asks for the files it reads (preview-stage.ts)
+    const html = await (await fetch('/runtime/engine-stage.html')).text();
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
-    frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/stage.html">`);
+    frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/engine-stage.html">`);
     const said: { type: string; voices?: { url: string }[] }[] = [];
     const heard = (type: string) =>
       new Promise<(typeof said)[number]>((ok, fail) => {
@@ -98,39 +94,34 @@ test("a sound in the preview is handed to the app as a file it can read, not the
         };
         look();
       });
+    const send = (m: object) => frame.contentWindow!.postMessage(JSON.stringify(m), '*');
     addEventListener('message', (e) => {
       if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
-      try {
-        said.push(JSON.parse(e.data));
-      } catch {}
+      const m = JSON.parse(e.data);
+      said.push(m);
+      if (m.type !== 'fetch') return;
+      void fetch('/' + m.url, m.range ? { headers: { range: m.range } } : {}).then(async (r) => {
+        const headers = Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (r.headers.get(k) ? [[k, r.headers.get(k)]] : [])));
+        let bin = '';
+        for (const b of new Uint8Array(await r.arrayBuffer())) bin += String.fromCharCode(b);
+        send({ type: 'fetched', id: m.id, status: r.status, headers, data: btoa(bin) });
+      });
     });
     document.body.appendChild(frame);
     await heard('hello');
-    const files: Record<string, string> = {};
-    for (const rel of Object.keys(stage.media)) {
-      const blob = await (await fetch('/' + rel)).blob();
-      files[rel] = await new Promise<string>((ok) => {
-        const fr = new FileReader();
-        fr.onload = () => ok(String(fr.result));
-        fr.readAsDataURL(blob);
-      });
-    }
-    const send = (m: object) => frame.contentWindow!.postMessage(JSON.stringify(m), '*');
-    send({ type: 'files', files });
-    send({ type: 'load', composition: 'sound-check', doc: stage.doc, tokens: stage.tokens, seq: 1 });
+    send({ type: 'load', tsx: 'compositions/sound-check.tsx', theme: 'light', seq: 1 });
     await heard('loaded');
     // no tap reached the frame, so its sound may not start: it hands the sounds over
     send({ type: 'play', t: 0 });
     const sound = await heard('sound');
     const url = sound.voices?.[0]?.url ?? '';
     // what the app does with it (preview-stage.ts fromHere, then stage-sound.ts load)
-    const read = await fetch(url.startsWith('media/') ? '/' + url : url).then(
+    const read = await fetch(url).then(
       (x) => (x.ok ? x.arrayBuffer().then((b) => b.byteLength) : -x.status),
       (e: Error) => e.message,
     );
-    return { url, read, media: Object.keys(stage.media) };
+    return { url, read };
   });
-  assert.deepEqual(r.media, ['media/tone.wav']);
-  assert.equal(r.url, 'media/tone.wav');
+  assert.equal(r.url, new URL('media/tone.wav', base).href);
   assert.equal(r.read, 44 + 8000 * 2);
 });

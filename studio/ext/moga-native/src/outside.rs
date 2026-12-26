@@ -21,6 +21,106 @@ impl Outside {
             .unwrap_or_else(|e| Err(e.to_string()))
             .map_err(JsError::Error)
     }
+
+    /// Starts `program` with `args` in the folder `dir`, made if it is missing, and gives its pid without waiting. It
+    /// goes on when the app ends and holds nothing of the app's. Windows only: elsewhere a program is started through
+    /// the person's shell (`run`).
+    pub async fn start(program: String, args: Vec<String>, dir: String) -> Result<u32, JsError> {
+        blocking(move || alone::start(&program, &args, &dir))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()))
+            .map_err(JsError::Error)
+    }
+
+    /// Whether the program with this pid still runs.
+    pub fn lives(pid: u32) -> bool {
+        alone::lives(pid)
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod alone {
+    use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr::null};
+
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError, WAIT_TIMEOUT},
+        System::Threading::{
+            CREATE_NO_WINDOW, CreateProcessW, OpenProcess, PROCESS_INFORMATION,
+            PROCESS_SYNCHRONIZE, STARTUPINFOW, WaitForSingleObject,
+        },
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain([0]).collect()
+    }
+
+    /// `std`'s `Command` lets a program inherit every handle of the app's that can be, its output among them, and
+    /// whoever reads the app's output would wait for the serve to end. So the system is asked itself, for none.
+    pub fn start(program: &str, args: &[String], dir: &str) -> Result<u32, String> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
+        // paths, words and options: none holds a quote or ends in a backslash
+        let line: Vec<String> = std::iter::once(program)
+            .chain(args.iter().map(String::as_str))
+            .map(|a| format!("\"{a}\""))
+            .collect();
+        let (file, mut line, dir) = (wide(program), wide(&line.join(" ")), wide(dir));
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            ..Default::default()
+        };
+        let mut started = PROCESS_INFORMATION::default();
+        // SAFETY: every string ends in a zero and, like both structures, outlives the call
+        let ok = unsafe {
+            CreateProcessW(
+                file.as_ptr(),
+                line.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                // a console of its own without a window, which the programs it starts share: with none at all, each
+                // of them (ffmpeg, git) would open one
+                CREATE_NO_WINDOW,
+                null(),
+                dir.as_ptr(),
+                &startup,
+                &mut started,
+            )
+        };
+        if ok == 0 {
+            return Err(format!("{program}: {}", std::io::Error::last_os_error()));
+        }
+        // SAFETY: the call above opened both, and nothing else has them
+        unsafe {
+            CloseHandle(started.hThread);
+            CloseHandle(started.hProcess);
+        }
+        Ok(started.dwProcessId)
+    }
+
+    pub fn lives(pid: u32) -> bool {
+        // SAFETY: the handle is this function's own, and closed once
+        unsafe {
+            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if process.is_null() {
+                // one started with more rights than the app's lives, and may not be opened
+                return GetLastError() == ERROR_ACCESS_DENIED;
+            }
+            let runs = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+            CloseHandle(process);
+            runs
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod alone {
+    pub fn start(program: &str, _args: &[String], _dir: &str) -> Result<u32, String> {
+        Err(format!("{program}: started this way on Windows only"))
+    }
+
+    pub fn lives(_pid: u32) -> bool {
+        false
+    }
 }
 
 fn ran(program: &str, args: &[String]) -> Result<String, String> {

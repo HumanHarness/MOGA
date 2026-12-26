@@ -1,6 +1,12 @@
 # Render graph
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: superseded 2026-12-25
+
+This page is about the page stage and the JSON compositions it drew, which went with #2420, and the tests it names went
+with them. The engine draws every frame now ([gpu-engine.md](gpu-engine.md), [frame-supply.md](frame-supply.md)). The
+random edits it plans for are held on TSX by `test/tsx-ops-monkey.test.ts` (every operation, undo and redo),
+`test/tsx-tracks-monkey.test.ts` (the timeline), `test/tsx-sync-monkey.test.ts` (live sync, with dropped sockets and
+unreported writes) and `test/monkey-cloud.test.ts` (cloud saves). It is kept for its findings.
 
 ## Context
 
@@ -143,9 +149,8 @@ model has an enabling condition.
    - **Reported:** frames whose pixels are unchanged but whose key changed (over-invalidation).
    - **Written expectations where an operation's effect is known exactly:** for example, a left-edge trim changes
      only the frames it uncovers.
-4. **TLC explores the interleavings over those observations.** `formal/bake-cache/check.mjs` already binds TLC's
-   observation classes to real keys and cold pictures, but for 24 hand-picked revisions. The monkey's revisions
-   replace that list.
+4. **TLC explores the interleavings over those observations.** The model of the browser's bake (`formal/bake-cache`) bound TLC's
+   observation classes to real keys and cold pictures for 24 hand-picked revisions; it went with that bake (#2420).
    - **What TLC interleaves:** edits and undo with bakes pinned to a revision, scrubbing, late reads, eviction and
      pruning.
    - **What it checks:** that a frame shown or published is the cold picture of the revision it claims.
@@ -159,14 +164,14 @@ Audited on 2026-12-11 against main (`90704e92`): the registry holds 310 operatio
 monkey runs `edit_elements`, `undo` and `redo` on a shape, a text, a nested composition and a video. Which oracle fits:
 
 - **keys + pixels:** an edit that changes what a frame shows. Warm keys equal a cold project's (fast list), and one
-  key never shows two pictures (`test/monkey-pixels.test.ts`, render list).
+  key never shows two pictures (the browser's renders checked this until they were removed, #2420).
 - **files:** an edit that lands in the history. The same project files give the same keys, so undo, redo, restore and
   revert return the keys of the revision they bring back. Files means every file a key reads: compositions, tokens,
   components, media.
 - **silent:** an edit that must not change a frame (notes, folders, tags, chats). Its keys and composition files are
   unchanged after it.
 - **other:** live sync, the bake status and the media library, checked by their own models (`formal/sync`,
-  `formal/held`, `formal/bake-cache`, `formal/media`) and the verify skills
+  `formal/held`, `formal/media`) and the verify skills
   (`verify-live-sync`, `verify-media-quota`, `verify-opfs-mirror`).
 
 Ordered by how likely they are to hide a stale frame or a wrong picture: what a frame shows through time mapping,
@@ -421,10 +426,11 @@ What the first runs found:
   `dur`, which no stop list makes.
 - **Restoring an element, or reverting a change, could write a project that does not compile**: a part of a sequence
   put back without `dur`, or an element attached to a part no longer in its sequence. `rollback` and `edit_change`
-  checked, `restore_element` and `revert` did not. All four check now through `ops/history-check.ts`, before writing
-  anything (`test/sequence.test.ts`; found by the key monkey, seed 15, step 233).
+  checked, `restore_element` and `revert` did not. All four checked through `ops/history-check.ts` before writing
+  anything, until the JSON format went (#2420; found by the key monkey, seed 15, step 233).
 - **Taking back a change, or setting a field back, could leave two elements with one id** in a composition, when an
-  element of that id stood elsewhere by then. It is refused now (`test/sequence.test.ts`; seed 19, step 319).
+  element of that id stood elsewhere by then. It was refused (seed 19, step 319); in TSX a
+  change is written by the element's path, which no second element takes.
 - **Mutant:** a restore that leaves in place a file the version did not hold is caught by the files oracle (seed 1,
   step 398). `pick_variant` only marks examples (row 13).
 - **A file the media table names where it is not was found again by the next read, but a kept composition missed
@@ -470,7 +476,7 @@ What the first runs found:
   refused.
 - **The pixel oracle's cold project kept tokens the project no longer had** once a restore took its tokens file away
   (it copied the file only while moga.json named one), and its preview check did not count the linked video's bytes.
-  Both fixed in `test/monkey-pixels.test.ts`; its cold project also takes the links in moga.json.
+  Both were fixed in that oracle; its cold project also took the links in moga.json.
 - **Mutant:** a linked video's stamp left out of the render key is caught by the pixel oracle when the file is written
   over by hand (seed 7, step 101).
 - **Mutants:** a nested composition's key holding its sounds is caught by the silent oracle at a sound put under it
@@ -498,8 +504,7 @@ What the first runs found:
 
 Each step is one PR with its own tests:
 
-1. **Catalogue, coverage test and the monkey test** (keys, plus cold renders on a small fixture). The monkey's
-   revisions feed `formal/bake-cache`. No change in behaviour.
+1. **Catalogue, coverage test and the monkey test** (keys, plus cold renders on a small fixture). No change in behaviour.
 2. **`plan()` and the key fold.** Keys stay byte-for-byte equal to today's.
 3. **The stage builds and paints from the plan** (DOM backend). Pixel equality with the current renders across the
    examples.

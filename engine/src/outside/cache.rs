@@ -158,7 +158,8 @@ impl Cached {
     }
 
     /// The hash of every file in `folder` and below, by path and content; a file hashed before is hashed again only
-    /// when its size or time changed. Hidden files, `node_modules` and the project's own `out/` are left out.
+    /// when its size or time changed. Hidden files, `node_modules` and the project's own `out/` are left out. The
+    /// domains the project's pages may read from are hashed with them.
     fn folder_hash(&mut self, folder: &Path) -> Result<u128, String> {
         if let Some(h) = self.folders.get(folder) {
             return Ok(*h);
@@ -213,6 +214,12 @@ impl Cached {
                 .map(|c| c.as_os_str().to_string_lossy())
                 .collect();
             files.push((rel.join("/"), self.files[&path].hash));
+        }
+        // what the project lets its pages read from the web decides what they show, as their files do
+        let domains = super::domains::of_project(&self.base);
+        if !domains.is_empty() {
+            let said = xxhash_rust::xxh3::xxh3_128(domains.join("\n").as_bytes());
+            files.push((super::domains::HASHED_AS.to_owned(), said));
         }
         let hash = super::folder_hash(files.iter().map(|(p, h)| (p.as_str(), *h)));
         self.folders.insert(folder.to_path_buf(), hash);

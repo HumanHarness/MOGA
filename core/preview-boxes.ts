@@ -1,7 +1,6 @@
 // What a preview renderer says about the elements it draws, for the transform box on the frame (docs/decisions/timeline.md
-// §7.19, TB35): where each is drawn and what is under a point. The WebView stage answers it today (runtime/box-frame.ts);
-// the wgpu engine answers the same (Comp::boxes, Comp::hit), so the Studio's box and its gestures do not change when
-// the preview does.
+// §7.19, TB35): where each is drawn and what is under a point. MOGA's engine answers it
+// (Comp::boxes, Comp::hit).
 import type { Depth } from './axis-handles.ts';
 
 /** A 2D affine map [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f (CSS's and canvas's order). */
@@ -45,15 +44,6 @@ export type PreviewBox = {
    * camera, or its own 50 mm lens, sees in perspective; none when flat, fixed, a line in depth, a camera or a null. */
   depth?: Depth;
 };
-
-/** What a preview renderer answers. Times are composition seconds; points are frame pixels. */
-export interface PreviewBoxes {
-  /** Where the elements named are drawn at t; one not drawn at t is left out. */
-  boxes(t: number, ids: string[]): Promise<PreviewBox[]>;
-  /** The elements under a point as drawn (a shape by its outline, what is clipped or masked away, or fully transparent,
-   * does not count), front to back. */
-  hit(t: number, x: number, y: number): Promise<string[]>;
-}
 
 export const apply = (m: Mat, [x, y]: Pt): Pt => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 

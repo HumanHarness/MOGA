@@ -47,7 +47,7 @@ test('a render does not hold up the Studio: its page goes on while the engine ma
         (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
       const made = await op('put_composition', {
         name: 'busy-render',
-        composition: { version: 2, meta: { width: 320, height: 180, fps: 30, duration: 4, background: '#3366ff' }, elements: [] },
+        tsx: 'export default <Composition id="busy-render" width={320} height={180} fps={30} duration={4} background="#3366ff" />;\n',
       });
       if (!made.ok) return { made, turns: 0, worst: 0, took: 0 };
       let done = false;

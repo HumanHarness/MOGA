@@ -43,18 +43,6 @@ test('new_composition writes an empty TSX composition in a project of TSX compos
   assert.ok(!fs.existsSync(path.join(dir, 'compositions', 'intro.tsx')), 'undo takes it away');
 });
 
-test('new_composition writes TSX when asked, JSON by default in a project without TSX', async () => {
-  const { dir, ctx } = project(false);
-  await registry.run('new_composition', { name: 'old' }, ctx);
-  assert.ok(ctx.project.list('compositions').includes('old'));
-  await registry.run('new_composition', { name: 'fresh', tsx: true }, ctx);
-  assert.match(
-    read(dir, 'fresh'),
-    /<Composition id="fresh" background="transparent" duration=\{5\} fps=\{30\} height=\{1080\} theme="light" width=\{1920\} \/>/,
-  );
-  await assert.rejects(registry.run('new_composition', { name: 'old', tsx: true }, ctx), /exists already, in JSON/);
-});
-
 test('put_composition writes a TSX composition whole, in canonical layout, refused when it would not compile', async () => {
   const { dir, ctx } = project();
   const text = `export default (<Composition id="card" width={640} height={360} fps={30} duration={2}><Rect id="plate" w={100} fill="#fff" h={50} /></Composition>);`;
@@ -69,7 +57,7 @@ test('put_composition writes a TSX composition whole, in canonical layout, refus
   await registry.run('undo', {}, ctx);
   assert.equal(read(dir, 'film'), film, 'undo gives the old file back');
 
-  await assert.rejects(registry.run('put_composition', { name: 'film', composition: { elements: [] } }, ctx), /give tsx/);
+  await assert.rejects(registry.run('put_composition', { name: 'film', composition: { elements: [] } }, ctx), /required property 'tsx'/);
   await assert.rejects(registry.run('put_composition', { name: 'other', tsx: text }, ctx), /give it id="other"/);
   await assert.rejects(registry.run('put_composition', { name: 'film', tsx: 'export default <Rect />' }, ctx));
   await assert.rejects(
@@ -84,17 +72,5 @@ test('put_composition writes a TSX composition whole, in canonical layout, refus
     /would not compile after this/,
   );
   assert.ok(!fs.existsSync(path.join(dir, 'compositions', 'bad.tsx')), 'a refused new file is not left behind');
-  assert.equal(read(dir, 'film'), film);
-});
-
-test('separate_compositions leaves TSX compositions as they are', async () => {
-  const { dir, ctx } = project();
-  await registry.run('separate_compositions', {}, ctx);
-  assert.equal(read(dir, 'film'), film);
-});
-
-test('use_template says why it cannot put a JSON template into a TSX composition', async () => {
-  const { dir, ctx } = project();
-  await assert.rejects(registry.run('use_template', { template: 'any', composition: 'film' }, ctx), /templates are in JSON.*library\/templates\/any\.json/);
   assert.equal(read(dir, 'film'), film);
 });

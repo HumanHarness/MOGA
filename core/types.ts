@@ -46,17 +46,6 @@ export type MotionPreset = {
   description?: string;
   steps: MotionStep[];
 };
-/** Numbers the motion rules check (a style sets them, TASTE.md adjusts them). Pixels are for a 1080-pixel-tall frame. */
-export type MotionLimits = {
-  /** Largest swing past the target, as a fraction of the move, per role. */
-  overshoot: Record<MotionRole, number>;
-  /** Longest settle time in seconds, per role. */
-  settle: Record<MotionRole, number>;
-  /** Fastest an edge may travel, px/s. A craft floor: a taste can lower it, never raise it. */
-  maxSpeed: number;
-  /** Two entrances of different layers start at least this many seconds apart. */
-  minStagger: number;
-};
 /** A layer using a preset: when, and optionally how far ("by" replaces N in the preset's relative "+N"/"-N" values). */
 export type MotionUse = { use: string; at?: Time; by?: number };
 /** Where a stagger starts: the first or last unit, the centre, the edges (outside in), a seeded random order, a unit's index, or a point [x, y] as fractions of the group's box. */
@@ -80,27 +69,8 @@ export type TransitionType =
   | 'wipe'
   | 'zoom-through';
 export type Transition = { type: TransitionType; dur?: Time };
-/** What each transition does on the frame, as the stage paints it (runtime/runtime.ts): what the agent is told. */
-export const TRANSITIONS: Record<TransitionType, string> = {
-  cut: 'none: the next composition replaces the last at its start',
-  fade: 'the next composition, background and all, fades in (opacity 0 to 1) over the last one; a light ground fading over a dark one reads as a wash of that colour',
-  push: 'the next composition slides in from the right across the full width while the last one moves a third of the width left',
-  zoom: 'the next composition grows from 92 % and fades in over the last one, which scales up 12 %; its background shows as a slightly smaller block at first',
-  blur: 'the last composition defocuses and washes out over the first half; after a beat of empty ground the next arrives from a blur, drifting in from the right',
-  iris: 'the next composition opens in a circle from the centre over the last one',
-  ink: 'the last shot defocuses and burns out to white; after a white beat the next pulls back from 1.8x, already sharp (the one that flashes white on purpose)',
-  slide: 'PowerPoint Push: both shots travel a full width left together, the next pushing the last out, motion-blurred as they move',
-  cover: 'the next slides in from the right over the last, which holds and dims a little under it, motion-blurred as it moves',
-  uncover: 'the last slides away to the left, on top, uncovering the next already in place under it, motion-blurred as it moves',
-  cube: 'Keynote Cube: the two shots are faces of a box that turns a quarter to the left, pulling back a little mid-turn',
-  flip: 'the shot turns over like a card about its vertical axis, the next on its back, dipping away at the edge-on moment',
-  split: 'PowerPoint Split: the next opens from a vertical line in the middle outward to both sides',
-  clock: "PowerPoint Clock: a hand sweeps round from 12 o'clock and the next shot fills in behind it",
-  wipe: 'the next is wiped on from the left behind a soft edge a tenth of the frame wide',
-  'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
-};
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). Its own sound plays with it, in the Studio and in renders, at volume (1 = as recorded; keyframe volume for a curve; fadeIn, fadeOut in seconds); muted: true silences it, as does a rate other than 1 or a keyframed in. To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
+/** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it. */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
@@ -188,7 +158,7 @@ export type Layer = {
   hotspot?: [number, number];
   on?: string;
   path?: PathStop[];
-  /** The element whose card this one is part of (runtime/depth.ts onCard): it turns, travels, scales and fades with
+  /** The element whose card this one is part of: it turns, travels, scales and fades with
    * that element as one plane (that element's x, y, z, tiltX, tiltY, rotate, scale and opacity, as moved from where it
    * rests), keeping its own place on it, and is drawn in that element's depth, in element order. */
   card?: string;
@@ -245,7 +215,7 @@ export type Layer = {
 export type Track = { id: string; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
 /** A group layer of a layer composition (docs/decisions/timeline.md#group-layer): a timeline row that holds adjacent
  * layers (each names it as its `layer_group`), so they are dragged together and folded away. It draws nothing. */
-export type GroupLayer = { id: string; name: string; label?: Label };
+type GroupLayer = { id: string; name: string; label?: Label };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
@@ -283,7 +253,7 @@ export type CloseReason = 'resolved' | 'not_planned';
 
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
- * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
+ * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what an agent reads to propose taste
  * rules, and what an accepted rule is checked against. It is a view of a feedback record in the library (ops/feedback.ts):
  * `mark` says the record is a good or bad mark, which keeps a snapshot of what was judged.
  */
@@ -350,8 +320,7 @@ export type WhereElement = {
   /** Its kind (text, image, video, component, composition…). */
   type: string;
   name?: string;
-  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take; in a composition
-   * written in TSX, its file and the lines that write it (`compositions/<name>.tsx#L7-9`). */
+  /** The file and the lines that write it (`compositions/<name>.tsx#L7-9`). */
   pointer: string;
   /** The nested compositions it sits in, outermost first ([] at the composition's top level). */
   nesting: string[];
@@ -463,7 +432,7 @@ export type Who = {
   chat?: string;
 };
 /**
- * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
+ * A rule of a person's taste, written in TASTE.md (rules:) by hand or with accept_rule. It bounds one measured
  * feature of a layer (or of a scene, for scene.* features): max/min for numbers, not/only for names. cases are the
  * good and bad notes it came from ("<composition>#<note id>") with the value measured when it was accepted: a frozen
  * regression set, so an edit that loosens or tightens the rule past what the person said fails CI.
@@ -506,8 +475,7 @@ export type Meta = {
   from?: Origin;
   /**
    * Rules the whole composition opts out of, each with the reason a reviewer reads (as a layer's `allow`). film: it is
-   * not a film but a sheet to look at, such as a storyboard of shots looping side by side, so the rules that judge a
-   * film's cut, pacing and reading at 1080p are left out (core/lint.ts FILM_ONLY); errors in what it draws stay.
+   * not a film but a sheet to look at, such as a storyboard of shots looping side by side, read from old documents.
    */
   allow?: { film?: string };
   /**

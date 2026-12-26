@@ -3,11 +3,11 @@ import { setLocale } from 'nsh/i18n';
 import { PreviewQuality } from '../features/preview-quality-menu';
 import { followProxies, heardProxy, restoreProxies, type ProxyJob } from '../features/proxy';
 import { rows, rowsOf } from '../features/timeline-rows';
-import { composition, playhead } from '../store';
+import { playhead, tabs } from '../store';
 
-const film = 'main';
+const film = 'compositions/main.tsx';
 setLocale('zh-CN');
-composition.set(film);
+tabs.set([{ kind: 'tsx', name: film }]);
 rowsOf.set(film);
 rows.set({
   version: 'v1',

@@ -14,6 +14,7 @@ import { fileTools, joinTools } from '../agent/files.ts';
 import { askTools } from '../agent/ask.ts';
 import { WEB_NOTE, webTool } from '../agent/web-note.ts';
 import { Project } from '../ops/project.ts';
+import { tsxNames } from '../ops/tsx-where.ts';
 import { registry } from '../ops/registry.ts';
 import type { Context } from '../ops/context.ts';
 
@@ -103,7 +104,7 @@ async function first(text: string) {
     asked,
     calls: m.calls,
     probes: probes.length,
-    made: project.list('compositions'),
+    made: tsxNames(project),
     reply: reply.text,
   };
   console.log(

@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { filmProject, jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 type Tok = { ref: string; type: string; value: unknown; dark?: unknown; own?: boolean; uses?: number };
 
 test('a token is made, used, changed, listed with its uses, and taken back by undo', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   const find = async (ref: string) => ((await run('list_tokens', {})) as Tok[]).find((t) => t.ref === ref);
 
@@ -65,7 +65,7 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
 });
 
 test('a token in use is deleted only with another put in its place; a kit token cannot be deleted', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' });
   await run('put_token', { ref: '{brand.blue}', type: 'color', value: '#1a73e8' });
@@ -97,21 +97,6 @@ test("undoing a project's first token takes back its file and moga.json naming i
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).tokens, undefined);
   await run('redo', {});
   assert.equal(await has(), true);
-});
-
-test('lint names the token a raw size already is, the project’s own first', async () => {
-  const ctx = createContext(jsonProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_token', { ref: '{size.title}', type: 'dimension', value: 96 });
-  const text = (id: string, size: number) => `<Text id="${id}" text="Hi" size={${size}} />`;
-  await run('put_composition', {
-    name: 'promo',
-    tsx: `export default <Composition id="promo" width={400} height={400} fps={30} duration={2}>${text('a', 48)}${text('b', 96)}${text('c', 51)}</Composition>;`,
-  });
-  const raw = ((await run('lint', { composition: 'promo', render: false })).issues as { rule: string; message: string }[])
-    .filter((x) => x.rule === 'token/raw-size')
-    .map((x) => x.message);
-  assert.deepEqual(raw, ['size: 48 is {video.type.headline}', 'size: 96 is {size.title}']);
 });
 
 test("tokens of another project's are copied in like files: the same one shared, a different one replaced or kept as a copy", async () => {
@@ -181,13 +166,13 @@ test('a search without kind finds a token by its id, name, pinyin, value and fol
   const refs = async (q: string) => ((await run('search', { q })) as { ref: string }[]).map((h) => h.ref);
   for (const q of ['brand.primary', '品牌主色', 'pinpai zhuse', 'd93025', '品牌色']) assert.ok((await refs(q)).includes('token:brand.primary'), q);
   // the rest of the library too: a skill by its name
-  assert.ok((await refs('brief')).includes('skill:brief'));
+  assert.ok((await refs('html-page')).includes('skill:html-page'));
   const open = await run('lookup', { ref: 'token:brand.primary' });
   assert.deepEqual([open.title, open.detail.$value, open.detail.name], ['品牌主色', '#d93025', '品牌主色']);
 });
 
 test('an ease is a token too: a curve or a transition that a keyframe names, refused when it would not ease', async () => {
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(filmProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_token', { ref: '{poster.ease.breathe}', type: 'curve', value: { curve: 'inOutSine', dur: 1.4 }, description: 'Half a breath' });
   await run('put_token', { ref: '{poster.ease.shift}', type: 'transition', value: { duration: '930ms', timingFunction: [0.85, 0.1, 0.05, 0.9] } });

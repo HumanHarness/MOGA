@@ -16,7 +16,7 @@ import { FORMAT } from '../core/format-version.ts';
 import { sourceFiles } from '../ops/engine-preview.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
 import { tsxFiles } from '../ops/tsx-files.ts';
-import { copyInto } from '../ops/exchange.ts';
+import { tsxCopyInto } from '../ops/tsx-exchange.ts';
 import { runOn } from '../hub/engine/run.ts';
 import { applyAll, formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 
@@ -118,7 +118,7 @@ test("a read-only copy of a 2.0 project is read and drawn as today's in memory, 
   // a command runs instead of being refused
   const ran = await cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' }));
   assert.equal(JSON.parse(ran.stdout).errors, 0);
-  assert.match(ran.stderr, /read as 4\.0 in memory/);
+  assert.ok(ran.stderr.includes(`read as ${FORMAT} in memory`));
   assert.deepEqual([fs.readFileSync(film, 'utf8'), fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')], before);
 });
 
@@ -245,11 +245,11 @@ test("a project's own components move with it to today's format: when it is open
     const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
     fs.mkdirSync(path.join(dst, 'compositions'));
     fs.writeFileSync(path.join(dst, 'moga.json'), JSON.stringify({ name: 'here', format: FORMAT }));
-    const got = copyInto(createContext(src).project, createContext(dst).project, 'compositions', 'film');
+    const got = tsxCopyInto(createContext(src).project, createContext(dst).project, 'film');
     assert.deepEqual(got.components, ['components/label.tsx'], format);
     assert.equal(fs.readFileSync(path.join(dst, 'components', 'label.tsx'), 'utf8'), moved, format);
     // a second import finds the same component here, not a different one
-    assert.deepEqual(copyInto(createContext(src).project, createContext(dst).project, 'compositions', 'film').warnings, [], format);
+    assert.deepEqual(tsxCopyInto(createContext(src).project, createContext(dst).project, 'film').warnings, [], format);
   }
 });
 

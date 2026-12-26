@@ -433,7 +433,9 @@ names who does it.
    it and see it. (After Effects: 10 % of the volume up to 100 GB; Premiere's option: 10 %; EffectCraft: 20 GB; Nuke:
    10 GB.)
 2. **And room kept free** (D5b), in two ways: a floor of free space that is never eaten, and cleaning down to
-   nine tenths (rule 5), so that a burst of writes lands in room already there, not on a full disk. Today 256 MiB. Others keep far more: After Effects 10 GB
+   nine tenths (rule 5), so that a burst of writes lands in room already there, not on a full disk. That goes for the floor too: a write stops short
+   of it, so a sweep that waited for it to be crossed would never come, and a volume full of old frames would refuse every
+   new one (`KeepsTaking`). Today 256 MiB. Others keep far more: After Effects 10 GB
    above its cache, EffectCraft 5 % of the disk between 2 and 10 GB, Docker 20 GB. **Recommended: 5 % of the
    volume, at least 2 GiB and at most 10 GiB.** A write that would cross it is refused before any work is done.
 3. **Last use is kept by the cache itself**: a hit sets the file's modified time (Bazel, ccache, EffectCraft), never
@@ -550,8 +552,13 @@ rest of the process does not use, an eighth of the figure kept free. Five rules:
   memory plays on whatever the GPU is short of.
 
 Not yet: on a device with its own video memory the kept textures still count in the memory account too, so it says
-more than is held there; the hardware decoder's places ask the adapter only on Windows; Direct3D 12 is not asked
-(MOGA draws with Vulkan there).
+more than is held there; Direct3D 12 is not asked (MOGA draws with Vulkan there).
+
+**The hardware decoder asks too** before it opens a clip: DXGI on Windows, NVML for NVDEC on Linux
+(`engine/src/media/nvml.rs`), where Vulkan's own figure of what is used leaves out what CUDA holds. NVDEC allocates on a
+clip's first picture, so what an opened clip is yet to take is promised to it, and clips opened together do not all
+count on the same room. The same eighth stays free. A clip the memory has no room for decodes in software. VA-API says nothing, and macOS turned
+none of 64 sessions away (32 took 1.9 GiB of 25), so there no clip is refused for memory.
 
 On a device with its own video memory nothing of this reaches the broker: only what the same frames hold in
 system memory does (a copy read back, a decode buffer), as now.
@@ -961,17 +968,16 @@ a target to confirm at first measurement, not a result.
 
 ### 8.1 What the existing models cover, and do not
 
-| Model                                                                                                                     | Covers                                             | Does not                                                             |
-| ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
-| `formal/play-ledger`                                                                                                      | one process, two classes, a frame cache giving way | several processes; says outright it does not bound use by the budget |
-| `formal/frame-disk` (`FrameDisk`, `FrameWrite` with `FalseAck`, `ViewRemoval`)                                            | one writer, a false acknowledgement                | damage found on read; pages; an edit under the write                 |
-| `formal/bake-cache` (`LateLabel`, `Incomplete`)                                                                           | the web baker's label and an incomplete frame      | the native stage; the disk; generations of pages                     |
-| `formal/page-cache` (six modules)                                                                                         | the page frame store                               | its join with whole frames                                           |
-| `formal/play-clock`, `cache-strip`, `frame-plan`, `gpu-slots`, `stage`, `engine-session`, `clip-stills`, `display-target` | each its own mechanism                             | anything across two of them                                          |
-| `formal/export`, `formal/media`                                                                                           | readback order, sound; never a proxy in an export  | an export beside a preview                                           |
-| `formal/opfs`                                                                                                             | the project mirror in one tab                      | the frame caches in it, quota                                        |
-| `formal/ledger`                                                                                                           | the Hub's chunk ledger                             | memory (the name misleads)                                           |
-| PR #2386 `FrameWindow`, `PausedRead`; PR #2358 `DeviceMemory`, `Shared`, `Pages`                                          | the window; claims                                 | not merged; see §2.3 and §3.2                                        |
+| Model                                                                                                       | Covers                                             | Does not                                                             |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
+| `formal/play-ledger`                                                                                        | one process, two classes, a frame cache giving way | several processes; says outright it does not bound use by the budget |
+| `formal/frame-disk` (`FrameDisk`, `FrameWrite` with `FalseAck`, `ViewRemoval`)                              | one writer, a false acknowledgement                | damage found on read; pages; an edit under the write                 |
+| `formal/page-cache` (six modules)                                                                           | the page frame store                               | its join with whole frames                                           |
+| `formal/play-clock`, `cache-strip`, `gpu-slots`, `stage`, `engine-session`, `clip-stills`, `display-target` | each its own mechanism                             | anything across two of them                                          |
+| `formal/export`, `formal/media`                                                                             | readback order, sound; never a proxy in an export  | an export beside a preview                                           |
+| `formal/opfs`                                                                                               | the project mirror in one tab                      | the frame caches in it, quota                                        |
+| `formal/ledger`                                                                                             | the Hub's chunk ledger                             | memory (the name misleads)                                           |
+| PR #2386 `FrameWindow`, `PausedRead`; PR #2358 `DeviceMemory`, `Shared`, `Pages`                            | the window; claims                                 | not merged; see §2.3 and §3.2                                        |
 
 Nobody modelled: a broker; the memory files across processes with classes, a dead holder, pages and whole frames and the disk
 together across an edit, an export beside a preview. `formal/frame-supply` is those, and only those; it repeats no
@@ -1060,16 +1066,18 @@ ahead) under weak fairness of reading ahead.
 
 **`DiskTotal`** ([§2.5](#disk-total)): two projects of two files each on a volume of six, a total of two, two sweepers, a
 person's own files that grow. Safety `TypeOK`, `RoomLeft` (no write of ours takes the room to be left), `UseSpared`,
-`OneSweep`; liveness `Settles` (once nobody reads or writes, the caches come down to what they may hold).
+`OneSweep`; liveness `Settles` (once nobody reads or writes, the caches come down to what they may hold) and `KeepsTaking` (a new file
+then has room again while the caches hold one nobody uses).
 
-| Configuration | Switch off   | Result                     | States |
-| ------------- | ------------ | -------------------------- | ------ |
-| `DiskTotal`   | none         | no error                   | 10,872 |
-| `BlindWrite`  | `ReadsFloor` | `RoomLeft` violated        | 278    |
-| `OwnOnly`     | `SeesAll`    | temporal property violated | 4,856  |
-| `OldLook`     | `LooksAgain` | `UseSpared` violated       | 942    |
-| `DeadLock`    | `Breaks`     | temporal property violated | 5,820  |
-| `TwoSweeps`   | `Locks`      | `OneSweep` violated        | 619    |
+| Configuration   | Switch off   | Result                     | States |
+| --------------- | ------------ | -------------------------- | ------ |
+| `DiskTotal`     | none         | no error                   | 22,951 |
+| `BlindWrite`    | `ReadsFloor` | `RoomLeft` violated        | 426    |
+| `OwnOnly`       | `SeesAll`    | temporal property violated | 19,392 |
+| `OldLook`       | `LooksAgain` | `UseSpared` violated       | 310    |
+| `DeadLock`      | `Breaks`     | temporal property violated | 10,080 |
+| `TwoSweeps`     | `Locks`      | `OneSweep` violated        | 151    |
+| `WaitsForFloor` | `MakesRoom`  | temporal property violated | 22,951 |
 
 It leaves out the order between kinds, sizes, and two writers that look at the room at the same moment. Its monkey is in
 `test/cache-sweep.test.ts`: the same actions on real files, with the lock of a dead process and half-written files.
@@ -1220,14 +1228,14 @@ bounds.
 | FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`; `OneBroker`, `BookCovers`, `Spoken`                            | `Lending`; `ReadThenTake`, `UnsaidFirst`; `Broker`; `TwoBrokers`, `LendUnheard`, `LateGrant`, `AloneTakesAll` | `Told`; guard `said`; broker monkey: guards `oneLock`, `rebuild`, `fenced`, `offline`, `counted`, `versions` | bound is on what is said, not measured (F9); old and new processes side by side is in neither                           |
 | FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`; `Served`                                                | `Lending`; `NoGiveBack`, `NoCourtesy`; `Broker`; `LendBeforeGiven`                                            | `LaterGivesWay`; guard `giveBack`; broker monkey: guard `yieldFirst`                                         | the idle tick's timing is a measurement (A7)                                                                            |
 | FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`; `Served`                                               | `Lending`; `NoSweep`; `Broker`; `NoHangup`                                                                    | `DeadHolding`; guard `sweep`; broker monkey: guard `hangup`                                                  | half-written files: monkey only (`atomic`)                                                                              |
-| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | `DiskTotal`; `BlindWrite`, `OwnOnly`, `OldLook`, `DeadLock`, `TwoSweeps`                                                |
+| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | `DiskTotal`; `BlindWrite`, `OwnOnly`, `OldLook`, `DeadLock`, `TwoSweeps`, `WaitsForFloor`                               |
 | FR18.7 pressure said        | DP18.7    | a refusal carries a reason                                                           | —                                                                                                             | —                                                                                                            | **nothing checks it**; a product test when built                                                                        |
 | FR18.8 the window looked at | DP18.8    | `ShownKept`, `FocusServed`, `GoneHoldsNothing`, `KeptUntilNeeded`, `MinReadsNothing` | `Windows`; `NoFloor`, `EqualShare`, `KeepOnUnload`, `ThrowOnMinimise`, `ReadsMinimised`                       | guards `floor`, `focus`, `release`, `lazy`, `quiet`                                                          | sound while minimised, the decoder's places, a holding carrying its project: **checked by nothing**                     |
 | FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                                                               | `Lending`, `FrameSupply`                                                                                      | `Settles`                                                                                                    | no wait on the drawing thread (F17) is checked by nothing                                                               |
 | FR2.2 never an old picture  | DP2.2     | `ShownHonest`                                                                        | `FrameSupply`; `UntaggedPage`, `DroppedQuietly`                                                               | `ShownHonest`, `Settles`; guards `tagged`, `reask`                                                           | —                                                                                                                       |
 | FR2.3 reuse                 | DP2.3     | `CacheSound`                                                                         | `FrameSupply`; `PartKept`, `KeyAtEnd`                                                                         | `CacheSound`; guards `whole`, `keyAtStart`; undo finds the old frame                                         | layer cache not modelled                                                                                                |
 | FR2.4 ready ahead           | DP2.4     | the window                                                                           | PR #2386 `FrameWindow`, `PausedRead` (not merged)                                                             | `play`, `tick`, `read` walk it; no rule of its own                                                           | **no rule here** that the window is filled; A1, A8 measure it                                                           |
-| FR2.5 baking                | DP2.5     | `CacheSound` across an edit                                                          | `FrameSupply` `Bake*`; `formal/bake-cache`                                                                    | `bake`, `baked`, `stop`                                                                                      | that a bake eventually finishes is promised to nobody (`later`)                                                         |
+| FR2.5 baking                | DP2.5     | `CacheSound` across an edit                                                          | `FrameSupply` `Bake*`                                                                                         | `bake`, `baked`, `stop`                                                                                      | that a bake eventually finishes is promised to nobody (`later`)                                                         |
 | FR2.6 across close and open | DP2.6     | `DiskSound`, `AckIsReal`                                                             | `FrameSupply`; `AnyAnswer`, `Unchecked`, `InPlace`; `formal/frame-disk`                                       | `DiskSound`, `AckIsReal`; guards `receipt`, `verify`, `atomic`                                               | —                                                                                                                       |
 | FR4.3 exact footage         | DP4.3     | `ExportExact`, `ExportSharp`                                                         | `FrameSupply`; `PreviewFrame`; `Quality`; `BothWays`, `Unkeyed`; `formal/media`                               | `ExportExact`; guards `exportOwn`, `quality`                                                                 | —                                                                                                                       |
 | FR2.3 at the picked quality | DP2.3     | `ShownSharp`, `KeptSound`                                                            | `Quality`; `Unkeyed`, `StandInKept`                                                                           | `ShownSharp`; guard `quality`; `res`                                                                         | motion blur level and proxy use are in neither: quality is one value there                                              |

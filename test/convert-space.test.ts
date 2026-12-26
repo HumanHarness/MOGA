@@ -1,8 +1,7 @@
 // The converter over the space of the JSON format (engine/space.ts, engine/space-check.ts, #1345): every feature an
-// element can have, alone and with every other one at least once, converted beside its copy without it. A feature the
-// stage draws that leaves the converted element unchanged, unreported, is a silent drop. The ones known today are in
-// engine/space-known.json (written with the stage's word on each, `node engine/space-check.ts --mode all --stage
-// --write-known`): a new one fails, and so does a known one that no longer happens, so the list only shrinks.
+// element can have, alone and with every other one at least once, converted beside its copy without it. A feature
+// that leaves the converted element unchanged, unreported, is a silent drop. The ones known today are in
+// engine/space-known.json: a new one fails, and so does a known one that no longer happens, so the list only shrinks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,14 +28,10 @@ test('no feature is dropped silently beyond the known ones, and every known one 
   assert.deepEqual(r.failed, []);
   const seen = new Set(r.drops.map(knownKey));
   const allowed = new Set([...known.dropped, ...known.inert]);
-  assert.deepEqual(
-    [...seen].filter((k) => !allowed.has(k)).sort(),
-    [],
-    'new silent drops: convert them, or report them in convert.json missing (then rerun --write-known if the stage draws none of them)',
-  );
+  assert.deepEqual([...seen].filter((k) => !allowed.has(k)).sort(), [], 'new silent drops: convert them, or report them in convert.json missing');
   assert.deepEqual(
     known.dropped.filter((k) => !seen.has(k)),
     [],
-    'fixed: take these out of engine/space-known.json (node engine/space-check.ts --mode all --stage --write-known)',
+    'fixed: take these out of engine/space-known.json',
   );
 });

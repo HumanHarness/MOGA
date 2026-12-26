@@ -1,7 +1,6 @@
 // ops/engine-draw.ts in the tab (docs/decisions/web.md, section 10, row 13): every target's stills and videos drawn by MOGA's own engine, its Wasm build (engine/pkg, shipped in the site by web/vite.config.ts wasmPkg), in the
 // kernel worker over WebGPU, as the desktop draws them with moga-gpu. Stills are the engine's pixels; a video is the
-// engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). A target that is no TSX file is converted
-// for the drawing (ops/json-as-tsx.ts). The engine reads the project's files where this thread has them (its file system, a long video
+// engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). The engine reads the project's files where this thread has them (its file system, a long video
 // a range at a time), with the stage's faces, the packs' (engine/library/<pack>/fonts.css) and the project's own
 // (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written, with no theme; a video's
 // sound is its `<Audio>` elements as the engine places them (`sounds`), decoded here and mixed by the engine.
@@ -13,10 +12,9 @@ import { Buffer } from 'buffer';
 import { colourTable } from '../../ops/media-ids.ts';
 import { ALPHA_CODECS, ENCODE_DEFAULTS, colourRefusal, cropAt, videoExt } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
-import { targetAsTsx } from '../../ops/json-as-tsx.ts';
 import type { DisplayView } from '../../core/project-colour.ts';
 import type { Project, Target } from '../../ops/project.ts';
-import { drawnLang, tsxTarget } from '../../ops/tsx-target.ts';
+import { drawnLang, needComposition } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
@@ -34,7 +32,7 @@ import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { denoiseOf } from '../../ops/denoise.ts';
 import { soundSamples } from './denoise-job.ts';
 import { say } from './words.ts';
-import { Renderer, type Film, type Progress, type Still, type Theme } from './render.ts';
+import { Renderer, type Film, type Progress, type Still } from './render.ts';
 
 type VideoItem = Parameters<Renderer['videosE']>[0][number];
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
@@ -200,14 +198,11 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
 }
 
 /** What is drawn: the TSX file at `rel` of `sources` (the folder of the project in `project`, or an earlier version's
- * files) with the project's media, or `files` converted from a target that is none (`rel` then says what it is in an
- * error); in `lang`, a language of the project, or as it is written. */
-export type Drawn = { project: string; rel: string; lang?: string; sources?: string; files?: ReturnType<typeof sourceFiles> };
-/** A target as the engine draws it: its TSX file, or its document converted (ops/json-as-tsx.ts). */
-export async function drawnOf(project: Project, tg: Target, theme?: Theme, sources?: string): Promise<Drawn> {
-  const rel = tsxTarget(project.dir, tg);
-  if (rel) return { project: project.dir, rel, lang: drawnLang(project, tg.lang), sources };
-  return { project: project.dir, rel: tg.asset ? `asset ${tg.asset}` : `compositions/${tg.composition}.json`, files: await targetAsTsx(project, tg, theme) };
+ * files) with the project's media; in `lang`, a language of the project, or as it is written. */
+export type Drawn = { project: string; rel: string; lang?: string; sources?: string };
+/** A target as the engine draws it: its TSX file. */
+export function drawnOf(project: Project, tg: Target, sources?: string): Drawn {
+  return { project: project.dir, rel: needComposition(project.dir, tg.composition), lang: drawnLang(project, tg.lang), sources };
 }
 
 /** What the frames leave in: a film's colour, the display and view they are drawn through (ops/colour-views.ts), and the
@@ -215,14 +210,14 @@ export async function drawnOf(project: Project, tg: Target, theme?: Theme, sourc
 type Leaves = { colour?: FilmColour; view?: DisplayView; solo?: string };
 
 /** The engine with a composition loaded, its frames leaving as `leaves` says; its meta. */
-async function loaded({ project, rel, lang, sources = project, files: made }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
+async function loaded({ project, rel, lang, sources = project }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
   pageErrors = [];
   missing.clear();
   work = `${project}|${rel}|${Date.now()}`;
-  const src = made ?? sourceFiles(path.join(sources, rel), undefined, lang);
+  const src = sourceFiles(path.join(sources, rel), undefined, lang);
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -272,7 +267,7 @@ async function png(rgba: Uint8Array, width: number, height: number): Promise<Uin
 export function engineStills(
   what: Drawn,
   frames: number[],
-  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; view?: DisplayView },
+  o: { outDir: string; width?: number; transparent?: boolean; view?: DisplayView },
 ): Promise<Still[]> {
   return oneAtATime(async () => {
     const { e, meta } = await loaded(what, { view: o.view });
@@ -288,7 +283,7 @@ export function engineStills(
       const got = a.answer as { width: number; height: number; error?: string };
       if (got.error || !a.bytes) throw new Error(`the engine could not draw frame ${frame}: ${got.error ?? 'no pixels'}`);
       drewAll(what.rel);
-      const file = path.join(o.outDir, `f${String(frame).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+      const file = path.join(o.outDir, `f${String(frame).padStart(5, '0')}.png`);
       fs.writeFileSync(file, Buffer.from(await png(a.bytes, got.width, got.height)));
       out.push({ frame, t: (frame * meta.rate.den) / meta.rate.num, file, ...without() });
     }
@@ -436,11 +431,11 @@ export class EngineRenderer extends Renderer {
   override async stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView; sources?: string },
+    o: { outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView; sources?: string },
   ): Promise<Still[]> {
-    return engineStills(await drawnOf(this.project, target, o.theme, o.sources), frames, o);
+    return engineStills(drawnOf(this.project, target, o.sources), frames, o);
   }
   override async film(it: VideoItem, signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
-    return engineVideo(await drawnOf(this.project, it.target, it.options.theme), it.options, signal, onFrame);
+    return engineVideo(drawnOf(this.project, it.target), it.options, signal, onFrame);
   }
 }

@@ -2,6 +2,7 @@
 // and resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
 // two presses. The button is filled while any of them is not the default, so a lighter preview never passes for the
 // export.
+import { tsxShown } from './stage-page';
 import { Scroll, signal, Text, View, windowSize, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -11,10 +12,8 @@ import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { proxySettings, restoreProxies } from './proxy';
 import { ProxyControls, proxyStatus } from './proxy-controls';
-import { type Resolution, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
-import { motionLevels, shownMotion } from './stage-page';
+import { MOTION_LEVELS, previewMotion, type Resolution, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
 
-import { composition } from '../store';
 import { previewFormat } from './preview-format';
 import { openFormat } from './format';
 
@@ -35,14 +34,14 @@ export function PreviewMotion() {
           accessibilityLabel={tr('settings.motion')}
           tooltip={<Hint off={open()}>{tr('settings.motion')}</Hint>}
         >
-          <Text class="text-(length:--type-label-medium) text-foreground">{tr(`preview.motion.${shownMotion()}`)}</Text>
+          <Text class="text-(length:--type-label-medium) text-foreground">{tr(`preview.motion.${previewMotion()}`)}</Text>
           <Icon name="chevron-down" size={16} tone="muted-foreground" />
         </View>
       }
     >
       <Segmented
-        value={shownMotion()}
-        items={motionLevels().map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
+        value={previewMotion()}
+        items={MOTION_LEVELS.map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
         onChange={(v) => {
           setPreviewMotion(v);
           open.set(false);
@@ -70,7 +69,7 @@ export function PreviewRatio() {
   };
   return (
     <If
-      when={!!composition()}
+      when={!!tsxShown()}
       else={
         <Popover
           open={open()}
@@ -118,7 +117,7 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
 export function PreviewQuality(props: { compact?: boolean }) {
   const open = signal(false);
   const resolution = () => (previewResolution() === 'full' ? tr('preview.resolution_short.full') : '1/' + 2 ** RESOLUTIONS.indexOf(previewResolution()));
-  const changed = () => shownMotion() !== 'full' || previewResolution() !== 'full' || (proxySettings()?.mode ?? 'auto') !== 'auto';
+  const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full' || (proxySettings()?.mode ?? 'auto') !== 'auto';
   const hint = () => [tr('preview.quality'), proxyStatus()].filter(Boolean).join(' · ');
   return (
     <Popover
@@ -161,11 +160,11 @@ export function PreviewQuality(props: { compact?: boolean }) {
         <If when={proxySettings()}>
           <ProxyControls />
         </If>
-        <Section title={tr('settings.motion')} body={tr(`preview.motion_item.${shownMotion()}`)}>
+        <Section title={tr('settings.motion')} body={tr(`preview.motion_item.${previewMotion()}`)}>
           <Segmented
-            value={shownMotion()}
+            value={previewMotion()}
             onChange={setPreviewMotion}
-            items={motionLevels().map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
+            items={MOTION_LEVELS.map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
             testID="preview-motion"
           />
         </Section>

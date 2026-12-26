@@ -50,8 +50,9 @@ test('the stage and engine pages are marked no-transform, so Cloudflare adds no 
       }),
   };
   const get = async (p: string) => (await worker.fetch(new Request(`https://app.trymoga.app${p}`), { ASSETS: html })).headers.get('cache-control');
-  for (const p of ['/stage', '/stage.html', '/engine', '/engine.html']) assert.equal(await get(p), 'public, max-age=0, must-revalidate, no-transform', p);
-  for (const p of ['/', '/index.html', '/stages']) assert.equal(await get(p), 'public, max-age=0, must-revalidate', p);
+  for (const p of ['/engine-stage', '/engine-stage.html', '/engine', '/engine.html'])
+    assert.equal(await get(p), 'public, max-age=0, must-revalidate, no-transform', p);
+  for (const p of ['/', '/index.html', '/engines']) assert.equal(await get(p), 'public, max-age=0, must-revalidate', p);
 });
 
 test('every provider a page cannot call has a relay to its own URL', async () => {
@@ -95,20 +96,13 @@ test('without esbuild (the tab), a component in TypeScript draws from the build 
   }
 });
 
-test('a code layer imports three.js by name: from MOGA beside the stage on the desktop, the same version from a CDN on the web', async () => {
-  const { codePage, THREE_VERSION } = await import('../runtime/code.ts');
+test('a page finds three.js beside the stage on the desktop, and the same version on a CDN on the web', async () => {
+  const { threeRoot } = await import('../runtime/three.ts');
+  const { THREE_VERSION } = await import('../core/page-domains.ts');
   const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package.json'), 'utf8'));
   assert.equal(THREE_VERSION, pkg.dependencies.three);
-  const cfg = { fps: 30, width: 100, height: 100, seed: 1, drive: 'auto' as const, theme: 'light' as const, colors: {} };
-  const map = (page: string) => JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(page)![1]).imports;
-  assert.deepEqual(map(codePage('', cfg, 'http://127.0.0.1:9/p/x/')), {
-    three: 'http://127.0.0.1:9/p/x/node_modules/three/build/three.module.js',
-    'three/addons/': 'http://127.0.0.1:9/p/x/node_modules/three/examples/jsm/',
-  });
-  assert.equal(map(codePage('', cfg, '')).three, `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.js`);
-  // a page with its own import map keeps it (a page may have only one)
-  const own = codePage('<script type="importmap">{"imports":{}}</script>', cfg, '');
-  assert.equal(own.match(/type="importmap"/g)!.length, 1);
+  assert.equal(threeRoot('http://127.0.0.1:9/p/x/'), 'http://127.0.0.1:9/p/x/node_modules/three/');
+  assert.equal(threeRoot(''), `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/`);
 });
 
 test('what a tab cannot run names real operations, fields and values, and the web agent gets none of it', async () => {
@@ -126,8 +120,7 @@ test('what a tab cannot run names real operations, fields and values, and the we
   assert.equal(webTool('reveal', ops.get('reveal')!.input), null);
   for (const name of ['preview', 'compare']) assert.ok(webTool(name, ops.get(name)!.input), `${name} runs in a tab`);
   assert.equal(webTool('render', ops.get('render')!.input), null);
-  assert.equal(webTool('export_html', ops.get('export_html')!.input), null);
-  assert.match(webRefusal('export_html', {})!, /person's to do in the Studio/);
+  assert.match(webRefusal('render', {})!, /person's to do in the Studio/);
   const search = JSON.stringify(webTool('search', ops.get('search')!.input));
   assert.ok(!search.includes('"computer_file"') && search.includes('"composition"'));
   assert.match(webRefusal('link_reference', {})!, /not available in MOGA's web version: .*import_file/);
@@ -185,8 +178,8 @@ test('the Worker runs first only on the paths it answers, so the rest of the tab
     '/api/ops/track',
     '/p/p0123456789/api/ops/track',
     `/s/sh_${'a'.repeat(22)}`,
-    '/stage',
-    '/stage.html',
+    '/engine-stage',
+    '/engine-stage.html',
     '/engine',
     '/engine.html',
   ]) {

@@ -17,7 +17,7 @@ async function elementParams(base: string) {
 void elementParams;
 
 async function library(base: string) {
-  const listing = await (await requestOperation(base, 'browse', { scope: 'here', kind: ['asset'], sort: 'name' })).json();
+  const listing = await (await requestOperation(base, 'browse', { scope: 'here', kind: ['composition'], sort: 'name' })).json();
   if (listing.ok) {
     listing.result.folders.map((folder) => folder.path);
     // @ts-expect-error a library row has a name
@@ -33,10 +33,10 @@ void library;
 function invalidFrameQueries(base: string) {
   // @ts-expect-error a stretch starts at one time
   void requestOperation(base, 'elements_at', { composition: 'teaser', t: [0, 1], to: 2 });
-  // @ts-expect-error a frame query needs a composition or an asset
+  // @ts-expect-error a frame query needs a composition
   void requestOperation(base, 'elements_at', { t: 0 });
   // @ts-expect-error nearest elements are ranked on one frame
-  void requestOperation(base, 'elements_at', { asset: 'card', t: 0, to: 1, near: ['title'] });
+  void requestOperation(base, 'elements_at', { composition: 'teaser', t: 0, to: 1, near: ['title'] });
 }
 void invalidFrameQueries;
 
@@ -64,7 +64,6 @@ async function judgedExamples(base: string) {
     // @ts-expect-error the stored element id is called layer
     void mark.result.element;
   }
-  void requestOperation(base, 'mark_example', { ...said, scope: 'asset', asset: 'title' });
   void requestOperation(base, 'mark_example', { ...said, scope: 'reference', reference: 'media/film.mp4', from: 1, to: 2, region });
   void requestOperation(base, 'mark_example', { ...said, scope: 'frame', composition: 'main', t: 0, elements: ['title'], region });
   // @ts-expect-error a verdict needs words
@@ -75,8 +74,8 @@ async function judgedExamples(base: string) {
   void requestOperation(base, 'mark_example', { ...said, scope: 'track', composition: 'main' });
   // @ts-expect-error a reference judgement needs the video path
   void requestOperation(base, 'mark_example', { ...said, scope: 'reference', composition: 'main' });
-  // @ts-expect-error an asset judgement names only an asset
-  void requestOperation(base, 'mark_example', { ...said, scope: 'asset', asset: 'title', composition: 'main' });
+  // @ts-expect-error an asset is no longer judged: only a project in JSON had one
+  void requestOperation(base, 'mark_example', { ...said, scope: 'asset', composition: 'main' });
   // @ts-expect-error a circled frame needs a complete rectangle
   void requestOperation(base, 'mark_example', { ...said, scope: 'frame', composition: 'main', region: { x: 0, y: 0 } });
   const removed = await (await requestOperation(base, 'remove_example', { id: 'x1234', basis: ['taste'] })).json();
@@ -92,9 +91,9 @@ void judgedExamples;
 
 async function changeReview(base: string) {
   const range = { from: 'c1', to: 'c2' };
-  const changes = await (await requestOperation(base, 'changes', { ...range, plays: true })).json();
+  const changes = await (await requestOperation(base, 'changes', { ...range })).json();
   if (changes.ok) {
-    changes.result.units[0]?.plays?.map((p) => p.from);
+    changes.result.units[0]?.after?.start.toFixed();
     changes.result.basis?.map((b) => b.title);
     // @ts-expect-error conflicts on a unit name the field, not the unit again
     void changes.result.units[0]?.conflicts?.[0]?.unit;
@@ -410,10 +409,6 @@ async function missingFiles(base: string, media: string) {
       m.from?.version.toUpperCase();
       // @ts-expect-error a legacy path has no id
       m.id.toUpperCase();
-      for (const u of m.uses) {
-        // @ts-expect-error an asset use has no elements
-        void u.elements;
-      }
     }
   const linked = await (await requestOperation(base, 'relink_media', { media, path: '/found/a.png', message: 'Found original' })).json();
   if (linked.ok) linked.result.also.map((m) => [m.src, m.id, m.path]);
@@ -432,7 +427,7 @@ async function mediaState(base: string) {
   void requestOperation(base, 'media_state', { file: 'media/one.mp4' });
   // @ts-expect-error a composition is named by a string
   void requestOperation(base, 'media_state', { composition: 1 });
-  const result = await (await requestOperation(base, 'media_state', { composition: 'main', asset: 'picture', path: '/media/picture.png' })).json();
+  const result = await (await requestOperation(base, 'media_state', { composition: 'main', path: '/media/picture.png' })).json();
   if (result.ok)
     for (const file of result.result) {
       file.uploading?.from?.toUpperCase();
@@ -536,12 +531,11 @@ async function projectCovers(base: string) {
   void requestOperation(base, 'set_cover', { media: 'media/video.mp4', t: '12f' });
   void requestOperation(base, 'set_cover', { clear: true });
   void requestOperation(base, 'set_cover', { composition: 'main', t: '2b' });
-  const read = await (await requestOperation(base, 'project_cover', { theme: 'dark' })).json();
+  const read = await (await requestOperation(base, 'project_cover', {})).json();
   if (read.ok) {
     const cloud: true | undefined = read.result.cloud;
     void cloud;
-    // @ts-expect-error a single-theme result can omit the other theme
-    read.result.cover.light.toUpperCase();
+    read.result.cover.toUpperCase();
     if ('media' in read.result) read.result.t?.toFixed();
     else read.result.t.toString();
   }
@@ -642,8 +636,6 @@ async function renderQueue(base: string) {
   void requestOperation(base, 'render', { composition: 'main', encode: { preset: 'quick' } });
   // @ts-expect-error cancel takes a job id
   void requestOperation(base, 'cancel', { job: 1 });
-  const pinned = await (await requestOperation(base, 'pin', { composition: 'main' })).json();
-  if (pinned.ok && 'pin' in pinned.result) pinned.result.pin.trim();
   const listed = await (await requestOperation(base, 'jobs', {})).json();
   if (listed.ok && Array.isArray(listed.result)) listed.result.map((j) => j.status satisfies 'running' | 'done' | 'failed' | 'cancelled');
   const stopped = await (await requestOperation(base, 'cancel', { job: 'render-1' })).json();

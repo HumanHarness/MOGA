@@ -121,8 +121,8 @@ test('a composition deleted on another device closes its tabs here, and only its
   const answer = await fetch(`http://127.0.0.1:${port}/api/ops/info`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   const info = ((await answer.json()) as { result: { compositions: { name: string }[]; assets: string[] } }).result;
   const open = [
-    { kind: 'composition', name: 'teaser' },
-    { kind: 'composition', name: 'teaser-slash' },
+    { kind: 'tsx', name: 'compositions/teaser.tsx' },
+    { kind: 'tsx', name: 'compositions/teaser-slash.tsx' },
     { kind: 'doc', name: 'layer:teaser-slash#intro#headline' },
     { kind: 'doc', name: 'layer:teaser#intro#headline' },
     { kind: 'compare', name: 'abc..now' },

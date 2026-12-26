@@ -13,7 +13,7 @@ import { dialogBox } from '../ui/dialog';
 import { Icon, type IconName } from '../ui/icon';
 import { info, notice, refresh, revision, reviseProject, tell } from '../store';
 import { tellError } from '../error-notice';
-import { here, scoped, scopedComputed, scopeEffect, type Win } from '../scope';
+import { here, scoped, scopeEffect, type Win } from '../scope';
 import { sendBytes } from './imports';
 import { errorWords } from './error-words';
 export type { MissingFile, MissingUse } from '../../core/library.ts';
@@ -26,24 +26,6 @@ const shown = scoped<string | null>(null);
 const busy = scoped<string[]>([]);
 
 export const openMissing = (src = '') => shown.set(src);
-
-/** The ids of the elements of a composition that show a missing file. */
-export const missingIn = scopedComputed(() => {
-  const by = new Map<string, Set<string>>();
-  for (const m of missingFiles())
-    for (const u of m.uses)
-      if ('composition' in u) {
-        const s = by.get(u.composition) ?? new Set<string>();
-        u.elements.forEach((e) => s.add(e));
-        by.set(u.composition, s);
-      }
-  return by;
-});
-/** The missing file an element of a composition shows, if it shows one. */
-export const missingOf = (composition: string, element: string): MissingFile | undefined =>
-  missingIn().get(composition)?.has(element)
-    ? missingFiles().find((m) => m.uses.some((u) => 'composition' in u && u.composition === composition && u.elements.includes(element)))
-    : undefined;
 
 // asked again whenever the project is read again (a file changed, an agent's edit, a relink); said once per project
 // in each window, when it opens with some
@@ -146,7 +128,7 @@ export function refetch(m: MissingFile) {
   });
 }
 
-const whereOf = (m: MissingFile) => m.uses.map((u) => ('composition' in u ? u.composition : u.asset)).join('、');
+const whereOf = (m: MissingFile) => m.uses.map((u) => u.composition).join('、');
 
 function MissingRow(props: { m: MissingFile; first: boolean }) {
   const m = props.m;

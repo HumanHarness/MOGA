@@ -22,8 +22,7 @@ export type ElementHit = {
   shows?: string;
   /** A group (an inline composition): its own colour label and icon, when it has them. */
   group?: { label?: string; icon?: string };
-  /** Its JSON Patch path in the composition (what edit_elements takes); in a composition written in TSX, the ids from
-   * the composition down (`/teaser/intro/sub`). */
+  /** Where it is in the composition: the ids from the composition down (`/teaser/intro/sub`). */
   path: string;
   /** The file it is written in, when that is a component the composition places. */
   file?: string;
@@ -35,7 +34,7 @@ export type ElementHit = {
   clip?: true;
   /** Its words, when it has some. */
   text?: string;
-  /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */
+  /** Where it matched: its own field (fill), or one inside the component it places. */
   matched: string[];
 };
 

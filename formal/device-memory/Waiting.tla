@@ -9,7 +9,7 @@
 (* and Shared's: here a claim is one step.                                 *)
 (*                                                                         *)
 (* Who borrows, all of one class but `l`:                                  *)
-(*   big    2 units: a render's first page                                 *)
+(*   big    2 units: a job of a gigabyte                                   *)
 (*   s, t   1 unit, again and again: short ffmpeg runs                     *)
 (*   nest   1 unit, then 1 more while it holds the first: a job that       *)
 (*          starts an ffmpeg. Refused that, it may use the device's one    *)

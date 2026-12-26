@@ -7,7 +7,7 @@ import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TokenType } from '../../core/types.ts';
 import { rpc } from '../api';
-import { composition, openTab } from '../store';
+import { openTab, timelineComposition } from '../store';
 import { here, scoped } from '../scope';
 import { Button } from '../ui/button';
 import { Button as Press } from 'nsh/base';
@@ -63,7 +63,7 @@ const put = (t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) => void p
 /** The tokens of the composition open (its scheme and theme), with what is being set shown at once. */
 function useTokens() {
   return computed(() =>
-    (tokenList(composition()) ?? []).map((t) => {
+    (tokenList(timelineComposition()) ?? []).map((t) => {
       const d = drafts()[t.ref];
       if (!d) return t;
       const light = d.value;

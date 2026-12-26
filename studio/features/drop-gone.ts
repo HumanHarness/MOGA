@@ -13,7 +13,7 @@ import { compositionOf } from './history-list';
 import { type Commit, missing, navigationStart, destinations, sameVersion, showsAny, trackedItem } from './tabs-gone';
 
 /** Closes the tabs that show what `gone` names, and takes off its pins. */
-export function dropGone(gone: { kind: 'asset' | 'reference'; name: string }[]) {
+export function dropGone(gone: { kind: 'reference'; name: string }[]) {
   if (!gone.length) return;
   closeTabsWhere((t) => showsAny(t, gone));
   for (const p of pins()) if (showsAny(p, gone)) unpin(p);
@@ -64,7 +64,7 @@ const items = (): Pick<Tab, 'name' | 'kind' | 'origin' | 'unverifiedSince'>[] =>
   ...(tsxState().draining ?? []).map((x) => ({ kind: 'tsx' as const, name: x.path ?? '', origin: x.origin })),
 ];
 
-/** Asks the project what it still has and drops the tabs and pins of compositions and assets it no longer lists (one
+/** Asks the project what it still has and drops the tabs and pins of compositions it no longer lists (one
  * an agent or another device deleted); one the last changes renamed (history) keeps its tabs and pins, under its new
  * name. */
 export async function dropMissing() {
@@ -102,7 +102,7 @@ export async function dropMissing() {
     // Reconnecting after many edits can put the rename beyond the first page.
     // Only removals can start or continue a chain. Retain those pages' moves alone.
     const commits: Commit[] = [];
-    const unseen = new Set(gone.map((g) => `${g.kind}:${g.name}`));
+    const unseen = new Set(gone.filter((g) => g.kind === 'composition').map((g) => `${g.kind}:${g.name}`));
     let before: string | undefined;
     while (unseen.size || anchors.size) {
       if (before) {
@@ -119,10 +119,6 @@ export async function dropMissing() {
         for (const x of removed) {
           const name = compositionOf(x.path);
           if (name !== undefined) unseen.delete(`composition:${name}`);
-          else {
-            const asset = /^assets\/(.+)\.json$/.exec(x.path)?.[1];
-            if (asset) unseen.delete(`asset:${asset}`);
-          }
         }
       }
       if (page.length < 50 || page.at(-1)?.id === before) break;

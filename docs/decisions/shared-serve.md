@@ -746,12 +746,20 @@ In a room, a change sent before it is named reaches the other copies as made out
   console of its own), waits until it answers, prints the address and ends. The app runs that through `moga-native`
   (`Outside`), because on Windows all that NSH's `process.spawn` starts is in a job that ends with the app.
   It is started with half of V8's default young generation, which it would otherwise keep nearly empty after each burst
-  of work (`SERVE_NODE`, #2526). The serve gets no output of its starter's to hold, or whoever reads the app's would
+  of work (`serveArgs`, #2526). The serve gets no output of its starter's to hold, or whoever reads the app's would
   wait for the serve to end; it writes `<home>/serve/serve.log` itself once it has the lock, so those that lost it leave
   the log alone.
   In a package the starter reads only what that takes (`cli/packaged.ts`): loading all of MOGA twice, once to look and
   once to serve, was most of the wait (#2788). The serve itself runs from the code V8 compiled last time, kept in
   `<home>/compiled/<build>` for the last three builds (`cli/compiled.ts`); any of it can be deleted at any time.
+  On Windows the app starts the serve itself when no serve answers (`startDirectly`, `Outside.start`): the starter and
+  the PowerShell that gives the serve its console took about a second of the first opening, and there no shell is
+  needed for the person's PATH. It does not look at the lock first. A serve that finds the lock held ends, and the app
+  then asks the starter, which finds the other one or says why none starts (`Direct` in `Leave.tla`). An older serve
+  that has to hand over is the starter's from the beginning.
+  On an RTX 3090 computer the whole picture came after 1.97 s instead of 2.67 s (medians of five).
+  A serve that was killed, or went down with the computer, leaves its file. Its process is looked for before its address
+  is asked, because Windows takes two seconds to refuse a connection nobody listens for.
 - **A `moga serve` typed in a terminal** is the home's serve if there is none, runs in that terminal and stays until it is
   stopped: a person is using it. With one running, it opens its project there, prints the address, and ends.
 - **The app** says it is there by a stream it holds open (`GET /api/serve/app`), not by a message when it quits: the
@@ -808,10 +816,8 @@ count as left (`ops/history-lock.ts`).
 
 - **No operation waits on the serving thread for a program** (`ops/run-beside.ts`, `ffmpegBeside` in `ops/ffmpeg.ts`):
   the sound of an export or of `export_sound` (mix, encode, counting its pictures), its loudness, the check of a file
-  that was rendered, the conversion of a JSON composition for the preview with its check, goldens, a comparison, a frame
-  of a reference, a search for media, a linked codebase's listing, a project on its way to the Trash and the first
-  download of Chromium. Two that convert into one folder go one after the other, and each reads what it made before the
-  next; a project on its way to the Trash is opened by nobody.
+  that was rendered, goldens, a comparison, a frame of a reference, a search for media, a linked codebase's listing and
+  a project on its way to the Trash, which nobody opens meanwhile.
 - `test/server-unblocked.test.ts` runs each of these kinds and fails when a program was started with a call that waits.
   It does not time them: a turn longer than a frame depends on the machine. A large file read or parsed in place is
   not found by it.

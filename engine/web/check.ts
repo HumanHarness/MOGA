@@ -2,7 +2,7 @@
 // the native build's PNG of the same display list: one crate, two targets, the same pixels. Then plays the list for a few seconds and says how
 // many frames a second the tab showed.
 //
-//   node engine/web/check.ts --out <dir that engine/compare.ts or frames.ts + moga-gpu wrote> --frames 0,60 [--play 5]
+//   node engine/web/check.ts --out <dir that moga-gpu wrote> --frames 0,60 [--play 5]
 //   node engine/web/check.ts --source stdlib.tsx --out <dir> --frames 0,45 [--play 5] [--page]
 //     a source in engine/fixture/source, compiled and sampled in Wasm, against <dir>/gpu from
 //     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the faces its text needs are written to <dir>/fonts

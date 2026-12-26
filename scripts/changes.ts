@@ -88,7 +88,7 @@ const otherUiExample = {
   },
 };
 // Unknown paths may feed the web build, the fixtures or the check itself. Skip only known unrelated files.
-const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//, otherUiExample];
+const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, otherUiExample];
 export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
 export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
 // The engine's Rust and its browser build (the ci.yml `engine` job): the crate, its web check, the engine worker and
@@ -133,6 +133,21 @@ const LINUX_FFMPEG = [
   /^scripts\/changes\.ts$/,
 ];
 export const reachesLinuxFfmpeg = (files: string[] | null) => files === null || files.some((f) => LINUX_FFMPEG.some((r) => r.test(f)));
+// The npm packages and the Docker image, each installed as a person gets it and asked for a still: what makes them, what
+// they are made from that a checkout does not show missing (how the engine and the fonts are found), and the job itself.
+const PACKAGES = [
+  /^(?:Dockerfile|\.dockerignore)$/,
+  /^scripts\/(?:npm-package|engine-package|bundle|format-wasm)\.ts$/,
+  /^ops\/(?:engine-package|engine-check|engine-render|cef)\.ts$/,
+  /^cli\/(?:packaged|run)\.ts$/,
+  /^engine\/src\/fonts\.rs$/,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs)$/,
+  /^runtime\/stage\.html$/,
+  /^rust-toolchain\.toml$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+];
+export const reachesPackages = (files: string[] | null) => files === null || files.some((f) => PACKAGES.some((r) => r.test(f)));
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the
 // code it names (formal/<name>'s files mention the code they stand for, as ops/live-copy.ts), or a changed file that
 // names the model (formal/<name>). A model tied to no code either way runs when the Studio may have changed
@@ -207,10 +222,10 @@ const GROUP_SECONDS = 240;
 export type FormalGroup = { name: string; models: string };
 /** The models a change reaches, dealt to as few runners as finish about when the longest model does. Most take seconds, less
  * than their runner takes to start and install, and a runner each (85 for a change to ci.yml) held up every other
- * pull request's jobs. bake-cache alone needs a browser, so it keeps a runner of its own. */
+ * pull request's jobs. */
 export function formalGroups(models: string[]): FormalGroup[] {
   const cost = (m: string) => SLOW_FORMAL[m] ?? FORMAL_SECONDS;
-  const rest = models.filter((m) => m !== 'bake-cache').sort((a, b) => cost(b) - cost(a));
+  const rest = [...models].sort((a, b) => cost(b) - cost(a));
   const groups = Array.from({ length: Math.ceil(rest.reduce((n, m) => n + cost(m), 0) / GROUP_SECONDS) }, () => ({ models: [] as string[], seconds: 0 }));
   for (const m of rest) {
     const next = groups.reduce((a, b) => (b.seconds < a.seconds ? b : a));
@@ -218,10 +233,7 @@ export function formalGroups(models: string[]): FormalGroup[] {
     next.seconds += cost(m);
   }
   // a model that takes longer than a runner's share leaves one with nothing to do
-  const named = groups
-    .filter((g) => g.models.length)
-    .map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
-  return models.includes('bake-cache') ? [{ name: 'bake-cache', models: 'bake-cache' }, ...named] : named;
+  return groups.filter((g) => g.models.length).map((g, i) => ({ name: g.models.length === 1 ? g.models[0]! : `group ${i + 1}`, models: g.models.join(' ') }));
 }
 const CODE_FILE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;
 const readHere = (f: string) => {
@@ -240,6 +252,6 @@ if (import.meta.main) {
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
   const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nlinux-ffmpeg=${reachesLinuxFfmpeg(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nlinux-ffmpeg=${reachesLinuxFfmpeg(files)}\npackages=${reachesPackages(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(formalGroups(models.filter((model) => model !== 'sync')))}`,
   );
 }

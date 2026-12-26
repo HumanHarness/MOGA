@@ -7,7 +7,7 @@ const file = {
   name: 'cup.png',
   kind: 'image',
   bytes: 1,
-  uses: [{ asset: 'cup' }],
+  uses: [{ composition: 'cup', elements: [] }],
   from: { package: 'cups', version: '1.0.0' },
 };
 const ok = (result: unknown) => ({ body: { ok: true, result } });
@@ -23,7 +23,7 @@ test('picker cancellation writes nothing and a large replacement uploads and ref
         linked = true;
         return ok({ src: file.src, id: 'abc', name: 'found.png', path: 'media/found.png', also: [] });
       },
-      ...Object.fromEntries(['list_templates', 'list_examples', 'list_media', 'list_references'].map((name) => ['POST ' + base + name, ok([])])),
+      ...Object.fromEntries(['list_examples', 'list_media', 'list_references'].map((name) => ['POST ' + base + name, ok([])])),
     },
   });
   await app.keyboard.press('f5');

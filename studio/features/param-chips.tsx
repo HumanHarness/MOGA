@@ -4,7 +4,7 @@ import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Popover } from 'nsh/base';
-import { playing, playhead, composition } from '../store';
+import { playing, playhead } from '../store';
 import { colorOf, tokenTitle } from './choices';
 import { chipTitles, nearestProperties, readout } from './key-strip';
 import { revealParam } from './tsx-nodes';
@@ -137,7 +137,7 @@ function Readout(props: { p: Params; x: Param }) {
       accessibilityValue={{ text: title() }}
     >
       <If when={props.x.type === 'color' && typeof liveValue() === 'string'}>
-        <View testID="playbar-color" class="h-4 w-4 rounded-(--radius-xs)" style={{ backgroundColor: colorOf(value(), composition()) }} />
+        <View testID="playbar-color" class="h-4 w-4 rounded-(--radius-xs)" style={{ backgroundColor: colorOf(value(), params()?.tsx) }} />
       </If>
       <Text
         class={LABEL + ' shrink truncate text-right' + (props.x.type === 'number' ? ' min-w-8' : ' min-w-0')}

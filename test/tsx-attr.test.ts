@@ -13,7 +13,7 @@ import { sourceOf, valueOf } from '../core/tsx-values.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
-import { random } from './monkey/project.ts';
+import { random } from './monkey/random.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SOURCE = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');

@@ -5,12 +5,10 @@ import { t as tr } from 'nsh/i18n';
 import type { SourceUse } from '../../core/operation-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { mediaFile, reference, revision, openTab, selection, info } from '../store';
+import { mediaFile, reference, revision, openTab, info } from '../store';
 import { Icon } from '../ui/icon';
 import { compositionIcon } from './labels';
 import { iconsOnly } from './tab-layout';
-import { adjustable, focusValues, inlinePick, toggleValues, valuesOpen } from './adjusted';
-import { openElement } from './open-element';
 import { whenTsxReady } from './tsx-open';
 import { pickTsx } from './tsx-picked';
 import { locate } from './tsx-nodes';
@@ -19,26 +17,12 @@ import { reveal } from './tsx-opened';
 const source = () => mediaFile() || reference();
 export const sourceShown = () => !iconsOnly() && !!source();
 function visit(use: SourceUse) {
-  if (use.composition.endsWith('.tsx')) {
-    openTab({ kind: 'tsx', name: use.composition });
-    whenTsxReady(use.composition, () => {
-      const { element: layer, node } = use;
-      locate(layer);
-      reveal(layer, node, true);
-      pickTsx(node ? { kind: 'node', layer, node } : { kind: 'layer', layer });
-    });
-    return;
-  }
-  openElement({
-    composition: use.composition,
-    id: use.element,
-    done: () => {
-      const row = adjustable();
-      if (row?.layer !== use.element || row.composition !== use.composition) return;
-      if (!valuesOpen(row)) toggleValues(row);
-      focusValues(row);
-      inlinePick.set(selection());
-    },
+  openTab({ kind: 'tsx', name: use.composition });
+  whenTsxReady(use.composition, () => {
+    const { element: layer, node } = use;
+    locate(layer);
+    reveal(layer, node, true);
+    pickTsx(node ? { kind: 'node', layer, node } : { kind: 'layer', layer });
   });
 }
 const nameOf = (file: string) => file.replace(/^compositions\//, '').replace(/\.tsx$/, '');

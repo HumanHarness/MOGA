@@ -3,7 +3,7 @@
 // Color Emoji in runtime/emoji.css), each
 // with its @font-face family, weight, style and unicode-range, so the engine picks a face for each character as the
 // browser does (Fontique's overrides; engine/src/lib.rs add_font). The engine reads WOFF2 itself. Like the stage
-// (runtime/fonts-load.ts), only the subsets the text uses are loaded.
+//, only the subsets the text uses are loaded.
 import fs from 'node:fs';
 import path from 'node:path';
 

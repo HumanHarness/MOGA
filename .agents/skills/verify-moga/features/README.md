@@ -8,7 +8,6 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Frames in memory and on disk | Studio, HTTP, CLI | no | [timeline-cache.md](timeline-cache.md) |
 | New composition, layer or track | CLI, HTTP, MCP (read), Studio, Web Studio | no | [new-composition.md](new-composition.md) |
 | Look at a composition: still, sheet, preview, render | CLI, HTTP, MCP, Studio | no | [look-and-render.md](look-and-render.md) |
-| HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |
 | Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
 | Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
 | Compare project branches and use a reviewed version | CLI, HTTP, MCP, Studio | no | [branches.md](branches.md) |
@@ -43,8 +42,8 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Up a level: the compositions that use a composition, and the play bar's way back to one | CLI, HTTP, Studio | no | [used-in.md](used-in.md) |
 | Hidden and shown alone on the preview, said in the play bar's row and shown all again (per tab, never saved) | Studio | no | [visibility.md](visibility.md) |
 | Clip speed: faster, slower, ramped with keyframes, held at 0; set_speed, the Studio's speed steps; freeze_frame and the timeline's 定格当前帧 | CLI, HTTP, MCP, Studio | no | [clip-speed.md](clip-speed.md) |
-| Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
+| Small compositions at their own size, and the timeline's trim edges | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
 | Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |
 | Preview tabs, property layouts, track groups and time filtering | Studio | no | [preview-range.md](preview-range.md) |
-| What a version changed: the element list's change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |
+| What a version changed: the layer rows' change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |
 | Compare two to four compositions or versions together or independently | CLI, HTTP, MCP, Studio | no | [version-grid.md](version-grid.md) |

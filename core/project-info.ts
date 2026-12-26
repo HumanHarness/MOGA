@@ -1,3 +1,6 @@
+import type { PageDomains } from './page-domains.ts';
+import type { Origin } from './types.ts';
+
 /** A cover picked by hand: a composition at t (default 40% of the way through), or a file at t seconds (a video's). */
 export type CoverChoice = { composition: string; t?: number | string } | { media: string; t?: number };
 /** Where a viewed copy came from: the link's token on that Hub, who made it, what it shows besides the work. */
@@ -25,15 +28,13 @@ export type ProjectEntry = {
   /** Found in this indexed folder, not opened here yet. */ found?: string;
   /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
   /** The indexed folder it is kept in, if any (the Home's folders). */ folder?: string;
-  /** Its cover in each theme, relative to its folder (project_cover makes them). */ cover?: { light?: string; dark?: string };
+  /** Its cover, relative to its folder (project_cover makes it). */ cover?: string;
   /** How many compositions it has. */ compositions?: number;
 };
 
 export type ProjectInfo = {
   historyHead?: string | null;
   tsxOrigins?: Record<string, string>;
-  /** This writable project still uses the older composition storage format. */
-  needsCompositionFiles?: boolean;
   /** The composition the project opened on before nested definitions became separate files. */
   openingComposition?: string;
   id: string;
@@ -57,9 +58,10 @@ export type ProjectInfo = {
     icon?: string;
     /** Written in TSX (compositions/<name>.tsx): drawn by the engine, rendered whole, opaque and as written. */
     format?: 'tsx';
+    /** Where it was copied from, in the project it was copied into. */
+    from?: Origin;
   }[];
   tokens: number;
-  assets: string[];
   langs: string[];
   /** How many media files are still to come from the web it was opened from (fetch_media). */
   later?: number;
@@ -67,6 +69,8 @@ export type ProjectInfo = {
   from?: { package: string; version: string };
   /** The public link it is a view of: opened from it, nothing in it changes (ops/cloud-share.ts shareOpen). */
   view?: ShareView;
+  /** The web domains its pages may read from, and those this device has not shown yet (page_domains); none: left out. */
+  pageDomains?: PageDomains;
   /** The cover picked by hand (set_cover): a composition at t, or a file kept with the project. */
   cover?: CoverChoice;
 };

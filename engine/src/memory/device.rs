@@ -19,6 +19,7 @@
 
 mod admission;
 mod broker;
+mod parent;
 use super::{Class, DEFAULT_BUDGET, Ledger};
 use admission::Grants;
 use broker::Broker;

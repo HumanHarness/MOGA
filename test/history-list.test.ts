@@ -56,7 +56,6 @@ test('TSX versions are listed by composition, including in folders, and the grap
   assert.deepEqual(compositionsOf(edit), [name, 'second']);
   assert.deepEqual(otherFiles(edit), ['first.graph']);
   assert.equal(tabComposition({ kind: 'tsx', name: path }), name);
-  assert.equal(tabComposition({ kind: 'composition', name }), name);
   assert.equal(tabComposition({ kind: 'asset', name }), undefined);
   const list = [
     { id: 'gone', changes: [{ path, before: 'hash', after: null }] },

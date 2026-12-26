@@ -17,12 +17,11 @@ test/backgrounds.test.ts
 test/bad-example.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
-test/bake-key.test.ts
 test/baked-http.test.ts
 test/bench-devices.test.ts
 test/bench-gpu.test.ts
-test/bench-playback.test.ts
 test/bench-tobs.test.ts
+test/bench-windows.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
@@ -88,7 +87,6 @@ test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
 test/colour-config.test.ts
 test/colour-views.test.ts
-test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
@@ -100,7 +98,6 @@ test/convert-ids.test.ts
 test/convert-live.test.ts
 test/convert-m3e.test.ts
 test/convert-monkey.test.ts
-test/convert-packaged.test.ts
 test/convert-pages.test.ts
 test/convert-project.test.ts
 test/convert-sound.test.ts
@@ -111,19 +108,16 @@ test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
 test/crash-recovery.test.ts
-test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
 test/curve-zoom.test.ts
 test/data-motion.test.ts
 test/depth.test.ts
 test/descriptions-travel.test.ts
-test/design-lint.test.ts
 test/design.test.ts
-test/diag.test.ts
 test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
-test/doctor.test.ts
+test/doctor-engine.test.ts
 test/documents.test.ts
 test/download-group.test.ts
 test/download-queue.test.ts
@@ -137,7 +131,6 @@ test/edge-follow.test.ts
 test/edit-rpc.test.ts
 test/effect-presets.test.ts
 test/effects-lint.test.ts
-test/element-colors.test.ts
 test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
@@ -185,7 +178,6 @@ test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts
 test/file-paths.test.ts
 test/files.test.ts
-test/film-allow.test.ts
 test/fit-keys.test.ts
 test/follow-plan.test.ts
 test/footage-cache.test.ts
@@ -196,9 +188,6 @@ test/format.test.ts
 test/forward-monkey.test.ts
 test/frame-diff.test.ts
 test/frame-gesture.test.ts
-test/frame-grab.test.ts
-test/frame-key-reuse.test.ts
-test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/frame-supply-monkey.test.ts
 test/geometry-queries.test.ts
@@ -260,10 +249,8 @@ test/import-job.test.ts
 test/import.test.ts
 test/inbox.test.ts
 test/industrial-ui.test.ts
-test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
-test/isolate.test.ts
 test/json-as-tsx-pages.test.ts
 test/keep-same.test.ts
 test/kept-params-monkey.test.ts
@@ -283,7 +270,6 @@ test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
-test/let-go.test.ts
 test/library-monkey.test.ts
 test/library-sort.test.ts
 test/library-sync.test.ts
@@ -300,6 +286,7 @@ test/live-agent-recovery.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
+test/live-late.test.ts
 test/live-project-colour.test.ts
 test/live-project-dependencies.test.ts
 test/live-project-files.test.ts
@@ -332,7 +319,6 @@ test/locales.test.ts
 test/log-hint.test.ts
 test/log.test.ts
 test/long-away-monkey.test.ts
-test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/market-rpc.test.ts
@@ -358,9 +344,6 @@ test/missing-media.test.ts
 test/model-request.test.ts
 test/model-rpc.test.ts
 test/monkey-cloud.test.ts
-test/monkey-sync.test.ts
-test/monkey-ways.test.ts
-test/monkey.test.ts
 test/motion-components.test.ts
 test/motion-path-release.test.ts
 test/moved-files.test.ts
@@ -386,6 +369,8 @@ test/org-rpc.test.ts
 test/own-writes-monkey.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
+test/page-domains-named.test.ts
+test/page-domains.test.ts
 test/page-edit.test.ts
 test/page-files.test.ts
 test/page-frames.test.ts
@@ -394,7 +379,6 @@ test/panel-events.test.ts
 test/panel-handoff.test.ts
 test/panel-landings.test.ts
 test/param-looks.test.ts
-test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
 test/pen-release.test.ts
@@ -406,14 +390,11 @@ test/picked-folder.test.ts
 test/place-link.test.ts
 test/placed-edits-monkey.test.ts
 test/playbar.test.ts
-test/plays.test.ts
 test/pointing-words.test.ts
 test/pr-evidence.test.ts
 test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
-test/presentation-deck-media.test.ts
-test/presentation-deck.test.ts
 test/presets.test.ts
 test/preview-canvas-monkey.test.ts
 test/preview-framing.test.ts
@@ -423,7 +404,6 @@ test/preview-steady-lint.test.ts
 test/preview-view-walk.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
-test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
 test/project-colour.test.ts
@@ -479,7 +459,6 @@ test/search-said.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
 test/send-keys.test.ts
-test/separate-compositions.test.ts
 test/sequence.test.ts
 test/serve-key.test.ts
 test/serve-leave-monkey.test.ts
@@ -528,21 +507,10 @@ test/text-animation-two-copies.test.ts
 test/text-animator.test.ts
 test/text-effects-monkey.test.ts
 test/time-view.test.ts
-test/timeline-add.test.ts
-test/timeline-audio.test.ts
 test/timeline-cache.test.ts
-test/timeline-delete.test.ts
-test/timeline-edit.test.ts
-test/timeline-group.test.ts
-test/timeline-land.test.ts
-test/timeline-move.test.ts
 test/timeline-new-track.test.ts
-test/timeline-paste.test.ts
 test/timeline-press.test.ts
-test/timeline-slip.test.ts
 test/timeline-snap.test.ts
-test/timeline-split.test.ts
-test/timeline-track.test.ts
 test/timeline-transform.test.ts
 test/timeline-tree.test.ts
 test/timeline-zoom.test.ts
@@ -574,7 +542,6 @@ test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-export-alone.test.ts
-test/tsx-feedback-carry.test.ts
 test/tsx-folder-time-monkey.test.ts
 test/tsx-folders.test.ts
 test/tsx-freeze.test.ts
@@ -629,7 +596,6 @@ test/ui-perf-machine.test.ts
 test/ui-perf-opened.test.ts
 test/undo.test.ts
 test/usage.test.ts
-test/used-in.test.ts
 test/value-tune.test.ts
 test/version-grid-sound.test.ts
 test/version-grid-time.test.ts

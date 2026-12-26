@@ -341,7 +341,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`"packages": { "@moga/motion": { "name", "version", "hash" } }`; a key that is a component's tag is a 0.x package,
   not imported by name), and the project is the nearest folder up from the file with a `moga.json`. A name that
   `moga.json` does not name and whose copy is not there is `unknown-package`, with the command that adds it
-  (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
+  (`moga hub-import @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
   other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it. A package of an earlier major is here in today's format,
   so its record also says what MOGA wrote (`written`, the hash of the copy as it was imported or converted; left out
@@ -371,7 +371,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 
 ## Versions
 
-- **`moga.json` says which version of the format the project is written in**: `"format": "4.0"` (a project that says
+- **`moga.json` says which version of the format the project is written in**: `"format": "5.0"` (a project that says
   none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
   (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
   opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
@@ -393,7 +393,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`core/tsx-folders.ts`: a `<Group>` is a timeline folder only, and what one placed, faded, clipped, masked or timed
   says so itself where it is one layer that can, or is in a file of its own, #1847) → TSX 4.0
   (`core/tsx-point-text.ts`: a `<Text>` without `w` stands by the edge its `align` names, #2063; checked by drawing,
-  `test/tsx-point-text-frames.test.ts`) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  `test/tsx-point-text-frames.test.ts`) → TSX 5.0 (`core/page-domains-named.ts`: `moga.json` names the web domains
+  the project's pages read from, #2521; the files stay as they are) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);
@@ -403,9 +404,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
     further, and any case is reproduced from its seed;
   - **invariants checked on every case**: nothing the old format draws is dropped silently (each feature is written,
     or named in what the step reports it cannot carry: `engine/space-check.ts`, a differential of each element
-    against its copy without one feature, every drop then confirmed by the old renderer drawing it), the output
-    compiles, the same input gives the same bytes, and the old renderer and the new one draw the same frames within
-    the step's tolerance;
+    against its copy without one feature), the output compiles, and the same input gives the same bytes. While the
+    old renderer was there, it confirmed every drop, and both drew the same frames within the step's tolerance;
   - **a ratchet**: what a step still drops is listed (`engine/space-known.json`), a test fails on anything new and on
     anything listed that no longer happens, so the list only shrinks, one dimension at a time (an issue each);
   - **monkey walks**: projects made by random sequences of real operations (test/monkey), each converted and held to

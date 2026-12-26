@@ -13,6 +13,7 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { projectCoverInputs, type ProjectCover, type SetCover } from './project-cover-rpc.ts';
+import type { PageDomains } from './page-domains.ts';
 import { projectColourInputs, type ProjectColourResults } from './project-colour-rpc.ts';
 import { fileImportInputs, type FileSource, type ImportedFile } from './file-import-rpc.ts';
 import { downloadInputs } from './download-rpc.ts';
@@ -21,18 +22,7 @@ import type { Commit, ListedCommit } from './history.ts';
 import { changeInputs, historyInputs, type ChangeRange, type RestoreTarget, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
-import type {
-  Download,
-  FetchedMedia,
-  PendingMedia,
-  CodebaseSummary,
-  ExampleSummary,
-  JudgedExample,
-  Media,
-  MediaState,
-  Reference,
-  TemplateSummary,
-} from './library.ts';
+import type { Download, FetchedMedia, PendingMedia, CodebaseSummary, ExampleSummary, JudgedExample, Media, MediaState, Reference } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -218,7 +208,6 @@ export const rpcInputs = {
     properties: {
       verdict: { enum: ['good', 'bad'], description: 'Only good or only bad ones' },
       composition: timeFields.composition,
-      asset: timeFields.asset,
       reference: timeFields.reference,
       open: { type: 'boolean', description: 'Only open lessons' },
     },
@@ -276,7 +265,6 @@ export const rpcInputs = {
       conflicts: { enum: ['replace', 'copy'] },
     },
   },
-  list_templates: empty,
   link_codebase: {
     type: 'object',
     properties: {
@@ -310,7 +298,6 @@ export const rpcInputs = {
     type: 'object',
     properties: {
       composition: { type: 'string', description: 'The media this composition uses' },
-      asset: { type: 'string', description: 'The media this asset uses' },
       path: { type: 'string', description: 'One file (media/…)' },
     },
   },
@@ -319,6 +306,18 @@ export const rpcInputs = {
   project_settings: {
     type: 'object',
     properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, about: { type: 'string', maxLength: 2000 } },
+  },
+  page_domains: {
+    type: 'object',
+    properties: {
+      add: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 253 }, description: 'Domains to let pages read from' },
+      remove: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 253 }, description: 'Domains to take off the list' },
+    },
+  },
+  page_domains_seen: {
+    type: 'object',
+    required: ['domains'],
+    properties: { domains: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 253 }, description: 'The domains the person was shown' } },
   },
   rename_project: {
     type: 'object',
@@ -425,6 +424,8 @@ export type RpcResults = CurvePresetResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
     project_settings: { name: string; about: string; lang: string; dir: string };
+    page_domains: PageDomains;
+    page_domains_seen: PageDomains;
     rename_project: ProjectEntry;
     new_project: ProjectEntry & { composition: string };
     open_pack: ProjectEntry & { later?: number };
@@ -508,7 +509,6 @@ export type RpcResults = CurvePresetResults &
       settle?: number;
       feel?: { bounce: number; dur: number };
     }[];
-    list_templates: TemplateSummary[];
     link_codebase: CodebaseSummary;
     list_codebases: CodebaseSummary[];
     list_media: Media[];
@@ -544,12 +544,11 @@ type Inputs = {
           ? { message?: string; feedback?: string[]; basis?: string[] }
           : unknown);
 };
-type ElementTarget = { composition: string; asset?: never } | { asset: string; composition?: never };
+type ElementTarget = { composition: string };
 type TimelineTarget =
   | (ElementTarget & { reference?: never; media?: never })
   | (({ reference: string; media?: never } | { media: string; reference?: never }) & {
       composition?: never;
-      asset?: never;
       element?: never;
       t?: never;
       to?: never;

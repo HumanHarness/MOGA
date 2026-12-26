@@ -113,7 +113,8 @@ another window took 59 s to over a minute, and 11 to 13 s with the throttling of
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
-frames it keeps (`QueryVideoMemoryInfo`). The decode engine's busy share caps them: on Windows a thread samples the
+frames it keeps (`QueryVideoMemoryInfo` on Windows, NVML's `nvmlDeviceGetMemoryInfo` for NVDEC on Linux, where a clip
+takes 16 frames for the decoder and 8 it leaves on the GPU). The decode engine's busy share caps them: on Windows a thread samples the
 system's GPU engine counters once a second (`\GPU Engine(*engtype_VideoDecode)\Utilization Percentage`, summed over
 processes, as Task Manager shows), and while the engine is under 85 % busy and a clip was turned away the cap rises by
 one; two samples at 97 % or more lower it by one, never below six. On BEAR-PC six 4K clips keep NVDEC at 98–100 %
@@ -147,7 +148,7 @@ Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which 
 _Accepted; built._
 
 Today the Studio's preview is the stage page: video layers show ffmpeg's stills while paused and WebCodecs frames while
-playing (`runtime/footage.ts`, `runtime/preview-clips.ts`), and the live-or-bake work decides when a stretch is baked.
+playing, and the live-or-bake work decides when a stretch is baked.
 The engine's own window (`moga-play`) draws a source to the screen with nothing read back.
 
 For the engine's preview to play video, its `Decoder` decodes ahead of the playhead on a thread of its own, a few frames

@@ -25,7 +25,7 @@ New work follows these. Where today's code does not, the table in [§6](#gaps) s
    for each connection, and only forwards. A project's state (its files as read, its history, its renderer, who
    changed what) is in the serve, once. Settled; [shared-serve.md](./shared-serve.md#sessions).
 3. **A process of its own for work that ends, may crash, or is not ours.** An export is a new process for each
-   job, which the system cleans up whole when it ends. Pages (CEF), ffmpeg, a headless browser and speech are
+   job, which the system cleans up whole when it ends. Pages (CEF), ffmpeg and speech are
    processes of their own for the same reasons. Settled.
 4. **Threads inside one process where large data is handed on and a person waits.** Decoding, the frame cache and
    drawing share memory, so a frame is not copied between them: they are threads of the process that draws.
@@ -52,9 +52,7 @@ New work follows these. Where today's code does not, the table in [§6](#gaps) s
     (`// sched: <class> via <account>`, `scripts/sched-lint.ts`), and is added to the tables of this page in the
     same change.
 12. **No browser is kept running to draw.** MOGA's engine draws compositions and CEF draws their pages. The
-    headless browser of the first render pipeline (`ops/render.ts`, Playwright) is on its way out: it is started
-    only by what still needs it, never with a project, and by 1.0 nothing in a TSX project starts it. Settled
-    2026-12-22; [§5a](#browser).
+    headless browser of the first render pipeline is gone (#2420). Settled 2026-12-22; [§5a](#browser).
 
 ## 2. The processes
 
@@ -111,19 +109,18 @@ flowchart TB
 
 Each process, as it is today and as designed:
 
-| Process                                                               | Today: started by, and how many                                                                                                                                      | As designed                                                                                                                | A device of its own                       | Why a process                                                                                                               |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| The desktop app (an NSH shell with `studio/ext/moga-native`)          | a person; one, with a window for each project (`studio/windows.ts:1-5`)                                                                                              | the same; may stay in the tray with no window                                                                              | yes, one for all windows (`stage.rs:1-3`) | it is the interface; the preview is in it so that a decoded frame is not copied                                             |
-| `moga serve` (Node)                                                   | the app (`studio/features/engine.ts:155-192`) or a person; one for each app or command, leaves 2 s after the app (`cli/moga.ts:141-153`); two cannot find each other | **one for a MOGA home**, found by a lock and a file, nobody's child, leaves when idle                                      | no                                        | another runtime than the engine; needed with no window                                                                      |
-| `moga mcp` (Node)                                                     | an agent, one for each connection (`mcp/server.ts:474-488`); **runs operations itself with a renderer of its own** (`mcp/server.ts:91-101`)                          | one for each connection, **forwards only**                                                                                 | no                                        | MCP over stdio is a child of the agent                                                                                      |
-| MCP over HTTP                                                         | inside `moga serve`, a session for each project (`mcp/http.ts`)                                                                                                      | a session of the shared serve like any other                                                                               | no                                        | not a process                                                                                                               |
-| An export, `moga-gpu` with an encoder                                 | `ops/engine-draw.ts:31-34`, a new process for each export; within one call, films one at a time (`:316`); **no limit on exports at once, and no memory asked for**   | the same process for each job; **asks the broker as `asked`** before it starts and waits when refused                      | yes (`engine/src/gpu.rs:4393-4395`)       | ends with the job; a crash or a driver fault does not reach the app                                                         |
-| The engine kept for stills, `moga-gpu --serve`                        | `ops/engine-session.ts`, one for each project (`kept`, `:126`), let go 30 s after the last still (`:32`)                                                             | the same, in the shared serve only                                                                                         | yes                                       | a still for an agent needs no window                                                                                        |
-| The page server, `moga-gpu --pages` with CEF, and CEF's own processes | `server/pages.ts:159`, one for each project, from the first page drawn                                                                                               | the same                                                                                                                   | not checked                               | a page is code from outside and may crash; Chromium is many processes by design                                             |
-| A headless browser                                                    | `ops/render.ts:120-148`, one for each renderer, so one for each project and **one more for each `moga mcp`**                                                         | **retired** ([§5a](#browser)): not started by a TSX project; behind a setting, off by default, for a project still in JSON | —                                         | not ours                                                                                                                    |
-| ffmpeg, ffprobe, `moga-denoise`                                       | one for each call (`ops/ffmpeg.ts`, `engine/src/encode/ffmpeg.rs`, `ops/denoise-job.ts`)                                                                             | the same                                                                                                                   | no                                        | not ours; ends with the call                                                                                                |
-| Speech                                                                | one for each Node process, kept and used by all its projects (`ops/speech-job.ts:118`)                                                                               | one, in the shared serve                                                                                                   | no                                        | a model slow to load                                                                                                        |
-| The broker                                                            | does not exist: a file for each process in `<home>/memory/`                                                                                                          | **not a process**: one for the device, a thread of the shared serve                                                        | no                                        | its own thread, so that a call holding the serving thread holds no ask; [why not a process](./frame-supply.md#broker-where) |
+| Process                                                               | Today: started by, and how many                                                                                                                                      | As designed                                                                                           | A device of its own                       | Why a process                                                                                                               |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| The desktop app (an NSH shell with `studio/ext/moga-native`)          | a person; one, with a window for each project (`studio/windows.ts:1-5`)                                                                                              | the same; may stay in the tray with no window                                                         | yes, one for all windows (`stage.rs:1-3`) | it is the interface; the preview is in it so that a decoded frame is not copied                                             |
+| `moga serve` (Node)                                                   | the app (`studio/features/engine.ts:155-192`) or a person; one for each app or command, leaves 2 s after the app (`cli/moga.ts:141-153`); two cannot find each other | **one for a MOGA home**, found by a lock and a file, nobody's child, leaves when idle                 | no                                        | another runtime than the engine; needed with no window                                                                      |
+| `moga mcp` (Node)                                                     | an agent, one for each connection (`mcp/server.ts:474-488`); **runs operations itself with a renderer of its own** (`mcp/server.ts:91-101`)                          | one for each connection, **forwards only**                                                            | no                                        | MCP over stdio is a child of the agent                                                                                      |
+| MCP over HTTP                                                         | inside `moga serve`, a session for each project (`mcp/http.ts`)                                                                                                      | a session of the shared serve like any other                                                          | no                                        | not a process                                                                                                               |
+| An export, `moga-gpu` with an encoder                                 | `ops/engine-draw.ts:31-34`, a new process for each export; within one call, films one at a time (`:316`); **no limit on exports at once, and no memory asked for**   | the same process for each job; **asks the broker as `asked`** before it starts and waits when refused | yes (`engine/src/gpu.rs:4393-4395`)       | ends with the job; a crash or a driver fault does not reach the app                                                         |
+| The engine kept for stills, `moga-gpu --serve`                        | `ops/engine-session.ts`, one for each project (`kept`, `:126`), let go 30 s after the last still (`:32`)                                                             | the same, in the shared serve only                                                                    | yes                                       | a still for an agent needs no window                                                                                        |
+| The page server, `moga-gpu --pages` with CEF, and CEF's own processes | `server/pages.ts:159`, one for each project, from the first page drawn                                                                                               | the same                                                                                              | not checked                               | a page is code from outside and may crash; Chromium is many processes by design                                             |
+| ffmpeg, ffprobe, `moga-denoise`                                       | one for each call (`ops/ffmpeg.ts`, `engine/src/encode/ffmpeg.rs`, `ops/denoise-job.ts`)                                                                             | the same                                                                                              | no                                        | not ours; ends with the call                                                                                                |
+| Speech                                                                | one for each Node process, kept and used by all its projects (`ops/speech-job.ts:118`)                                                                               | one, in the shared serve                                                                              | no                                        | a model slow to load                                                                                                        |
+| The broker                                                            | does not exist: a file for each process in `<home>/memory/`                                                                                                          | **not a process**: one for the device, a thread of the shared serve                                   | no                                        | its own thread, so that a call holding the serving thread holds no ask; [why not a process](./frame-supply.md#broker-where) |
 
 That all of the app's windows are one process is read from `studio/windows.ts` and the native extension, not from
 NSH, whose inside is not in this repository. Giving each project's preview a process of its own was weighed and
@@ -168,7 +165,7 @@ pool in every `moga mcp` is F2 of the audit, and goes with rule 2.
 | The app                       | the process, the device, the decode pool, the ledger                             | a window, its preview, its place in the priority table              | —                                                           |
 | The serve                     | the process, the serving thread, the worker threads, speech                      | its state: files as read, history, renderer, watch, conversations   | a session for each connection, with its own current project |
 | MCP                           | —                                                                                | —                                                                   | a `moga mcp` for each agent connection                      |
-| The engine                    | the code: one library, in the app and in `moga-gpu`                              | the page server, the engine kept for stills, the headless browser   | an export                                                   |
+| The engine                    | the code: one library, in the app and in `moga-gpu`                              | the page server, the engine kept for stills                         | an export                                                   |
 | Memory                        | the budget, lent by the broker                                                   | nothing fixed: a project holds what its window's state ranks        | what a job was lent, returned when it ends                  |
 | Video memory                  | —                                                                                | —                                                                   | a figure for each process that owns a device                |
 | Cores                         | the count kept for the interface, and the places for heavy work (`ops/cores.ts`) | —                                                                   | a job's share                                               |
@@ -248,25 +245,37 @@ Among shown windows the one with the focus comes first.
 
 <a id="browser"></a>
 
-Settled by a person on 2026-12-22. There are two browsers today because the engine came after the first pipeline:
-CEF, inside `moga-gpu`, draws a composition's `<Html>` layers for the preview and for an export; a headless
-Chromium started by Node (`Renderer.browser()`, `ops/render.ts:135`) is what drew everything before the engine
-did. It is started the first time something asks, then **kept for as long as its renderer lives**, with pages kept
-warm for a minute (`WARM_MS`), one for each project's renderer and one more for each `moga mcp`. One thing
-still asks. A website is no longer taken as a reference (removed with its code in #2420, found to be of no use; what
-older projects captured is still read, `ops/sites.ts`), and a component's page is drawn by CEF:
+Settled by a person on 2026-12-22, and done (#2420). There were two browsers because the engine came after the first
+pipeline: CEF, inside `moga-gpu`, and a headless Chromium started by Node, which drew everything before the engine did
+and was kept for as long as its renderer lived, one for each project and one more for each `moga mcp`. What asked for
+it went, one by one:
 
-| What asks, or did                                               | Settled                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A target that is not a TSX composition: a project still in JSON | **kept behind a setting that is off by default**, built: `MOGA_JSON_STAGE=1` (`jsonDrawn`, `ops/chromium.ts`); without it the ask is refused and says how to convert. A project in JSON is converted when it is opened (`convertOnOpen`), so the setting is for MOGA's own tests and examples, and goes with them. Converting starts no browser |
+- a website taken as a reference: removed, found to be of no use. What older projects captured is still read
+  (`ops/sites.ts`);
+- a component's page: drawn by CEF, as below;
+- a project still in JSON: converted when it is opened (`convertOnOpen`), which starts no browser.
 
-What it saves: a browser that is not started holds nothing, so a TSX project has no Chromium process at all, and the
-download of a Chromium (`ops/chromium.ts`) is not needed on a device that never turns the setting on.
+MOGA no longer ships Playwright. Its own tests of web pages still use it.
 
-So a TSX project never has a second browser: CEF is the one that draws pages, for the preview, for an export and
-for a component's picture, and the headless Chromium is left to the setting for projects in JSON and goes with it
-at 1.0. The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
-engine from CEF inside the engine's own process, and from the headless browser only as pictures encoded, passed
+Checked on Linux with software drawing: opening the example `tobs`, reading a composition, a still, a `look` and a
+draft export ran only Node, `moga-gpu` and ffmpeg, 846 MB together at the most.
+
+What it saved, measured the same way on 2026-12-26 on Linux with software drawing (memory is PSS, shared pages counted
+once), between `6ead389f4`, the last trunk where a component's page asked for the browser, and `eef66328d`:
+
+| Steps                                                                      | Before       | After  |
+| -------------------------------------------------------------------------- | ------------ | ------ |
+| The steps above and a plain component's picture, all processes at the most | 887 MB       | 881 MB |
+| A project's own component drawn as a page, held two seconds after          | 695 MB       | 399 MB |
+| The same, at the most while it is drawn                                    | 760 MB       | 874 MB |
+| The same, what the browser holds 90 seconds after                          | about 136 MB | none   |
+
+A film with no such component did not start the browser before either, so it is no lighter. The page costs more while it is drawn,
+because CEF starts for it, and nothing after.
+
+CEF is the one browser that draws pages, for the preview, for an export and for a component's picture.
+The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
+engine from CEF inside the engine's own process, and would come from a headless browser only as pictures encoded, passed
 through Node and decoded, one trip for each frame, which a preview cannot keep up with.
 
 **A component's page** (`still` and `look` of a component, a package's cover, `ops/registry/component-frames.ts`) is
@@ -281,17 +290,16 @@ now; the still 1.8 s before and 1.5 s now, a cover in both themes 7.5 s and 5.6 
 
 <a id="gaps"></a>
 
-| Rule | Today                                                                                                                        | Closed by                                                          |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 1    | a serve for each app or command, none findable; it ends with the app                                                         | [shared-serve.md](./shared-serve.md#steps) step 3                  |
-| 2    | each `moga mcp` runs operations itself, with its own renderer, browser, worker threads and speech                            | shared-serve.md steps 4 and 5                                      |
-| 5    | every preview asks the ledger as if alone; no rule for the focus or a minimised window                                       | [frame-supply.md](./frame-supply.md) step 5a                       |
-| 7    | a file for each process, read by some and ignored by others; an export and the page server write no entry (F2, F3)           | frame-supply.md steps 4 and 4a                                     |
-| 7    | exports are not limited and ask for no memory                                                                                | frame-supply.md step 4a                                            |
-| 8    | caches in each project's `out/`, limits worked out for each project                                                          | frame-supply.md step 6                                             |
-| 9    | no tray mode; closing the app ends the serve and every export under it                                                       | shared-serve.md step 6a, after step 3                              |
-| 10   | the drawing thread waits in places (F17); two `spawnSync` calls hold the serving thread (`ops/engine-render.ts:109`, `:118`) | frame-supply.md step 5; shared-serve.md step 6                     |
-| 12   | with the setting on, a headless Chromium for each renderer, kept once started                                                | the examples and the tests moved to TSX, then the pipeline deleted |
+| Rule | Today                                                                                                                        | Closed by                                         |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 1    | a serve for each app or command, none findable; it ends with the app                                                         | [shared-serve.md](./shared-serve.md#steps) step 3 |
+| 2    | each `moga mcp` runs operations itself, with its own renderer, browser, worker threads and speech                            | shared-serve.md steps 4 and 5                     |
+| 5    | every preview asks the ledger as if alone; no rule for the focus or a minimised window                                       | [frame-supply.md](./frame-supply.md) step 5a      |
+| 7    | a file for each process, read by some and ignored by others; an export and the page server write no entry (F2, F3)           | frame-supply.md steps 4 and 4a                    |
+| 7    | exports are not limited and ask for no memory                                                                                | frame-supply.md step 4a                           |
+| 8    | caches in each project's `out/`, limits worked out for each project                                                          | frame-supply.md step 6                            |
+| 9    | no tray mode; closing the app ends the serve and every export under it                                                       | shared-serve.md step 6a, after step 3             |
+| 10   | the drawing thread waits in places (F17); two `spawnSync` calls hold the serving thread (`ops/engine-render.ts:109`, `:118`) | frame-supply.md step 5; shared-serve.md step 6    |
 
 ## 7. What is not known
 

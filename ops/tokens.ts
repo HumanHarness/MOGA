@@ -71,9 +71,6 @@ export function at(tree: Node, parts: string[]): Node | undefined {
   for (const k of parts) n = own(n) && Object.hasOwn(n, k) ? n[k] : undefined;
   return own(n) && '$value' in n ? n : undefined;
 }
-/** Whether the project's own file holds this token. */
-export const isOwn = (p: Project, ref: string) => !!at(readOwn(p), pathOf(ref));
-
 /** The documents a token can be used in: compositions, their components, assets, templates (the history's own list). */
 const docs = (p: Project) => tracked(p).filter((f) => /^(compositions|assets|library\/templates)\/[^/]+\.json$|^(compositions|components)\/.+\.tsx$/.test(f));
 const named = (p: Project, file: string) => tokensNamed(fs.readFileSync(path.join(p.dir, file), 'utf8'));

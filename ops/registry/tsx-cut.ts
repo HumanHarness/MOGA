@@ -14,7 +14,7 @@ import { ensurePeaks } from '../waveform.ts';
 import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { tsxOf } from './tsx-read.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { refused } from '../../core/error-code.ts';
 
 const COMPOSITION = { type: 'string', description: 'The track composition (compositions/<name>.tsx), by name' };

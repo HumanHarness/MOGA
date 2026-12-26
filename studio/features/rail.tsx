@@ -338,7 +338,7 @@ export function Rail() {
         {WEB ? <DownloadApp /> : null}
         {/* this project's cloud sync: where it stands, and pressed, the panel that manages it */}
         <RailCloud />
-        {/* the palette (Ctrl/⌘+K), down by Settings: find an asset, a composition, a panel or a Settings page */}
+        {/* the palette (Ctrl/⌘+K), down by Settings: find a library item, a composition, a panel or a Settings page */}
         <Press
           ref={spot('rail-search', () => () => paletteOpen.set(true))}
           onPress={() => paletteOpen.set(true)}

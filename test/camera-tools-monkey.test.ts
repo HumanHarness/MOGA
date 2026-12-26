@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createContext } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
-import { head } from '../ops/history.ts';
+import { head, madeBy } from '../ops/history.ts';
 import { createMcpServer } from '../mcp/server.ts';
 import { kikoCamera } from '../scripts/kiko-camera-agent.ts';
 import { placesOf } from '../studio/features/call-touches.ts';
@@ -52,6 +52,11 @@ for (const mode of ['external', 'design', 'compose', 'edit'] as const)
     const history: string[] = [];
     try {
       const calls = await kikoCamera(ctx, mode);
+      // an outside agent writes the file itself, and the shared serve records that on its own a moment later: were it
+      // still to come, a call below that changes nothing would seem to have made it (#2933)
+      const written = 'compositions/acceptance.tsx';
+      for (const since = Date.now(); !madeBy(ctx.project, [written]).get(written); await new Promise((r) => setTimeout(r, 20)))
+        assert.ok(Date.now() - since < 30_000, 'the edit of ' + written + ' was not recorded');
       assert.deepEqual(placesOf(calls), [
         { composition, element: 'orbit', attr: 'lens', t: 1 },
         { composition, element: 'pivot', attr: 'rotateY', t: 2 },

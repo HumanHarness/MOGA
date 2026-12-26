@@ -2,6 +2,8 @@
 // picked, only its own lines, and an @-mentioned composition's source (issues #1749, #1791).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { jsonProject } from './helpers.ts';
 
 test('on a composition written in TSX, a moment, a note and a mention cite the file, lines and times; only what was picked brings its lines', async () => {
@@ -96,6 +98,9 @@ test('a note or a quote about a node of a layer names the node, with its own lin
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');
   const dir = jsonProject();
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  for (const f of ['coffee', 'street'])
+    fs.copyFileSync(path.join(import.meta.dirname, `../examples/sample/media/${f}.webp`), path.join(dir, `media/${f}.webp`));
   const ctx = createContext(dir);
   await registry.run('convert_project', {}, ctx);
   // layers with graphs: title is plate and words drawn, then a shadow (engine/fixture/source/layers.tsx)
@@ -153,4 +158,30 @@ test('the first message, mentions and selections fold large keyframe lists', asy
     assert.doesNotMatch(text, /at:\s*0\.016667/);
   }
   assert.doesNotMatch(shown.quotes[0]!, /pic0/);
+});
+
+test('a picture in the moment pointed at says what it shows, or that nobody has described it', async () => {
+  const { createContext } = await import('../ops/context.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const dir = jsonProject();
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  for (const f of ['coffee', 'street'])
+    fs.copyFileSync(path.join(import.meta.dirname, `../examples/sample/media/${f}.webp`), path.join(dir, `media/${f}.webp`));
+  const ctx = createContext(dir);
+  await registry.run('convert_project', {}, ctx);
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  fs.writeFileSync(
+    path.join(dir, 'compositions/shots.tsx'),
+    `export default (
+  <Composition id="shots" duration={2} fps={30} height={1080} width={1920}>
+    <Image id="cup" h={400} src="media/coffee.webp" w={600} />
+    <Image id="other" h={400} src="media/street.webp" w={600} />
+  </Composition>
+);
+`,
+  );
+  await go('describe', { ref: 'media:media/coffee.webp', text: 'A cup of coffee on a wooden table' });
+  const { quotes } = await go('prompt_preview', { composition: 'shots', quotes: [{ kind: 'moment', composition: 'shots', t: 1, layers: ['cup', 'other'] }] });
+  assert.match(quotes[0], /<shows element="cup" src="media\/coffee\.webp">[^<]*A cup of coffee on a wooden table[^<]*<\/shows>/);
+  assert.match(quotes[0], /<shows element="other" src="media\/street\.webp">not described yet<\/shows>/);
 });

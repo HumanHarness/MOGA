@@ -31,9 +31,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sound-clip.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`
-  - `core/bake-key.ts`
+  - `core/fingerprint.ts`
   - `core/bake-scale.ts`
-  - `core/frame-keyer.ts`
   - `core/formats.ts`
   - `core/relative.ts`
   - `core/depth.ts`
@@ -56,7 +55,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sampler.ts`
   - `core/fit-keys.ts`
   - `core/grade.ts`
-  - `core/lut-fit.ts`
   - `core/i18n.ts`
   - `ops/project.ts`
   - `ops/components.ts`
@@ -67,7 +65,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/rel.ts`
   - `ops/taste.ts`
   - `ops/motion-presets.ts`
-  - `ops/script.ts`
   - `tokens/`
   - `styles/`
   - `ops/library.ts`
@@ -123,7 +120,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/thumb-file.ts`
   - `ops/webp.ts`
   - `ops/jpeg.ts`
-  - `ops/library-compositions.ts`
   - `ops/library-sort.ts`
   - `core/history.ts`
   - `ops/history.ts`
@@ -143,11 +139,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/branch-packages.ts`
   - `ops/write-signal.ts`
   - `ops/element-history.ts`
-  - `ops/history-check.ts`
   - `ops/revert.ts`
   - `core/sequence.ts`
   - `core/tracks.ts`
-  - `core/isolate.ts`
   - `core/ground.ts`
   - `ops/trail.ts`
   - `ops/where.ts`
@@ -155,6 +149,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-reader.ts`
   - `ops/inbox.ts`
   - `ops/projects.ts`
+  - `core/page-domains-named.ts`
+  - `core/page-domains.ts`
   - `core/project-info.ts`
   - `ops/home.ts`
   - `ops/process-lock.ts`
@@ -237,6 +233,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-dependencies.ts`
   - `core/tsx-time.ts`
   - `core/tsx-split.ts`
+  - `core/tsx-key-motion.ts`
   - `core/tsx-clip-edit.ts`
   - `core/tsx-tracks.ts`
   - `core/captions.ts`
@@ -265,7 +262,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/review.ts`
   - `core/change-review.ts`
   - `ops/change-conflicts.ts`
-  - `ops/plays.ts`
   - `ops/search-text.ts`
   - `ops/search-index.ts`
   - `ops/search-said.ts`
@@ -320,35 +316,17 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.
   - `runtime/stage.html`
-  - `runtime/runtime.ts`
-  - `runtime/stage-load.ts`
   - `runtime/stage-engine-wasm.ts`
   - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
-  - `runtime/batch.ts`
-  - `runtime/props.ts`
-  - `runtime/fonts-load.ts`
-  - `runtime/window-dom.ts`
-  - `runtime/clip-video.ts`
-  - `runtime/preview-clips.ts`
   - `runtime/app-fetch.ts`
-  - `runtime/footage.ts`
-  - `runtime/transitions.ts`
-  - `runtime/depth.ts`
-  - `runtime/typing.ts`
-  - `runtime/text-zoom.ts`
   - `runtime/component-ctx.ts`
+  - `runtime/three.ts`
   - `runtime/component-host.ts`
-  - `runtime/own-components.ts`
-  - `runtime/code.ts`
-  - `runtime/adjust.ts`
   - `runtime/sound.ts`
   - `runtime/compare-sound.ts`
   - `runtime/sound-stream.ts`
-  - `runtime/diag.ts`
-  - `runtime/protocol.ts`
-  - `runtime/host.ts`
   - `runtime/engine-stage.ts`
   - `runtime/engine-sound.ts`
   - `runtime/engine-client.ts`
@@ -367,12 +345,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-worker.ts`
   - `runtime/engine-stage.html`
   - `runtime/engine-tune.ts`
-  - `runtime/host-view.ts`
-  - `runtime/paint-order.ts`
-  - `runtime/pick-box.ts`
-  - `runtime/box-frame.ts`
   - `core/preview-boxes.ts`
-  - `core/preview-document.ts`
   - `core/transform-gesture.ts`
   - `core/axis-handles.ts`
   - `core/axis-rings.ts`
@@ -384,7 +357,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/layer-depth.ts`
   - `core/tsx-properties.ts`
   - `core/scale-lock.ts`
-  - `runtime/reference.ts`
   - `runtime/quiet-menu.ts`
   - `runtime/region.ts`
   - `core/near.ts`
@@ -392,28 +364,23 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-text.ts`
   - `core/place-link.ts`
   - `core/home-link.ts`
-  - `core/element-colors.ts`
   - `ops/stage-server.ts`
   - `ops/local-guard.ts`
   - `ops/ports.ts`
   - `ops/preview-rgba.ts`
   - `ops/frame-decode.ts`
-  - `ops/stage-query.ts`
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint.
   - `core/lint.ts`
-  - `runtime/inspect.ts`
   - `core/taste-rules.ts`
-  - `core/design-features.ts`
-  - `core/inertia.ts`
-  - `core/flight-lint.ts`
-  - `core/component-lint.ts`
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
     DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
   DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.
   - `ops/render.ts`
   - `ops/sheet.ts`
+  - `ops/engine-package.ts`
+  - `ops/engine-check.ts`
   - `ops/engine-render.ts`
   - `ops/engine-draw.ts`
   - `ops/engine-run.ts`
@@ -425,9 +392,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-compile.ts`
   - `ops/project-colour.ts`
   - `ops/colour-views.ts`
-  - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
-  - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
   - `ops/attached-picture.ts`
   - `ops/webp-work.ts`
@@ -441,10 +406,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-export.ts`
   - `ops/loudness.ts`
   - `core/loudness-rpc.ts`
-  - `ops/sound-tracks.ts`
-  - `ops/frame-grab.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
+  - `ops/page-domains.ts`
   - `ops/cache-store.ts`
   - `ops/covers.ts`
   - `ops/clip-stills.ts`
@@ -452,12 +416,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/parts.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
-  - `ops/chromium.ts`
-  - `ops/presentation-deck.ts`
-  - `ops/presentation-deck-media.ts`
-  - `ops/presentation-deck-components.ts`
-  - `runtime/deck-player.ts`
-  - `runtime/deck-input.ts`
   - `ops/still-cut.ts`
   - **FR4.1** Look at any part of a video within seconds.
     DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
@@ -469,7 +427,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/golden.ts`
   - `ops/frame-diff.ts`
   - `ops/compare.ts`
-  - `ops/code-rules.ts`
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.
     DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged.
   - **FR5.3** Say in numbers how far a stretch of video is from a reference.
@@ -503,7 +460,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/search-graph.ts`
   - `ops/tsx-media.ts`
   - `ops/tsx-rules.ts`
-  - `ops/tsx-token-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
   - `ops/market-examples.ts`
@@ -572,7 +528,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/text-animator.ts`
   - `core/text-convert.ts`
   - `core/path-convert.ts`
-  - `core/group-layers.ts`
   - `ops/registry/`
   - `ops/operation.ts`
   - `ops/context.ts`
@@ -732,6 +687,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-rejoin.ts`
   - `ops/live-steps.ts`
   - `ops/live-lazy.ts`
+  - `ops/live-late.ts`
   - `ops/presence.ts`
   - `ops/presence-live.ts`
   - `ops/project-link.ts`

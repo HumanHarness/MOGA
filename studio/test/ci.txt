@@ -20,7 +20,6 @@ studio/test/diagnostics.test.tsx
 studio/test/documents-shots.test.tsx
 studio/test/drag-speed.test.tsx
 studio/test/element-icons.test.tsx
-studio/test/engine-preview-switch.test.tsx
 studio/test/error-notice.test.tsx
 studio/test/export-alone.test.tsx
 studio/test/export-destination.test.tsx
@@ -82,6 +81,8 @@ studio/test/rail-scroll.test.tsx
 studio/test/remote-delete.test.tsx
 studio/test/resize-preview.test.tsx
 studio/test/return-key.test.tsx
+studio/test/row-pick.test.tsx
+studio/test/scope-close.test.tsx
 studio/test/sessions-list.test.tsx
 studio/test/settings.test.tsx
 studio/test/slider-still.test.tsx
@@ -90,7 +91,6 @@ studio/test/space-play-around.test.tsx
 studio/test/splash.test.tsx
 studio/test/starters-drop.test.tsx
 studio/test/stream.test.tsx
-studio/test/sweep.test.tsx
 studio/test/tab-order.test.tsx
 studio/test/tabs-gone.test.tsx
 studio/test/team-flow-window.test.tsx

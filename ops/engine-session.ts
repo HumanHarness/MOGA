@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore } from 'effect';
+import { engineMissing } from './engine-package.ts';
 import { engineBinary, engineEnv, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
@@ -119,7 +120,7 @@ function start(dir: string, memory: string[]): Engine {
   // exit can precede the last complete answer. Only close proves no more bytes will arrive.
   let pipe: Retired | undefined;
   p.on('exit', retire);
-  p.on('error', (e) => end(new Error(`moga-gpu (${engineBinary()}): ${e.message}`)));
+  p.on('error', (e) => end(new Error(fs.existsSync(engineBinary()) ? `moga-gpu (${engineBinary()}): ${e.message}` : engineMissing())));
   p.on('close', (code) => end(pipe ?? new Error(`moga-gpu ended (${code}): ${err.trim().split('\n').at(-1) ?? ''}`)));
   p.stdin.on('error', (e: NodeJS.ErrnoException) => {
     retire();
@@ -217,7 +218,7 @@ export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string; view?: EngineView; sources?: string },
+  o: { outDir: string; width?: number; transparent?: boolean; lang?: string; view?: EngineView; sources?: string },
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.suspend(() => {
     // Only the private in-engine work before the first outward effect is repeatable.
@@ -238,7 +239,7 @@ export const sessionStills = (
               const { width, height, noGlyph, unsupportedGlyphs } = a.json as { width: number; height: number; noGlyph?: string; unsupportedGlyphs?: string[] };
               if (a.bytes.length !== width * height * 4)
                 return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
-              const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+              const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
               repeatable = false;
               fs.writeFileSync(file, yield* Effect.tryPromise({ try: () => writePng(a.bytes, width, height), catch: (e) => e as Error }));
               out.push({

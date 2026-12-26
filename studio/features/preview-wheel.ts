@@ -20,7 +20,7 @@ const scrubWith = (rule: typeof wheelScrub, width: () => number, on: () => boole
   });
 
 /** The body's wheel listener: `width` is the frame's width (a swipe across it is the whole film), `on` whether a
- * composition or asset is showing, `time` what it moves (the preview's playhead unless said). */
+ * composition is showing, `time` what it moves (the preview's playhead unless said). */
 export const aroundWheel = (width: () => number, on: () => boolean, time: TimeSource = previewTime) => scrubWith(sidewaysScrub, width, on, time);
 
 /** Over the frame itself: the frame's rules (a mouse wheel up and down scrubs too, Alt steps a frame a notch). */

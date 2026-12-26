@@ -16,27 +16,11 @@ import { frameLayout, noteFrame } from './pick-toolbar';
 import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
 import { WEB } from '../api';
-import {
-  activeTab,
-  asset,
-  composition,
-  info,
-  reference,
-  mediaFile,
-  docItem,
-  noteOn,
-  playhead,
-  playing,
-  quote,
-  selection,
-  shownComposition,
-  timeline,
-  duration,
-} from '../store';
+import { activeTab, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, shownComposition, timeline, duration } from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
-import { layerFocus, layerSource } from './layer-focus';
+import { layerSource } from './source-button';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Toolbar } from './preview-header';
@@ -57,7 +41,6 @@ import { dragTime, PlayBar } from './preview-time';
 import { HandFeedback } from './hand-feedback';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
-import { CropFrame } from './crop-trim';
 import { ARROW, dragCursor, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
@@ -96,7 +79,7 @@ import { tsxShown, stageHtml } from './stage-page';
 import { tsxFormat, tsxState } from './tsx-open';
 import { canvasHover, clearHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
-import { SLOW_MS, copyDiagnosis, drawn, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
+import { SLOW_MS, copyDiagnosis, drawn, failed, hit, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
@@ -384,7 +367,7 @@ function Canvas(props: {
           if (inner) pickLayer(item.answer.scene, inner.layer, inner.box);
           // on a text, the double click edits it where it is drawn (text-edit.tsx), as After Effects does
           if (editTextAt(item.answer, inner ?? item)) return;
-          if (!inner) openLayer(item.scene, item.layer);
+          if (!inner) openLayer(item.layer);
         });
       });
     }
@@ -398,7 +381,7 @@ function Canvas(props: {
       ? { left: props.around.x, top: props.around.y, width: props.around.width, height: props.around.height }
       : { left: 0, top: 0, right: 0, bottom: 0 };
   return (
-    <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute" style={area()}>
+    <RightMenu items={() => previewMenu()} onOpenChange={(open) => open && pickUnderPointer()} class="absolute" style={area()}>
       <View
         class="absolute inset-0"
         // a middle-button drag pans the camera with a camera tool on and Alt held (camera-tool.tsx), else moves the
@@ -489,13 +472,12 @@ function Canvas(props: {
 }
 
 // a composition in TSX is shown by the engine page (stage-page.ts)
-const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
+const showing = scopedComputed(() => !!(reference() || mediaFile() || docItem() || tsxShown()));
 /** The frame stands, its stage page loading, from the moment a TSX tab is in front: the page's script and Wasm start
  * while read_tsx is still under way rather than after it, and its skeleton shows in place of the empty preview. */
 const framed = scopedComputed(() => showing() || (activeTab()?.kind === 'tsx' && !!tsxState().path));
-/** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
-const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
-const still = () => !!(tsxShown() && layerSource()) || !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
+/** A tab with nothing to edit: a picture or sound, a text, a market preview, a composition's source. */
+const still = () => !!((tsxShown() && layerSource()) || (mediaFile() && !soundTab()) || marketOn() || docItem());
 
 /** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
  * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
@@ -503,17 +485,9 @@ function StageSkeleton() {
   const pulse = createMotion({ initial: { opacity: 1 } });
   void pulse.play({ keyframes: { opacity: [1, 0.55, 1] }, duration: 1600, iterations: 'infinite' });
   const t = () => trace();
-  const tl = () => {
-    const x = timeline();
-    return x && (x.composition === (composition() || null) || x.asset === (asset() || null)) ? x : null;
-  };
   const name = () =>
-    (reference()
-      ? reference().split('/').pop()
-      : shownComposition()
-        ? (info()?.compositions.find((c) => c.name === shownComposition())?.title ?? shownComposition())
-        : asset()) ?? '';
-  const format = () => tl() ?? tsxFormat();
+    (reference() ? reference().split('/').pop() : (info()?.compositions.find((c) => c.name === shownComposition())?.title ?? shownComposition())) ?? '';
+  const format = () => tsxFormat() ?? timeline();
   const meta = () => (format() ? `${format()!.width}×${format()!.height} · ${+format()!.fps.toFixed(3)} fps · ${format()!.duration.toFixed(1)} s` : '');
   /** The step a slow load waits on: the document (web), the frame taking it, or the stage drawing it. */
   const waiting = () => {
@@ -558,7 +532,7 @@ function StageSkeleton() {
         </Text>
         <If when={!failed() && stageHtml()}>
           <View class="w-40">
-            <LinearProgress value={loadProgress} testID="stage-progress" />
+            <LinearProgress value={() => null} testID="stage-progress" />
           </View>
         </If>
         <If when={failed() && t()?.error?.message}>
@@ -678,7 +652,6 @@ export function PreviewPane() {
                         <ViewpointOverlay width={shown().image.width} area={canvasArea()} />
                         <TransformBox width={shown().image.width} area={canvasArea()} />
                         <AxisMarks width={shown().image.width} picked={pickedBoxes} />
-                        <CropFrame k={shown().image.width / (previewFormat()?.width ?? 1920)} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
                         <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
@@ -712,7 +685,7 @@ export function PreviewPane() {
                   <View class="flex-row pb-(--space-2)">
                     <PlayBar d={d()} onDown={takeKeys} badge />
                   </View>
-                  {/* an element's tab: the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
+                  {/* the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
                   <CurveArea />
                   {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
                   heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
@@ -758,7 +731,7 @@ export function PreviewPane() {
                     </View>
                     <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
                       <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)" onStartShouldSetResponder={() => true}>
-                        {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
+                        {/* keyframes over the track: snapping time to them on and off (param-keys.tsx) */}
                         <SnapToggle />
                         {/* the curve area under the track opened and shut (curve-area.tsx) */}
                         <CurveToggle />
@@ -779,7 +752,7 @@ export function PreviewPane() {
                 when={tsxShown() && layerSource()}
                 else={
                   <StillPane>
-                    {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
+                    {docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
                   </StillPane>
                 }
               >

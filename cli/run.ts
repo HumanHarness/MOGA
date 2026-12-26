@@ -23,11 +23,12 @@ import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts'
 import fs from 'node:fs';
 import http, { type RequestListener } from 'node:http';
 import path from 'node:path';
-import type { CheckResult } from '../ops/verify.ts';
+import type { Lint } from '../core/chat-rpc.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
 import { nodeCheck } from '../ops/registry/setup.ts';
 import { convertOnOpen, formatFirst } from '../ops/registry/convert-project.ts';
+import { installedEngine, useEngine } from '../ops/engine-package.ts';
 import { startAnalytics } from '../ops/analytics.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
@@ -68,26 +69,22 @@ async function help(name?: string) {
   );
 }
 
-function printLint(r: CheckResult, composition: unknown) {
-  if (!r.issues.length) return console.log(`✓ ${r.target?.asset ? 'asset ' + r.target.asset : (r.target?.composition ?? composition)}: no lint issues`);
-  for (const i of r.issues)
-    console.log(
-      `${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${[i.scene, i.layer].filter(Boolean).join('/')}${i.t != null ? ' @' + i.t + 's' : ''}${i.theme ? ' [' + i.theme + ']' : ''}  ${i.message}\n      fix: ${i.fix}`,
-    );
+function printLint(r: Lint, composition: unknown) {
+  if (!r.issues.length) return console.log(`✓ ${composition}: no lint issues`);
+  for (const i of r.issues) console.log(`${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${i.element ?? ''}  ${i.message}\n      fix: ${i.fix}`);
 }
 
 type Doctor = {
   ok: boolean;
   summary: string;
-  checks: { id: string; ok: boolean; detail: string; need: string; fix?: string; fixable?: boolean; fixed?: boolean }[];
+  checks: { id: string; ok: boolean; detail: string; need: string; fix?: string }[];
 };
 function printDoctor(r: Doctor) {
   for (const c of r.checks) {
-    console.log(`${c.ok ? '✓' : '✗'} ${c.id.padEnd(9)} ${c.detail}${c.fixed ? ' (downloaded now)' : ''}`);
+    console.log(`${c.ok ? '✓' : '✗'} ${c.id.padEnd(9)} ${c.detail}`);
     if (!c.ok) console.log(`  ${''.padEnd(9)} ${c.need}\n  ${''.padEnd(9)} fix: ${c.fix}`);
   }
-  const auto = r.checks.some((c) => !c.ok && c.fixable);
-  console.log(`\n${r.summary}${auto ? ' `moga doctor --fix` downloads Chromium for you.' : ''}`);
+  console.log(`\n${r.summary}`);
 }
 
 /** Where `moga serve` starts when it is not run in a project: the project opened last, else a new empty one named in
@@ -122,21 +119,23 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   keepLogOnDisk();
   startAnalytics();
   // the desktop app's own MOGA (studio/features/engine.ts): its ffmpeg and ffprobe sit beside it in bin/, and what is
-  // missing (Playwright's Chromium) downloads on first use. It is known by where it lies, <engine>/moga/dist beside
+  // missing downloads on first use. It is known by where it lies, <engine>/moga/dist beside
   // <engine>/bin, and not told: an agent's `moga mcp` starts it too, and the app then uses the serve that made
   const exe = process.platform === 'win32' ? '.exe' : '';
   const bin = path.resolve(import.meta.dirname, '..', '..', 'bin');
   if (path.basename(import.meta.dirname) === 'dist' && fs.existsSync(path.join(bin, `ffmpeg${exe}`))) {
     process.env.MOGA_DESKTOP = '1';
     process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
-    // its engine, moga-gpu (scripts/engine-build.ts): on Linux and Windows the build with CEF is a program of its own,
-    // for <Html> pages, with the CEF the app carries beside bin/ (ops/cef.ts downloads one only if it is missing)
-    if (!process.env.MOGA_GPU && fs.existsSync(path.join(bin, `moga-gpu${exe}`))) process.env.MOGA_GPU = path.join(bin, `moga-gpu${exe}`);
-    if (!process.env.MOGA_GPU_PAGES && fs.existsSync(path.join(bin, `moga-gpu-cef${exe}`))) process.env.MOGA_GPU_PAGES = path.join(bin, `moga-gpu-cef${exe}`);
-    // and the program that takes a sound's noise out (ops/denoise.ts)
-    if (!process.env.MOGA_DENOISE && fs.existsSync(path.join(bin, `moga-denoise${exe}`))) process.env.MOGA_DENOISE = path.join(bin, `moga-denoise${exe}`);
+    // its engine (scripts/engine-build.ts), with the CEF the app carries beside bin/ (ops/cef.ts downloads one only if it
+    // is missing)
+    useEngine(bin);
     const cef = path.join(bin, '..', 'cef');
     if (!process.env.MOGA_CEF_PATH && fs.existsSync(path.join(cef, '.complete'))) process.env.MOGA_CEF_PATH = path.resolve(cef);
+  } else if (path.basename(import.meta.dirname) === 'dist') {
+    // installed with npm: the engine is this platform's own package beside MOGA's
+    const engine = installedEngine(import.meta.url);
+    if (engine) useEngine(engine);
+    process.env.MOGA_NPM = '1';
   }
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   // one `moga serve` for a MOGA home (ops/shared-serve.ts): one that runs already is used, and an older one makes way
@@ -172,12 +171,10 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     if (!node.ok) console.error(`MOGA: ${node.detail} is older than it needs (${node.need}); the Studio may not redraw every change. ${node.fix}`);
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer;
     // one closed (deleted, or taken off the list with close) is served no more
-    let base = '';
     const { serveProjectMcp } = await import('../mcp/http.ts');
     const handlerFor = (c: Context) => createHandler(c.project, { registry, ctx: c, mcp: (req, res) => serveProjectMcp(c, req, res) });
-    const served = servedProjects((dir, id) => {
+    const served = servedProjects((dir) => {
       const c = { ...createContext(dir, { opened: true }), surface: 'cli' as const };
-      c.renderer.baseUrl = `${base}/p/${id}`;
       noteCaches(dir);
       return { handler: handlerFor(c), ctx: c };
     });
@@ -194,11 +191,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       throw e;
     });
     const port = (srv.address() as { port: number }).port;
-    base = `http://127.0.0.1:${port}/k/${key}`;
-    if (main) {
-      main.renderer.baseUrl = base;
-      openProject(main.project.dir);
-    }
+    const base = `http://127.0.0.1:${port}/k/${key}`;
+    if (main) openProject(main.project.dir);
     // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
     // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)
     // the ask's id is the person's message's: a conversation that answered it already runs no turn for it again; queued
@@ -260,7 +254,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       );
     const auto = !free && cmd !== 'cloud_pull' && (op.mutates || (op.writes && writesProject(ctx.project.dir, cmd, input))) && autoSync();
     const before = auto && !op.mutates ? projectStamp(ctx.project.dir) : undefined;
-    const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string; ok?: boolean };
+    const r = (await registry.run(cmd, input, ctx).finally(stop)) as Lint & { verdict?: string; ok?: boolean };
     if (cmd === 'lint' && !flags.json) printLint(r, input.composition);
     else if (cmd === 'doctor' && !flags.json) printDoctor(r as unknown as Doctor);
     else console.log(JSON.stringify(r, null, 2));

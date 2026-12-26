@@ -15,10 +15,7 @@ await registry.run(
   'put_composition',
   {
     name: 'film',
-    composition: {
-      meta: { fps: 30, width: 1920, height: 1080 },
-      elements: [{ id: 'a', type: 'shape', start: 0, end: 1, props: {} }],
-    },
+    tsx: 'export default (<Composition id="film" width={1920} height={1080} fps={30} duration={1}><Rect id="a" w={10} h={10} /></Composition>);',
   },
   ctx,
 );
@@ -120,11 +117,11 @@ test('a name rebound to 127.0.0.1 is refused, whatever it asks', async () => {
 
 test("a stage frame of no origin reads what it draws, and only from MOGA's stage files", async () => {
   const frame = { origin: 'null', 'sec-fetch-site': 'cross-site' };
-  const doc = await ask('GET', '/api/stage?composition=film', frame);
+  const doc = await ask('GET', '/api/engine-source?tsx=compositions/film.tsx', frame);
   assert.equal(doc.status, 200, doc.body);
   assert.equal(doc.headers['access-control-allow-origin'], '*');
   // a module script, a picture or clip with no crossorigin (no Origin), and the baked frames' preflight
-  assert.equal((await ask('GET', '/runtime/stage.html', frame)).status, 200);
+  assert.equal((await ask('GET', '/runtime/engine-stage.html', frame)).status, 200);
   assert.equal((await ask('GET', '/media/still.png', { 'sec-fetch-site': 'cross-site' })).status, 200);
   const put = await ask('OPTIONS', '/baked/engine/k.rgba.z', {
     ...frame,
@@ -134,7 +131,7 @@ test("a stage frame of no origin reads what it draws, and only from MOGA's stage
   // a real site is never a stage page
   assert.equal(
     (
-      await ask('GET', '/api/stage?composition=film', {
+      await ask('GET', '/api/engine-source?tsx=compositions/film.tsx', {
         origin: 'https://example.com',
         'sec-fetch-site': 'cross-site',
       })

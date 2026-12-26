@@ -62,6 +62,3 @@ export function keepAlive(opts: {
   });
   return before;
 }
-
-/** How the last page ended, for the log: on screen (what a person sees as the app starting over) or in the background. */
-export const endedOnScreen = (m: Mark) => m.visible;

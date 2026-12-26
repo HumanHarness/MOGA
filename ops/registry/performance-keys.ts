@@ -5,7 +5,7 @@ import { prepareTsxAttrs } from '../tsx-nodes.ts';
 import { applyTake, MAX_POINTS, performanceKeys, type PerformanceInput } from '../../core/performance-keys.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { mapping, take } from '../../core/performance-rpc.ts';
-import { fingerprint } from '../../core/bake-key.ts';
+import { fingerprint } from '../../core/fingerprint.ts';
 import { refused } from '../../core/error-code.ts';
 
 export const PERFORMANCE_KEYS: Operation = {

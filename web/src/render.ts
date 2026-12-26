@@ -52,7 +52,6 @@ type VideoItem = {
   target: Target;
   options: {
     out: string;
-    theme?: Theme;
     range: { fromFrame: number; toFrame: number };
     scale?: number;
     fast?: boolean;
@@ -69,20 +68,12 @@ export class RenderError extends Error {}
 
 export class Renderer extends EventEmitter {
   readonly project: Project;
-  readonly baseUrl = '';
-  /** No page laid out by the browser to measure (page): lint checks the data alone (ops/verify.ts). */
-  readonly noPages = true;
-  constructor(project: Project, _o: { baseUrl?: string } = {}) {
+  constructor(project: Project) {
     super();
     this.project = project;
   }
-  /** A page laid out by the browser, which some checks read (lint's render checks, elements_at, profile): the tab has
-   * none, as the engine draws every composition. */
-  page(_target: Target, _theme?: Theme): Promise<never> {
-    return Promise.reject(new Error('this reads the page of a composition in JSON, which the web version does not draw'));
-  }
   /** Drawn by the engine (web/src/engine-draw.ts EngineRenderer). */
-  stills(_target: Target, _frames: number[], _o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
+  stills(_target: Target, _frames: number[], _o: { outDir: string; scale?: number; width?: number }): Promise<Still[]> {
     return Promise.reject(new Error('stills are drawn by EngineRenderer'));
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
@@ -93,28 +84,27 @@ export class Renderer extends EventEmitter {
   ): Promise<string> {
     return mediaStill(file, out, o);
   }
-  async release(_page: never): Promise<void> {}
   run<A>(task: Task<A>): Promise<A> {
     return task();
   }
   /** A quick look at a range, as ops/render.ts previewE: a small draft video and a strip of its frames, in outDir. */
   previewE(
     target: Target,
-    o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
+    o: { range: Range; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
   ): Task<PreviewResult> {
     return async (signal, write) => {
       const t0 = performance.now();
       const { fromFrame, toFrame, frames } = o.range;
       const out: PreviewResult = { fromFrame, toFrame, frames, seconds: 0 };
       if (o.video) {
-        const options = { out: path.join(o.outDir, o.name + '.mp4'), theme: o.theme, range: o.range, scale: o.scale, fast: true };
+        const options = { out: path.join(o.outDir, o.name + '.mp4'), range: o.range, scale: o.scale, fast: true };
         const [v] = await this.videosE([{ target, options }], o.onFrame)(signal, write);
         Object.assign(out, { video: v!.out, rendered: v!.rendered, cached: v!.cached });
       }
       if (o.strip) {
         const at = stripFrames(o.range, o.strip);
         // as wide as the sheet's tiles (contactSheet)
-        const stills = await this.stills(target, at, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), width: 480 });
+        const stills = await this.stills(target, at, { outDir: path.join(o.outDir, 'tmp', o.name), width: 480 });
         signal?.throwIfAborted();
         out.strip = await contactSheet(stills, path.join(o.outDir, o.name + '-strip.png'), Math.min(at.length, 6), write);
       }

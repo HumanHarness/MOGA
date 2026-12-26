@@ -5,8 +5,8 @@
 //   ← { id, head: [status, headers] }, { id, chunk }…, { id, end: true }    chunk as base64
 //   → { id, close: true }                                  the app stopped listening (an event stream it left)
 //   ← { ready: true, ms } once MOGA has started, or { failed: message }
-// The stage is a web view of its own on this origin (/p/<id>/runtime/stage.html): what it asks for (/api/stage, the
-// media) goes through the service worker (sw.ts) to this page, as the web version's stage reaches its tab.
+// The stage is a web view of its own on this origin (/engine-stage), which asks the app for the files it reads
+// (studio/in-app.ts inAppStage).
 // A model on the local network (a plain-http address) is called by the app, as this https page's web view refuses one
 // (app-net.ts): the app says it can with { can: ['net'] } once this page is ready, and answers each { net: id, … }.
 // MOGA runs in a worker of this page, as in the web version's tab (engine-host.ts): a large media file is read from
@@ -14,7 +14,6 @@
 // without module workers, or ?engine=page, runs it in the page.
 import { setSource } from '../../core/log.ts';
 import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
-import { answerHere } from './engine-fetch.ts';
 import { appSends, askApp, fetchVia, heardNet, netTo, stopApp } from './app-net.ts';
 
 type Ask = { id: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
@@ -56,9 +55,7 @@ async function engine(): Promise<Answer> {
   if (engineInWorker()) {
     try {
       const worker = await startEngineWorker({ app: true });
-      const answer: Answer = (r, to, closed) => askEngine(worker, r, to, closed);
-      answerHere(answer);
-      return answer;
+      return (r, to, closed) => askEngine(worker, r, to, closed);
     } catch (e) {
       // a web view whose worker cannot run MOGA's script still has the app's engine, in the page as before
       if (!(e instanceof WorkerUnavailable)) throw e;
@@ -78,7 +75,6 @@ async function engine(): Promise<Answer> {
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   const answer: Answer = (r, to, closed) => handle(r, to, closed);
   hearWorker(answer);
-  answerHere(answer);
   return answer;
 }
 

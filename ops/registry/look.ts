@@ -1,4 +1,4 @@
-// look: what an agent sees of a composition, asset, reference, picture, video or component as one image: one frame,
+// look: what an agent sees of a composition, reference, picture, video or component as one image: one frame,
 // the frames at a list of times, or a grid over a stretch, each tile with its time under it.
 import { lookOf, type Look } from '../input-look.ts';
 import crypto from 'node:crypto';
@@ -14,14 +14,13 @@ import { MG } from '../project.ts';
 import { colourAt, filePath } from '../media-ids.ts';
 import { describedRef, descriptionOf } from '../descriptions.ts';
 import * as history from '../history.ts';
-import { stageDocAt } from '../review.ts';
 import { frameDiff } from '../frame-diff.ts';
 import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
-import { drawnLang, tsxTarget } from '../tsx-target.ts';
+import { drawnLang, needComposition } from '../tsx-target.ts';
 import { versionFolder } from '../engine-history.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
-import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
+import { OWN_THEME, S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 import { coded } from '../../core/error-code.ts';
 
 /** A grid's columns x rows: up to five across and four down. */
@@ -99,7 +98,7 @@ export async function look(
   ctx: Context,
   i: In,
 ): Promise<{ file: string; frames: { t: number; frame: number; changed?: number; unsupportedGlyphs?: string[]; missing?: string[] }[]; against?: string }> {
-  if (i.component && (i.composition || i.asset || i.reference || i.media || i.example || i.element || i.lang)) throw new Error('give component alone');
+  if (i.component && (i.composition || i.reference || i.media || i.example || i.element || i.lang)) throw new Error('give component alone');
   if (i.against !== undefined) return lookAgainst(ctx, i);
   // a list of times: those frames, in one sheet laid out to fit them
   const times: (number | string)[] | undefined = Array.isArray(i.t) ? i.t : undefined;
@@ -169,25 +168,26 @@ export async function look(
       }),
     );
   } else if (i.component) {
-    name = componentKey(JSON.stringify([i.component, i.dur, i.attrs]));
+    name = componentKey(JSON.stringify([i.component, i.theme, i.dur, i.attrs]));
     files = await componentStills(ctx, i.component, { t: i.t, from: i.from, to: i.to, count: n, theme: i.theme, attrs: i.attrs, dur: i.dur });
   } else {
-    // a composition or an asset, or the one an example judged
-    const tg: In = { ...i, composition: i.composition ?? e?.composition, asset: i.asset ?? e?.asset };
+    // a composition, or the one an example judged
+    const tg: In = { ...i, composition: i.composition ?? e?.composition };
     if (e && !one && !times && i.from === undefined && i.to === undefined) {
       if (e.t !== undefined) tg.t = e.t;
       else if (e.from !== undefined) Object.assign(tg, { from: e.from, to: e.to ?? e.from });
     }
     needTarget(tg);
+    if (i.theme) throw new Error(OWN_THEME);
     const frames = times
       ? [...new Set(times.map((t) => toFrame(ctx, tg, t)))]
       : tg.t !== undefined
         ? [toFrame(ctx, tg, tg.t)]
         : (({ fromFrame, toFrame: end }) => spread(fromFrame, end - 1, n))(range(ctx, tg));
-    name = (tg.asset || tg.composition) + langSuffix(i);
+    name = tg.composition + langSuffix(i);
     // a reference picture: through the project's delivery view, as still and covers are
-    const view = await stillView(ctx.project, target(tg));
-    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
+    const view = await stillView(ctx.project);
+    files = await ctx.renderer.stills(target(tg), frames, { outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
   }
   const span =
     files.length === 1
@@ -199,7 +199,7 @@ export async function look(
             .digest('hex')
             .slice(0, 8)}`
         : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
-  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}.jpg`);
   const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280, signal: ctx.signal });
   return {
     file: rel(ctx, file),
@@ -218,12 +218,11 @@ export const LOOK: Operation = {
   idempotent: true,
   fr: 'FR4',
   description:
-    'See a composition, asset, reference video, picture or video under media/, component, or a judged example or note (example: its id; with no time given, the frame it kept as the person saw it when writing it) as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
+    'See a composition, reference video, picture or video under media/, component, or a judged example or note (example: its id; with no time given, the frame it kept as the person saw it when writing it) as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
   input: {
     type: 'object',
     properties: {
       composition: S.composition,
-      asset: S.asset,
       reference: S.reference,
       media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
       ...componentFields,
@@ -241,7 +240,6 @@ export const LOOK: Operation = {
         type: 'string',
         description: 'A commit to compare the composition with (history lists them; "<commit>^" the version before it): before, after and diff side by side',
       },
-      theme: S.theme,
       lang: S.lang,
     },
   },
@@ -256,11 +254,9 @@ export const LOOK: Operation = {
       ? `media:${filePath(ctx.project.dir, String(media))}`
       : i.component
         ? `component:${i.component}`
-        : i.asset
-          ? `asset:${i.asset}`
-          : i.composition
-            ? `composition:${i.composition}`
-            : undefined;
+        : i.composition
+          ? `composition:${i.composition}`
+          : undefined;
     if (!ref) return seen;
     // a file by its id, as describe keeps it
     if (ref.startsWith('media:')) ref = describedRef(ref, ctx.project.dir).ref;
@@ -280,7 +276,7 @@ export const AGAINST_MAX = 6;
  * `against` is a commit id (an edit answers its `commit`), or `<id>^` for the version just before that commit.
  */
 async function lookAgainst(ctx: Context, i: In) {
-  if (!i.composition || i.asset || i.media || i.reference || i.component || i.example)
+  if (!i.composition || i.media || i.reference || i.component || i.example)
     throw new Error('against compares a composition with an earlier version of it: give composition (and t, from/to or element)');
   const p = ctx.project;
   const spec = String(i.against);
@@ -299,22 +295,12 @@ async function lookAgainst(ctx: Context, i: In) {
   const name = i.composition + langSuffix(i);
   const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
   // both through the delivery view the project has now, so only the composition's change shows
-  const view = await stillView(p, now);
-  const drawn = (side: string) => ({ theme: i.theme, outDir: path.join(dir, side), ...(view ? { view } : {}) });
-  const tsx = tsxTarget(p.dir, now);
-  let before: Still[];
-  if (tsx) {
-    if (!history.get(p, version).tree[tsx]) throw new Error(`composition "${i.composition}" is not in version ${version}`);
-    const sources = versionFolder(p, version, tsx, path.join(dir, 'source'), drawnLang(p, i.lang));
-    before = await ctx.renderer.stills(now, frames, { ...drawn('before'), sources });
-  } else {
-    const pin = p.pinDoc(i.composition, stageDocAt(p, version, { composition: i.composition, lang: i.lang }), i.lang);
-    try {
-      before = await ctx.renderer.stills({ composition: pin }, frames, drawn('before'));
-    } finally {
-      p.unpin(pin);
-    }
-  }
+  const view = await stillView(p);
+  const drawn = (side: string) => ({ outDir: path.join(dir, side), ...(view ? { view } : {}) });
+  const tsx = needComposition(p.dir, i.composition);
+  if (!history.get(p, version).tree[tsx]) throw new Error(`composition "${i.composition}" is not in version ${version}`);
+  const sources = versionFolder(p, version, tsx, path.join(dir, 'source'), drawnLang(p, i.lang));
+  const before = await ctx.renderer.stills(now, frames, { ...drawn('before'), sources });
   const after = await ctx.renderer.stills(now, frames, drawn('after'));
   const { PNG } = await import('pngjs');
   const rows = after.map((a, k) => {
@@ -334,7 +320,7 @@ async function lookAgainst(ctx: Context, i: In) {
     { ...r.a, file: r.diff, label: 'diff' },
   ]);
   const span = crypto.createHash('sha1').update(frames.join(',')).digest('hex').slice(0, 8);
-  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}-${span}.jpg`);
   const file = await lookSheet(tiles, out, {
     cols: 3,
     rows: rows.length,

@@ -8,19 +8,20 @@ import { lookOf, type Look } from '../input-look.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import type { ProjectCover } from '../../core/project-cover-rpc.ts';
 import { rpcOperation, runOperation, runRpcOperation, type Operation } from '../operation.ts';
 import { Project as ProjectDir, type CoverChoice } from '../project.ts';
 import { stillOf } from '../media-read.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
 import { exclusive } from '../history.ts';
-import { compositionNames } from '../tsx-list.ts';
+import { tsxNames } from '../tsx-list.ts';
 import { range } from './inputs.ts';
 import { thumbOf } from '../thumb.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { colourAt } from '../media-ids.ts';
+import { mayWrite } from '../live-sync.ts';
+import { changePageDomains, pageDomainsSeen } from '../page-domains.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
 
 /** Before a project is deleted, moved or taken off the list: refused for the project an agent's own turn works in, which
@@ -54,46 +55,37 @@ async function fileCover(file: string, t: number, to: string, look?: Look) {
   fs.writeFileSync(to, png);
 }
 
-/** The picture a project's card on the Home shows: a still of one composition, in each theme; or the file picked. */
+/** The picture a project's card on the Home shows: a still of one composition, or the file picked. */
 export const project_cover = rpcOperation('project_cover', {
   writes: true,
   idempotent: true,
   fr: 'FR1',
   description:
-    "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover: 640-pixel WebPs, beside the whole PNGs out/cover/<theme>.png): a still of composition at t, in light and dark, or only theme. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the files, and cloud: true when the project is in the cloud and its card there took the new light picture.",
+    "Make this project's cover, the picture its card on the Home shows (list_projects gives its file as cover: a 640-pixel WebP, beside the whole PNG out/cover/cover.png): a still of composition at t. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the file, and cloud: true when the project is in the cloud and its card there took the new picture.",
   run: async (ctx, i) => {
     const dir = ctx.project.dir;
-    const names = compositionNames(ctx.project);
+    const names = tsxNames(ctx.project);
     // picked by hand, while what it names is still there
     const picked = i.composition === undefined ? ctx.project.config.cover : undefined;
-    const themes = i.theme ? [i.theme] : (['light', 'dark'] as const);
-    const cover: ProjectCover['cover'] = {};
-    const sent = async () => ((await sendCover(dir).catch(() => false)) ? { cloud: true as const } : {});
-    // each theme's whole picture (what the cloud project takes) and the card's, shrunk (what the Home shows)
-    const keep = async (theme: 'light' | 'dark', png: string) => {
-      const whole = path.join(dir, projects.COVER_FILE(theme));
-      fs.mkdirSync(path.dirname(whole), { recursive: true });
-      if (png !== whole) fs.copyFileSync(png, whole);
-      fs.writeFileSync(path.join(dir, projects.COVER_CARD(theme)), await thumbOf(fs.readFileSync(whole), projects.COVER_CARD_WIDTH));
-      cover[theme] = projects.COVER_CARD(theme);
+    const whole = path.join(dir, projects.COVER_FILE);
+    fs.mkdirSync(path.dirname(whole), { recursive: true });
+    // beside the whole picture (what the cloud project takes), the card's, shrunk (what the Home shows)
+    const card = async () => {
+      fs.writeFileSync(path.join(dir, projects.COVER_CARD), await thumbOf(fs.readFileSync(whole), projects.COVER_CARD_WIDTH));
+      return { cover: projects.COVER_CARD, ...((await sendCover(dir).catch(() => false)) ? { cloud: true as const } : {}) };
     };
     if (picked && 'media' in picked && fs.existsSync(path.resolve(dir, picked.media))) {
-      // a picture has no theme: the same in both
-      const light = path.join(dir, projects.COVER_FILE('light'));
-      await fileCover(path.resolve(dir, picked.media), picked.t ?? 0, light, await lookOf(dir, colourAt(dir, picked.media)));
-      for (const theme of themes) await keep(theme, light);
-      return { media: picked.media, ...(picked.t ? { t: picked.t } : {}), cover, ...(await sent()) };
+      await fileCover(path.resolve(dir, picked.media), picked.t ?? 0, whole, await lookOf(dir, colourAt(dir, picked.media)));
+      return { media: picked.media, ...(picked.t ? { t: picked.t } : {}), ...(await card()) };
     }
     const chosen = picked && 'composition' in picked && names.includes(picked.composition) ? picked : undefined;
     const composition = i.composition ?? chosen?.composition ?? (names.includes('main') ? 'main' : names[0]);
     if (!composition) throw new Error('this project has no composition yet: nothing to make a cover of');
     const t = i.t ?? chosen?.t ?? `${Math.floor(range(ctx, { composition }).frames * 0.4)}f`;
-    for (const theme of themes) {
-      const [still] = (await runOperation('still', { composition, t: [t], theme, cover: true }, ctx)) as { file: string; t: number }[];
-      await keep(theme, path.join(dir, still!.file));
-    }
+    const [still] = (await runOperation('still', { composition, t: [t], cover: true }, ctx)) as { file: string; t: number }[];
+    fs.copyFileSync(path.join(dir, still!.file), whole);
     // a project in the cloud: its card there shows the new picture too (offline, it goes with the next save)
-    return { composition, t, cover, ...(await sent()) };
+    return { composition, t, ...(await card()) };
   },
 });
 
@@ -110,7 +102,7 @@ export const set_cover = rpcOperation('set_cover', {
     if (!i.clear) {
       if (i.composition && i.media) throw new Error('a cover shows a composition or a file, not both');
       if (i.composition) {
-        if (!compositionNames(ctx.project).includes(i.composition)) throw new Error(`there is no composition "${i.composition}"`);
+        if (!tsxNames(ctx.project).includes(i.composition)) throw new Error(`there is no composition "${i.composition}"`);
         choice = { composition: i.composition, ...(i.t !== undefined ? { t: i.t } : {}) };
       } else if (i.media) {
         const file = path.resolve(dir, i.media);
@@ -153,8 +145,29 @@ export const project_settings = rpcOperation('project_settings', {
   },
 });
 
+/** The web domains the project's `<Html>` pages may read files from (page-domains.ts). */
+export const page_domains = rpcOperation('page_domains', {
+  writes: true,
+  idempotent: true,
+  fr: 'FR1',
+  description:
+    "The web domains the <Html> pages of the project this call runs in may read files from, kept in its moga.json (pageDomains). A page reads its project's own files and https files at these domains only; anything else fails and names the domain. add and remove take domains (cdn.example.com, or an https address there); a subdomain is a domain of its own. Add one only when the person trusts it: whoever opens the project is shown the list. Without either, says what they are. Returns { domains, unseen (those not shown to the person on this device yet) }.",
+  run: async (ctx, i) => {
+    if (i.add?.length || i.remove?.length) mayWrite(ctx.project);
+    return changePageDomains(ctx.project, i);
+  },
+});
+export const page_domains_seen = rpcOperation('page_domains_seen', {
+  writes: true,
+  idempotent: true,
+  fr: 'FR1',
+  description:
+    "Remember on this device that the person was shown these domains the project's pages may read from (page_domains), so the Studio does not show them again. The project does not change. Returns what page_domains returns.",
+  run: async (ctx, i) => pageDomainsSeen(ctx.project.dir, i.domains),
+});
+
 /** The ones that work on the project the call runs in, so they wait for one to be picked. */
-export const IN_PROJECT = [project_cover, set_cover, project_settings];
+export const IN_PROJECT = [project_cover, set_cover, project_settings, page_domains, page_domains_seen];
 
 export const PROJECT_OPERATIONS: Operation[] = [
   rpcOperation('new_project', {
@@ -230,4 +243,6 @@ export const PROJECT_OPERATIONS: Operation[] = [
   project_cover,
   set_cover,
   project_settings,
+  page_domains,
+  page_domains_seen,
 ];

@@ -25,7 +25,32 @@ export type Win = {
   /** Runs `fn` with this scope as the one scoped state reads and writes, for what `fn` does synchronously. */
   run<T>(fn: () => T): T;
 };
-type Slots = { scope: Win; values: unknown[]; saves: number; work: number };
+type Slots = { scope: Win; values: unknown[]; saves: number; work: number; owner: Owner };
+
+/** What the computeds and effects made in it go with. NSH keeps each for as long as what it was made in, and one made
+ * outside a component for the life of the app, with the last value it had and all it reads: a window's have to go with
+ * its scope. A computed owns what its function makes, and lets go of it when it runs again. */
+type Owner = { make<T>(fn: () => T): T; end(): void };
+function owner(): Owner {
+  const open = signal(true);
+  return {
+    make<T>(fn: () => T) {
+      // the computed itself stays, being made outside a component: it holds neither what it ran nor what that gave
+      let run: (() => T) | null = fn;
+      let made: { value: T } | null = null;
+      const owning = computed(() => {
+        const now = run;
+        run = null;
+        if (open() && now) made = { value: untracked(now) };
+      });
+      untracked(owning); // made by now, whenever a computed first runs
+      const { value } = made!;
+      made = null;
+      return value;
+    },
+    end: () => open.set(false),
+  };
+}
 
 /** The scope a window's components work in: given by its window (App.tsx). */
 export const ScopeContext = context<Win | null>(null);
@@ -84,11 +109,13 @@ export function newScope(win: string): Win {
       }
     },
   };
-  const own: Slots = { scope: s, values: [], saves: 0, work: 0 };
+  const own: Slots = { scope: s, values: [], saves: 0, work: 0, owner: owner() };
   slots.set(s.key, own);
   s.run(() => {
     fill(own);
-    for (const f of setups) f(s);
+    own.owner.make(() => {
+      for (const f of setups) f(s);
+    });
   });
   // listed (and so drawn) only once its state and setups are made: its window renders as this sets, in its own scope
   // (a window opened from another's s.run would otherwise draw the opener's state: its tabs, its stage)
@@ -96,7 +123,9 @@ export function newScope(win: string): Win {
   return s;
 }
 function fill(own: Slots) {
-  for (let i = 0; i < defs.length; i++) if (!(i in own.values)) own.values[i] = defs[i]!(own.scope);
+  own.owner.make(() => {
+    for (let i = 0; i < defs.length; i++) if (!(i in own.values)) own.values[i] = defs[i]!(own.scope);
+  });
 }
 /** Makes every piece of scoped state the modules declared in the scopes open now: the app calls it once its modules
  * are loaded and before anything renders, so no computed is first made inside a component. */
@@ -150,7 +179,9 @@ export function retainForWork(s: Win) {
   };
 }
 const release = (own: Slots) => {
-  if (own.scope.closed && !own.saves && !own.work) slots.delete(own.scope.key);
+  if (!own.scope.closed || own.saves || own.work) return;
+  slots.delete(own.scope.key);
+  own.owner.end();
 };
 
 /** Stop effects and remove the window immediately. Release its state after its last save and its last work. */
@@ -163,16 +194,24 @@ export function closeScope(s: Win) {
   if (last === s) last = null;
 }
 
+/** What `make` gives, holding the value it has now: nothing it reads keeps it. */
+function throwaway<T>(make: () => T): T {
+  const o = owner();
+  const made = o.make(make);
+  o.end();
+  return made;
+}
+
 /** A value of each scope, made on first use in it (a Map of refs, a timer). */
 export function perScope<T>(make: (s: Win) => T): (s?: Win) => T {
   const i = defs.push(make) - 1;
   // made now in the scopes already open, as the module declaring it loads: a value first made later, on first read,
   // would belong to whatever read it (an effect, a component) and a computed would stop with it
-  for (const own of slots.values()) if (!(i in own.values)) own.values[i] = own.scope.run(() => make(own.scope));
+  for (const own of slots.values()) if (!(i in own.values)) own.values[i] = own.scope.run(() => own.owner.make(() => make(own.scope)));
   return (s = here()) => {
     const own = slots.get(s.key);
-    if (!own) return make(s); // a closed scope's late work: a throwaway value, kept nowhere
-    if (!(i in own.values)) own.values[i] = s.run(() => make(s));
+    if (!own) return throwaway(() => make(s)); // a closed scope's late work: kept nowhere
+    if (!(i in own.values)) own.values[i] = s.run(() => own.owner.make(() => make(s)));
     return own.values[i] as T;
   };
 }
@@ -220,7 +259,7 @@ export function scopedComputed<T>(fn: (previous: T | undefined) => T, options?: 
 /** Runs `setup` in every scope: the ones open now and every one opened later. */
 export function onScope(setup: (s: Win) => void) {
   setups.push(setup);
-  for (const s of untracked(scopes)) s.run(() => setup(s));
+  for (const s of untracked(scopes)) s.run(() => slots.get(s.key)!.owner.make(() => setup(s)));
 }
 /** An effect per scope, each run in its scope; a closed scope's does nothing. */
 export function scopeEffect(fn: () => void | (() => void)) {

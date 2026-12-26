@@ -6006,7 +6006,7 @@ impl Compiler<'_, '_> {
                             imp.source.span,
                             None,
                             None,
-                            Some(format!("moga add {name}")),
+                            Some(format!("moga hub-import {name}")),
                         );
                         continue;
                     }
@@ -17420,7 +17420,7 @@ pub(crate) fn is_uniform(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// The stage's font families, as display-list.ts names them; any other is one family, or a stack when it lists several.
+/// The stage's font families, by name; any other is one family, or a stack when it lists several.
 fn family(font: &str) -> String {
     match font {
         "sans" => "Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif".into(),
@@ -18481,7 +18481,7 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
         assert_eq!(codes(&unknown), ["unknown-package"]);
         assert_eq!(
             unknown.diagnostics[0].suggestion.as_deref(),
-            Some("moga add @moga/motion")
+            Some("moga hub-import @moga/motion")
         );
         // named, but its copy is not there
         assert_eq!(

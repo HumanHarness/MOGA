@@ -14,7 +14,7 @@ import { Unread } from './live-unread.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
- * set, stamps looked at), the room's files (shadow), reading and writing files, whether a file could not be read when
+ * set, stamps looked at), the room's files (shadow), reading and writing files (`seen`: as they were read, live-late.ts), whether a file could not be read when
  * last read (live-unread.ts), the files that agree with the room's again (no longer changed nor waiting to be sent), and
  * telling of a file written. */
 export type FenceCopy = {
@@ -24,7 +24,7 @@ export type FenceCopy = {
   shadow: () => Files | undefined;
   read: (files: string[]) => Files;
   unread: (file: string) => boolean;
-  write: (files: string[], values: Files) => void;
+  write: (files: string[], values: Files, seen: Files) => void;
   agree: (files: string[]) => void;
   wrote: (rel: string, files: string[]) => void;
   theirs?: (run: Attribution, files: string[]) => Set<string>;
@@ -128,7 +128,7 @@ export class Fences {
       const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, persons);
       markReview(this.dir, run.ask, run.chat, [...review]);
       if (turns && kept.files.includes(chat)) kept.back[chat] = personalConversation(local[chat], shadow[chat], run, turns);
-      c.write(kept.files, kept.back);
+      c.write(kept.files, kept.back, local);
       c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
       if (kept.files.length) this.aside.push({ ask: run.ask, chat: run.chat, files: kept.files, dir: kept.dir, ...(review.size && { review: [...review] }) });
       return true;
@@ -164,7 +164,7 @@ export class Fences {
       const scanned = new Set(commits?.filter(unattributed).flatMap((c) => c.changes.map((x) => x.path)));
       const review = kept.files.filter((f) => !f.startsWith('chats/') && local[f] !== undefined && (!commits || scanned.has(f) || persons?.missing?.has(f)));
       markReview(this.dir, ask.id, ask.chat, review);
-      c.write(kept.files, kept.back);
+      c.write(kept.files, kept.back, local);
       // A restored file can still carry the person's edits. Keep those pending even after recording the write's stamp.
       c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
       const said = !only || kept.files.length;

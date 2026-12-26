@@ -227,9 +227,9 @@ features:
     controls: [open-tab, tab-strip, close-*-*, alone-source]
   - id: preview-elements
     panel: preview
-    en: { title: 'Elements', what: "The composition's elements: open one, jump to its start, show only what a version changed." }
-    zh: { title: '元素列表', what: '合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。' }
-    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only, effect-add-*, layer-effect-add-*]
+    en: { title: 'Elements', what: "The composition's layers and their values: pick one to see and set them, and add an effect to it." }
+    zh: { title: '元素列表', what: '合成里的图层和它们的值：选中一个，查看和修改它的值，给它加效果。' }
+    controls: [tsx-nodes, tsx-node-*, effect-add-*, layer-effect-add-*]
   - id: preview-several
     panel: preview
     en:
@@ -365,9 +365,9 @@ features:
     keywords: [响度, LUFS, normalize, loudness]
   - id: export-part
     panel: exports
-    en: { title: 'Export a part', what: 'Export one layer as a transparent video, an element, or a code layer as a package.' }
-    zh: { title: '导出一部分', what: '把一个图层导出成透明视频、导出一个元素，或把代码层打包。' }
-    controls: [export-offer-layer, export-offer-asset, export-offer-component]
+    en: { title: 'Export a part', what: 'Export one layer as a transparent video, or a code layer as a package.' }
+    zh: { title: '导出一部分', what: '把一个图层导出成透明视频，或把代码层打包。' }
+    controls: [export-offer-layer]
     keywords: [透明, alpha]
   - id: export-queue
     panel: exports
@@ -446,6 +446,15 @@ features:
         project-colour-delivery,
       ]
     keywords: [OCIO, ACES, 色彩空间, 交付视图]
+  - id: page-domains
+    en:
+      {
+        title: 'Web access of Html layers',
+        what: "In project settings, name the domains the project's Html layers may read from, and see them listed when a project comes with new ones.",
+      }
+    zh: { title: 'HTML 图层的网络访问', what: '在工程设置里写明 HTML 图层可以读取哪些域名；打开带有新域名的工程时，会先列出来给你看。' }
+    controls: [page-domains-field, page-domains-add, page-domains-none, page-domains-ok, page-domains-change]
+    keywords: [域名, 联网, 网页图层, domain, network]
   - id: notices
     en:
       {

@@ -149,7 +149,9 @@ gives them.
 ### F9. Large holdings in no account
 
 - **Closed in part**: the page frames an engine was handed (`Handed.held`) are charged as `now`; the frames on their way to
-  disk are since PR #2386. Open: the renderer's own textures and spare, the decoder's pool, the page process.
+  disk are since PR #2386. On the GPU, the renderer's own textures and spares and
+  the decoder's pool are in the system's figure for the process, and the kept frames make room for them
+  (`engine/src/memory/video.rs`, #2104). Open: the decoder's pool in the memory account, the page process.
 - Evidence (survey): a page's held picture (`Handed.held`), the queue of frames read back for writing (a channel
   with no bound), three write buffers on their way, the decoder's pool of 16 buffers (`Pool::KEEP`), the staging
   ring, the renderer's own textures and spare, and the whole page process. In the engine `Now`, `Asked` and
@@ -165,8 +167,8 @@ gives them.
   call `fits`; macOS has no places logic; the native stage, an export and the page process each open a device and
   none knows of the others. #2104 is undecided.
 - **Closed in part** (#2104): what the preview keeps on the GPU for later stays under the system's figure for the
-  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`). Open: libav's and NVDEC's
-  admission, places on macOS.
+  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`); a clip on NVDEC asks NVML first
+  (`engine/src/media/nvml.rs`). A Mac opened 64 decoders and turned none away, so nothing is asked there.
 - Recommendation: [decision D2](frame-supply.md#decisions).
 
 ### F11. The disk has no total and two pruners

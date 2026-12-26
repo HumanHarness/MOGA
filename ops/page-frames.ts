@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createXXHash128, xxhash128 } from 'hash-wasm';
+import { domainsIn } from '../core/page-domains.ts';
 
 /** A file hashed before, by its size and time: hashed again only when either changes. One still being hashed is not
  * read twice: a preview waits a moment for a large one, goes on without, and asks again. */
@@ -64,6 +65,17 @@ export async function folderHashOf(files: [string, string][]): Promise<string> {
   return xxhash128(all);
 }
 
+/** What the domains a project's pages may read from are hashed as, beside a page's files (cache.rs says the same): no
+ * file has this name on Windows, and MOGA makes none. */
+const DOMAINS = ':page-domains';
+const readText = (file: string): string | undefined => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+};
+
 /** Whether a page's frames may be kept, as the engine decides it (engine/src/outside/mod.rs `kept`): not one on the web,
  * nor one made in the project's out/, in any letter case. */
 export const pageKept = (src: string): boolean => !/^(\.\/)*(https?:|out\/)/i.test(src);
@@ -96,5 +108,8 @@ export async function pageFolderHash(projectDir: string, src: string): Promise<s
     }
   };
   await walk(folder);
+  // what the project lets its pages read from the web decides what they show, as their files do
+  const domains = domainsIn(JSON.parse(readText(path.join(base, 'moga.json')) ?? 'null'));
+  if (domains.length) files.push([DOMAINS, await xxhash128(domains.join('\n'))]);
   return folderHashOf(files);
 }

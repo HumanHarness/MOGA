@@ -10,7 +10,7 @@ import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
-import { composition } from '../store';
+import { timelineComposition } from '../store';
 import { colorOf, tokenTitle } from './choices';
 import { choicesOpened } from './preview-stage';
 import { fixedDrafts, holdFixed, setFixed } from './held-layers';
@@ -43,7 +43,7 @@ function FixedField(props: { fixed: Fixed; now: string | boolean | null }) {
       <ColorValue
         value={c() ?? ''}
         // differing colours show no colour of their own, only the word
-        color={c() === null ? 'transparent' : colorOf(c()!, composition())}
+        color={c() === null ? 'transparent' : colorOf(c()!, timelineComposition())}
         title={c() === null ? mixed() : /^\{[^{}]+\}$/.test(c()!) ? tokenTitle(c()!) : c()!}
         presets={[]}
         onMove={(v) => holdFixed(f, v)}

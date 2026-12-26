@@ -2,7 +2,6 @@
 // family, its weight and whether it is italic, as @font-face describes a face, and whether its licence lets it travel
 // with a project (OS/2 fsType). And one face of a collection written out as a font file of its own, since a
 // stylesheet and the engine take one face a file. WOFF and WOFF2 are not read: a system's installed fonts are not in them.
-import fs from 'node:fs';
 
 export type FontFace = {
   /** the family a stylesheet names it by: the typographic family (name 16), else the family (name 1) */
@@ -102,15 +101,6 @@ export function readFaces(b: Buffer): FontFace[] {
   });
   return faces;
 }
-
-/** The faces of the font file at `file`. */
-export const readFontFile = (file: string): FontFace[] => {
-  try {
-    return readFaces(fs.readFileSync(file));
-  } catch {
-    return [];
-  }
-};
 
 /** Face `index` of a font file's bytes as a font file of its own: a collection's face with only its own tables (which
  * it may share with other faces in the collection), each copied once, 4-byte aligned; a single font as it is. */

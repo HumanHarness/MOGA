@@ -4,6 +4,7 @@ import { runRpcOperation } from '../ops/operation.ts';
 // move_elements into another element's row (ops/registry/tsx-timeline.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { destinations, missing } from '../studio/features/tabs-gone.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { filmProject, tmpProject } from './helpers.ts';
@@ -212,6 +213,25 @@ test('a composition written outside MOGA keeps its origin once the history recor
 });
 
 const operations = ['new_composition', 'rename', 'delete_composition', 'info', 'history', 'set_tsx_attr', 'read_tsx'] as const;
+test('a film renamed keeps its origin and so do its parts, whose tabs stay open', async () => {
+  const { dir, ctx } = project();
+  const origins = async () => (await runRpcOperation('info', {}, ctx)).tsxOrigins!;
+  fs.mkdirSync(path.join(dir, 'compositions/film'));
+  for (const part of ['close', 'open'])
+    fs.writeFileSync(path.join(dir, `compositions/film/${part}.tsx`), `export default () => <Rect id="${part}" h={10} w={10} />;\n`);
+  await registry.run('snapshot', { name: 'parts' }, ctx);
+  const was = await origins();
+  const part = { kind: 'tsx', name: 'compositions/film/close.tsx', origin: was['compositions/film/close.tsx'] };
+  assert.ok(part.origin);
+  const has = { compositions: [{ name: 'film' }], tsxOrigins: was };
+  assert.equal(destinations(has, [])(part), part);
+  assert.deepEqual(missing([part], has), []);
+  await registry.run('rename', { kind: 'composition', from: 'film', to: 'intro' }, ctx);
+  const now = await origins();
+  for (const f of ['', '/close', '/open']) assert.equal(now[`compositions/intro${f}.tsx`], was[`compositions/film${f}.tsx`]);
+  assert.equal(destinations({ compositions: [{ name: 'intro' }], tsxOrigins: now }, [])(part)?.name, 'compositions/intro/close.tsx');
+});
+
 for (const seed of [811, 812])
   test('composition origins under real operations, seed ' + seed, async () => {
     const { ctx } = project();
@@ -327,5 +347,5 @@ test("a search for a token finds a TSX composition's own background too", async 
 
 test('a composition that is not there is refused with the TSX ones that are', async () => {
   const film = createContext(filmProject());
-  await assert.rejects(registry.run('timeline', { composition: 'nope' }, film), /composition "nope" not found\. The compositions: teaser$/);
+  await assert.rejects(registry.run('timeline', { composition: 'nope' }, film), /no composition "nope"\. The compositions: teaser$/);
 });

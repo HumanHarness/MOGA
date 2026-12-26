@@ -1,4 +1,4 @@
-// A project's own component for the tests that draw one (component-render.test.ts, component-pages.test.ts), and how far
+// A project's own component for the test that draws one (component-pages.test.ts), and how far
 // two pictures of it are apart.
 import { PNG } from 'pngjs';
 

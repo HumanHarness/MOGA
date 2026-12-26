@@ -1,7 +1,7 @@
 // Export: compositions to video files. Export in the preview's header opens a dialog for the open composition (or every one open in a tab), the library's
-// right-click menu for those picked there. The dialog has the settings (part, languages, quality, size, file name); pressing Export pins each composition as it
-// is then (`pin`) and adds one entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
-// and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
+// right-click menu for those picked there. The dialog has the settings (part, languages, quality, size, file name); pressing Export adds one
+// entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
+// and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; the composition stays editable.
 // Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
 // The dialog's 图片 writes one frame as a picture instead (export_frame, export-frame.tsx), listed with the files.
 import { LOOK } from '../ui/labels';
@@ -16,7 +16,7 @@ import { dialogBox } from '../ui/dialog';
 import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { RenderedVideo } from '../../core/render-rpc.ts';
-import { composition, info, mode, playhead, selection, shownComposition, tabs, tell, tellError, timeline } from '../store';
+import { info, playhead, selection, shownComposition, tabs, tell, tellError } from '../store';
 import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -29,7 +29,7 @@ import { workArea } from './feedback';
 import { projectOf } from '../windows';
 import { rows } from './timeline-rows';
 import { exportDestination } from './folder';
-import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
+import { ExportKind, exportKind } from './export-kind';
 import { afterRender, type CloudFields } from './export-cloud';
 import { fpsLabel as fpsLabelOf } from '../../core/rate.ts';
 import { clock, EXPORTS, files, nextKey, titleOf, writeFrame } from './export-files';
@@ -53,7 +53,6 @@ import { errorWords } from './error-words';
 import { Loudness, resetLoudness } from './export-loudness';
 import { resetSound, soundExt, soundInput, soundLine, SoundOptions } from './export-sound';
 
-type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
 export type Entry = CloudFields & {
   key: number;
@@ -63,9 +62,6 @@ export type Entry = CloudFields & {
   composition: string;
   /** The composition's title, as the library shows it. */
   title: string;
-  /** The composition as it was when Export was pressed: what this entry renders. */
-  pin: string;
-  theme: Theme;
   lang?: string;
   file: string;
   /** What part: the whole composition, a scene, a stretch; with its length. */
@@ -115,8 +111,6 @@ export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 
     project: projectOf(w),
     win: w,
     composition: '',
-    pin: '',
-    theme: 'light' as const,
     file: '',
     seconds: 8,
     frames: 240,
@@ -142,19 +136,15 @@ const targets = scoped<string[]>([]);
 /** Opened from the preview: this tab, or every composition tab. Opened from the library: what was picked. */
 const scope = scoped<'this' | 'tabs' | 'picked'>('this');
 const file = scoped('');
-const range = scoped<'whole' | 'scene' | 'selection' | 'element'>('whole');
+const range = scoped<'whole' | 'selection' | 'element'>('whole');
 /** The element the dialog can render alone: the one picked, as the dialog opens. */
 const alone = scoped('');
-/** Light or dark: the preview's, as the dialog opens. A video has one look; the tokens' light and dark values are not an export choice. */
-const theme = scoped<Theme>('light');
 /** The languages to export, '' for the source language; at least one. */
 const langs = scoped<string[]>(['']);
 const size = scoped<'full' | 'half'>('full');
 const problem = scoped('');
 
 const sourceLang = () => info()?.langs?.[0];
-/** The scene under the playhead. */
-const sceneNow = () => timeline()?.scenes.find((s) => playhead() >= s.start && playhead() < s.end) ?? timeline()?.scenes.at(-1);
 /** The work area, which export can take alone (docs/decisions/timeline.md §7.5). */
 const stretch = () => workArea();
 
@@ -167,7 +157,6 @@ export const pickedLayer = () => {
 
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
 export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
-export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
 /** Only the open composition alone has a scene under the playhead and a stretch picked on the ruler. */
 const single = () => targets().length === 1 && targets()[0] === shownComposition();
 
@@ -182,14 +171,13 @@ function prepare(names?: string[]) {
   range.set(single() && stretch() ? 'selection' : 'whole');
   alone.set(single() ? pickedLayer() : '');
   pickFormat('mp4');
-  resetDeck();
+  exportKind.set('video');
   resetSound();
-  resetLoudness(list.filter(isTsx));
+  resetLoudness(list);
   // a one-frame composition is a picture: the dialog opens on 图片, on the playhead's frame
   const d = list.length === 1 ? formatOf(list[0]) : undefined;
   resetFrame(d ? playheadFrame(d) : 0);
   if (d && framesOf(d) === 1) exportKind.set('image');
-  theme.set(mode());
   advanced.set(false);
   langs.set(['']);
   problem.set('');
@@ -233,13 +221,12 @@ export function renderNow(all = false) {
 const FILE = /^[^\\/:*?"<>|]{1,80}$/;
 /** A composition's size, frame rate and length: the open one's timeline, else as info lists it (a TSX one too). */
 export const formatOf = (name: string): Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'> | undefined =>
-  name === composition() && timeline() ? timeline()! : info()?.compositions.find((c) => c.name === name);
+  info()?.compositions.find((c) => c.name === name);
 const even = (n: number) => Math.round(n / 2) * 2;
 /** How long one composition's video is, by the range picked. */
 const secondsOf = (name: string) => {
   const d = formatOf(name);
   if (!d) return 0;
-  if (single() && range() === 'scene' && sceneNow()) return sceneNow()!.end - sceneNow()!.start;
   if (single() && range() === 'selection' && stretch()) return stretch()!.to - stretch()!.from;
   if (single() && range() === 'element' && alone()) {
     const clips = rows()?.rows.flatMap((r) => r.clips.filter((c) => c.element === alone())) ?? [];
@@ -288,28 +275,14 @@ async function enqueue(folder?: string) {
   const many = names.length > 1;
   if (!names.length || (!many && !FILE.test(file().trim()))) return;
   void askPermission();
-  const scene = single() && range() === 'scene' ? sceneNow() : undefined;
   const one = single() && range() === 'element' && alone() ? alone() : '';
-  const where = one
-    ? { element: one, alone: true }
-    : scene?.id
-      ? { element: scene.id }
-      : single() && range() === 'selection' && stretch()
-        ? { from: stretch()!.from, to: stretch()!.to }
-        : {};
-  const part = one
-    ? tr('export.range_element', { id: one })
-    : scene
-      ? tr('export.range_scene_of', { id: scene.id })
-      : 'from' in where
-        ? tr('export.range_selection')
-        : tr('export.range_whole');
+  const where = one ? { element: one, alone: true } : single() && range() === 'selection' && stretch() ? { from: stretch()!.from, to: stretch()!.to } : {};
+  const part = one ? tr('export.range_element', { id: one }) : 'from' in where ? tr('export.range_selection') : tr('export.range_whole');
   // 声音: the sound alone, in the source language, read as the composition is now
   const listen = names.length === 1 && exportKind() === 'sound';
   const ext = listen ? soundExt() : format();
   const ls = listen ? [undefined] : langs().map((l) => l || undefined);
   const k = size() === 'half' ? 0.5 : 1;
-  const chosenTheme = theme();
   const chosenQuality = quality();
   const encoding = listen ? soundLine() : encLine(enc());
   const heard = soundInput();
@@ -318,72 +291,59 @@ async function enqueue(folder?: string) {
   const filename = file().trim();
   const added: Entry[] = [];
   const project = w.run(() => projectOf(w));
-  try {
-    for (const name of names) {
-      const d = w.run(() => formatOf(name)) ?? (await rpc('timeline', { composition: name }, w));
-      const secs = w.run(() => secondsOf(name)) || d.duration;
-      // one file per composition: the name typed for one, the composition's own name for several
-      const stem = many ? name : filename;
-      const split = ls.length > 1;
-      for (const l of ls) {
-        // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
-        // reach these videos. A TSX composition has none: the render reads its files (ops/registry/render.ts)
-        const files = listen || w.run(() => isTsx(name));
-        const pin = files ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
-        const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
-        const out = folder ? exportPath(folder, file) : `out/${file}`;
-        added.push({
-          key: nextKey(),
-          project,
-          win: w,
+  for (const name of names) {
+    const d = w.run(() => formatOf(name)) ?? (await rpc('timeline', { composition: name }, w));
+    const secs = w.run(() => secondsOf(name)) || d.duration;
+    // one file per composition: the name typed for one, the composition's own name for several
+    const stem = many ? name : filename;
+    const split = ls.length > 1;
+    for (const l of ls) {
+      const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
+      const out = folder ? exportPath(folder, file) : `out/${file}`;
+      added.push({
+        key: nextKey(),
+        project,
+        win: w,
+        composition: name,
+        title: w.run(() => titleOf(name)),
+        lang: l,
+        file,
+        part,
+        seconds: secs,
+        frames: Math.round(secs * d.fps),
+        quality: chosenQuality,
+        encoding,
+        width: even(d.width * k),
+        height: even(d.height * k),
+        fps: d.fps,
+        at: clock(),
+        input: {
           composition: name,
-          title: w.run(() => titleOf(name)),
-          pin,
-          theme: chosenTheme,
-          lang: l,
-          file,
-          part,
-          seconds: secs,
-          frames: Math.round(secs * d.fps),
+          ...(l ? { lang: l } : {}),
+          ...where,
+          ...(alpha ? { transparent: true } : {}),
           quality: chosenQuality,
-          encoding,
-          width: even(d.width * k),
-          height: even(d.height * k),
-          fps: d.fps,
-          at: clock(),
-          input: {
-            composition: pin,
-            // a pin is in its language already
-            ...(files && l ? { lang: l } : {}),
-            theme: chosenTheme,
-            ...where,
-            ...(alpha ? { transparent: true } : {}),
-            quality: chosenQuality,
-            encode,
-            scale: k,
-            out,
-            ...(!WEB ? { absolute_out: true } : {}),
-            background: true,
-          },
-          ...(listen && {
-            soundInput: { composition: name, ...('element' in where ? { element: where.element } : where), ...heard, out, ...(!WEB && { absolute_out: true }) },
-          }),
-          status: 'waiting',
-          done: 0,
-          total: 0,
-        });
-      }
+          encode,
+          scale: k,
+          out,
+          ...(!WEB ? { absolute_out: true } : {}),
+          background: true,
+        },
+        ...(listen && {
+          soundInput: { composition: name, ...('element' in where ? { element: where.element } : where), ...heard, out, ...(!WEB && { absolute_out: true }) },
+        }),
+        status: 'waiting',
+        done: 0,
+        total: 0,
+      });
     }
-    w.run(() => {
-      all.update((q) => [...q, ...added]);
-      exportDialog.set(false);
-      openPanel(EXPORTS);
-      void drain();
-    });
-  } catch (e) {
-    await Promise.all(added.map(({ pin }) => rpc('pin', { composition: pin, release: true }, w).catch(() => {})));
-    throw e;
   }
+  w.run(() => {
+    all.update((q) => [...q, ...added]);
+    exportDialog.set(false);
+    openPanel(EXPORTS);
+    void drain();
+  });
 }
 
 export { EXPORTS, titleOf };
@@ -484,14 +444,11 @@ const failed = (e: Entry, error?: string) =>
   void notify('exportFailed', { id: `export:${e.key}`, title: tr('notify.export_failed'), body: error ? `${e.title}: ${error}` : e.title });
 
 export async function stop(e: Entry) {
-  if (e.status === 'waiting') {
-    void rpc('pin', { composition: e.pin, release: true }).catch(() => {});
-    return patch(e.key, { status: 'cancelled' });
-  }
+  if (e.status === 'waiting') return patch(e.key, { status: 'cancelled' });
   if (e.status === 'running' && e.job) await rpc('cancel', { job: e.job }).catch(() => {});
 }
+/** A retry renders the composition as it is now, in the window it is asked in. */
 export function retry(e: Entry) {
-  // the pin went with the render that used it: a retry renders the composition as it is now, in the window it is asked in
   patch(e.key, {
     win: here(),
     status: 'waiting',
@@ -544,7 +501,6 @@ async function exportImage() {
     format: imageFormat(),
     ...(clearGround() ? { transparent: true } : {}),
     scale: p.scale,
-    theme: theme(),
   };
   choosing.set(true);
   try {
@@ -569,15 +525,12 @@ export function ExportDialog() {
   // several at once, one video each; the last one picked stays
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;
-  const html = () => WEB && !many() && exportKind() === 'deck';
   const image = () => !many() && exportKind() === 'image';
   const listen = () => !many() && exportKind() === 'sound';
-  const valid = () => (many() || FILE.test(file().trim())) && (html() || image() || listen() || typedOk()) && !deckBusy() && !choosing();
+  const valid = () => (many() || FILE.test(file().trim())) && (image() || listen() || typedOk()) && !choosing();
   const submit = () => {
     if (!valid()) return;
     if (image()) return void exportImage();
-    const name = targets()[0];
-    if (html() && name) return void exportDeck(name, file().trim(), theme(), () => exportDialog.set(false), problem.set);
     void addToQueue();
   };
   const pickScope = (v: 'this' | 'tabs') => {
@@ -585,13 +538,13 @@ export function ExportDialog() {
     targets.set(v === 'tabs' ? openComps() : [shownComposition()]);
     if (v === 'tabs') {
       range.set('whole');
-      resetDeck();
+      exportKind.set('video');
     }
   };
   return (
     <Dialog
       open={exportDialog()}
-      onOpenChange={({ open }) => !open && !deckBusy() && !choosing() && exportDialog.set(false)}
+      onOpenChange={({ open }) => !open && !choosing() && exportDialog.set(false)}
       accessibilityLabel={tr('export.title')}
       style={dialogBox(520)}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
@@ -633,9 +586,6 @@ export function ExportDialog() {
           <Text class={label}>{tr('export.file')}</Text>
           <TextField value={file()} onChange={file.set} onSubmit={submit} label={tr('export.file')} placeholder={targets()[0]} testID="export-file" />
         </View>
-        <If when={html()}>
-          <DeckOptions note={note} />
-        </If>
         <If when={image() && picture()}>
           <FrameOptions
             label={label}
@@ -670,7 +620,7 @@ export function ExportDialog() {
             </Text>
           </View>
         </If>
-        <If when={!html() && !image()}>
+        <If when={!image()}>
           <View class={single() ? 'gap-(--space-2)' : 'hidden'}>
             <Text class={label}>{tr('export.range')}</Text>
             <Segmented
@@ -679,7 +629,6 @@ export function ExportDialog() {
               testID="export-range"
               items={[
                 { value: 'whole' as const, label: tr('export.range_whole') },
-                { value: 'scene' as const, label: tr('export.range_scene_of', { id: sceneNow()?.id ?? '' }) },
                 ...(stretch() ? [{ value: 'selection' as const, label: tr('export.range_selection') }] : []),
                 ...(alone() ? [{ value: 'element' as const, label: tr('export.range_element', { id: alone() }) }] : []),
               ]}
@@ -720,7 +669,7 @@ export function ExportDialog() {
               </If>
             </View>
           </View>
-          <Loudness label={label} note={note} names={targets().filter(isTsx)} />
+          <Loudness label={label} note={note} names={targets()} />
           <View class={listen() ? 'hidden' : 'gap-(--space-5)'}>
             <If when={others().length}>
               <View class="gap-(--space-2)">
@@ -763,21 +712,9 @@ export function ExportDialog() {
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
       </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
+        <Button label={tr('common.cancel')} variant="text" onPress={() => exportDialog.set(false)} disabled={choosing()} testID="export-dialog-cancel" />
         <Button
-          label={tr('common.cancel')}
-          variant="text"
-          onPress={() => exportDialog.set(false)}
-          disabled={deckBusy() || choosing()}
-          testID="export-dialog-cancel"
-        />
-        <Button
-          label={
-            html()
-              ? tr(deckBusy() ? 'export.deck_preparing' : 'export.deck_download')
-              : image()
-                ? tr('export.image_start')
-                : tr(running() ? 'export.add' : 'export.start')
-          }
+          label={image() ? tr('export.image_start') : tr(running() ? 'export.add' : 'export.start')}
           icon="download"
           onPress={submit}
           disabled={!valid()}

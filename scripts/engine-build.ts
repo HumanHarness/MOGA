@@ -71,7 +71,6 @@ export function linuxFfmpeg(): { dir: string; env: Record<string, string> } {
 // pngjs: also in the bundle; the PNG worker thread loads it from where it is installed (ops/png-work.ts)
 // onnxruntime-web: its Node build loads its WASM runtime from beside itself (ops/speech/runtime.ts)
 const KEEP = [
-  'playwright',
   '@anthropic-ai/claude-agent-sdk',
   'esbuild',
   '@fontsource/',
@@ -130,8 +129,9 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   const moga = path.join(out, 'moga');
   fs.cpSync(path.join(ROOT, 'out', 'npm'), moga, { recursive: true });
   await bundlePrograms(path.join(moga, 'dist'), 'app');
-  const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+  const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as { dependencies: Record<string, string>; optionalDependencies?: object };
   pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([n]) => KEEP.some((k) => n === k || n.startsWith(k))));
+  delete pkg.optionalDependencies; // the engine is in the archive's bin/
   fs.writeFileSync(path.join(moga, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
   // the Agent SDK's peers (its API client, the MCP SDK, zod) are types only to it: sdk.mjs carries what it runs
   run('npm', ['install', '--omit=dev', '--omit=optional', '--legacy-peer-deps', '--no-audit', '--no-fund', '--no-package-lock', '--ignore-scripts'], moga);
@@ -199,7 +199,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   return bytes.length;
 }
 
-const TEXT_FILM = `export default (
+export const TEXT_FILM = `export default (
   <Composition id="film" width={640} height={180} fps={30} duration={0.2} background="#000000">
     <Text id="latin" x={160} y={90} size={60} color="#ffffff" text="MOGA" />
     <Text id="chinese" x={480} y={90} size={60} color="#ffffff" text="字幕" />

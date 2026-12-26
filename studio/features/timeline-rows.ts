@@ -15,6 +15,11 @@ import { latestRead } from './latest-read';
 
 export const rows = scoped<TimelineRows | null>(null);
 export const rowsOf = scoped('');
+/** An element's clip on the timeline: its kind, its name and when it shows on the composition's clock. */
+export const clipOf = (element: string): RowClip | undefined => {
+  for (const r of rows()?.rows ?? []) for (const c of r.clips) if (pickedClip(element, r.id, c.element)) return c;
+  return undefined;
+};
 
 /** How a layer is open: every value it can animate (its chevron), or those with keyframes (its keyframe chip). */
 export type Opened = 'all' | 'keyed';
@@ -38,9 +43,6 @@ export type Picked = { layer?: string; layers?: string[]; picks?: { layer: strin
  * the stage draws it), the timeline by its track's path (`v4/title`). */
 export const pickedClip = (picked: string | undefined, row: string, element: string) =>
   picked === element || (!!picked && !picked.includes('/') && element === `${row}/${picked}`);
-
-/** Whether the panel shows an element's clip. */
-export const shownAsClip = (element: string) => !!untracked(rows)?.rows.some((r) => r.clips.some((c) => pickedClip(element, r.id, c.element)));
 
 /** The clip picked on a track's row (the first of the picked elements it holds), whose keyframe rows the track opens:
  * keyframes belong to the clip, not the track, which holds any element one after another (docs/decisions/timeline.md

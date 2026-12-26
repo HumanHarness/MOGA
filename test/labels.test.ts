@@ -10,8 +10,6 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, NEUTRAL_TAGS, TAG_KIND, componentLook } from '../core/labels.ts';
 import { labelRows, type Labelled } from '../ops/labels.ts';
-import { metaOf, withMeta } from '../ops/tsx-meta.ts';
-import { parseTsx } from '../ops/tsx-parse.ts';
 import { seedComponent, legacyComponent, filmProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -33,14 +31,20 @@ test('a composition whose meta is written as a formatter leaves it keeps its tit
   const f = path.join(ctx.project.dir, 'compositions/written.tsx');
   const film = (meta: string) =>
     `export const meta = ${meta};\n\nexport default <Composition id="written" width={100} height={100} fps={30} duration={1} />;\n`;
-  const written = film("{\n  // for the shop\n  title: 'It\\'s on',\n  icon: \"rocket\",\n}");
-  fs.writeFileSync(f, written);
-  const row = (await run('info', {})).compositions.find((r: any) => r.name === 'written');
-  assert.deepEqual([row.title, row.icon], ["It's on", 'rocket']);
-  fs.rmSync(f);
-  assert.deepEqual(metaOf(withMeta(parseTsx(written), { label: 'green' })), { title: "It's on", icon: 'rocket', label: 'green' });
+  fs.writeFileSync(f, film("{\n  // for the shop\n  title: 'It\\'s on',\n  icon: \"rocket\",\n}"));
+  const row = async () => (await run('info', {})).compositions.find((r: any) => r.name === 'written');
+  assert.deepEqual([(await row()).title, (await row()).icon], ["It's on", 'rocket']);
+  await run('set_label', { composition: 'written', label: 'green' });
+  assert.deepEqual([(await row()).title, (await row()).icon, (await row()).label], ["It's on", 'rocket', 'green']);
+  // the library's row says it too: it is found and listed by its title, not by its file's name
+  const listed = (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'written');
+  assert.deepEqual([listed.title, listed.detail], ["It's on", '合成 · 1.0 s · 0 个元素']);
   // what is worked out is not read, so not written over either
-  assert.throws(() => withMeta(parseTsx(film("{ title: 'a' + 'b' }")), { label: 'green' }), /change it in the file/);
+  const worked = film("{ title: 'a' + 'b' }");
+  fs.writeFileSync(f, worked);
+  await assert.rejects(run('set_label', { composition: 'written', label: 'green' }), /change it in the file/);
+  assert.equal(fs.readFileSync(f, 'utf8'), worked);
+  fs.rmSync(f);
 });
 
 test('set_label changes, keeps and takes away a label and an icon; unset ones read as blue and layers', async () => {
@@ -136,4 +140,14 @@ test('a component row in the library takes its own label and icon', async () => 
 test('a Noise is coloured on the timeline as the code it is drawn by, as a Shader is', () => {
   assert.equal(TAG_KIND.Noise, 'code');
   assert.equal(TAG_KIND.Noise, TAG_KIND.Shader);
+});
+
+test('lint names a label or icon that is not on the list, as a hand-written file can say', async () => {
+  const file = path.join(ctx.project.dir, 'compositions/hand.tsx');
+  const issues = async (meta: string) => {
+    fs.writeFileSync(file, `export const meta = ${meta};\n\nexport default <Composition id="hand" width={100} height={100} fps={30} duration={1} />;\n`);
+    return (await run('lint', { composition: 'hand' })).issues.filter((x: { rule: string }) => x.rule === 'composition/label');
+  };
+  assert.equal((await issues('{ "label": "orange", "icon": "duck" }')).length, 2);
+  assert.deepEqual(await issues(`{ "label": "${LABELS[0]}", "icon": "${COMPOSITION_ICONS[0]}" }`), []);
 });

@@ -20,6 +20,7 @@
     "engine/fixture/outside/**/*.tsx",
     "engine/library/**/*.tsx",
     "engine/fixture/projects/**",
-    "test/fixtures/film/**"
+    "test/fixtures/film/**",
+    "test/fixtures/studio-demo/**"
   ]
 }

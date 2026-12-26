@@ -1,5 +1,5 @@
 // Rendering a composition to a video and following its job, as the Studio's export queue does: the inputs the operation
-// registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
+// registry and the Studio's Hono client share for render, jobs and cancel, and what each answers.
 import type { SoundReport } from './sound-track.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { AUDIO_CODECS, CODECS, COLOURS, PRESETS, SOUND_FORMATS } from '../ops/encode.ts';
@@ -7,7 +7,6 @@ import type { DeliveredView } from './project-colour.ts';
 
 /** Input properties every render-like operation shares (ops/registry/inputs.ts S spreads them). */
 export const renderFields = {
-  theme: { type: 'string', enum: ['light', 'dark'] },
   element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
   lang: {
     type: 'string',
@@ -40,11 +39,6 @@ export const viewField = {
 const JOB = { type: 'string', description: 'The job id render or jobs returned (render-1)' } as const;
 
 export const renderInputs = {
-  pin: {
-    type: 'object',
-    required: ['composition'],
-    properties: { composition: timeFields.composition, lang: renderFields.lang, release: { type: 'boolean', default: false } },
-  },
   render: {
     type: 'object',
     required: ['composition'],
@@ -53,7 +47,6 @@ export const renderInputs = {
       element: renderFields.element,
       from: timeFields.time,
       to: timeFields.time,
-      theme: renderFields.theme,
       lang: {
         ...renderFields.lang,
         pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$',
@@ -93,12 +86,6 @@ export const renderInputs = {
           'No ground: the video keeps its alpha channel (codec vp9, the default then, or prores). A composition whose background is "transparent" keeps it in vp9 or prores without this; in an MP4 it is black',
       },
       scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
-      workers: {
-        type: 'integer',
-        minimum: 1,
-        maximum: 8,
-        description: 'Pages painting at once; by default 3, fewer where the memory MOGA may use is short (memory)',
-      },
       out: { type: 'string' },
       absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
       background: renderFields.background,
@@ -201,7 +188,6 @@ export type FileCheck =
 export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck; view?: DeliveredView };
 
 export type RenderResults = {
-  pin: { pin: string } | { released: boolean };
   render: NotedJob | RenderedVideo | RenderedVideo[];
   export_sound: SoundWritten & { from: number; to: number };
   jobs: Job[] | NotedJob;

@@ -25,7 +25,7 @@ async function toolbar(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   await quiet(app);
-  await app.press('id:element-row-intro');
+  await app.press('id:tsx-layer-intro');
   await openWords(app, 5000);
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   return app;

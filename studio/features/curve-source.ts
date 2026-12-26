@@ -2,9 +2,8 @@
 // the one under the play bar, follows the value picked by its chip and lines up with the play bar's track.
 import { computed } from 'nsh';
 import { seek } from './feedback';
-import { valueFocus } from './adjusted';
 import { setTimeView, timeFull, trackBox, viewRange } from './preview-time';
-import { curveHeight, draft as paramDraft, filtered, params, type Param, type Params, type Target } from './params';
+import { curveHeight, draft as paramDraft, filtered, keysFocus, params, type Param, type Params, type Target } from './params';
 /** The value the curve area shows, with its keyframes: the picked chip's, in an element's tab, when it has a move. */
 export const curveParam = computed(() => {
   const p = params();
@@ -40,7 +39,7 @@ export type CurveSource = {
 /** The preview's: the value picked by its chip, lined up with the play bar. */
 export const previewSource: CurveSource = {
   cur: () => curveParam(),
-  target: () => valueFocus(),
+  target: () => keysFocus(),
   tuned: (c) => paramDraft()[c.x.name],
   track: () => trackBox(),
   view: () => viewRange(),

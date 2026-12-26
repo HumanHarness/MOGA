@@ -8,7 +8,7 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { composition, info, loadProject, refresh, selection, tell, tellError, timelineComposition } from '../store';
+import { info, loadProject, refresh, selection, tell, tellError, timelineComposition } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
 import { errorWords } from './error-words';
@@ -34,7 +34,7 @@ export function precomposeName(first: string, taken: string[]) {
 
 /** Moves what is picked into a new composition and lets the pick go. */
 export async function precomposePicked() {
-  const from = untracked(composition);
+  const from = untracked(timelineComposition);
   const ids = untracked(precomposable);
   if (!from || !ids.length) return;
   const name = precomposeName(

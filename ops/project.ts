@@ -7,8 +7,8 @@
 //   media/                    videos and images kept with the project (references, footage)
 //   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
-//   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
-//   compositions/<name>.json  timeline: { meta, scenes[] }, layers reference assets with "use"
+//   compositions/<name>.tsx   a composition: its elements, their times and keyframes (one in JSON, with the assets it uses
+//                             from assets/<name>.json, is converted when the project is opened)
 //   library/examples/<id>.json  feedback: comments, findings and marks, one record each (library.ts); a composition's
 //                             notes[] (where comments used to live) move there when it is read or written
 //   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's
@@ -19,7 +19,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
-import { isolate, withoutGround } from '../core/isolate.ts';
 import { sitesFonts, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
@@ -39,7 +38,7 @@ export const REPO = path.resolve(import.meta.dirname, '..');
 export const CLI = import.meta.url.endsWith('.ts') ? 'cli/moga.ts' : 'dist/moga.js';
 
 export type Kind = 'assets' | 'compositions';
-export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
+export type Target = { composition: string; lang?: string };
 type Config = {
   compositionFiles?: boolean;
   openingComposition?: string;
@@ -154,46 +153,6 @@ export class Project {
   }
   get name(): string {
     return this.config.name || path.basename(this.dir);
-  }
-  /** Compositions frozen as they were (`pin`): `<name>@<n>` serves that stage doc and those tokens, whatever is edited
-   * after, so an export renders what was there when it was asked for. Kept in memory until released. */
-  private pins = new Map<string, { doc: Doc; tokens: TokenTree }>();
-  private pinSeq = 0;
-  /** `only` keeps one element of it alone (core/isolate.ts); `transparent` leaves out its ground. */
-  pin(composition: string, lang?: string, o: { only?: string; transparent?: boolean } = {}): string {
-    let doc = structuredClone(this.stageDoc(composition, lang));
-    if (o.only) doc = isolate(doc, o.only);
-    if (o.transparent) doc = withoutGround(doc);
-    // a pin pinned again (an export's, made alone or transparent) keeps its language
-    const l = lang ?? (this.isPinned(composition) ? Project.pinLang(composition) : undefined);
-    const name = `${Project.unpinned(composition)}@${++this.pinSeq}${l ? '.' + l : ''}`;
-    this.pins.set(name, { doc, tokens: structuredClone(this.tokensFor(composition)) });
-    return name;
-  }
-  /** A stage doc made elsewhere (an older version, `review.stageDocAt`) pinned under the composition's name, painted
-   * with the project's tokens as they are now. */
-  pinDoc(composition: string, doc: Doc, lang?: string): string {
-    const name = `${Project.unpinned(composition)}@${++this.pinSeq}${lang ? '.' + lang : ''}`;
-    this.pins.set(name, { doc: structuredClone(doc), tokens: structuredClone(this.tokens()) });
-    return name;
-  }
-  unpin(name: string): boolean {
-    return this.pins.delete(name);
-  }
-  isPinned(name: string | undefined): boolean {
-    return !!name && this.pins.has(name);
-  }
-  /** The composition a pin was taken of (teaser@3 → teaser); any other name as it is. */
-  static unpinned(name: string): string {
-    return name.replace(/@\d+(\.[A-Za-z0-9-]+)?$/, '');
-  }
-  /** The language a pin was taken in (teaser@3.en → en), if it was taken in one. */
-  static pinLang(name: string): string | undefined {
-    return name.match(/@\d+\.([A-Za-z0-9-]+)$/)?.[1];
-  }
-  /** The tokens the stage paints a composition with: a pin's own, or the project's now. */
-  tokensFor(composition?: string): TokenTree {
-    return (composition && this.pins.get(composition)?.tokens) || this.tokens();
   }
   // read fresh every time: a person or an agent edits TASTE.md by hand
   taste(): Taste {
@@ -343,19 +302,7 @@ export class Project {
     // the films in TSX too: a name that is neither is told what there is
     const films = kind === 'compositions' ? tsxFiles(this.dir).map((f) => f.slice('compositions/'.length, -'.tsx'.length)) : [];
     const there = [...new Set([...this.list(kind), ...films])].sort();
-    const holder = kind === 'compositions' ? this.holderOf(name) : undefined;
-    return `${what} "${name}" not found${holder ? `; "${name}" is an element of composition "${holder}" (pass composition "${holder}", element "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
-  }
-  /** The composition that has an element with this id (none when it is a composition itself, or in none). */
-  holderOf(id: string): string | undefined {
-    if (this.list('compositions').includes(id)) return undefined;
-    return this.list('compositions').find((c) => {
-      try {
-        return !!MG.findElement(MG.migrate(readJSON(this.file('compositions', c))), id);
-      } catch {
-        return false;
-      }
-    });
+    return `${what} "${name}" not found. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const given = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
@@ -424,9 +371,6 @@ export class Project {
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
-    const pinned = this.pins.get(composition);
-    // a pin is already in its language
-    if (pinned) return structuredClone(pinned.doc);
     return this.stageDocOf(this.get('compositions', composition), this.assets(), lang, composition);
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
@@ -446,10 +390,6 @@ export class Project {
     const own = projectSheet(this.dir);
     const fonts = [...(own ? [own] : []), ...sitesFonts(this.dir)];
     return fonts.length ? { ...meta, fonts } : meta;
-  }
-  // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
-  assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withStage(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
   }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
@@ -471,32 +411,10 @@ export class Project {
     visit(doc, self ? [self] : []);
     return Object.keys(precomps).length ? { ...doc, precomps } : doc;
   }
-  assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
-    const tokens = MG.flattenTokens(this.tokens());
-    const c = MG.compile(this.withTaste({ meta: { duration: 1 }, elements: [{ id: name, use: name }], assets: { [name]: a } }), this.tokens());
-    let settle = 0;
-    for (const seg of c.groups[0].layers[0].anim) {
-      const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
-      const t = tokens[String(ref).slice(1, -1)];
-      settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
-    }
-    const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
-    const preview = a.preview || {};
-    return this.withTaste({
-      version: MG.DOC_VERSION,
-      meta: { title: name, width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
-      assets: { [name]: a },
-      elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
-    });
-  }
-  /** A composition or an asset compiled, kept until a file it can be made from changes (shared: never change it). */
+  /** A composition compiled, kept until a file it can be made from changes (shared: never change it). */
   compiled(target: Target): Compiled {
-    const key = `compiled:${this.dir}:${target.asset !== undefined ? 'asset:' + target.asset : 'composition:' + target.composition}:${target.lang ?? ''}`;
-    const make = () => {
-      const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
-      return MG.compile(doc, this.tokensFor(target.composition));
-    };
-    // a pin is this Project's own, frozen as it was
-    return this.isPinned(target.composition) ? make() : memo(key, () => this.inputs(), make);
+    const key = `compiled:${this.dir}:composition:${target.composition}:${target.lang ?? ''}`;
+    const make = () => MG.compile(this.stageDoc(target.composition, target.lang), this.tokens());
+    return memo(key, () => this.inputs(), make);
   }
 }

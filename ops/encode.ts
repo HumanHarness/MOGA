@@ -195,37 +195,6 @@ export function scaleCrop(c: Crop, scale: number, W: number, H: number): Crop {
   return { x, y, w, h };
 }
 
-/** Arguments for an encoder reading rendered JPEG or transparent PNG frames from stdin. */
-export function imagePipeArgs(
-  out: string,
-  fps: number,
-  fast: boolean,
-  e: Encode | undefined,
-  o: { alpha?: boolean; crop?: Crop; h264?: 'libx264' | 'libopenh264' },
-) {
-  const alpha = !!o.alpha;
-  const enc = encodeArgs(fps, fast, e, alpha, o.h264);
-  const crop = o.crop ? ['-vf', `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y}`] : [];
-  return [
-    '-y',
-    '-v',
-    'error',
-    '-f',
-    'image2pipe',
-    '-framerate',
-    rateArg(fps),
-    '-c:v',
-    alpha ? 'png' : 'mjpeg',
-    '-i',
-    '-',
-    ...crop,
-    ...enc,
-    '-pix_fmt',
-    pixelFormat(e?.codec, alpha),
-    out,
-  ];
-}
-
 /** A part of the film in the pixels the engine draws it at, grown to even ones: nothing of it is cut, and 4:2:0 keeps
  * its colours in place. */
 export function cropAt(c: Crop, scale: number, size: { w: number; h: number }): Crop {

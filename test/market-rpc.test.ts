@@ -1,4 +1,4 @@
-// hub_search, hub_items, hub_info, hub_hot_tags, market_preview, hub_favorites, hub_favorite and hub_unfavorite over
+// hub_search, hub_items, hub_info, hub_hot_tags, hub_favorites, hub_favorite and hub_unfavorite over
 // HTTP and the Studio's Hono client, the calls the Marketplace, a package's page, the start screen's 发现项目 and ♡
 // make: what this project has of a package follows the project in the request URL, favorites are the account's,
 // refusals keep their messages, and input the schema does not take is refused before anything is sent. Against the
@@ -26,19 +26,22 @@ const ANA = `mh_user_ana.${'0'.repeat(64)}`;
 await seedPerson(env, 'user_ana', 'Ana', null);
 await seedSession(env, 'user_ana', ANA);
 
-const SCHEMA = { title: 'Score tile', type: 'object', properties: { value: { type: 'number', default: 1 } } };
-/** A bundle of a composition and the component it shows, in project `dir`. */
+/** A composition in project `dir` that shows a part of its own. */
 function writeReel(dir: string) {
-  const c = path.join(dir, 'components', 'score-tile');
-  fs.mkdirSync(c, { recursive: true });
-  fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'S ' + p.value; } }\n`);
-  fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
-  const reel = {
-    version: 2,
-    meta: { title: 'Score reel', width: 1920, height: 1080, fps: 30 },
-    elements: [{ id: 'tile', type: 'component', start: 0, end: 3, props: { tag: 'score-tile', x: 960, y: 540, w: 400, h: 200 }, attrs: { value: 3 } }],
-  };
-  fs.writeFileSync(path.join(dir, 'compositions', 'score-reel.json'), JSON.stringify(reel));
+  const c = path.join(dir, 'compositions');
+  fs.mkdirSync(path.join(c, 'score-reel'), { recursive: true });
+  fs.writeFileSync(path.join(c, 'score-reel/tile.tsx'), 'export default () => <Text id="score" text="S 3" x={960} y={540} size={96} color="#ffffff" />;\n');
+  fs.writeFileSync(
+    path.join(c, 'score-reel.tsx'),
+    `import Tile from './score-reel/tile.tsx';
+export const meta = {"title":"Score reel"};
+export default (
+  <Composition id="score-reel" width={1920} height={1080} fps={30} duration={3}>
+    <Tile id="tile" />
+  </Composition>
+);
+`,
+  );
 }
 
 test('the Marketplace searches, opens, previews and keeps favorites through HTTP and Hono', async () => {
@@ -100,17 +103,6 @@ test('the Marketplace searches, opens, previews and keeps favorites through HTTP
     assert.ok(hot.ok && Array.isArray(hot.result.tags));
     assert.match(await refused(requestOperation(base, 'hub_info', { name: 'nowhere-pkg' })), /nowhere-pkg|no such package/);
 
-    // a composition previewed before importing it: nothing comes into the project
-    const had = ctx.project.list('compositions');
-    const preview = await (await requestOperation(base, 'market_preview', { name: 'score-reel', item: 'composition:score-reel' })).json();
-    assert.ok(preview.ok);
-    assert.deepEqual([preview.result.kind, preview.result.doc.meta?.title], ['composition', 'Score reel']);
-    assert.deepEqual(ctx.project.list('compositions'), had);
-    assert.equal(
-      await refused(requestOperation(base, 'market_preview', { name: 'score-reel', item: 'nope' })),
-      'item is component:<tag> or composition:<name>, not "nope"',
-    );
-
     // favorites are the account's
     assert.equal(await refused(requestOperation(base, 'hub_favorites', {})), 'favorites need an account: sign in first (hub_sign_in)');
     process.env.MOGA_HUB_TOKEN = ANA;
@@ -128,7 +120,6 @@ test('the Marketplace searches, opens, previews and keeps favorites through HTTP
     assert.match(await refused(plain(base, 'hub_search', { sort: 'best' })), /sort/);
     assert.match(await refused(plain(base, 'hub_items', { kind: 'media', type: 'gif' })), /type/);
     assert.match(await refused(plain(base, 'hub_hot_tags', { limit: 51 })), /limit/);
-    assert.match(await refused(plain(base, 'market_preview', { name: 'score-reel' })), /item/);
     assert.match(await refused(plain(base, 'hub_favorite', {})), /name/);
   } finally {
     delete process.env.MOGA_HUB_TOKEN;

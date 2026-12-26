@@ -32,7 +32,7 @@ export const libraryInputs = {
     properties: {
       ref: {
         type: 'string',
-        description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
+        description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, composition:<name>',
       },
       text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
       spans: {

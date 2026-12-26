@@ -250,12 +250,12 @@ export function reserveChild(mib: number): () => void {
 }
 
 /** Places past the pool, one of each on the device, so work goes on when the pool is full or smaller than one job:
- * a page to draw in, an ffmpeg, and an ffprobe (a hundred MiB, so facts are still read beside a long encode). Work
+ * an ffmpeg, and an ffprobe (a hundred MiB, so facts are still read beside a long encode). Work
  * nobody waits on has a place of its own: the system may leave it without a core for minutes (#2396), and what a person
  * asked for never waits on it. An export that keeps its ffmpeg to the end has one too, so nothing short waits for a film
  * (#2408). The mark starts the claim's nonce, hexadecimal as all of it (claimName), where native claims have `a-` and
  * `e-`. */
-const PLACES = { page: 'f-', ffmpeg: 'd-', export: '1-', ffprobe: 'c-', background: 'b-' } as const;
+const PLACES = { ffmpeg: 'd-', export: '1-', ffprobe: 'c-', background: 'b-' } as const;
 export type Place = keyof typeof PLACES;
 /** The places this isolate holds. Without a writable account they are all there is to check. */
 const placesHere = new Set<Place>();
@@ -390,22 +390,6 @@ export function wantBriefly(): void {
   }, BRIEF_MS);
   timer.unref();
   brief = { timer, end };
-}
-/** Whether another process waits for memory. */
-export function memoryWanted(): boolean {
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir());
-  } catch {
-    return false;
-  }
-  return names.some((name) => {
-    const pid = Number(/^(\d+)(?:\.\d+)?\.want$/.exec(name)?.[1]);
-    if (!pid || pid === process.pid) return false;
-    if (alive(pid)) return true;
-    withdraw(path.join(dir(), name));
-    return false;
-  });
 }
 
 function reservation(mib: number, file?: string) {

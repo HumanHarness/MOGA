@@ -236,10 +236,6 @@ export type FromRoom =
    * another network, hub/room-seat.ts takenOver), or edits again (null) */
   | { t: 'read'; limit: number | null; moved?: true };
 
-/** What a room says to a device one past its plan's limit (hub/room.ts), and how a copy knows it was that (ops/live-sync.ts
- * keeps the project read-only then, and asks again). */
-export const devicesFull = (limit: number) =>
-  `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows: close it on one (this one joins again by itself), or upgrade (Plus edits on 3)`;
 export const isDevicesFull = (error: string | undefined) => !!error && /^this project is open on \d+ devices? at once/.test(error);
 /** What a device past its plan's limit may still do (hub/room.ts lets it join as a reader): view the project as it
  * changes, and write nothing to it, notes included. */

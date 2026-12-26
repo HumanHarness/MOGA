@@ -1,37 +1,19 @@
-// Headless render pipeline (DP4). No display, no GPU.
+// The renderer of a project: its videos, stills and quick looks, and the jobs that make them (DP4). MOGA's engine draws
+// them: a subclass says how, on the desktop (ops/engine-draw.ts) and in the tab (web/src/engine-draw.ts).
 //
-// Effect is used here, and only here (the design lint enforces it): this is where processes, pages, temp
-// files, parallel workers and cancellation live. Every resource a job opens (a stage page, an ffmpeg process)
-// is acquired in the job's scope and released when the job ends, fails or is cancelled.
-//
-import { NO_VIEW } from '../core/project-colour.ts';
-import { connectProxies } from './proxy-service.ts';
-import fs from 'node:fs';
+// Effect is used here and in the modules it drives (the design lint enforces it): a job's processes and files are
+// acquired in the job's scope and released when it ends, fails or is cancelled.
 import path from 'node:path';
-import type { Server } from 'node:http';
-import { encoderR } from './render-encoder.ts';
-import type { Browser, Page } from 'playwright';
-import { Effect, Exit, Cause, Schedule, Scope } from 'effect';
-import { createStageHandler, listen } from './stage-server.ts';
-import { stageQuery, type StagePreview } from './stage-query.ts';
-import { MG, type Project, type Target } from './project.ts';
-import { MATTE, openGrabber } from './frame-grab.ts';
-import * as diag from '../runtime/diag.ts';
-import type { Compiled, Range } from '../core/types.ts';
-import { errorCode } from '../core/error-code.ts';
+import { Cause, Effect, Exit } from 'effect';
+import type { Range } from '../core/types.ts';
+import type { SoundReport } from '../core/sound-track.ts';
+import { stripFrames, type Crop, type Encode } from './encode.ts';
+import { type Project, type Target } from './project.ts';
+import { connectProxies } from './proxy-service.ts';
+import { JobRunner, RenderError, type Progress } from './render-jobs.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
-import { mixSounds } from './sound-mix.ts';
-import { soundReport, type SoundReport } from '../core/sound-track.ts';
-import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, stripFrames, type Crop, type Encode } from './encode.ts';
-import { checkGrading, JSON_NOT_DRAWN, jsonDrawn, launchChromium, letGo } from './chromium.ts';
-import { firstPageGiB, holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
-import { memoryWanted } from './memory-ledger.ts';
-import { COST } from './memory.ts';
-import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
-import { frameKeys } from './frame-keys.ts';
-import { frameCache, frameCacheDir } from './cache-store.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
@@ -40,17 +22,15 @@ export type Theme = 'light' | 'dark';
  * ops/colour-views.ts deliveryFor): the config file, the working space it starts in, and the view's fingerprint. */
 export type EngineView = { config: string; from: string; display: string; view: string; fingerprint: string };
 export type StillOptions = {
-  theme?: Theme;
   outDir: string;
   scale?: number;
   width?: number;
   transparent?: boolean;
   view?: EngineView;
   /** Where a TSX composition's own files are read, when not the project's folder: an earlier version of them
-   * (branch-store.ts versionFolder). Its media stays the project's. */
+   * (engine-history.ts versionFolder). Its media stays the project's. */
   sources?: string;
 };
-export type StagePage = Page & { errors: string[] };
 export type VideoResult = {
   out: string;
   /** The video's size in pixels. */
@@ -78,9 +58,7 @@ export type PreviewResult = {
 };
 export type VideoOptions = {
   out: string;
-  workers?: number;
-  theme?: Theme;
-  range?: Range;
+  range: Range;
   scale?: number;
   fast?: boolean;
   encode?: Encode;
@@ -95,338 +73,21 @@ export type VideoOptions = {
   onFrame?: Progress;
 };
 
-/** How long ffmpeg may go without taking a frame it is offered, and how long it may take to finish once it has them
- * all, before the render fails instead of waiting for ever. */
-const ENCODER_STALL_MS = Number(process.env.MOGA_ENCODER_STALL_MS) || 120_000;
-const ENCODER_FINISH_MS = Number(process.env.MOGA_ENCODER_FINISH_MS) || 600_000;
-let partials = 0;
-const attempt = <A>(what: string, f: () => Promise<A>) =>
-  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ ...errorCode(e), message: `${what}: ${(e as Error)?.message || e}` }) });
-
-/** How many stage pages stay open between calls, and for how long (each holds a page's memory in Chromium). */
-const WARM_PAGES = 2;
-const WARM_MS = 60_000;
-const WANTED_MS = 250;
-/** Whether a composition (or one it nests) has a code layer. */
-const hasCode = (c: Compiled): boolean => [c, ...Object.values(c.nested ?? {})].some((x) => x.groups.some((g) => g.layers.some((l) => l.type === 'code')));
-/** The media folder as it is now (names, sizes, times): a picture or clip changed there is reloaded. */
-function mediaStamp(dir: string): string {
-  const out: string[] = [];
-  const walk = (d: string) => {
-    const s = fs.statSync(d, { bigint: true, throwIfNoEntry: false });
-    out.push(`${d}=${s ? `${s.size}:${s.mtimeNs}` : '-'}`);
-    if (!s?.isDirectory()) return;
-    for (const n of fs.readdirSync(d)) walk(path.join(d, n));
-  };
-  walk(path.join(dir, 'media'));
-  return out.join('\n');
-}
+/** What a renderer without an engine (the Hub's) answers when it is asked for frames. */
+const NO_ENGINE = 'there is no engine here to draw this';
 
 export class Renderer extends JobRunner {
   project: Project;
-  /** Whether there is no browser page to measure (page): the web version's (web/src/render.ts). */
-  readonly noPages: boolean = false;
-  baseUrl: string | null;
-  private starting: Promise<Browser> | null = null;
-  private launched: Browser | null = null;
-  private server: Server | null = null;
-
   private detachProxies: () => void;
-  constructor(project: Project, { baseUrl }: { baseUrl?: string } = {}) {
+  constructor(project: Project) {
     super();
     this.project = project;
     this.detachProxies = connectProxies(this, project.dir);
-    this.baseUrl = baseUrl || null;
   }
-  // one launch even when parallel workers ask at once (a second launch would leak a Chromium)
-  browser(): Promise<Browser> {
-    this.starting ??= (async () => {
-      await this.stage();
-      const b = await launchChromium();
-      // a Chromium that crashed or was closed is launched again on the next ask, instead of failing every page after
-      b.on('disconnected', () => {
-        if (this.launched === b) {
-          this.launched = null;
-          this.starting = null;
-          for (const k of this.warm.keys()) this.takeKept(k); // its kept pages went with it
-        }
-      });
-      this.launched = b;
-      return b;
-    })();
-    this.starting.catch(() => (this.starting = null));
-    return this.starting;
-  }
-  // the stage server the pages load from (a renderer given a base URL uses that one)
-  private serving: Promise<string> | null = null;
-  stage(): Promise<string> {
-    if (!jsonDrawn()) return Promise.reject(new Error(JSON_NOT_DRAWN));
-    this.serving ??= (async () => {
-      if (!this.baseUrl) {
-        this.server = await listen(createStageHandler(this.project));
-        const addr = this.server.address();
-        this.baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
-      }
-      return this.baseUrl;
-    })();
-    return this.serving;
-  }
-  cacheDir(): string {
-    return frameCacheDir(this.project.dir);
-  }
-
-  // Stage pages kept open after use (WARM_PAGES at most, each for WARM_MS): the next still, layers_at or lint of the
-  // same target, look and version paints on a page that has it loaded instead of loading it again. A page is reused
-  // only while the compiled composition it was opened for is the one kept now (none of its files changed), the media
-  // folder is as it was, and it reported no script error.
-  // A kept page is held only for later: a job here that finds no memory has it closed, and one waiting in another
-  // process (memoryWanted) is noticed within WANTED_MS.
-  private warm = new Map<string, { page: StagePage; timer: ReturnType<typeof setTimeout>; inUse: () => void }>();
-  private listening: ReturnType<typeof setInterval> | undefined;
-  private shown = new WeakMap<Page, { key: string; compiled: Compiled; media: string }>();
-
-  async page(target: Target, theme?: Theme, options: { scale?: number; preview?: StagePreview } = {}): Promise<StagePage> {
-    return this.openPage(target, theme, options.scale ?? 1, options.preview, () => holdPagesSoon('page', 1));
-  }
-
-  private async openPage(
-    target: Target,
-    theme: Theme | undefined,
-    scale: number,
-    preview: StagePreview | undefined,
-    hold?: () => ReturnType<typeof holdPagesSoon>,
-  ): Promise<StagePage> {
-    const c = this.project.compiled(target);
-    const q = stageQuery(target, theme, preview);
-    const key = JSON.stringify([q.toString(), scale]);
-    const media = mediaStamp(this.project.dir);
-    const kept = hold && this.takeKept(key);
-    if (kept) {
-      const was = this.shown.get(kept);
-      const ok = was?.media === media && !kept.errors.length && !kept.isClosed();
-      if (ok && was.compiled === c) return kept;
-      // changed since: the page loads the new version itself, as the preview does after every edit
-      if (ok && (await this.reload(kept, q, theme, c, preview))) {
-        this.shown.set(kept, { key, compiled: c, media });
-        return kept;
-      }
-      await kept.close().catch(() => {});
-    }
-    // A render worker already owns a scoped page. A standalone page keeps its
-    // own grant while warm and returns it on close, including browser crashes.
-    const lease = await hold?.();
-    let created: StagePage | undefined;
-    try {
-      const open = async () =>
-        checkGrading(await this.browser(), c).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
-      const p = (await open().catch(async (e: Error) => {
-        if (!/has been closed|disconnected/i.test(e.message)) throw e;
-        // the browser went away between asks: start a new one, once
-        this.launched = null;
-        this.starting = null;
-        return open();
-      })) as StagePage;
-      created = p;
-      if (lease) p.once('close', lease.release);
-      p.errors = [];
-      p.on('pageerror', (e) => p.errors.push(e.message));
-      await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
-      // flat: no compositing layer per layer, whose tiles Chromium keeps or lowers: a frame is the same whatever came before
-      await p.evaluate(() => (document.documentElement.classList.add('flat'), window.ready));
-      // a pin's page (an export's frozen version) and a code layer's (its clock runs on between calls) close after use
-      if (lease && !lease.emergency && !this.project.isPinned(target.composition) && !hasCode(c)) this.shown.set(p, { key, compiled: c, media });
-      return p;
-    } catch (e) {
-      await created?.close().catch(() => {});
-      lease?.release();
-      throw e;
-    }
-  }
-  // Loads the target as it is now into a stage page that showed an earlier version of it; false when it could not.
-  private async reload(p: StagePage, q: URLSearchParams, theme: Theme | undefined, c: Compiled, preview?: StagePreview): Promise<boolean> {
-    try {
-      const v = p.viewportSize();
-      if (v?.width !== c.meta.width || v?.height !== c.meta.height) await p.setViewportSize({ width: c.meta.width, height: c.meta.height });
-      await p.evaluate(
-        async ({ q, theme, previewScale }) => {
-          const { doc, tokens } = await fetch('../api/stage?' + q).then((r) => r.json());
-          if (theme) doc.meta = { ...doc.meta, theme };
-          await window.MOGA.load(doc, tokens, { previewScale });
-        },
-        { q: q.toString(), theme: theme ?? null, previewScale: preview?.previewScale },
-      );
-      return !p.errors.length;
-    } catch {
-      return false;
-    }
-  }
-  /** Closes the pages kept for the next call. */
-  async dropKept(): Promise<void> {
-    for (const p of [...this.warm.keys()].map((k) => this.takeKept(k))) await p?.close().catch(() => {});
-  }
-  /** Takes a kept page out of the kept ones; undefined when none is kept under `key`. */
-  private takeKept(key: string): StagePage | undefined {
-    const w = this.warm.get(key);
-    if (!w) return;
-    this.warm.delete(key);
-    clearTimeout(w.timer);
-    w.inUse();
-    if (!this.warm.size) {
-      clearInterval(this.listening);
-      this.listening = undefined;
-    }
-    return w.page;
-  }
-  private async closeKept(key: string): Promise<void> {
-    const page = this.takeKept(key);
-    await page?.close().catch(() => {});
-  }
-  /** How many stage pages are open, kept for the next call. */
-  get keptPages(): number {
-    return this.warm.size;
-  }
-  /** Done with a page from page(): kept warm for the next call on the same target, or closed. */
-  async release(p: StagePage): Promise<void> {
-    const was = this.shown.get(p);
-    if (!was || p.errors.length || p.isClosed() || !this.launched) return p.close().catch(() => {});
-    const drop = () => {
-      if (this.warm.get(was.key)?.page === p) void this.closeKept(was.key);
-    };
-    while (this.warm.has(was.key)) await this.closeKept(was.key);
-    if (p.isClosed()) return;
-    const timer = setTimeout(drop, WARM_MS);
-    timer.unref();
-    this.warm.set(was.key, { page: p, timer, inUse: keepForLater(COST.page.base + COST.page.each, drop) });
-    this.listening ??= setInterval(() => {
-      if (memoryWanted()) void this.dropKept();
-    }, WANTED_MS).unref();
-    // the oldest kept page goes first
-    for (const k of [...this.warm.keys()].slice(0, -WARM_PAGES)) await this.closeKept(k);
-  }
-
-  // ---------------------------------------------------------------- resources (Effect)
-  // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
-  pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview, prepaid = false): Effect.Effect<StagePage, RenderError, Scope.Scope> {
-    return retryForMemory(firstPageGiB('page'), (turn) =>
-      Effect.acquireRelease(
-        attempt('open stage page', () => this.openPage(target, theme, scale, preview, prepaid ? undefined : async () => turn(() => holdPages('page', 1)))),
-        (p) => Effect.promise(() => this.release(p)),
-      ),
-    );
-  }
-  // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
-  // fewer pixels than the composition's (a grabber's capture ignores the device scale), a stage page and its
-  // screenshots (the same pixels, slower). Behind no ground: nothing with alpha, else MATTE (a still clears it).
-  grabberR(
-    target: Target,
-    theme: Theme | undefined,
-    scale: number,
-    alpha = false,
-    preview?: StagePreview,
-  ): Effect.Effect<(n: number, quality: number) => Promise<Buffer>, RenderError, Scope.Scope> {
-    return Effect.gen({ self: this }, function* () {
-      const grab = yield* Effect.acquireRelease(
-        attempt('open the render browser', async () => {
-          const base = await this.stage();
-          const c = this.project.compiled(target);
-          const q = stageQuery(target, theme, preview);
-          return scale === 1 ? openGrabber(`${base}/runtime/stage.html?${q}`, c.meta.width, c.meta.height, alpha).catch(() => null) : null;
-        }),
-        (g) => Effect.promise(() => g?.close() ?? Promise.resolve()),
-      );
-      if (grab) return (n: number, quality: number) => grab.frame(n, quality);
-      const p = yield* this.pageR(target, theme, scale, preview, true);
-      return async (n: number, quality: number) => {
-        await p.evaluate(([x, m]) => ((document.documentElement.style.background = m), window.renderFrameIndex(x)), [n, alpha ? '' : MATTE] as const);
-        return alpha ? p.screenshot({ type: 'png', omitBackground: true }) : p.screenshot({ type: 'jpeg', quality });
-      };
-    });
-  }
-  encoderR = encoderR;
-
   // ---------------------------------------------------------------- programs (Effect)
-  // Render frames [range) into the frame cache, on up to `workers` pages in parallel.
-  renderToCache(
-    target: Target,
-    o: {
-      range: Range;
-      theme?: Theme;
-      scale: number;
-      quality: number;
-      workers: number;
-      bookedPages?: number;
-      /** frames as PNGs that keep their transparency */
-      alpha?: boolean;
-      preview?: StagePreview;
-      onFrame?: Progress;
-      /** each frame's file as it is ready (k counts from the range's first frame), cached ones first */
-      onFile?: (k: number, file: string) => void;
-    },
-  ): Effect.Effect<{ files: string[]; rendered: number; cached: number }, RenderError> {
-    return Effect.gen({ self: this }, function* () {
-      const c = this.project.compiled(target);
-      const frames = Array.from({ length: o.range.toFrame - o.range.fromFrame }, (_, k) => o.range.fromFrame + k);
-      const keys = frameKeys(c, frames, { ...o, dir: this.project.dir });
-      // the frame cache (ops/cache-store.ts): what this render uses is touched, so a sweep lets go of the oldest first
-      const cache = frameCache(this.project.dir, o.alpha ? '.png' : '.jpg');
-      const file = cache.file;
-      const kept = new Set([...new Set(keys)].filter((k) => cache.has(k)));
-      const missing = frames.map((n, k) => ({ n, key: keys[k] })).filter((x) => !kept.has(x.key));
-      // positions of each key in the range, so a picture is handed on for every frame that shows it
-      const at = new Map<string, number[]>();
-      keys.forEach((key, k) => (at.get(key) ?? at.set(key, []).get(key)!).push(k));
-      const ready = (key: string) => at.get(key)!.forEach((k) => o.onFile?.(k, file(key)));
-      for (const key of kept) ready(key);
-      // the same picture can appear at many frames (a hold); render each key once
-      const todo = [...new Map(missing.map((x) => [x.key, x])).values()];
-      let done = frames.length - missing.length;
-      o.onFrame?.(done, frames.length);
-      // workers take the next frame in order, so frames are finished about in order and the encoder can follow them
-      let next = 0,
-        rendered = 0;
-      const renderWorker = (page: number) => {
-        // the frame this worker was on when its page crashed is the first it does on a fresh page
-        let mine = -1;
-        return Effect.scoped(
-          Effect.gen({ self: this }, function* () {
-            const grab = yield* this.grabberR(target, o.theme, o.scale, !!o.alpha, o.preview);
-            for (let i = mine >= 0 ? mine : next++; i < todo.length; i = next++) {
-              mine = i;
-              const { n: f, key } = todo[i];
-              // A retry or a concurrent render may have published this frame. Its encoder still needs the file.
-              if (!fs.existsSync(file(key)))
-                yield* attempt(`frame ${f}`, async () => {
-                  const buf = await roomFor(page).then(() => diag.span('render.capture', () => grab(f, o.quality)));
-                  await cache.put(key, buf, () => rendered++);
-                });
-              mine = -1;
-              ready(key);
-              done++;
-              o.onFrame?.(Math.min(done, frames.length), frames.length);
-            }
-          }),
-        ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
-      };
-      const run = (n: number) => Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
-      if (todo.length) {
-        const want = Math.min(o.workers, Math.ceil(todo.length / 10));
-        if (o.bookedPages) yield* run(Math.min(o.bookedPages, want));
-        else yield* Effect.scoped(Effect.flatMap(leasePages('page', want), run));
-      }
-      if (rendered) yield* Effect.promise(() => cache.settle().catch(() => undefined));
-      o.onFrame?.(frames.length, frames.length);
-      return { files: keys.map(file), rendered, cached: frames.length - rendered };
-    });
-  }
-
-  // Frames [range) → MP4, through the frame cache.
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
   videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
-    // a TSX composition's items give their range: its compiled form is not the renderer's to read
-    const sizes = items.map(({ target, options }) => {
-      const r = options.range ?? MG.frameRange(this.project.compiled(target));
-      return r.toFrame - r.fromFrame;
-    });
+    const sizes = items.map(({ options }) => options.range.toFrame - options.range.fromFrame);
     const total = sizes.reduce((a, b) => a + b, 0);
     return Effect.forEach(
       items,
@@ -438,136 +99,19 @@ export class Renderer extends JobRunner {
     );
   }
 
-  videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
-    if (o.view) return Effect.fail(new RenderError({ message: NO_VIEW }));
-    // written beside its name, moved there once whole: a failed render leaves no half a file, two never collide
-    const ext = path.extname(o.out);
-    const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, ext)}.${process.pid}-${++partials}.partial${ext}`);
-    return Effect.gen({ self: this }, function* () {
-      yield* Effect.promise(() => this.dropKept()); // a render wants the memory: pages kept for the next still go first
-      const c = this.project.compiled(target);
-      const range = o.range ?? MG.frameRange(c);
-      const fast = !!o.fast;
-      const t0 = Date.now();
-      // the encoder takes the frames in order while later ones are still being painted
-      const total = range.toFrame - range.fromFrame;
-      const files: (string | undefined)[] = Array.from({ length: total });
-      let wake: (() => void) | null = null;
-      let failed = false;
-      const chromium = Effect.scoped(
-        Effect.gen({ self: this }, function* () {
-          const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
-          const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, {
-            size: { w: Math.round(c.meta.width * (o.scale ?? 1)), h: Math.round(c.meta.height * (o.scale ?? 1)) },
-            alpha: o.alpha,
-            crop,
-            workers: Math.min(o.workers ?? 3, Math.ceil(total / 10)),
-          });
-          const feed = (async () => {
-            for (let k = 0; k < total; k++) {
-              while (!files[k]) {
-                if (failed) return;
-                await new Promise<void>((res) => (wake = res));
-              }
-              if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!))))
-                await drained(ff, ENCODER_STALL_MS, `frame ${k + 1} of ${total}`);
-            }
-            ff.stdin.end();
-          })();
-          const painted = this.renderToCache(target, {
-            range,
-            theme: o.theme,
-            scale: o.scale ?? 1,
-            quality: fast ? 80 : 95,
-            workers: o.workers ?? 3,
-            bookedPages: ff.pages.n,
-            alpha: o.alpha,
-            onFrame: o.onFrame,
-            onFile: (k, f) => {
-              files[k] = f;
-              wake?.();
-            },
-          }).pipe(
-            Effect.tapError(() =>
-              Effect.sync(() => {
-                failed = true;
-                wake?.();
-              }),
-            ),
-          );
-          // an encoder that stopped ends the render now, not after every frame is painted
-          const r = yield* Effect.raceFirst(painted, attempt('encode', () => feed).pipe(Effect.andThen(Effect.never)));
-          // every frame is in the cache now: whatever the feed still waits for is handed on, so it can never wait for ever
-          r.files.forEach((f, k) => (files[k] ??= f));
-          wake?.();
-          yield* attempt('encode', () => diag.span('render.encode', () => feed));
-          const encoded = yield* attempt('encode', () =>
-            within(ENCODER_FINISH_MS, ff.finished, `ffmpeg did not finish ${ENCODER_FINISH_MS / 60_000} min after its last frame`),
-          );
-          if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
-          ff.pages.release();
-          const audio = audioCodecOf(o.encode?.codec ?? ENCODE_DEFAULTS.final.codec, o.encode);
-          // in the encoder's memory, which nothing else can take between the picture and its sound
-          const mixed =
-            !c.meta.sounds?.length || audio === 'none'
-              ? undefined
-              : yield* attempt('sound', () =>
-                  ff.media.run(() =>
-                    mixSounds(this.project.dir, partial, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps, {
-                      codec: audio,
-                      kbps: o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
-                    }),
-                  ),
-                );
-          return { r, mixed };
-        }),
-      );
-      const { r, mixed } = yield* chromium;
-      const sound = soundReport(mixed);
-      fs.renameSync(partial, o.out);
-      const k = o.scale ?? 1;
-      const size = frameCrop(c.meta.width, c.meta.height, k, o.crop) ?? { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
-      return {
-        out: o.out,
-        width: size.w,
-        height: size.h,
-        fromFrame: range.fromFrame,
-        toFrame: range.toFrame,
-        frames: range.toFrame - range.fromFrame,
-        rendered: r.rendered,
-        cached: r.cached,
-        seconds: +((Date.now() - t0) / 1000).toFixed(1),
-        ...(sound && { sound }),
-      };
-    }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
+  /** A video of a range. Drawn by MOGA's engine, on the desktop (ops/engine-draw.ts) and in the tab (web/src/engine-draw.ts). */
+  videoE(_target: Target, _o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
+    return Effect.fail(new RenderError({ message: NO_ENGINE }));
   }
-
-  // PNG per frame number, transparent where the composition paints nothing; not cached: goldens and checks want a fresh paint. `width` (a cover's) is honoured by the engine (ops/engine-draw.ts); covers shrink these themselves.
-  stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
-    if (o.view) return Effect.fail(new RenderError({ message: NO_VIEW }));
-    return Effect.scoped(
-      Effect.gen({ self: this }, function* () {
-        fs.mkdirSync(o.outDir, { recursive: true });
-        const fps = this.project.compiled(target).meta.fps;
-        const p = yield* this.pageR(target, o.theme, o.scale ?? 1);
-        const files: Still[] = [];
-        for (const f of frames) {
-          const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
-          yield* attempt(`still ${f}`, async () => {
-            await p.evaluate((n) => ((document.documentElement.style.background = ''), window.renderFrameIndex(n)), f);
-            await p.screenshot({ path: file, omitBackground: true });
-          });
-          files.push({ frame: f, t: f / fps, file });
-        }
-        return files;
-      }),
-    );
+  /** A PNG per frame number, transparent where the composition paints nothing, drawn as videoE is. */
+  stillsE(_target: Target, _frames: number[], _o: StillOptions): Effect.Effect<Still[], RenderError> {
+    return Effect.fail(new RenderError({ message: NO_ENGINE }));
   }
 
   // A quick look at a range: a small fast-encoded MP4 plus a strip of frames, side by side in outDir.
   previewE(
     target: Target,
-    o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
+    o: { range: Range; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
   ): Effect.Effect<PreviewResult, RenderError> {
     return Effect.gen({ self: this }, function* () {
       const t0 = Date.now();
@@ -575,8 +119,6 @@ export class Renderer extends JobRunner {
       if (o.video) {
         const v = yield* this.videoE(target, {
           out: path.join(o.outDir, o.name + '.mp4'),
-          workers: 3,
-          theme: o.theme,
           range: o.range,
           scale: o.scale,
           fast: true,
@@ -586,7 +128,7 @@ export class Renderer extends JobRunner {
       }
       if (o.strip) {
         const frames = stripFrames(o.range, o.strip);
-        const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
+        const files = yield* this.stillsE(target, frames, { outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
           try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6), signal),
           catch: (e) => new RenderError({ message: String(e) }),
@@ -612,19 +154,7 @@ export class Renderer extends JobRunner {
   }
 
   async close(): Promise<void> {
-    for (const w of this.warm.values()) clearTimeout(w.timer);
-    this.warm.clear();
     this.detachProxies();
     await this.stopJobs();
-    if (this.launched) await letGo(this.launched);
-    if (this.server) {
-      this.server.closeAllConnections(); // keep-alive sockets would hold the process open
-      this.server.close();
-      this.baseUrl = null; // ours: the next job starts a new one
-    }
-    this.launched = null;
-    this.starting = null;
-    this.server = null;
-    this.serving = null;
   }
 }

@@ -1,9 +1,9 @@
 // Proves @moga/player draws what MOGA renders (docs/motion-spec.md): the motion pack's title card, played by the built
-// player (packages/player/dist) with its theme preset in a plain page, against `still` of the same frames from the
-// motion example, light and dark, pixel for pixel.
-//   node scripts/player-check.ts [--out <dir>]      exits 1 when a frame differs; --out keeps the shots and diffs
-// Needs Playwright's Chromium (as rendering does). Run it after changing packages/player, runtime/runtime.ts
-// componentCtx or core's eases.
+// player (packages/player/dist) with its theme preset in a plain page, against `still` of the same frames of the pack's
+// own title card in a film, light and dark. The films blend in sRGB, as a browser does: in linear light,
+// a film's default, a half-faded word comes out lighter (docs/decisions/colour.md).
+//   node scripts/player-check.ts [--out <dir>]      exits 1 when a frame differs by more than edges; --out keeps the shots and diffs
+// Needs Playwright's Chromium for the player's page, and the engine (moga-gpu) for the stills. Run it after changing packages/player, runtime/component-ctx.ts or core's eases.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -18,6 +18,8 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const at = process.argv.indexOf('--out');
 const out = at > 0 ? path.resolve(process.argv[at + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'moga-player-check-'));
 fs.mkdirSync(out, { recursive: true });
+/** Two rasterisers draw the edges of the letters a little apart: up to this share of a frame's pixels may differ. */
+const EDGES = 0.001;
 const TIMES = [0.3, 0.8, 1.5, 2.5, 4.7];
 const PROPS = {
   kicker: 'CHAPTER ONE',
@@ -25,24 +27,35 @@ const PROPS = {
   subtitle: 'Six motion components, one element each',
 };
 
-// MOGA's frames: the motion example's opening is the title card alone over the whole frame for 5 s
+// MOGA's frames: the title card alone over the whole frame for 5 s, in a film of each theme
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-player-check-project-'));
 fs.cpSync(path.join(REPO, 'examples/motion'), project, {
   recursive: true,
   filter: (s) => !s.includes(`${path.sep}out`),
 });
 const moga: Record<string, string> = {};
-// one still a process: frames a warm stage page draws one after another come out a few hundred pixels apart from the
-// same frames drawn by a fresh one (antialiasing of the push-in), and a fresh page is what a seek is compared with
-for (const theme of ['light', 'dark'] as const)
-  for (const t of TIMES) {
-    const said = execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'still', 'showcase', '--t', String(t), '--theme', theme, '--json'], {
-      cwd: project,
-      encoding: 'utf8',
-    });
-    const [shot] = JSON.parse(said) as { file: string }[];
-    moga[`${theme}-${t}`] = path.resolve(project, shot.file);
-  }
+for (const theme of ['light', 'dark'] as const) {
+  const name = `player-${theme}`;
+  fs.writeFileSync(
+    path.join(project, 'compositions', `${name}.tsx`),
+    `import TitleCard from '@moga/motion/title-card.tsx';
+
+export const meta = { title: 'Title card' };
+
+export default (
+  <Composition id="${name}" background="{md.sys.color.surface}" blend="srgb" duration={5} fps={30} height={1080} seed="classic-blue" theme="${theme}" variant="tonal-spot" width={1920}>
+    <TitleCard id="title" duration={5} kicker="${PROPS.kicker}" title="${PROPS.title}" subtitle="${PROPS.subtitle}" x={960} y={540} />
+  </Composition>
+);
+`,
+  );
+  const said = execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'still', name, '--t', JSON.stringify(TIMES), '--json'], {
+    cwd: project,
+    encoding: 'utf8',
+  });
+  const shots = JSON.parse(said) as { file: string }[];
+  TIMES.forEach((t, i) => (moga[`${theme}-${t}`] = path.resolve(project, shots[i]!.file)));
+}
 
 // the same component in a plain page, as a registry item installs it: its source, the built player, the preset
 const entry = `import { defineMotion } from ${JSON.stringify(path.join(REPO, 'packages/player/dist/player.js'))};
@@ -94,10 +107,11 @@ for (const theme of ['light', 'dark'])
     fs.copyFileSync(moga[`${theme}-${t}`], path.join(out, `moga-${theme}-${t}.png`));
     if (n) fs.writeFileSync(path.join(out, `diff-${theme}-${t}.png`), PNG.sync.write(diff));
     console.log(`${theme} ${t}s: ${n} px differ`);
-    differ += n;
+    if (n > EDGES * a.width * a.height) differ++;
   }
 await browser.close();
 server.close();
 if (errors.length) console.error(`page errors: ${errors.join('; ')}`);
 console.log(`shots in ${out}`);
+if (differ) console.error(`${differ} frames differ by more than ${EDGES * 100}% of their pixels`);
 process.exit(differ || errors.length ? 1 : 0);

@@ -397,6 +397,10 @@ impl PageState {
         if aborted && self.loss == Some(Loss::Process) {
             return;
         }
+        // a page at an address its project does not name was refused, which aborts its load: why it was refused stands
+        if aborted && matches!(self.load, Load::Failed(_)) {
+            return;
+        }
         self.aborted = aborted;
         self.load = Load::Failed(why);
     }
@@ -879,13 +883,21 @@ wrap_load_handler! {
 }
 
 wrap_resource_request_handler! {
-    struct Fetches { own: std::sync::Arc<super::OwnSheets>, }
+    struct Fetches { own: std::sync::Arc<super::OwnSheets>, domains: std::sync::Arc<Vec<String>>, }
     impl ResourceRequestHandler {
-        // every load goes ahead: the trait's default answer is RV_CANCEL (0), which would cancel the page itself
+        // a load goes ahead unless it is from the web and the project does not let its pages read there: the page then
+        // fails and says which domain (super::domains). A load sent on to another address is asked about again.
         fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
             if let (Some(b), Some(request)) = (browser, request) {
                 let url = CefString::from(&request.url()).to_string();
                 let web = ["http://", "https://", "ws://", "wss://"].iter().any(|s| url.starts_with(s));
+                if web && let Some(why) = super::domains::refused(&url, &self.domains) {
+                    let url: String = url.chars().take(200).collect();
+                    // on CEF's IO thread, as below
+                    let mut task = FetchFailed::new(b.identifier(), format!("{url}: {why}"));
+                    post_task(ThreadId::UI, Some(&mut task));
+                    return ReturnValue::CANCEL;
+                }
                 if web && !super::fixed_address(&url) {
                     let url: String = url.chars().take(200).collect();
                     // on CEF's IO thread, as below
@@ -1217,6 +1229,22 @@ fn end_children_with_this_process() {
     }
 }
 
+/// Chromium connects to an address it expects to be asked for before anything is asked of it, and so before a load can
+/// be refused ([`Fetches`]): not here, where a page reaches only the domains its project names. In Chromium's
+/// preferences, 2 is never.
+fn foresee_nothing() -> Result<(), String> {
+    let context = request_context_get_global_context().ok_or("CEF has no request context")?;
+    let name = CefString::from("net.network_prediction_options");
+    let mut never = value_create().ok_or("CEF made no value")?;
+    never.set_int(2);
+    // CEF refuses a call with no string to say why in, and a default one is none
+    let mut why = CefString::from("");
+    let set = context.set_preference(Some(&name), Some(&mut never), Some(&mut why));
+    (set == 1)
+        .then_some(())
+        .ok_or_else(|| format!("Chromium's network prediction stays on: {why}"))
+}
+
 /// How many frames a page may go unasked before its browser is closed. A film of many pages (kumomado-launch converted
 /// with live components: 104) cannot keep a browser open for each: Chromium ran out of shared images.
 const IDLE_FRAMES: u64 = 30;
@@ -1339,7 +1367,10 @@ impl Cef {
             Paints::new(()),
             Loads::new(()),
             Says::new(()),
-            Requests::new(Fetches::new(self.own.clone())),
+            Requests::new(Fetches::new(
+                self.own.clone(),
+                super::domains::of_project(&self.base).into(),
+            )),
         );
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the
         // browser has one
@@ -1356,6 +1387,7 @@ impl Cef {
                 },
             )
         });
+        foresee_nothing()?;
         let browser = browser_host_create_browser_sync(
             Some(&info),
             Some(&mut client),
@@ -1740,6 +1772,13 @@ impl OutsideRenderer for Cef {
         let host = page.browser.host().ok_or("the page has no host")?;
         let mut lost = false;
         let result = loop {
+            // a file asked for while it draws did not come, or its project does not let it read there
+            if let Some(why) = PAGES.with_borrow(|p| match &p.get(&id)?.load {
+                Load::Failed(why) => Some(why.clone()),
+                _ => None,
+            }) {
+                break Err(why);
+            }
             let (done, last, seen) = PAGES.with_borrow(|p| {
                 p.get(&id)
                     .map(|s| (s.done, s.last_paint, s.marker_of(ask)))

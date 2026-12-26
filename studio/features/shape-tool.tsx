@@ -2,7 +2,7 @@ import { Canvas, token } from 'nsh';
 import type { PenStyle } from '../../core/pen.ts';
 import { renamedShape, shapeEdit, type ShapeDraft } from './shape-gesture';
 import { overlay } from './held-stage';
-import { composition, playhead } from '../store';
+import { playhead, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { colorOf } from './choices';
 import { DRAG_SLOP } from './double-press';
@@ -62,7 +62,7 @@ async function addShape(d: Draft) {
 /** Fill and stroke the current path as `paintAttrs` will save it. */
 export function paintDraft(cx: CanvasContext, s: PenStyle, closed: boolean, k: number) {
   const paint = (v: string, fallback: 'primary' | 'primary-container') => {
-    const css = colorOf(v, composition());
+    const css = colorOf(v, timelineComposition());
     return css === 'transparent' && v.startsWith('{') ? (token(fallback) as string) : css;
   };
   const filled = closed && s.fillOn;

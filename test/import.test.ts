@@ -10,8 +10,7 @@ import { createContext } from '../ops/context.ts';
 import { head } from '../ops/history.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
-import { seedComponent, tmpProject } from './helpers.ts';
-import { patchJson } from './patch-json.ts';
+import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -34,12 +33,9 @@ test('a file comes in as what it is, and shows in the library', async () => {
   await assert.rejects(run('import_file', { name: 'logo.png', data: b64('x') }), /exists already/);
   await run('import_file', { name: 'logo.png', data: b64('x'), replace: true });
 
-  const asset = await run('import_file', {
-    name: 'badge.json',
-    data: b64(JSON.stringify({ description: 'A small badge', type: 'rect', props: { w: 120, h: 40, fill: '#333' } })),
-  });
-  assert.deepEqual(asset, { kind: 'asset', name: 'badge', path: 'assets/badge.json' });
-  await assert.rejects(run('import_file', { name: 'broken.json', data: b64('not json') }));
+  // data is kept as it is, whatever it holds
+  const data = await run('import_file', { name: 'badge.json', data: b64(JSON.stringify({ type: 'rect', props: { w: 120 } })) });
+  assert.deepEqual([data.kind, data.path], ['file', 'media/badge.json']);
 
   const skill = await run('import_file', {
     name: 'SKILL.md',
@@ -72,7 +68,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
   const names = lib.items.map((r: { kind: string; name: string; media?: string }) => `${r.kind}:${r.name}:${r.media ?? ''}`);
   assert.ok(names.includes('media:media/logo.png:image'), names.join(' '));
   assert.ok(names.includes('media:media/字幕.srt:subtitle'));
-  assert.ok(names.includes('asset:badge:motion'));
+  assert.ok(names.includes('media:media/badge.json:file'));
   assert.ok(names.some((n: string) => n.startsWith('skill:slow-down')));
 });
 
@@ -158,152 +154,6 @@ test('find_media lists media on this computer by kind and words, newest first, r
   await assert.rejects(run('find_media', { dir: 'relative/dir' }), /absolute/);
 });
 
-test('a file is named by its id: moved or renamed, by MOGA or by hand, every element still finds it', async () => {
-  const { id } = await run('import_file', { name: 'Coffee Cup.webp', data: b64('cup') });
-  const src = `media:${id}`;
-  assert.equal(id, 'coffee-cup');
-  await run('put_composition', {
-    name: 'cup',
-    composition: { meta: { duration: 2 }, elements: [{ id: 'pic', type: 'image', props: { src: '/media/Coffee Cup.webp', w: 100, h: 100 } }] },
-  });
-  // a document that named it by its path names it by its id once read
-  const doc = await run('get_composition', { name: 'cup' });
-  assert.equal(doc.elements[0].props.src, src);
-  const stageSrc = () => (ctx.project.stageDoc('cup') as any).elements[0].props.src;
-  assert.equal(stageSrc(), '/media/Coffee Cup.webp');
-
-  // filed in a folder by MOGA: the layer follows, the doc does not change
-  const m = await run('move_media', { media: src, to: 'media/drinks/' });
-  assert.deepEqual(m, { id, src: 'media/drinks/Coffee Cup.webp', from: 'media/Coffee Cup.webp', to: 'media/drinks/Coffee Cup.webp' });
-  assert.equal(stageSrc(), '/media/drinks/Coffee Cup.webp');
-  await assert.rejects(run('move_media', { media: src, to: 'media/drinks/cup.png' }), /extension/);
-  await assert.rejects(run('move_media', { media: src, to: '../out.webp' }), /under media/);
-
-  // renamed by hand in the file manager: found again by its size and bytes
-  fs.renameSync(path.join(ctx.project.dir, 'media/drinks/Coffee Cup.webp'), path.join(ctx.project.dir, 'media/latte.webp'));
-  assert.equal(stageSrc(), '/media/latte.webp');
-  const table = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'library/media.json'), 'utf8'));
-  assert.equal(table[id].path, 'media/latte.webp');
-
-  // the library addresses it by id; an id the project does not have is a lint error
-  const found = await run('search', { kind: 'media', query: 'latte' });
-  assert.ok(
-    found.some((r: { address: string }) => r.address === src),
-    JSON.stringify(found),
-  );
-  await patchJson(run, { name: 'cup', patch: [{ op: 'replace', path: '/elements/0/props/src', value: 'media:gone' }] });
-  const l = await run('lint', { composition: 'cup', render: false });
-  assert.ok(
-    l.issues.some((x: { rule: string }) => x.rule === 'media/unknown'),
-    JSON.stringify(l.issues),
-  );
-  await run('remove', { kind: 'composition', id: 'cup' });
-});
-
-test('a compiled composition follows its file: moved by MOGA, moved by hand, or relinked', async () => {
-  const src = `media:${(await run('import_file', { name: 'mug.webp', data: b64('mug') })).id}`;
-  await run('put_composition', { name: 'mug', composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src, w: 10, h: 10 } }] } });
-  // compiled() is kept until a file it is made from changes: the media table and the files it names are such files
-  const compiledSrc = () => ctx.project.compiled({ composition: 'mug' }).groups[0]!.layers[0]!.props.src;
-  assert.equal(compiledSrc(), '/media/mug.webp');
-  await run('move_media', { media: src, to: 'media/cups/' });
-  assert.equal(compiledSrc(), '/media/cups/mug.webp');
-  fs.renameSync(path.join(ctx.project.dir, 'media/cups/mug.webp'), path.join(ctx.project.dir, 'media/mug2.webp'));
-  assert.equal(compiledSrc(), '/media/mug2.webp');
-  fs.rmSync(path.join(ctx.project.dir, 'media/mug2.webp'));
-  await run('relink_media', { media: src, name: 'other.webp', data: b64('other') });
-  assert.equal(compiledSrc(), '/media/other.webp');
-  await run('remove', { kind: 'composition', id: 'mug' });
-});
-
-test('a compiled composition finds its missing file once it is back anywhere under media/, put there whole or written over another', async () => {
-  const src = `media:${(await run('import_file', { name: 'jug.webp', data: b64('jug') })).id}`;
-  await run('put_composition', { name: 'jug', composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src, w: 10, h: 10 } }] } });
-  const compiledSrc = () => ctx.project.compiled({ composition: 'jug' }).groups[0]!.layers[0]!.props.src;
-  const at = (rel: string) => path.join(ctx.project.dir, rel);
-  // gone (another device moved it, and its bytes are still on their way): the stage names where it was
-  fs.rmSync(at('media/jug.webp'));
-  assert.equal(compiledSrc(), '/media/jug.webp');
-  // it comes, in a folder of its own
-  fs.mkdirSync(at('media/pots'), { recursive: true });
-  fs.writeFileSync(at('media/pots/jug.webp'), 'jug');
-  assert.equal(compiledSrc(), '/media/pots/jug.webp');
-  // gone again; then another file in a folder that was already there becomes it, written over in place
-  fs.writeFileSync(at('media/pots/lid.webp'), 'lid');
-  fs.rmSync(at('media/pots/jug.webp'));
-  assert.equal(compiledSrc(), '/media/pots/jug.webp');
-  fs.writeFileSync(at('media/pots/lid.webp'), 'jug');
-  assert.equal(compiledSrc(), '/media/pots/lid.webp');
-  await run('remove', { kind: 'composition', id: 'jug' });
-});
-
-test('an edit that names a file by its path is undone in one step: the id it is read as is written by the edit itself', async () => {
-  await run('import_file', { name: 'tea.webp', data: b64('tea') });
-  await run('import_file', { name: 'tea2.webp', data: b64('tea2') });
-  await run('put_composition', {
-    name: 'tea',
-    composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src: '/media/tea.webp', w: 10, h: 10 } }] },
-  });
-  const src = () => (ctx.project.get('compositions', 'tea') as any).elements[0].props.src;
-  assert.equal(src(), 'media:tea');
-  await run('edit_elements', { composition: 'tea', elements: [{ element: 'pic', props: { src: '/media/tea2.webp' } }] });
-  assert.equal(src(), 'media:tea2');
-  // reading it changed nothing since the edit: undo takes the edit back, not a rewrite recorded as made outside MOGA
-  const state = await run('undo_state', {});
-  assert.equal(state.undo.op, 'edit_elements');
-  await run('undo', {});
-  assert.equal(src(), 'media:tea');
-  assert.equal((await run('undo_state', {})).redo.op, 'edit_elements');
-  await run('redo', {});
-  assert.equal(src(), 'media:tea2');
-  await run('remove', { kind: 'composition', id: 'tea' });
-});
-
-test('rename: a composition, an asset or a component keeps every use of it', async () => {
-  await run('put_asset', { name: 'chip', asset: { description: 'A chip', type: 'rect', props: { w: 80, h: 30, fill: '#345' } } });
-  seedComponent(ctx.project.dir, {
-    tag: 'x-dot',
-    code: 'export default class extends HTMLElement { renderAt() {} }',
-    schema: { title: 'Dot', description: 'A dot', properties: {} },
-  });
-  await run('put_composition', {
-    name: 'inner',
-    composition: {
-      meta: { duration: 2 },
-      elements: [
-        { id: 'c', use: 'chip' },
-        { id: 'd', type: 'component', props: { tag: 'x-dot' } },
-      ],
-    },
-  });
-  await run('put_composition', {
-    name: 'outer',
-    composition: { meta: { duration: 2 }, elements: [{ id: 'nest', type: 'composition', props: { composition: 'inner' } }] },
-  });
-  await run('move_to_folder', { items: [{ kind: 'composition', name: 'inner' }], folder: '片头' });
-
-  const r = await run('rename', { kind: 'composition', from: 'inner', to: 'intro' });
-  assert.deepEqual(r.updated, ['composition:outer']);
-  assert.equal((await run('get_composition', { name: 'outer' })).elements[0].props.composition, 'intro');
-  assert.ok(ctx.project.stageDoc('outer').precomps?.intro);
-  const folders = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'library/folders.json'), 'utf8'));
-  assert.equal(folders.items['composition:intro'], '片头');
-  await assert.rejects(run('rename', { kind: 'composition', from: 'intro', to: 'outer' }), /already/);
-  await assert.rejects(run('rename', { kind: 'composition', from: 'nope', to: 'x' }), /not found/);
-
-  await run('rename', { kind: 'asset', from: 'chip', to: 'pill' });
-  assert.equal((await run('get_composition', { name: 'intro' })).elements[0].use, 'pill');
-  await run('rename', { kind: 'component', from: 'x-dot', to: 'x-spot' });
-  assert.equal((await run('get_composition', { name: 'intro' })).elements[1].props.tag, 'x-spot');
-  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components/x-spot')));
-  const l = await run('lint', { composition: 'outer', render: false });
-  assert.deepEqual(
-    l.issues.filter((x: { severity: string }) => x.severity === 'error'),
-    [],
-  );
-  for (const n of ['outer', 'intro']) await run('remove', { kind: 'composition', id: n });
-});
-
 test('a picture or video in the library carries a blurred placeholder, worked out once and kept', async () => {
   const { PNG } = await import('pngjs');
   const { thumbHashToRGBA } = await import('thumbhash');
@@ -363,17 +213,17 @@ test('project-scoped HTTP parts assemble in order and only the completed import 
   const retry = await (await requestOperation(base, 'import_file', input)).json();
   assert.ok(!retry.ok && retry.ref && retry.error.includes('no upload'));
   assert.equal(head(target.project)?.id, commit.id);
-  const asset = {
-    name: 'imported.json',
-    data: b64(JSON.stringify({ description: 'Badge', type: 'shape', props: { w: 20, h: 20 } })),
-    message: 'Import the badge',
+  const skill = {
+    name: 'SKILL.md',
+    data: b64('---\nname: imported\ndescription: Make every motion calmer\n---\nHalve the speeds.\n'),
+    message: 'Import the skill',
   };
-  assert.deepEqual(await (await requestOperation(base, 'import_file', asset)).json(), {
+  assert.deepEqual(await (await requestOperation(base, 'import_file', skill)).json(), {
     ok: true,
-    result: { kind: 'asset', name: 'imported', path: 'assets/imported.json' },
+    result: { kind: 'skill', name: 'imported', path: 'skills/imported/SKILL.md' },
   });
   assert.equal(head(target.project)?.parent, before);
-  assert.equal(head(target.project)?.message, asset.message);
+  assert.equal(head(target.project)?.message, skill.message);
 });
 
 test('import_file with folder files what is new in that library folder, and leaves what the library had where it was', async () => {

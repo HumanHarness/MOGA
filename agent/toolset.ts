@@ -38,13 +38,13 @@ export const OUTSIDE_OPS: ReadonlySet<string> = new Set(
 const INSTEAD: Record<string, string> = {
   ...Object.fromEntries(
     (
-      'browse list_assets list_compositions list_tokens list_motion list_packages list_styles list_notes list_examples list_references ' +
-      'missing_references list_media find_media list_codebases list_templates list_presets list_features hub_search hub_outdated used_in'
+      'browse list_compositions list_tokens list_motion list_packages list_styles list_notes list_examples list_references ' +
+      'missing_references list_media find_media list_codebases list_presets hub_search hub_outdated used_in'
     )
       .split(' ')
       .map((n) => [n, 'search']),
   ),
-  ...Object.fromEntries('lookup get_asset get_template get_example read_item recall_feedback'.split(' ').map((n) => [n, 'search with ref'])),
+  ...Object.fromEntries('lookup get_example read_item recall_feedback'.split(' ').map((n) => [n, 'search with ref'])),
   source_uses: 'search kind media with filter.uses',
   missing_media: 'search kind media with filter.missing',
   media_credits: 'search kind media with filter.credits',
@@ -56,8 +56,6 @@ const INSTEAD: Record<string, string> = {
   ...Object.fromEntries('diff changes show pending_changes'.split(' ').map((n) => [n, 'history'])),
   elements_at: 'timeline',
   get_composition: 'read',
-  nest_composition: 'read on the TSX files, then import the nested composition and place it as an element in the outer file',
-  use_template: 'read on library/templates/<name>.json, then write the matching elements in the composition’s TSX file',
   read_tsx: 'read',
 };
 /** What an agent is told when it names an operation it does not get. */

@@ -16,7 +16,7 @@ keymap.bind(
   {
     f5: () =>
       editor.run(() => {
-        info.set({ id: 'editor', name: 'Editor', dir: '/editor', compositions: [], assets: [], tokens: 0, langs: [] });
+        info.set({ id: 'editor', name: 'Editor', dir: '/editor', compositions: [], tokens: 0, langs: [] });
         openMissing();
       }),
     f6: () => focusScope(other),

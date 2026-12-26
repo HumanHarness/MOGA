@@ -206,9 +206,8 @@ export async function dropAt(p: { x: number; y: number }) {
 export const dragProps = (r: Row) => ({
   panActivation: DRAG_SIDEWAYS,
   onPanStart: () => {
-    if (r.project || r.inline) return;
+    if (r.project) return;
     const many = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [];
-    if (many.some((x) => x.inline)) return;
     carrying.set(many.length > 1 ? many : [r]);
     libraryCarried.set(true);
   },

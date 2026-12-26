@@ -37,7 +37,6 @@ export const ORG_PLANS = {
   enterprise: { seatQuota: 200 * GB, minSeats: 20 },
 } as const;
 export const DEVICES_PER_SEAT = 3;
-export const TRIAL_DAYS = 14;
 const ORG_ID = /^org_/;
 
 type Grant = { bytes: number; until: string };

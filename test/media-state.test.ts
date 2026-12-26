@@ -113,7 +113,7 @@ test('a file named but neither here nor coming is missing; a format MOGA does no
   assert.equal(x.preview, 'none');
 });
 
-test('media_state over HTTP keeps path, asset, composition and pending-file precedence in the requested project', async (t) => {
+test('media_state over HTTP keeps path, composition and pending-file precedence in the requested project', async (t) => {
   const other = createContext(tmpProject());
   t.after(() => other.renderer.close());
   const handler = (c: typeof ctx) => createHandler(c.project, { registry, ctx: c });
@@ -124,28 +124,22 @@ test('media_state over HTTP keeps path, asset, composition and pending-file prec
   const root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const at = root + '/p/p0000000001';
   const path = 'media/coffee.webp';
-  await run('put_asset', { name: 'cup', asset: { type: 'image', props: { src: '/' + path } } });
   const version = head(ctx.project)?.id;
   const spec = operation('media_state');
   assert.deepEqual(spec.positional, ['composition']);
   assert.equal(spec.fr, 'FR1');
   assert.ok(!spec.writes && !spec.mutates && !spec.prepare);
   const cup = { path, kind: 'image', phase: 'ready', size: 78340, preview: 'plays' };
-  for (const input of [
-    { path: '/' + path, asset: 'absent', composition: 'absent' },
-    { path: '', asset: 'cup', composition: 'absent' },
-  ]) {
-    assert.deepEqual(await (await requestOperation(at, 'media_state', input)).json(), { ok: true, result: [cup] });
-  }
+  assert.deepEqual(await (await requestOperation(at, 'media_state', { path: '/' + path, composition: 'absent' })).json(), { ok: true, result: [cup] });
   const composition = await run('media_state', { composition: 'promo' });
   assert.ok(composition.length > 1);
-  assert.deepEqual(await (await requestOperation(at, 'media_state', { path: '', asset: '', composition: 'promo' })).json(), { ok: true, result: composition });
+  assert.deepEqual(await (await requestOperation(at, 'media_state', { path: '', composition: 'promo' })).json(), { ok: true, result: composition });
   const plain = (body?: object) => fetch(at + '/api/ops/media_state', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
   const pending = { ok: true, result: await run('media_state', {}) };
   assert.deepEqual(await plain(), pending);
-  assert.deepEqual(await plain({ path: '', asset: '', composition: '', extra: true }), pending);
+  assert.deepEqual(await plain({ path: '', composition: '', extra: true }), pending);
   assert.deepEqual(await (await requestOperation(root, 'media_state', {})).json(), { ok: true, result: [] });
-  for (const input of [{ path: 3 }, { asset: 'no-such-asset', composition: 'promo' }]) {
+  for (const input of [{ path: 3 }, { composition: 'no-such-composition' }]) {
     const error = await plain(input);
     assert.equal(error.ok, false);
     assert.match(error.ref, /^E-/);
@@ -168,14 +162,12 @@ test('media_state over HTTP keeps path, asset, composition and pending-file prec
 test('source_uses keeps repeated placements separate and resolves literal TSX nodes', async () => {
   const name = 'shared-sound';
   const media = 'media/shared.wav';
-  await run('put_composition', {
-    name,
-    composition: {
-      version: 2,
-      meta: { title: name, width: 1280, height: 720, duration: 4, fps: 30, background: '#ffffff' },
-      elements: [media, '/' + media, media + '.wav'].map((src, i) => ({ id: 'sound' + i, type: 'audio', start: i, end: i + 1, props: { src } })),
-    },
-  });
+  const repeated = `compositions/${name}.tsx`;
+  const audio = [media, '/' + media, media + '.wav'].map((src, i) => `<Audio id="sound${i}" src="${src}" start={${i}} duration={1} />`).join('');
+  fs.writeFileSync(
+    path.join(dir, repeated),
+    `export default (<Composition id="${name}" duration={4} fps={30} width={1280} height={720}>${audio}</Composition>);`,
+  );
   const composition = 'compositions/sound.tsx';
   fs.writeFileSync(
     path.join(dir, composition),
@@ -183,8 +175,8 @@ test('source_uses keeps repeated placements separate and resolves literal TSX no
   );
   const before = head(ctx.project)?.id;
   assert.deepEqual(await run('source_uses', { path: media }), [
-    { composition: name, element: 'sound0' },
-    { composition: name, element: 'sound1' },
+    { composition: repeated, element: 'sound0' },
+    { composition: repeated, element: 'sound1' },
     { composition, element: 'music', node: 'intro' },
   ]);
   assert.equal(head(ctx.project)?.id, before);

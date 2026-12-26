@@ -14,7 +14,8 @@
 //       also gets the installer, MOGA-<version>-windows-x86_64-setup.exe (needs Inno Setup 6); the zip is the portable copy. Linux
 //       also gets an AppImage, which updates itself from its own archive; the .tar.gz is the copy to unpack. With --sign and
 //       --notary-profile (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and
-//       archived again.
+//       archived again. Beside each archive goes its engine as an npm package (moga-studio-<os>-<arch>-<version>.tgz,
+//       scripts/engine-package.ts), which the workflow npm-publish.yml takes from the GitHub release.
 //   node scripts/studio-release.ts upload
 //       Uploads this machine's archives (and installer) to the GitHub release v<version> (made if missing, as a draft until publish).
 //   node scripts/studio-release.ts publish [--bucket <r2 bucket>] [--notes <CHANGES.md> [--notes en=<CHANGES.en.md>]]
@@ -36,7 +37,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildEngine, clearEngine, linuxFfmpeg } from './engine-build.ts';
+import { buildEngine, clearEngine, linuxFfmpeg, nodeTarget } from './engine-build.ts';
+import { engineTarball, packEngine } from './engine-package.ts';
+import { ENGINE_PLATFORMS } from '../ops/engine-package.ts';
 import { usePinnedNsh } from './setup-nsh.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -102,6 +105,11 @@ function installers(version: string) {
     .readdirSync(OUT)
     .filter((f) => re.test(f))
     .map((f) => path.join(OUT, f));
+}
+
+/** The engine's npm packages of this version in out/release (scripts/engine-package.ts). */
+function engines() {
+  return ENGINE_PLATFORMS.map((p) => path.join(OUT, engineTarball(...(p.split('-') as [string, string])))).filter((f) => fs.existsSync(f));
 }
 
 /** The GitHub repository whose release v<version> collects every OS's archives and carries the notes. */
@@ -220,6 +228,9 @@ if (command === 'keys') {
   for (const [k, { arch, file }] of builds.entries()) {
     // the MOGA the app carries, for this OS and architecture (scripts/engine-build.ts); emptied again below
     await buildEngine(target, arch ?? process.arch, { sign, npm: k === 0 });
+    const of = nodeTarget(target, arch ?? process.arch);
+    const built = path.join(REPO, 'out', 'engine', `${target}-${of.arch}`);
+    packEngine(of.plat, of.arch, path.join(built, 'bin'), OUT, path.join(built, 'licenses'));
     // without --sign, nsh (0.10, longbridge/nsh#6154) leaves the Mac app unsigned and writes no update archive: `-` signs
     // it ad hoc, as a test build has always been
     const signAs = sign ?? (target === 'macos' ? '-' : undefined);
@@ -263,7 +274,7 @@ if (command === 'keys') {
   const a = app();
   const repo = repoOf(a);
   const tag = `v${a.version}`;
-  const files = [...archives(a.version), ...installers(a.version)];
+  const files = [...archives(a.version), ...installers(a.version), ...engines()];
   if (!archives(a.version).length) fail(`no archives of ${a.version} in ${OUT}: run \`package\` first`);
   try {
     execFileSync('gh', ['release', 'view', tag, '-R', repo], { stdio: 'ignore' });

@@ -4,9 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/p/editor/api/ops/';
-const reads = Object.fromEntries(
-  ['list_examples', 'list_templates', 'list_references', 'list_media'].map((op) => ['POST ' + base + op, { body: { ok: true, result: [] } }]),
-);
+const reads = Object.fromEntries(['list_examples', 'list_references', 'list_media'].map((op) => ['POST ' + base + op, { body: { ok: true, result: [] } }]));
 
 test('a rename keeps to the window whose menu asked for it', async () => {
   const app = await open('./rename-window-entry.tsx', {

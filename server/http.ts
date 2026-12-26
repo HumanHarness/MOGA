@@ -1,5 +1,5 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
-//   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
+//   GET  /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
 //                                                 &version=<id> for one still in JSON at an older version)
 //   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
@@ -33,10 +33,10 @@ import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
 import { previewView } from '../ops/colour-views.ts';
-import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
+import { nativeFolders, packSheets, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { onItsOwn } from '../ops/registry/part-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
-import { versionProject, versionSource } from '../ops/engine-history.ts';
+import { versionSource } from '../ops/engine-history.ts';
 import { jsonAsTsx } from '../ops/json-as-tsx.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -333,48 +333,21 @@ export function createHandler(
             return json(res, 404, { error: (e as Error).message });
           }
         }
-        const composition = u.searchParams.get('composition') || '';
-        const theme = u.searchParams.get('theme') || undefined;
-        const lang = u.searchParams.get('lang') || undefined;
-        // the tab's: its projects are in TSX once open, so JSON is an older version's, or what could not be converted
-        if (inTab) {
-          try {
-            await ctx?.convertReady?.();
-            const source = await jsonAsTsx(project, composition, version, lang);
-            return json(res, 200, {
-              ...source,
-              ...(version !== null ? { version } : {}),
-              sheets: packSheets(project.dir),
-              ...nativeFolders(project.dir),
-              colours: colourTable(project.dir),
-              working: projectWorking(project.dir),
-              colourConfig: await projectColourBundle(project.dir),
-            });
-          } catch (e) {
-            return json(res, 404, { error: (e as Error).message });
-          }
-        }
-        let compiled, tune;
-        // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
-        // that version's files, written out as a project of their own
-        let dir = project.dir;
+        // projects are in TSX once open, so JSON is an older version's (the compare), or what could not be converted
         try {
-          if (version !== null) dir = versionProject(project, version);
-          compiled = dir === project.dir ? project.compiled({ composition, lang }) : new Project(dir).compiled({ composition, lang });
-          // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
-          tune = JSON.parse(u.searchParams.get('tune') || 'null');
+          await ctx?.convertReady?.();
+          return json(res, 200, {
+            ...(await jsonAsTsx(project, u.searchParams.get('composition') || '', version, u.searchParams.get('lang') || undefined)),
+            ...(version !== null ? { version } : {}),
+            sheets: packSheets(project.dir),
+            ...nativeFolders(project.dir),
+            colours: colourTable(project.dir),
+            working: projectWorking(project.dir),
+            colourConfig: await projectColourBundle(project.dir),
+          });
         } catch (e) {
           return json(res, 404, { error: (e as Error).message });
         }
-        return json(res, 200, {
-          ...(await enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir)),
-          ...(version !== null ? { version } : {}),
-          sheets: packSheets(project.dir),
-          ...nativeFolders(project.dir),
-          colours: colourTable(project.dir),
-          working: projectWorking(project.dir),
-          pickable: pickable(compiled),
-        });
       }
       if (u.pathname === '/api/baked-stamp' && req.method === 'POST') {
         // the files a composition names, each on its own: one changed leaves the frames kept that do not show it

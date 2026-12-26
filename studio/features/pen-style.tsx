@@ -3,7 +3,7 @@ import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { textSource } from '../../core/tsx-values.ts';
 import { scoped, scopedComputed } from '../scope';
-import { composition, playhead } from '../store';
+import { playhead, timelineComposition } from '../store';
 import { Hint, IconButton } from '../ui/button';
 import { ColorValue } from '../ui/color';
 import { NumberField } from '../ui/scrub';
@@ -56,7 +56,7 @@ const enabled = (attr: Paint) => (selected() ? selected()!.attrs[attr] !== undef
 const color = (attr: Paint) => String(value(attr) ?? penStyle()[attr]);
 const resolved = (attr: Paint) => resolvePaint(color(attr));
 function resolvePaint(c: string) {
-  const css = colorOf(c, composition());
+  const css = colorOf(c, timelineComposition());
   if (css !== 'transparent') return css;
   if (c === '{md.sys.color.primary-container}') return token('primary-container') as string;
   if (c === '{md.sys.color.primary}') return token('primary') as string;

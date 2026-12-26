@@ -1,7 +1,8 @@
 // Pieces of what a project component's renderAt gets as ctx and props (runtime.ts), kept pure here.
 import { easeAt, easeSpec, mixValue, resolve } from '../core/core.ts';
-import type { Tokens } from '../core/types.ts';
-import type { Own } from './own-components.ts';
+import type { StageComponent, Tokens } from '../core/types.ts';
+/** A project's own component as the converter hosts it: the element to create, and each prop's type and default. */
+export type Own = { name: string; props: StageComponent['props']; defaults: Record<string, unknown> };
 
 /** ctx's motion: eases and tweens as a keyframe takes them, and tokens, in the theme shown. */
 export function motionCtx(tokens: Tokens, th: string) {

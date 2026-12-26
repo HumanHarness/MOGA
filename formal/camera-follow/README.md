@@ -10,7 +10,7 @@ drawn with what it shows.
   it back, or writes where the camera stands at the moment.
 - `ops/registry/tsx-camera-follow.ts` writes it as one change (`move_camera { follow }`) after checking the layer
   exists now and the compiler takes it (`unknown-ref`, `measure-cycle`, `camera-follow-conflict`).
-- `ops/registry/tsx-ops.ts` `checked` refuses an edit that would leave the file not compiling: a parent on a camera
+- `ops/registry/tsx-run.ts` `checked` refuses an edit that would leave the file not compiling: a parent on a camera
   that follows, deleting the layer followed.
 - `engine/format/src/format/follow.rs` draws the eye at a frame from a window ending at it, nothing kept between frames.
 

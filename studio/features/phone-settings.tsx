@@ -30,18 +30,20 @@ export function PhoneSettings(props: { onOpen?: (id: Section) => void; onBack?: 
         </Text>
       </View>
       <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) px-(--space-3) pb-(--space-6)" testID="phone-settings-list">
-        {LISTED().map((x) => (
-          <Press
-            onPress={() => open(x.id)}
-            accessibilityLabel={x.title}
-            class="h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) active:bg-accent"
-            testID={`phone-settings-${x.id}`}
-          >
-            <Icon name={x.icon} size={20} tone="muted-foreground" />
-            <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{x.title}</Text>
-            <Icon name="chevron-right" size={18} tone="muted-foreground" />
-          </Press>
-        ))}
+        <Each of={LISTED()} key={(x) => x.id}>
+          {(x) => (
+            <Press
+              onPress={() => open(x().id)}
+              accessibilityLabel={x().title}
+              class="h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) active:bg-accent"
+              testID={`phone-settings-${x().id}`}
+            >
+              <Icon name={x().icon} size={20} tone="muted-foreground" />
+              <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{x().title}</Text>
+              <Icon name="chevron-right" size={18} tone="muted-foreground" />
+            </Press>
+          )}
+        </Each>
         <View class="pt-(--space-3)">
           <SocialStack selected={false} onPress={() => open('community')} />
         </View>

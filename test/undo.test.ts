@@ -209,8 +209,6 @@ test("undo stops at MOGA's own migration: the project is never taken back to JSO
   const c = createContext(jsonProject());
   after(() => c.renderer.close());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
-  await go('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 210 } });
-  await go('separate_compositions');
   await go('convert_project');
   const tsx = () => fs.readdirSync(path.join(c.project.dir, 'compositions')).filter((f) => f.endsWith('.tsx'));
   const converted = tsx();

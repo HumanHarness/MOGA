@@ -12,7 +12,7 @@ import type { Doc, DocV1, Layer } from './types.ts';
 export const readDoc = (input: DocV1): Doc => collapseShared(resolveSequences(withTrackSwitches(inTrackOrder(migrate(input)))));
 
 /** Why a shared composition element cannot collapse, or null when it can. */
-export function cannotCollapse(l: Layer, precomps: Doc['precomps']): string | null {
+function cannotCollapse(l: Layer, precomps: Doc['precomps']): string | null {
   const p = (l.props ?? {}) as Record<string, unknown>;
   const name = String(p.composition ?? '');
   if (!precomps?.[name]) return `it names no composition of the project ("${name}")`;

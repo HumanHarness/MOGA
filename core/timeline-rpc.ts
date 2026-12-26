@@ -1,7 +1,6 @@
 import type { ExampleSummary, Scope as ExampleScope } from './library.ts';
-import type { ElementParams } from './params.ts';
 import type { NearBox } from './near.ts';
-import type { Time, Origin, Layer, Note } from './types.ts';
+import type { Time, Origin, Note } from './types.ts';
 
 export const timeFields = {
   /** near and max: the elements drawn nearest to some others on a frame (elements_at, timeline). */
@@ -16,7 +15,6 @@ export const timeFields = {
     max: { type: 'integer', minimum: 1, maximum: 50, description: 'With near: how many at most (default 8)' },
   },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
-  asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   time: {
@@ -32,7 +30,6 @@ export const elementsAtInput = {
   required: ['t'],
   properties: {
     composition: timeFields.composition,
-    asset: timeFields.asset,
     t: { anyOf: [timeFields.time, { type: 'array', items: timeFields.time, minItems: 1, maxItems: 20 }] },
     to: { ...timeFields.time, description: 'End of a stretch from t (seconds, "80f" or "4b"): what is on screen at any time in it' },
     region: {
@@ -79,17 +76,11 @@ export const timelineInput = {
   type: 'object',
   properties: {
     composition: timeFields.composition,
-    asset: timeFields.asset,
     reference: timeFields.reference,
     media: { type: 'string', description: 'A sound under media/ (media/beat.mp3): its length and the comments on it' },
     t: { ...elementsAtInput.properties.t, description: 'A time, or a list of times: what is on screen then' },
     to: { ...timeFields.time, description: 'End of a stretch from t' },
     element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
-    paramsFor: {
-      type: 'string',
-      description:
-        'Include editable values for the first direct elements of this inline composition (empty string: top level). Read an omitted element with element_params.',
-    },
     region: elementsAtInput.properties.region,
     ...timeFields.near,
   },
@@ -104,7 +95,7 @@ export type Example = Omit<ExampleSummary, 'scope' | 'address' | 'gone' | 'autho
   gone?: boolean;
   author?: string;
 };
-export type TimelineTrack = {
+type TimelineTrack = {
   track: string;
   asset: string | null;
   composition: string | null;
@@ -130,9 +121,6 @@ export type TimelineOverview = {
   width: number;
   height: number;
   camera?: boolean;
-  rowParams?: Record<string, ElementParams>;
-  elementOrder?: string[];
-  sequenceTiming?: Record<string, string | null>;
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
   compositions: {
     camera?: boolean;
@@ -164,11 +152,11 @@ export type PlacedFrame = Placed<VisibleFrame>;
 export type PlacedStretch = Placed<VisibleStretch>;
 type Size = { size: { width: number; height: number } };
 /** An element of a TSX composition as written: its tag and attributes (source text by name), with its kind and its
- * time on the composition's clock where the compiler knows them. */
-export type TsxElementInfo = { id: string; tag: string; attrs: Record<string, string>; kind?: string; start?: number; end?: number };
-/** The element read in full: a JSON composition's layer with its JSON Patch path, or a TSX composition's element with
- * its path of ids. */
-export type ElementDetail<T> = Size & { at: T; element: { path: string; element: Layer } | { path: string; tsx: TsxElementInfo } };
+ * time on the composition's clock where the compiler knows them. `file`: the component's file it is written in, for one
+ * a component draws (`card/title`); without it, the composition's own. */
+export type TsxElementInfo = { id: string; tag: string; attrs: Record<string, string>; kind?: string; start?: number; end?: number; file?: string };
+/** The element read in full, with its path of ids. */
+export type ElementDetail<T> = Size & { at: T; element: { path: string; tsx: TsxElementInfo } };
 export type TimelineResult =
   | TimelineOverview
   | (Size & (PlacedFrame | PlacedStretch))

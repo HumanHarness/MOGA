@@ -51,7 +51,7 @@ export function elementChip(t: Touch): Shown {
 
 /** Seconds as a call's row says them (2 → 2s). */
 const secs = (t: number) => `${+t.toFixed(2)}s`;
-/** A composition, a moment of it, an asset, a reference video, a skill or a rule a call named. */
+/** A composition, a moment of it, a reference video, a skill or a rule a call named. */
 export function itemChip(it: Item): Shown {
   const at = it.t === undefined ? '' : ` · ${secs(it.t)}`;
   const base = {
@@ -70,14 +70,6 @@ export function itemChip(it: Item): Shown {
       open: () => openElement({ composition: it.name, ...(it.t === undefined ? {} : { t: it.t }) }),
     };
   }
-  if (it.kind === 'asset')
-    return {
-      ...base,
-      name: it.name,
-      icon: KIND_ICON.asset,
-      gone: it.change === 'removed' || !info()?.assets.includes(it.name),
-      open: () => show({ kind: 'asset', name: it.name }),
-    };
   if (it.kind === 'reference') {
     const r = references().find((x) => x.id === it.name || x.path === it.name || x.name === it.name);
     return {

@@ -1,6 +1,6 @@
 // A TSX composition (compositions/<name>.tsx) drawn by MOGA's own engine, moga-gpu, for still, look, preview and render
 // (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
-// taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
+// taken by the engine. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
 // in `--summary`), mixed by the engine's mixer (ops/sound-mix.ts mixFilm) and encoded by the same encoder and muxer as
 // the picture. A scale below 1 draws the frames at that size (`--size`): one draw and one encode, with no ffmpeg pass
@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Effect } from 'effect';
+import { downloadsCef, ensureCef } from './cef.ts';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
 import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, cropAt, ENCODE_DEFAULTS, videoExt } from './encode.ts';
@@ -22,15 +23,16 @@ import { RATE, conformSound } from './sound-conform.ts';
 import { holdFfmpegSoon, type FfmpegJob } from './ffmpeg.ts';
 import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
-import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type VideoOptions, type VideoResult } from './render.ts';
 import { srcFile } from './media-ids.ts';
 import { sessionStills } from './engine-session.ts';
-import { drawnLang, tsxTarget } from './tsx-target.ts';
+import { drawnLang, needComposition } from './tsx-target.ts';
 import { sourceFiles } from './engine-preview.ts';
 
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
  * keeping their frames in `project`'s out/baked/pages/. */
 const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal, onFrame?: (done: number) => void): Promise<Ran> => {
+  if (pages && downloadsCef()) await ensureCef();
   const run = engineCommand(pages, project);
   const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal, onFrame);
   if (r.code && project && /unknown (argument|option).*--memory-budget/i.test(r.err)) throw new Error(ENGINE_MEMORY_UPGRADE);
@@ -126,7 +128,7 @@ export function engineStills(
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
+  o: { outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
   return fromSource(o.sources ?? dir, rel, o.lang, (file) => stillsFrom(file, dir, frames, o, signal));
@@ -136,7 +138,7 @@ async function stillsFrom(
   file: string,
   dir: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
+  o: { outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
   const { fps, pages } = await formatOf(file, signal, o.lang);
@@ -173,7 +175,7 @@ async function stillsFrom(
     return frames.map((f) => {
       const drawn = path.join(tmp, `${String(f).padStart(5, '0')}.png`);
       if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
-      const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+      const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
       fs.copyFileSync(drawn, out);
       const unsupportedGlyphs = glyphs.get(f);
       return { frame: f, t: f / fps, file: out, ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}), ...(noGlyph ? { noGlyph } : {}) };
@@ -326,11 +328,11 @@ export class EngineRenderer extends Renderer {
   /** A TSX composition's stills drawn by the project's engine kept running (ops/engine-session.ts), at most `width`
    * wide; one with `<Html>` layers by the command line, whose process draws its pages, at its own size. */
   override stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
-    const rel = tsxTarget(this.project.dir, target);
-    if (!rel) return super.stillsE(target, frames, o);
     const dir = this.project.dir;
+    let rel: string;
     let lang: string | undefined;
     try {
+      rel = needComposition(dir, target.composition);
       lang = drawnLang(this.project, target.lang);
     } catch (e) {
       return Effect.fail(new RenderError({ message: (e as Error).message }));
@@ -342,9 +344,9 @@ export class EngineRenderer extends Renderer {
     );
   }
   override videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
-    const rel = tsxTarget(this.project.dir, target);
-    return rel
-      ? attempt((signal) => engineVideoOf(this.project.dir, rel, { ...o, lang: drawnLang(this.project, target.lang) }, signal))
-      : super.videoE(target, o);
+    const { project } = this;
+    return attempt((signal) =>
+      engineVideoOf(project.dir, needComposition(project.dir, target.composition), { ...o, lang: drawnLang(project, target.lang) }, signal),
+    );
   }
 }

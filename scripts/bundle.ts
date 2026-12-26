@@ -12,12 +12,11 @@ import { parseSync, Visitor } from 'oxc-parser';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-/** The programs, by the file each is in dist/: the CLI, the converter (ops/engine-render.ts converter()), the process a
+/** The programs, by the file each is in dist/: the CLI, the process a
  * transcription runs in (ops/speech-job.ts speechProgram()), the one an extension's panel runs in (ops/panel/guest.ts
  * guestProgram()) and the serve's thread that keeps the device's memory account (ops/broker.ts brokerProgram()). */
 export const PROGRAMS = {
   moga: 'cli/packaged.ts',
-  convert: 'engine/convert.ts',
   transcribe: 'ops/speech/process.ts',
   'panel-guest': 'ops/panel/process.ts',
   broker: 'ops/broker/process.ts',
@@ -31,7 +30,7 @@ const CARRIERS = {
   app: {
     // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package; hash-wasm: the frame decoders' worker
     // threads load it from where it is installed (ops/frame-decode.ts)
-    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
+    external: ['@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
     // packages written for CommonJS call require (and read __dirname) inside the ES module
     banner: {
       js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",

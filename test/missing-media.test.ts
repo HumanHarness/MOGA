@@ -21,23 +21,20 @@ const run = (name: string, input: Record<string, unknown>): Promise<any> => regi
 after(() => ctx.renderer.close());
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
 const dir = ctx.project.dir;
+/** A film of these elements, written as put_composition writes one. */
+const film = (name: string, body: string) => ({
+  name,
+  tsx: `export default (<Composition id="${name}" width={640} height={360} fps={30} duration={2}>${body}</Composition>);`,
+});
+const image = (id: string, src: string) => `<Image id="${id}" src="${src}" x={0} y={0} w={100} h={100} />`;
+const srcOf = (name: string, id: string) =>
+  new RegExp(`id="${id}"[^>]*? src="([^"]+)"`).exec(fs.readFileSync(path.join(dir, `compositions/${name}.tsx`), 'utf8'))?.[1];
 
 test('a file gone from where it was is missing, with where it is used, until it is relinked', async () => {
   const cup = await run('import_file', { name: 'cup.webp', data: b64('cup') });
   const tea = await run('import_file', { name: 'tea.webp', data: b64('tea') });
   const hum = await run('import_file', { name: 'hum.mp3', data: b64('hum') });
-  await run('put_composition', {
-    name: 'drinks',
-    composition: {
-      meta: { duration: 2 },
-      elements: [
-        { id: 'a', type: 'image', props: { src: `media:${cup.id}`, w: 100, h: 100 } },
-        { id: 'b', type: 'image', props: { src: `media:${tea.id}`, w: 100, h: 100 } },
-        { id: 'c', type: 'image', props: { src: `media:${cup.id}`, x: 200, w: 100, h: 100 } },
-        { id: 'bed', type: 'audio', props: { src: `media:${hum.id}` } },
-      ],
-    },
-  });
+  await run('put_composition', film('drinks', `${image('a', cup.src)}${image('b', tea.src)}${image('c', cup.src)}<Audio id="bed" src="${hum.src}" />`));
   assert.deepEqual(await run('missing_media', {}), []);
 
   // deleted by hand (or lost from the browser's storage): listed, with the elements that show it
@@ -62,8 +59,7 @@ test('a file gone from where it was is missing, with where it is used, until it 
   // relinked by its bytes (what the Studio sends): beside where it was, under its own name, the id kept
   const r = await run('relink_media', { media: `media:${cup.id}`, data: b64('a new cup'), name: 'mug.webp' });
   assert.deepEqual(r, { src: `media:${cup.id}`, id: cup.id, path: 'media/mug.webp', name: 'mug.webp', also: [] });
-  assert.equal((ctx.project.stageDoc('drinks') as any).elements[0].props.src, '/media/mug.webp');
-  assert.equal((await run('get_composition', { name: 'drinks' })).elements[0].props.src, `media:${cup.id}`);
+  assert.equal(srcOf('drinks', 'a'), 'media/mug.webp');
   assert.deepEqual(
     (await run('missing_media', {})).map((m: any) => m.src),
     [`media:${tea.id}`],
@@ -89,26 +85,20 @@ test('a file gone from where it was is missing, with where it is used, until it 
 });
 
 test('a file named by an old path, gone, is relinked and named by its new id', async () => {
-  await run('put_composition', {
-    name: 'old',
-    composition: { meta: { duration: 2 }, elements: [{ id: 'pic', type: 'image', props: { src: '/media/lost.png', w: 100, h: 100 } }] },
-  });
+  fs.writeFileSync(path.join(dir, 'compositions/old.tsx'), film('old', image('pic', 'media/lost.png')).tsx);
   const gone = await run('missing_media', {});
   const lost = gone.find((m: any) => m.name === 'lost.png');
   assert.deepEqual(lost.uses, [{ composition: 'old', elements: ['pic'] }]);
   assert.equal(lost.id, undefined);
   const r = await run('relink_media', { media: '/media/lost.png', data: b64('png'), name: 'found.png' });
   assert.equal(r.path, 'media/found.png');
-  assert.equal((await run('get_composition', { name: 'old' })).elements[0].props.src, r.src);
+  assert.equal(srcOf('old', 'pic'), r.path);
   assert.ok(!(await run('missing_media', {})).some((m: any) => m.name === 'lost.png'));
 });
 
 test('a file whose bytes are only on another device (its entry says why) is not missing: it is elsewhere', async () => {
-  const film = await run('import_file', { name: 'film.webp', data: b64('film') });
-  await run('put_composition', {
-    name: 'away',
-    composition: { meta: { duration: 2 }, elements: [{ id: 'f', type: 'image', props: { src: film.src, w: 100, h: 100 } }] },
-  });
+  const clip = await run('import_file', { name: 'film.webp', data: b64('film') });
+  await run('put_composition', film('away', image('f', clip.src)));
   assert.ok(setUpload(dir, 'media/film.webp', { device: 'MacBook', state: 'over-quota', need: 1000 }));
   fs.rmSync(path.join(dir, 'media/film.webp'));
   assert.ok(!(await run('missing_media', {})).some((m: any) => m.path === 'media/film.webp'));
@@ -124,14 +114,8 @@ test('public HTTP checks the project before consuming the upload and records the
   const local = createContext(tmpProject());
   t.after(() => local.renderer.close());
   const src = '/media/absent.png';
-  await registry.run(
-    'put_composition',
-    {
-      name: 'legacy',
-      composition: { meta: { duration: 1 }, elements: [{ id: 'photo', type: 'image', props: { src } }] },
-    },
-    local,
-  );
+  fs.writeFileSync(path.join(local.project.dir, 'compositions/legacy.tsx'), film('legacy', image('photo', src)).tsx);
+  await registry.run('set_label', { composition: 'legacy', label: 'red' }, local);
   const before = head(local.project)?.id;
   const handler = createHandler(local.project, { registry, ctx: local });
   const server = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), () => handler));
@@ -178,7 +162,7 @@ test('public HTTP checks the project before consuming the upload and records the
   const id = linked.result.id;
   assert.deepEqual(linked.result, { src: 'media:' + id, id, path: 'media/replacement.png', name: 'replacement.png', also: [] });
   assert.equal(fs.readFileSync(path.join(local.project.dir, linked.result.path), 'utf8'), 'new picture');
-  assert.equal((await post('get_composition', { name: 'legacy' })).result.elements[0].props.src, linked.result.src);
+  assert.match((await post('get_composition', { name: 'legacy' })).result.text, /src="media\/replacement\.png"/);
   assert.equal(fs.existsSync(path.join(ctx.project.dir, linked.result.path)), false);
   assert.deepEqual(await post('missing_media', { extra: true }), { ok: true, result: [] });
   const commit = head(local.project)!;

@@ -14,13 +14,11 @@ import type {
   Layer,
   LayerType,
   Live,
-  MotionLimits,
   MotionPreset,
   MotionUse,
   OffFrame,
   Props,
   UnknownMotion,
-  Range,
   Segment,
   Sound,
   StaggerFrom,
@@ -31,7 +29,7 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
-import { groupOf, layerOf } from './compiled-layers.ts';
+import { groupOf } from './compiled-layers.ts';
 import { compilePlacement, setRestingAnchors } from './placement.ts';
 import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
@@ -96,13 +94,6 @@ export function settleTime(k: number, z: number, eps = 0.001): number {
   return out;
 }
 
-/** Motion limits when no style gives any. */
-export const BASE_LIMITS: MotionLimits = {
-  overshoot: { enter: 0.12, exit: 0.02, emphasis: 0.12, hold: 0.02, progress: 0 },
-  settle: { enter: 1, exit: 0.5, emphasis: 1, hold: 4, progress: 30 },
-  maxSpeed: 1800,
-  minStagger: 0.03,
-};
 // The shape of a spring's unit step: how far past the target it swings (fraction of the move), how long until it
 // settles, and its peak speed in moves per second (multiply by the distance for px/s). Memoised.
 export type CurveStats = { overshoot: number; settle: number; peak: number };
@@ -287,7 +278,7 @@ export function contrast(a: string, b: string): number {
 // ---------------------------------------------------------------- document
 const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0, z: 0, blur: 0 };
 /** Resting values of the props a preset may move without the layer setting them: a split text's per-unit props and tracking. */
-export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
+const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
 export const CAMERA_ID = '@camera';
 const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 }); // at rest: centred, flat, all sharp
 
@@ -329,23 +320,6 @@ function snap(v: Time, fps: number, bpm: number | undefined, where: Omit<OffFram
   const f = Math.round(raw + 1e-9);
   if (Math.abs(raw - f) / fps > FRAME_TOL) offFrame.push({ ...where, value: v, frame: f, off: (raw - f) / fps });
   return f;
-}
-// [fromFrame, toFrame) of a selection: an element's or group's window, from/to times, or the whole timeline.
-export function frameRange(c: Compiled, sel: { element?: string; from?: Time; to?: Time } = {}): Range {
-  const fps = c.meta.fps;
-  let a = 0,
-    b = c.frames;
-  if (sel.element) {
-    const s = groupOf(c, sel.element) ?? layerOf(c, sel.element);
-    if (!s) throw new Error(`element "${sel.element}" not found`);
-    a = s.startFrame;
-    b = s.endFrame;
-  }
-  if (sel.from !== undefined) a = Math.round(toFrames(sel.from, fps, c.meta.bpm));
-  if (sel.to !== undefined) b = Math.round(toFrames(sel.to, fps, c.meta.bpm));
-  a = Math.max(0, Math.min(a, c.frames));
-  b = Math.max(a + 1, Math.min(b, c.frames));
-  return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 }
 
 // A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (core/relative.ts).
@@ -589,7 +563,7 @@ export const isGroup = (l: Pick<Layer, 'type' | 'elements'>): boolean => l.type 
  * Every element of a document that is not a group, at any depth, with the group it is in ("" for none). A version 1
  * document is read as version 2 (a copy) unless migrated is false: then its own elements are walked, so they can be edited in place.
  */
-export function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: string }[] {
+function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: string }[] {
   const out: { layer: Layer; group: string }[] = [];
   const walk = (ls: Layer[], group: string) => {
     for (const l of ls) {
@@ -620,44 +594,12 @@ export function findElement(doc: Doc, id: string): { el: Layer; path: string; ke
   return walk(doc.elements || [], '/elements', '/elements', 'id') ?? walk(doc.elements || [], '/elements', '/elements', 'name');
 }
 
-/** Each element's name and its id, groups included (only the elements that have a name). */
-export function elementNames(doc: Doc): Map<string, string> {
-  const out = new Map<string, string>();
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      if (typeof l.name === 'string') out.set(l.name, l.id);
-      if (isGroup(l)) walk(l.elements!);
-    }
-  };
-  walk(doc.elements || []);
-  return out;
-}
-
 export { gainAt } from './types.ts';
-
-/** Every element id in a document, groups included. */
-export function elementIds(doc: Doc): string[] {
-  const out: string[] = [];
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      out.push(l.id);
-      if (isGroup(l)) walk(l.elements!);
-    }
-  };
-  walk(migrate(doc).elements || []);
-  return out;
-}
 
 export { groupOf, layerOf, timedOf, layersOf, siblingGroups, prevGroup, nextGroup, inGroupTime, layerLive } from './compiled-layers.ts';
 
 /** The stretches a person sees as shots: every group, and the composition itself when it shows elements of its own or holds no group. */
 export const shots = (c: Compiled): CompiledGroup[] => c.groups.filter((g) => g.parent !== null || g.layers.length || c.groups.length === 1);
-
-/** The innermost group on screen at absolute time t (the composition itself when no group is). */
-export function groupAtTime(c: Compiled, t: number): CompiledGroup {
-  const live = groupsAt(c, t);
-  return live.length ? live[live.length - 1].group : c.groups[0];
-}
 
 /**
  * The time inside a nested composition (a composition layer) at element-local time lt: in + (lt − start) × rate, held on
@@ -731,14 +673,6 @@ export function easeAt(spec: EaseSpec | null, s: number): number {
   if (spec.kind === 'bezier') return bezier(s / spec.d, spec.p);
   if (spec.kind === 'curve') return s <= 0 ? 0 : s >= spec.d ? 1 : namedEase(spec.name)!(s / spec.d);
   return clamp(s / spec.d);
-}
-/**
- * How far a move has gone `s` seconds after it began, on an ease as a layer's keyframe takes one (a spring token, a
- * cubic bezier, a felt spring { bounce, dur }, a named curve): 0 at the start, 1 once settled, past 1 where a spring
- * swings past. What a project component's renderAt moves its own parts with (ctx.ease), so they move as layers do.
- */
-export function easeProgress(ease: Segment['ease'] | string, s: number, tokens: Tokens, dur?: number): number {
-  return easeAt(easeSpec({ ease: ease as Segment['ease'], dur }, tokens), s);
 }
 /** A value between two (numbers, or colours as hex), p of the way, tokens resolved: what a keyframe draws. */
 export function mixValue(a: Value, b: Value, p: number, tokens: Tokens, theme = 'light'): Value {

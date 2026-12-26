@@ -20,15 +20,15 @@ const packages = {
   'engine-build': 'libfontconfig1-dev pkg-config',
   'engine-test': drawing,
   'engine-compare': drawing,
-  formal: 'ffmpeg',
   cef: drawing,
+  'npm-package': drawing,
   'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers clang llvm',
-  'studio-ui': 'ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm',
+  'studio-ui': 'mesa-vulkan-drivers ffmpeg libfontconfig1-dev libasound2-dev pkg-config clang llvm',
   'ui-perf': 'clang llvm',
   'linux-ffmpeg': 'mesa-vulkan-drivers ffmpeg nasm meson ninja-build cmake pkg-config clang libfreetype-dev libharfbuzz-dev libfontconfig1-dev zlib1g-dev',
 };
 
-test('CI checks out the cached installer before using it, preserving native and bake-cache guards', () => {
+test('CI checks out the cached installer before using it, preserving native guards', () => {
   for (const [name, { steps }] of Object.entries(workflow.jobs)) {
     for (const step of steps) assert.doesNotMatch(step.run ?? '', /\bapt(-get)?\s+(update|install)\b|ci-apt/);
     assert.equal(steps.filter((s) => s.uses === APT).length, Object.hasOwn(packages, name) ? 1 : 0, name);
@@ -41,10 +41,7 @@ test('CI checks out the cached installer before using it, preserving native and 
       name,
     );
     assert.equal(steps[i].with?.packages, list);
-    assert.equal(
-      steps[i].if,
-      name === 'formal' ? "${{ matrix.group.name == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
-    );
+    assert.equal(steps[i].if, ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined);
   }
 });
 

@@ -76,7 +76,7 @@ async function checkedAttrs<T>(
   return plan.write();
 }
 import { dependencies } from '../../core/tsx-dependencies.ts';
-import { fingerprint } from '../../core/bake-key.ts';
+import { fingerprint } from '../../core/fingerprint.ts';
 function inspect(dir: string, file: string) {
   const result = readTsx(dir, file);
   return { ...result, dependencies: dependencies(result.tree), fingerprint: fingerprint(result.text) };
@@ -374,8 +374,6 @@ export function tsxRows(project: Project, folderOf: (name: string) => string, ju
     return {
       kind: 'composition',
       name,
-      title: name,
-      detail: '合成 · TSX',
       ...tsxRow(project, name),
       tsx: path,
       folder: folderOf(name),

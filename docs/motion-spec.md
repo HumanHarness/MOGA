@@ -2,8 +2,8 @@
 
 A motion component is a web element that draws itself at any moment of time. MOGA renders them into video, and the
 same component plays in any web page, in React, in Remotion or in HyperFrames, because it asks its host for nothing but
-time, props and a small `ctx`. This page is the contract between a component and a host. MOGA's stage
-(`runtime/runtime.ts`) is one host; `@moga/player` (`packages/player`) is the other, and the one to copy.
+time, props and a small `ctx`. This page is the contract between a component and a host. MOGA
+(`runtime/component-host.ts`) is one host; `@moga/player` (`packages/player`) is the other, and the one to copy.
 
 Status: v0, December 2026. The names below are what MOGA ships today; a later version may rename the `x-m3e-*` and
 `x-moga-*` keywords to neutral ones and will keep reading these.
@@ -318,7 +318,7 @@ as numbers, booleans as booleans, and a token reference (`'{md.sys.color.primary
 - `"x-m3e-text": true` on a string: words a host translates.
 - `"x-moga-group"`: the visible part of the picture a prop changes (`"标题"`, `"注释"`), in the project's language; a host
   lists a component's params under their parts, and the ones without a group as one group. A component with more than
-  6 params groups every one (lint `component/param-groups`).
+  6 params groups every one.
 - `"x-moga-preview"`: how to frame it alone (its box, props and length), `"x-moga-label"` and `"x-moga-icon"`: its chip.
 
 ## 5. Look: tokens, never hard-coded colours
@@ -355,7 +355,9 @@ player.frame(n); // Remotion's useCurrentFrame(), HyperFrames' seek
 ```
 
 `node scripts/player-check.ts` proves the player draws what MOGA renders: the motion pack's title card, ten frames light
-and dark, pixel for pixel.
+and dark, within 0.1% of the pixels (the edges of the letters: a browser and MOGA's engine each draw their own). The film
+it compares with blends in sRGB (`<Composition blend="srgb">`), as a browser does; a film in linear light, the default,
+shows a half-faded word lighter.
 
 Each host has a few lines of glue beside the player, so the component follows that host's clock:
 

@@ -24,17 +24,7 @@ test('a turn starts with the core operations, the file tools that edit a composi
   for (const n of CORE) assert.ok(sent.includes(n), n);
   for (const n of ['read', 'edit', 'write', 'grep', 'ls']) assert.ok(sent.includes(n), n);
   assert.ok(!sent.includes('find') && !sent.includes('bash'));
-  for (const n of [
-    'edit_elements',
-    'edit_tsx',
-    'set_props',
-    'put_composition',
-    'get_composition',
-    'new_composition',
-    'add_null',
-    'nest_composition',
-    'use_template',
-  ])
+  for (const n of ['edit_elements', 'edit_tsx', 'set_props', 'put_composition', 'get_composition', 'new_composition', 'add_null'])
     assert.ok(!sent.includes(n) && !s.has(n), n);
   // A mention and a saved conversation cannot bring an unlisted tool back.
   const code = names(toolset(all, '<mention kind="code" codebase="web" path="/src/Button.tsx" role="component"/>'));
@@ -48,7 +38,6 @@ test('a turn starts with the core operations, the file tools that edit a composi
   // every operation that is not sent is listed in load_tools by name, under its area
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations) if (!sent.includes(o.name)) assert.equal(new RegExp(`\\b${o.name}\\b`).test(loader), AGENT_OPS.has(o.name), o.name);
-  assert.doesNotMatch(s.load(['nest_elements', 'describe']), /\b(?:nest_composition|use_template)\b/);
   assert.match(loader, /Versions: history, link/);
   assert.match(loader, /Output: render, export_frame/);
   assert.doesNotMatch(loader, /Other:/);
@@ -57,19 +46,19 @@ test('a turn starts with the core operations, the file tools that edit a composi
 });
 
 test('the first message cannot grow the schema; tools are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… split_element, then undo; list_features is search now …</skill>');
+  const s = toolset(all, '<skill name="rule">… split_element, then undo; list_styles is search now …</skill>');
   // what is no agent's tool (undo: the person's) is not sent even when named
   assert.ok(!names(s).includes('split_element') && !names(s).includes('undo'));
   // an operation another covers is not sent even when named: the one that covers it is
-  assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
+  assert.ok(!names(s).includes('list_styles') && names(s).includes('search'));
   assert.ok(!names(s).includes('describe'));
   const before = JSON.stringify(s.functions());
-  const said = s.load(['describe', 'nope', 'edit_elements', 'list_features', 'look']);
+  const said = s.load(['describe', 'nope', 'edit_elements', 'list_styles', 'look']);
   assert.match(said, /^describe: /);
   assert.match(said, /input: \{"type":"object"/);
   assert.match(said, /look \(one of your functions: call it directly\)/);
   assert.match(said, /edit_elements is the person's, in the Studio or on the command line: change the composition's file instead/);
-  assert.match(said, /list_features is not an agent's tool: use search/);
+  assert.match(said, /list_styles is not an agent's tool: use search/);
   assert.match(said, /no such operation: nope/);
   // loading sends nothing new: the request's prefix, tools first, stays the same and the provider's cache holds
   assert.equal(JSON.stringify(s.functions()), before);

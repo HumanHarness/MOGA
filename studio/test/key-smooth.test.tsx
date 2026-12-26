@@ -9,10 +9,10 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 const cases = [
-  { name: 'angle', shortcut: 'f3', schemes: ['light', 'dark'] },
-  { name: 'x', shortcut: 'shift+f5', schemes: ['light', 'dark'] },
+  { name: 'angle', id: 'spinner/param:angle', shortcut: 'f3', schemes: ['light', 'dark'] },
+  { name: 'x', id: 'talk/x', shortcut: 'shift+f5', schemes: ['light', 'dark'] },
 ] as const;
-for (const { name, shortcut, schemes } of cases)
+for (const { name, id, shortcut, schemes } of cases)
   for (const colorScheme of schemes)
     test(`${name}: 20 keyframes smoothed into 3 (${colorScheme})`, async () => {
       const app = await open('./params-entry.tsx', {
@@ -35,9 +35,9 @@ for (const { name, shortcut, schemes } of cases)
       await app.drag('id:rail-chat', { x: 0, y: 0 });
       await app.keyboard.press(shortcut);
       try {
-        await app.waitFor(`id:param-row-${name}`, { timeout: 15000 });
+        await app.waitFor(`id:tsx-value-${id.replace('/', '-')}`, { timeout: 15000 });
         await app.wait(1500);
-        await app.press(`id:key-chip-${name}`);
+        await app.press(`id:key-chip-${id}`);
         await app.wait(500);
         await app.press('id:curve-toggle');
         await app.waitFor('id:curve-plot', { timeout: 5000 });

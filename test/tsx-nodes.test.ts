@@ -7,11 +7,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { effectLayerAt } from '../studio/features/tsx-pick.ts';
+import { effectLayerAt, rowsNamed } from '../studio/features/tsx-pick.ts';
 import { EFFECT_PRESETS, presetFits } from '../core/effect-presets.ts';
 import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { tsxParams } from '../studio/features/tsx-keys.ts';
 import { graphPath, placeTsxNodes, readTsx, writeTsxNodes } from '../ops/tsx-nodes.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 import { tsxCompositions, tsxFiles } from '../ops/tsx-files.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -204,4 +205,22 @@ test('the text and an existing element with the proposed node id both keep their
   assert.ok('frames' in boxes);
   const ids = boxes.frames[0]!.map((b) => b.id);
   for (const id of ['title', 'title-text', 'title-text-2']) assert.ok(ids.includes(id), JSON.stringify(ids));
+});
+
+test('a group picked on the frame lights its own row, and what is in one the row of its layer', () => {
+  const tree = parseTsx(`export default (
+  <Composition id="film" duration={2} fps={30} height={1080} width={1920}>
+    <Group id="shot">
+      <Group id="fit">
+        <Rect id="box" h={10} w={10} />
+      </Group>
+    </Group>
+    <Rect id="ground" h={10} w={10} />
+  </Composition>
+);
+`);
+  assert.deepEqual(rowsNamed(tree, ['shot']), ['shot']);
+  assert.deepEqual(rowsNamed(tree, ['ground', 'shot', 'ground']), ['ground', 'shot']);
+  assert.deepEqual(rowsNamed(tree, ['box']), ['box']);
+  assert.deepEqual(rowsNamed(tree, ['gone']), []);
 });

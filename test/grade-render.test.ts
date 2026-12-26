@@ -1,4 +1,4 @@
-// Adjustment elements painted for real (needs Chromium and ffmpeg; local `pnpm check`): the shader grades what is under
+// Adjustment elements painted for real (needs ffmpeg): the shader grades what is under
 // it exactly as the TypeScript twin says, what is over it stays as it was, and a render lands each change of grade on
 // its own frame.
 import { after } from 'node:test';
@@ -19,20 +19,23 @@ after(() => ctx.renderer.close());
 
 // flat colours only: an edge is antialiased the same way under the grade and in the twin's input
 const COLOURS = ['#1e88e5', '#e53935', '#43a047', '#fdd835', '#8e24aa', '#ffffff'];
-const doc = () => ({
-  version: 2,
-  meta: { title: 'grade', width: 640, height: 360, fps: 30, background: '#20242c' },
-  elements: [
-    ...COLOURS.map((fill, i) => ({
-      id: `c${i}`,
-      type: 'shape',
-      end: 2,
-      props: { x: 60 + i * 104, y: 140, w: 96, h: 200, fill },
-      allow: { crowded: 'a row of swatches' },
-    })),
-    { id: 'over', type: 'shape', end: 2, props: { x: 320, y: 320, w: 600, h: 40, fill: '#ff6d00' } },
-  ],
-});
+/** Writes a composition: the swatches, `grade` over them, and a bar over both. */
+const swatches = (name: string, grade = '') =>
+  write(
+    name,
+    'width={640} height={360} fps={30} duration={2} background="#20242c"',
+    [
+      '<Rect id="ground" x={320} y={180} w={640} h={360} fill="#20242c" />',
+      ...COLOURS.map((fill, i) => `<Rect id="c${i}" x={${60 + i * 104}} y={140} w={96} h={200} fill="${fill}" />`),
+      grade,
+      '<Rect id="over" x={320} y={320} w={600} h={40} fill="#ff6d00" />',
+    ].join('\n    '),
+  );
+const write = (name: string, attrs: string, inside: string) =>
+  fs.writeFileSync(
+    path.join(ctx.project.dir, 'compositions', `${name}.tsx`),
+    `export default (\n  <Composition id="${name}" ${attrs}>\n    ${inside}\n  </Composition>\n);\n`,
+  );
 const LUT = path.join(ctx.project.dir, 'warm.cube');
 // a small warm look: red up, blue down
 fs.writeFileSync(
@@ -48,8 +51,7 @@ const png = (f: string) => PNG.sync.read(fs.readFileSync(path.join(ctx.project.d
 const still = async (composition: string, t: number) => png((await run('still', { composition, t: [t] }))[0].file);
 
 test('the shader grades what is under the element as the twin does, and leaves what is over it alone', { timeout: 180000 }, async () => {
-  await run('put_composition', { name: 'plain', composition: doc() });
-  await run('put_composition', { name: 'graded', composition: doc() });
+  swatches('plain');
   const props = {
     exposure: 0.4,
     contrast: 0.3,
@@ -64,7 +66,8 @@ test('the shader grades what is under the element as the twin does, and leaves w
     lutMix: 0.8,
   };
   // under the bar ("over"), on top of the swatches
-  await run('add_adjustment', { composition: 'graded', at: COLOURS.length, lut: LUT, ...props });
+  const attrs = Object.entries(props).map(([k, v]) => `${k}={${JSON.stringify(v)}}`);
+  swatches('graded', `<Grade id="grade" lut="warm.cube" ${attrs.join(' ')} />`);
   const a = await still('plain', 1),
     b = await still('graded', 1);
   const cube = parseCube(fs.readFileSync(LUT, 'utf8'));
@@ -87,27 +90,14 @@ test('the shader grades what is under the element as the twin does, and leaves w
       }
     }
   assert.ok(worst <= 2, `worst channel difference ${worst} (8-bit levels) at ${at}`);
-  const lint = await run('lint', { composition: 'graded', render: false });
-  assert.ok(!lint.issues.some((x: any) => x.rule.startsWith('adjustment/')));
 });
 
 test('an adjustment keeps the motion blur of the elements it grades', async () => {
-  const moving = {
-    id: 'bar',
-    type: 'shape',
-    end: 1,
-    motionBlur: true,
-    props: { x: 80, y: 90, w: 20, h: 40, fill: '#ffffff' },
-    anim: [{ prop: 'x', from: 80, to: 240, at: 0, ease: { linear: 1 } }],
-  };
-  const composition = {
-    version: 2,
-    meta: { width: 320, height: 180, fps: 5, duration: 1, background: '#000000' },
-    elements: [moving],
-  };
-  await run('put_composition', { name: 'shutter', composition });
+  const attrs = 'width={320} height={180} fps={5} duration={1} background="#000000"';
+  const bar = '<Rect id="bar" x={[{ at: 0, value: 80 }, { at: 1, value: 240 }]} y={90} w={20} h={40} fill="#ffffff" motionBlur={180} />';
+  write('shutter', attrs, bar);
   const plain = await still('shutter', 0.4);
-  await run('put_composition', { name: 'graded-shutter', composition });
+  write('graded-shutter', attrs, bar);
   await run('add_adjustment', { composition: 'graded-shutter', saturation: 0 });
   const graded = await still('graded-shutter', 0.4);
   // A grey edge on this white bar is the shutter's trail. Desaturating it preserves that edge.
@@ -120,22 +110,7 @@ test('an adjustment keeps the motion blur of the elements it grades', async () =
 });
 
 test('a render shows a change of grade on the frame it is keyed on', { timeout: 180000 }, async () => {
-  await run('put_composition', { name: 'step', composition: doc() });
-  await run('add_adjustment', { composition: 'step', exposure: -4 });
-  await run('edit_elements', {
-    composition: 'step',
-    elements: [
-      {
-        element: 'grade',
-        keyframes: {
-          exposure: [
-            { t: '14f', v: -4 },
-            { t: '15f', v: 2, ease: 'linear' },
-          ],
-        },
-      },
-    ],
-  });
+  swatches('step', '<Grade id="grade" exposure={[{ at: 0, value: -4 }, { at: 0.5, value: 2, ease: "hold" }]} />');
   const r = await run('render', { composition: 'step' });
   const mean = (n: number) => {
     const raw = execFileSync('ffmpeg', [
@@ -161,12 +136,4 @@ test('a render shows a change of grade on the frame it is keyed on', { timeout: 
   // the first frame a renderer grabs is drawn too, not a blank canvas
   assert.ok(Math.abs(first - before) < 2, `frame 0 at ${first.toFixed(1)}, frame 14 at ${before.toFixed(1)}`);
   assert.ok(on > before + 40, `frame 14 at ${before.toFixed(1)}, frame 15 at ${on.toFixed(1)}`);
-});
-
-test('a code element under an adjustment element is an error: its page cannot be read back', async () => {
-  await run('put_composition', { name: 'coded', composition: doc() });
-  await run('add_code', { composition: 'coded', html: '<body style="background:red"></body>', w: 200, h: 100 });
-  await run('add_adjustment', { composition: 'coded', saturation: 0 });
-  const lint = await run('lint', { composition: 'coded', render: false });
-  assert.ok(lint.issues.some((x: any) => x.rule === 'adjustment/code-beneath' && x.element === 'code'));
 });

@@ -281,15 +281,11 @@ impl Broker {
         self.since = Instant::now();
         self.lent = held;
         self.told = held;
-        #[cfg(unix)]
-        let parent = Some(std::os::unix::process::parent_id());
-        #[cfg(not(unix))]
-        let parent = None::<u32>;
         let mut hello = serde_json::json!({
             "op": "hello", "speaks": [1, 1], "pid": std::process::id(), "role": role.what,
             "least": role.least, "most": role.most, "holds": by_name(held),
         });
-        if let Some(parent) = parent {
+        if let Some(parent) = super::parent::of_this() {
             hello["parent"] = parent.into();
         }
         self.say(&[hello]);

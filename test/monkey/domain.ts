@@ -1,12 +1,8 @@
-// The values the monkey sets each prop of an element to (test/monkey/catalogue.ts): a finite domain per prop, the
-// operation that makes its values when they depend on the project, or why it has none yet.
-import type { PropType } from '../../core/props.ts';
+// The values the converter's monkey sets each prop of an element to (test/convert-monkey.test.ts): a finite domain per
+// prop, or what decides its values when they depend on the project (`by`: such a prop is left as the fixture has it).
 
 // ------------------------------------------------------------------ property values
-/** A prop's values for the monkey, the operation that makes them (when they depend on the project), or why it has none
- * yet. Every prop of every kind in KINDS must be listed here (test/monkey.test.ts): a new prop without an entry fails
- * the catalogue test. */
-export type Domain = readonly unknown[] | { by: string } | { later: string };
+export type Domain = readonly unknown[] | { by: string };
 // A colour or size may name a token: a kit one, one the project sets (TOKENS), or one it has not made yet.
 const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}', '{brand.a}', '{brand.b}', '{site.brand.ink}'];
 export const DOMAIN: Record<string, Domain> = {
@@ -24,7 +20,7 @@ export const DOMAIN: Record<string, Domain> = {
   z: [0, 20, -10],
   front: [0, 1],
   blur: [0, 2],
-  // world px: a box about the fixture's elements (test/monkey/more-ops.ts clip sets all five together)
+  // world px: a box about the fixture's elements
   clipX: [40, 56],
   clipY: [28, 40],
   clipW: [10, 30],
@@ -109,8 +105,3 @@ export const DOMAIN: Record<string, Domain> = {
   tag: { by: 'tag' },
   attrs: { by: 'attr' },
 };
-export const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(DOMAIN[prop]) ? (DOMAIN[prop] as readonly unknown[]) : undefined);
-// `hold` is a text's (with typed: the untyped rest keeps its space) and a nested composition's (its last frame stays).
-export const valuesFor = (_kind: PropType, prop: string) => values(prop);
-/** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
-export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];

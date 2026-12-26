@@ -7,14 +7,14 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Effect } from 'effect';
 import { startBroker } from '../ops/broker.ts';
 import { Client } from '../ops/broker/client.ts';
 import type { FromClient } from '../ops/broker/messages.ts';
 import { home } from '../ops/home.ts';
-import { holdMemory, holdMemorySoon, keepForLater, leasePages, unanswered } from '../ops/memory-lease.ts';
+import { holdMemory, holdMemorySoon, unanswered } from '../ops/memory-lease.ts';
 import { reserveChild } from '../ops/memory-ledger.ts';
-import { COST, setMemoryCap } from '../ops/memory.ts';
+import { setMemoryCap } from '../ops/memory.ts';
+import { holdInTurn } from './hold-in-turn.ts';
 import { seeded } from './monkey/broker.ts';
 
 const seed = Number(process.env.SEED ?? 2102);
@@ -28,30 +28,8 @@ async function until(what: string, holds: () => boolean) {
     await wait(5);
   }
 }
-function later<T>() {
-  let resolve!: (v: T) => void;
-  let reject!: (e: unknown) => void;
-  const promise = new Promise<T>((ok, no) => ([resolve, reject] = [ok, no]));
-  return { promise, resolve, reject };
-}
-/** Pages leased until `end` is called. */
-async function pages(want: number) {
-  const { promise: over, resolve: end } = later<void>();
-  const { promise: got, resolve, reject } = later<number>();
-  const done = Effect.runPromise(
-    Effect.scoped(
-      Effect.flatMap(leasePages('page', want), (n) =>
-        Effect.promise(() => {
-          resolve(n);
-          return over;
-        }),
-      ),
-    ),
-  ).catch(reject);
-  return { n: await got, end: () => (end(), done) };
-}
 
-test('jobs borrow of the broker: all they want, what is left, and what others keep for later', { timeout: 60_000 }, async (t) => {
+test('jobs borrow of the broker: what is left, what others keep for later, and what comes back', { timeout: 60_000 }, async (t) => {
   setMemoryCap(4);
   const broker = startBroker();
   t.after(() => broker.stop());
@@ -64,8 +42,7 @@ test('jobs borrow of the broker: all they want, what is left, and what others ke
     return !release && unanswered();
   });
 
-  const many = await pages(6);
-  assert.equal(many.n, 6);
+  const first = await holdInTurn(1.75);
   let given = 0;
   let back: (() => void) | undefined;
   const kept = await holdMemorySoon(0.4, {
@@ -77,23 +54,17 @@ test('jobs borrow of the broker: all they want, what is left, and what others ke
   });
   back = kept;
   assert.ok(kept);
-  await many.end();
+  first();
   // the rest of the budget and what was kept for later
-  const all = await pages(8);
-  assert.equal(all.n, 8);
+  const all = await holdInTurn(2.35);
   assert.equal(given, 1);
-  // a full account: one page past it
-  const past = await pages(1);
-  assert.equal(past.n, 1);
-  // a page kept for the next still is not in use
-  const drop = later<void>();
-  const inUse = keepForLater(COST.page.base + COST.page.each, drop.resolve);
-  const asked = pages(1);
-  await drop.promise;
-  inUse();
-  await all.end();
-  await (await asked).end();
-  await past.end();
+  // a full account: the next waits until some of it comes back
+  let served = false;
+  const next = holdInTurn(1).then((release) => ((served = true), release));
+  await wait(200);
+  assert.equal(served, false);
+  all();
+  (await next)();
 });
 
 test('what one broker was told of and the next lent goes back whichever way it was taken', { timeout: 60_000 }, async (t) => {

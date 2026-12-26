@@ -45,6 +45,9 @@ export class TsxFiles {
    * they did (formal/tsx/Tsx.tla, hmoves) */
   private moves = new Map<string, Moved[][]>();
 
+  /** the elements the last measuring found under another id, until what came of it is written (`placed`) */
+  private step: Moved[] = [];
+
   /** n of the edits held in a file have no place once it parses: what they were made to is gone, or in another file */
   private readonly lost: (f: string, n: number) => void;
   constructor(lost: (f: string, n: number) => void = () => {}) {
@@ -102,7 +105,7 @@ export class TsxFiles {
    * what was changed in it since goes to it, not to the other (formal/tsx/Tsx.tla, Move); a file held meanwhile keeps
    * the move for when it parses again. went: that change as it is in next. */
   measure(base: Files, local: Files, here: Set<string>, next: Files, sent: Change[], went: Change[]): Change[] {
-    const moves = movedAdds(base, next, sent, went);
+    const moves = (this.step = movedAdds(base, next, sent, went));
     if (moves.length) {
       relabel(local, moves, base);
       relabel(base, moves);
@@ -193,6 +196,18 @@ export class TsxFiles {
     if (!this.from.has(f)) this.from.set(f, structuredClone(from));
     if (isTsxPath(f) && !isTree(want)) this.last.delete(f);
     else this.last.set(f, want);
+  }
+
+  /** Holds a document written here since the copy read it (ops/live-late.ts), until it is read: what was changed in it
+   * since `from` goes over `want`, with the ids its elements took in the plan it missed. */
+  late(f: string, from: unknown, want: unknown): void {
+    this.hold(f, from, want);
+    const mine = this.step.filter((m) => m.file === f);
+    if (mine.length && !this.moves.has(f)) this.moves.set(f, [mine]);
+  }
+  /** What was measured is written. */
+  placed(): void {
+    this.step = [];
   }
 
   /** Lets a held file go, with the edit it held. */

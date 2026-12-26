@@ -1,7 +1,6 @@
 //! What the preview says about the elements it draws, for the transform box on the frame (core/preview-boxes.ts,
 //! docs/decisions/timeline.md §7.19): where each element is drawn ([`PreviewBox`]) and which elements are under a
-//! point, front to back. The WebView stage answered it (runtime/box-frame.ts); the engine answers the same from the
-//! frame it draws, so the Studio's box and its gestures do not change with the preview.
+//! point, front to back. It is answered from the frame drawn.
 //!
 //! A frame is sampled with marks on: each element notes the run of items it drew (`format::Comp::marked`). Replaying
 //! the frame's pushes gives the map from each item's space to the frame.
@@ -871,7 +870,7 @@ fn on_outline(path: &BezPath, p: Point, half: f64) -> bool {
         .any(|seg| seg.nearest(p, 1e-3).distance_sq <= half * half)
 }
 
-/// `frame` as the Studio's solo and hide show it (runtime/host.ts `applySolo`): what an element named in `hidden` drew
+/// `frame` as the Studio's solo and hide show it: what an element named in `hidden` drew
 /// is left out, and with `solo` named, only what those elements drew is drawn, inside the groups, cameras and masks
 /// that place them. An adjustment element (a graded push) left out grades nothing, as an ungraded one on the stage.
 pub fn shown(frame: Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Frame {

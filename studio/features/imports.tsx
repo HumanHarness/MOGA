@@ -582,7 +582,7 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
   await tellImported(w, got);
   return { got, error };
 }
-/** Copies another project's composition or asset into this one, as a job. */
+/** Copies another project's composition into this one, as a job. */
 export async function importFromProject<T>(title: string, work: () => Promise<T>): Promise<T> {
   const w = here();
   const [id] = queue(w, [{ name: title, via: 'project' }]);
@@ -613,7 +613,6 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   subtitle: 'type',
   lut: 'palette',
   file: 'file',
-  asset: 'shapes',
   composition: DEFAULT_ICON,
   component: 'component',
   skill: 'slash',

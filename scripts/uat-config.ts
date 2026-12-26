@@ -235,7 +235,7 @@ export function renderWebUatConfig(raw: WebConfig, opts: WebRenderOptions = {}):
 /** Verifies that a built web/dist directory is wired to the expected UAT Hub URL and includes the prod-fallback guard. */
 export function verifyUatWebDist(distDir: string, expectedHubUrl: string): { bootScript: string; checkedFiles: number } {
   const hubUrl = assertUatUrl(expectedHubUrl, 'expectedHubUrl');
-  for (const required of ['index.html', 'stage.html', 'engine.html', 'sw.js']) {
+  for (const required of ['index.html', 'engine-stage.html', 'engine.html', 'sw.js']) {
     const p = path.join(distDir, required);
     if (!fs.existsSync(p)) throw new Error(`UAT web build is missing ${required} in ${distDir}`);
   }

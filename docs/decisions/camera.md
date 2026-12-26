@@ -25,7 +25,7 @@ linear light; nothing here adds a Chromium path.
   shutter). There is no rotation other than `roll`: the camera always looks straight down the z axis.
 - **Elements face the camera.** In a depth space every element stays flat and parallel to the picture plane, placed
   and scaled by its `z` (`core/depth.ts` `project`). A turned element is a `tiltX`/`tiltY` drawn in its own
-  perspective, and a card (`card` naming another element) turns with it as one plane (`runtime/depth.ts`).
+  perspective, and a card (`card` naming another element) turns with it as one plane.
 - **What is not seen by it.** `fixed: true` is drawn on the frame, over the whole depth space.
 - **Depth of field** is thin-lens: `aperture · lens · |1/d − 1/d_focus|`, capped at 120 px (`core/depth.ts`
   `lensBlur`). A flat camera blurs `aperture` px for each unit of z away from `focus`.
@@ -57,8 +57,7 @@ linear light; nothing here adds a Chromium path.
 ### The Studio and the timeline
 
 - There is **no camera row** on the timeline and no way to add, move or delete a camera from the UI. With nothing
-  selected, the parameters panel shows the open composition's `@camera` values and keyframes (`adjusted.ts`
-  `valueFocus`, `param-rows.tsx`), and `edit_elements` / `set_props` edit `@camera` like an element.
+  selected, the parameters panel shows the open composition's `@camera` values and keyframes (`param-rows.tsx`), and `edit_elements` / `set_props` edit `@camera` like an element.
 - There is **no 3D switch, no parent column, no null** and no camera tool on the preview. The preview's transform
   box (TB35, in progress) reports boxes in the camera's space (`parent`), but cannot move a camera.
 - `studio/features/camera.tsx` is the webcam panel for screen recordings, unrelated to this.

@@ -6,8 +6,6 @@ export const REF_KINDS = [
   'feedback',
   'commit',
   'composition',
-  'asset',
-  'template',
   'reference',
   'media',
   'skill',
@@ -23,11 +21,9 @@ export type RefBrief = { ref: string; kind: RefKind; id: string; title: string; 
 export type Basis = RefBrief & { units: string[]; commits: string[]; gone?: true };
 export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
 export type Conflict = { path: string; before?: unknown; after?: unknown; now?: unknown };
-export type Play = { from: number; to: number; status: 'added' | 'removed' | 'changed' };
 
-/** Where an element is on a version's timeline: shown from start to end, coming in at enter, landed at at; clear is when
- * the composition it is in has finished its transition in (before it, the frame is still the one going out). */
-export type Place = { start: number; end: number; enter: number; at: number; clear?: number };
+/** Where an element is on a version's timeline: shown from start to end, coming in at enter, landed at at. */
+export type Place = { start: number; end: number; enter: number; at: number };
 export type Unit = {
   /** Stable within a from..to range: c:<composition>/[<nested composition>/]<element>, c:<composition>, a:<asset>, f:<file>. */
   id: string;
@@ -66,8 +62,6 @@ export type Unit = {
   note?: string;
   /** An element that went from one nested composition to another (like a renamed file in a code diff): the one it was in. */
   was?: { scene: string };
-  /** Where the film plays differently for it, on the clock both versions play on (ops/plays.ts); asked for with `plays`. */
-  plays?: Play[];
   /** The feedback this element's change answers, as the agent named it. Keeping the change records an attempt on that feedback. */
   feedback?: FeedbackLink[];
   /** The fields a later edit changed again (now neither what the change made nor what was there before): taking the

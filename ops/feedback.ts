@@ -1,21 +1,18 @@
 // Feedback, one record for all of it (library/examples/<id>.json, library.ts Example): a person's comment or a good
 // or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, verification, the
 // conversation. A note's text is the record's `note`; its time is `t` (or from..to).
-import { isMark, Library, trackOf, type Example } from './library.ts';
-import { docLayers, findElement, groupOf, layerLive, layersOf, migrate, timedOf } from '../core/core.ts';
+import { isMark, Library, type Example } from './library.ts';
 import * as history from './history.ts';
 import type { Project } from './project.ts';
 import type { Note, Who } from '../core/types.ts';
-import { feedbackShape, ownClockStart, type Look } from '../core/feedback-targets.ts';
+import { feedbackShape, type Look } from '../core/feedback-targets.ts';
 export { keysTags, nodePaths, nodesAttr, type Keys } from '../core/feedback-targets.ts';
-import { placeFeedback, type ElementNow, type World } from '../core/feedback-place.ts';
-import { elementParams } from '../core/params.ts';
+import { placeFeedback, type World } from '../core/feedback-place.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tsxReader } from '../core/tsx-reader.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
-import { tsxLive, tsxWhere } from './tsx-where.ts';
 
 /** A TSX composition as feedback finds its elements in it, or undefined when `composition` is not one. */
 function tsxIn(p: Project, composition: string) {
@@ -108,95 +105,14 @@ export function placed<N extends Note>(n: N, w: World): N {
 /** What a record from before needs from its composition to be read as targets: a track's elements, each one's clock. */
 export function lookIn(p: Project, composition: string): Look {
   const tsx = tsxIn(p, composition);
-  if (tsx) return { track: () => [], clockStart: (id) => tsx.element(id)?.clockStart, kind: (id) => tsx.element(id)?.kind };
-  let c: ReturnType<Project['compiled']> | undefined;
-  const compiled = () => (c ??= p.compiled({ composition }));
-  return {
-    track: (track) => trackElements(p, composition, track),
-    clockStart: (id) => {
-      const l = layerIn(id);
-      return l ? ownClockStart(l.start, l.props as { in?: unknown; rate?: unknown }) : undefined;
-    },
-    kind: (id) => layerIn(id)?.type,
-  };
-  function layerIn(id: string) {
-    try {
-      return layersOf(compiled()).find((x) => x.id === id);
-    } catch {
-      return undefined;
-    }
-  }
+  return { track: () => [], clockStart: (id) => tsx?.element(id)?.clockStart, kind: (id) => tsx?.element(id)?.kind };
 }
 
 /** The composition as it is now, for placing its feedback (core/feedback-place.ts): gone when it is not there. An
  * element inside a composition element (`intro/hero`) is placed on the home's clock through it. */
 export function worldIn(p: Project, composition: string): World {
   const tsx = tsxIn(p, composition);
-  if (tsx) return { home: true, ...tsx };
-  const top = elementsIn(p, composition);
-  if (!top) return { home: false, duration: 0, near: 0, element: () => undefined };
-  const memo = new Map<string, ReturnType<typeof elementsIn>>([[composition, top]]);
-  const inside = (name: string) => (memo.has(name) ? memo.get(name) : (memo.set(name, elementsIn(p, name)), memo.get(name)));
-  return {
-    home: true,
-    duration: top.duration,
-    near: top.near,
-    element: (path) => {
-      const [first, ...rest] = path.split('/');
-      let e = top.byId.get(first!);
-      let at = e;
-      for (const id of rest) {
-        const nested = at?.composition !== undefined ? inside(at.composition) : undefined;
-        const child = nested?.byId.get(id);
-        if (!at || !child) return undefined;
-        // its times on the nesting element's own clock, which runs at its rate
-        const { clockStart: c0, rate } = at;
-        const on = (t: number) => c0 + t / rate;
-        e = {
-          ...child,
-          start: on(child.start),
-          end: Math.min(on(child.end), at.end),
-          clockStart: on(child.clockStart),
-          keys: (v) => child.keys(v).map((k) => k / rate),
-          rate: rate * child.rate,
-        };
-        at = e;
-      }
-      return e;
-    },
-  };
-}
-
-type Here = ElementNow & { composition?: string; rate: number };
-/** Each element of a composition as it is now, by id, on its clock; undefined when it cannot be read. */
-function elementsIn(p: Project, composition: string) {
-  let c: ReturnType<Project['compiled']>;
-  try {
-    c = p.compiled({ composition });
-  } catch {
-    return undefined;
-  }
-  const fps = c.meta.fps ?? 30;
-  const raw = new Map(docLayers(migrate(p.get('compositions', composition))).map((x) => [x.layer.id, x.layer]));
-  const nowOf = (l: ReturnType<typeof layersOf>[number]): Here => {
-    let stops: Record<string, number[]> | undefined;
-    const props = l.props as { in?: unknown; rate?: unknown; composition?: unknown };
-    return {
-      kind: l.type,
-      start: l.start,
-      end: l.end,
-      clockStart: ownClockStart(l.start, props),
-      rate: Number(props?.rate ?? 1),
-      ...(l.type === 'composition' && typeof props?.composition === 'string' ? { composition: props.composition } : {}),
-      keys: (value) => {
-        stops ??= Object.fromEntries(
-          elementParams(l, undefined, fps, c.tokens, undefined, raw.get(l.id)?.anim).params.map((x) => [x.name, (x.stops ?? []).map((s) => s.t)]),
-        );
-        return stops[value] ?? [];
-      },
-    };
-  };
-  return { duration: c.frames / fps, near: 0.5 / fps, byId: new Map(layersOf(c).map((l) => [l.id, nowOf(l)])) };
+  return tsx ? { home: true, ...tsx } : { home: false, duration: 0, near: 0, element: () => undefined };
 }
 
 /** Every comment on a library item that is not a composition (kind:name, ops/note-on.ts), oldest first. */
@@ -245,41 +161,6 @@ export function onFeedback(p: Project, at: string | NoteSubject, id: string, fn:
   return asNote(e);
 }
 
-/** A track's elements, by id: every element of the composition showing that asset, or the inline element of that id. */
-export function trackElements(p: Project, composition: string, track: string): string[] {
-  return docLayers(migrate(p.get('compositions', composition)))
-    .map((x) => x.layer)
-    .filter((l) => trackOf(l) === track)
-    .map((l) => l.id);
-}
-
-/**
- * The elements a note or a pointed moment is about, by id: the ones picked (an element, several, a track's), else
- * every element on screen at its moment or at any time in its stretch. picked says which.
- */
-export function elementsAbout(
-  p: Project,
-  composition: string,
-  at: { t: number; to?: number; layer?: string; layers?: string[]; track?: string },
-): { ids: string[]; picked: boolean } {
-  const named = [...new Set([...(at.layer ? [at.layer] : []), ...(at.layers ?? []), ...(at.track ? trackElements(p, composition, at.track) : [])])];
-  if (named.length) return { ids: named, picked: true };
-  const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
-  // a composition written in TSX, read from its file (ops/tsx-where.ts)
-  const tsx = tsxWhere(p, composition);
-  if (tsx) return { ids: tsxLive(tsx, at.t, to).map((e) => (e.in ? e.ref : e.name)), picked: false };
-  const c = p.compiled({ composition });
-  const fps = c.meta.fps ?? 30;
-  const ids = layersOf(c)
-    .filter((l) => {
-      if (to === undefined) return layerLive(l, groupOf(c, l.group)!, at.t);
-      // on whole frames: a stretch picked on the ruler ends where the next nested composition starts (5.333 is 160f)
-      return l.startFrame < Math.round(to * fps) && l.endFrame > Math.round(at.t * fps);
-    })
-    .map((l) => l.id);
-  return { ids, picked: false };
-}
-
 /**
  * Marked resolved: the last kept change it had is its fix (the attempt says so, and its message is the resolution, unless
  * one was written). A mark with no kept change archives nothing.
@@ -322,34 +203,6 @@ export function placeTsxNotes(p: Project, composition: string, notes: Note[]) {
     const moved = [`${under}attrs/start`, `${under}attrs/duration`];
     const from = n.thread?.findLast((r) => r.commit)?.commit ?? n.anchor.version;
     const changed = changedSince(from).filter((x) => `${x}/`.includes(under) && !moved.some((m) => x.endsWith(m))).length;
-    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
-  });
-}
-
-/**
- * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
- * and is stale when what it is about changed after it was said (changed: how many fields).
- */
-export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
-  const changedSince = changesOf(p, `compositions/${composition}.json`);
-  return notes.map((n) => {
-    if (!n.anchor) return n;
-    // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)
-    const id = n.layer ?? n.anchor.in;
-    if (id === undefined) return n;
-    // (a version 1 scene that is now the composition itself has no nested composition of its own: the top one's clock)
-    const whole = id === '' || id === 'main' || (!n.layer && !groupOf(c, id));
-    const s = whole ? c.groups[0] : timedOf(c, id);
-    const at = whole ? { key: '' } : findElement(c.doc, id);
-    if (!s || !at) return { ...n, lost: true };
-    const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
-    const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
-    const under = at.key;
-    // moving it in the cut is not a change to what the note is about
-    const moved = new Set([`${under}/start`, `${under}/end`]);
-    // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
-    const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
-    const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
     return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
   });
 }

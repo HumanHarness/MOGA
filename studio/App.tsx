@@ -23,7 +23,8 @@ import { Icon } from './ui/icon';
 import { onHub } from './features/assets-library';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
-import { ProjectSettingsDialog } from './features/project-settings';
+import { PageDomainsNote } from './features/page-domains';
+import { openProjectSettings, ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import './features/timeline-panel';
 import './features/feedback-hub';
@@ -507,6 +508,8 @@ function App() {
               <View class="flex-1 gap-(--panel-gap)">
                 {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
                 <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
+                {/* the web domains its HTML layers read from, while one was never shown on this device (page-domains.tsx) */}
+                <PageDomainsNote onSettings={() => void openProjectSettings()} />
                 <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
                   {/* each part is kept while its id is in the layout (Part); nothing of a project behind a start screen
                     that opened none: its panels would ask for one (start) */}
@@ -538,7 +541,7 @@ function App() {
       </If>
       <FormatDialog />
       <ExportDialog />
-      {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
+      {/* Ctrl/⌘+K: find a library item, a composition, a panel or a Settings page and open it */}
       <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />

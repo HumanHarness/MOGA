@@ -7,7 +7,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { changeRanges } from '../studio/features/change-ranges.ts';
+import { changeRanges, type RangeUnit } from '../studio/features/change-ranges.ts';
 
 const film = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
@@ -44,12 +44,29 @@ test('a change to a TSX composition is told element by element, and one commit i
     { path: '/root/film/children/card/children/plate/attrs/x', before: '{100}', after: '{150}' },
   );
   // the compare view lights the stretch it is on screen
-  const { units } = await run('changes', { commit: first.id, plays: true });
+  const { units } = await run('changes', { commit: first.id });
   assert.deepEqual(changeRanges(units), [{ from: 1, to: 5, status: 'changed' }]);
   await run('revert', { commit: first.id });
   assert.match(read(), /<Rect id="plate" duration=\{4\} fill="#6b4f8a" h=\{100\} start=\{1\} w=\{200\} x=\{100\} y=\{200\} \/>/);
   assert.match(read(), /<Rect id="b" fill="#6b4f8a" h=\{100\} w=\{200\} x=\{350\}/, 'the later change stays');
   void later;
+});
+
+test('the compare view joins the stretches of one status, and draws removals where the old version plays them', () => {
+  const place = (start: number, end: number) => ({ start, end });
+  const units: RangeUnit[] = [
+    { status: 'changed', before: place(0, 9), after: place(2, 4) },
+    { status: 'changed', after: place(1, 2) },
+    { status: 'removed', before: place(5, 6) },
+    { status: 'added', after: place(3, 4) },
+  ];
+  assert.deepEqual(changeRanges(units), [
+    { from: 1, to: 4, status: 'changed' },
+    { from: 3, to: 4, status: 'added' },
+    { from: 5, to: 6, status: 'removed' },
+  ]);
+  // the old version played a second later: only what it alone shows moves
+  assert.deepEqual(changeRanges(units, 1).at(-1), { from: 4, to: 5, status: 'removed' });
 });
 
 test('review_change takes back one element of an agent change in a TSX composition, edit_change tunes another', async () => {

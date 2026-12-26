@@ -1,6 +1,6 @@
 // PlayReports and PreviewPlayback follow studio/features/preview-stage.ts and studio/features/feedback.ts
 // through studio/features/stage-view.tsx and studio/features/native-stage.tsx to studio/ext/moga-native/src/stage.rs.
-// The web path crosses runtime/host.ts, runtime/engine-stage.ts, runtime/engine-serve.ts,
+// The web path crosses runtime/engine-stage.ts, runtime/engine-serve.ts,
 // runtime/engine-client.ts and runtime/engine-worker.ts.
 // Model-checks the stage lifecycle with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below). Exit 0 when every config gives its expected result, 1 when one differs, 2 when TLC
@@ -40,15 +40,6 @@ const EXPECT = {
   NativeStage: 'pass',
   // the same stage watched as a page is (before #2770): one that is only slow is started again
   NativeWatched: 'NeverCut violated',
-};
-
-// StageContent starts after initial paint. StageHello's outer ready flag does
-// not establish what pixels or sandboxes the inner stage currently owns.
-const CONTENT_EXPECT = {
-  StageContent: 'pass',
-  StaleContent: 'NewestPaintOnly violated',
-  RemountContent: 'KeepsCompatibleFrame violated',
-  LeakContent: 'RetiredResourcesReleased violated',
 };
 
 function jar() {
@@ -94,15 +85,10 @@ const cases = [
   { model: 'PreviewReload', cfg: 'ReloadStaleReply', want: 'CurrentReplyOnly violated' },
   { model: 'PreviewReload', cfg: 'ReloadOldTier', want: 'LatestTierWins violated' },
   ...Object.entries(EXPECT).map(([cfg, want]) => ({ model: 'StageHello', cfg, want })),
-  ...Object.entries(CONTENT_EXPECT).map(([cfg, want]) => ({ model: 'StageContent', cfg, want })),
   { model: 'StageHtml', cfg: 'StageHtml', want: 'pass' },
   { model: 'StageHtml', cfg: 'WrongMount', want: 'RightAddress violated' },
   { model: 'StageHtml', cfg: 'LateHtml', want: 'LatestAnswer violated' },
   { model: 'StageHtml', cfg: 'RetryHtml', want: 'LatestAnswer violated' },
-  // the web view ends on the page of the kind shown (the engine's for a TSX tab, the DOM stage's otherwise)
-  { model: 'StagePageKind', cfg: 'StagePageKind', want: 'pass' },
-  // an answer for a kind no longer shown taken: the DOM stage's HTML landing last is kept, for good
-  { model: 'StagePageKind', cfg: 'StaleKind', want: 'temporal violated' },
 ];
 for (const { model, cfg, want } of cases) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));

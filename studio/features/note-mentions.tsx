@@ -1,5 +1,5 @@
 // What a message of a feedback thread points at besides its words (its mentions, docs/decisions/feedback.md#note-skill),
-// as chips under them: an element, a composition, an asset, a clip or a picture as a reply's mentions are drawn
+// as chips under them: an element, a composition, a clip or a picture as a reply's mentions are drawn
 // (reply-mentions.tsx: pressed, it opens what it names; gone, it is struck through and says so), and a skill as /name,
 // opened as its text; resting on one shows what the agent reads (prompt-peek.tsx). Reference pictures show as pictures (feedback-panel.tsx Pictures), not as chips.
 import { View } from 'nsh';

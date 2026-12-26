@@ -12,7 +12,6 @@ import { createContext } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
 import { PACKS, differingCopies } from '../scripts/official-package.ts';
 import { phase, shutterOf } from '../examples/transitions/components/wipe-panels/cover.ts';
-import { TRANSITIONS } from '../core/types.ts';
 
 // the components' modules define their element class as they load: give them a stand-in outside the browser
 (globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
@@ -90,12 +89,4 @@ test('shape layers: the under colour leads in and trails out, both full at the c
   assert.ok(layerPhase(0.2, 1, true) > layerPhase(0.2, 0, true));
   assert.ok(layerPhase(0.2, 0, false) > layerPhase(0.2, 1, false));
   for (const l of [0, 1] as const) for (const leads of [true, false]) assert.equal(layerPhase(1, l, leads), 1);
-});
-
-test('the slide-show transitions a group can take are described for the agent', () => {
-  for (const t of ['slide', 'cover', 'uncover', 'cube', 'flip', 'split', 'clock', 'wipe', 'zoom-through'])
-    assert.ok((TRANSITIONS as Record<string, string>)[t], t);
-  const skill = fs.readFileSync(path.join(DIR, 'skills/transitions/SKILL.md'), 'utf8');
-  for (const t of Object.keys(TRANSITIONS).filter((k) => !['cut', 'fade', 'push', 'zoom', 'blur', 'iris', 'ink'].includes(k)))
-    assert.match(skill, new RegExp('`' + t + '`'));
 });

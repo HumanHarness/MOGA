@@ -1,4 +1,4 @@
-// Pinned tabs, as a browser's: anything a preview tab opens (a composition, an asset, a picture, a video, a doc) can be
+// Pinned tabs, as a browser's: anything a preview tab opens (a composition, a picture, a video, a doc) can be
 // pinned to the top of the tab column, where it stays, in the order the person put it, after its tab is closed. A
 // pinned tab that is open shows there instead of in the list of open tabs. Kept on this device for each project
 // (`moga.pins.<project>`).
@@ -8,6 +8,7 @@ import { tellError } from '../error-notice';
 import { projectId } from '../api';
 import { perScope, scoped, scopeEffect, scopes } from '../scope';
 import { readIdentity } from './tsx-open';
+import { pinNow } from './tabs-gone';
 import { keyOf } from './tab-views';
 import { info, tabs, type Tab } from '../store';
 
@@ -82,7 +83,7 @@ async function restore(shelf: Shelf) {
       )
     )
       throw new Error('Invalid pinned tabs');
-    list = parsed;
+    list = parsed.map(pinNow);
   } catch (error) {
     // Never write an empty baseline over preferences that we could not read.
     loading.delete(key);

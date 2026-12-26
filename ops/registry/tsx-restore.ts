@@ -1,5 +1,5 @@
 // restore of one element of a TSX composition: it goes back to how it was in a version, the rest of the film stays as it
-// is now. Part of the operation registry (DP6), routed by ops/registry/tsx-ops.ts, which refuses one that would not compile.
+// is now. Part of the operation registry (DP6), routed by ops/registry/tsx-run.ts, which refuses one that would not compile.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';

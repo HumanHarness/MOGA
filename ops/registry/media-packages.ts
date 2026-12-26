@@ -6,14 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { PACKAGE_TAGS } from './library-filing.ts';
-import { rpcOperation, type Operation } from '../operation.ts';
+import { type Operation } from '../operation.ts';
 import { setItemCover, setItemMedia } from '../hub-covers.ts';
 import { givenOf, idOf, MEDIA_REF, mediaTable, pathOf, setGiven, type MediaGiven } from '../media-ids.ts';
 import { mediaCredits } from '../media-import.ts';
 import { mediaPreviews } from '../media-info.ts';
 import { checkMediaInfo, MEDIA_LICENSES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../media-meta.ts';
 import { mediaIn, packMedia } from '../media-package.ts';
-import { marketStage } from '../market-preview.ts';
 import { folderPath } from '../organize.ts';
 import { fileName, isMediaName } from '../package-format.ts';
 
@@ -59,14 +58,6 @@ export async function packMediaFile(ctx: Context, i: Record<string, any>) {
 }
 
 export const MEDIA_PACKAGE_OPERATIONS: Operation[] = [
-  rpcOperation('market_preview', {
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "What a component or a composition of MOGA Hub looks like before importing it, read-only: its stage document and tokens, as the Studio's market preview tab draws them (item component:<tag> or composition:<name>, as hub_items lists them). A component's is the Hub's own live preview; a composition's is read from a throwaway copy of its package under the MOGA home's cache (the last 8 versions kept), its video and sound played from the Hub. Nothing comes into this project; hub_import brings it in. Counts no download.",
-    positional: ['name', 'item'],
-    run: (_ctx, i) => marketStage(i.name, i.item),
-  }),
   {
     name: 'set_media_info',
     mutates: true,

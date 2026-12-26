@@ -1,14 +1,14 @@
 // The one `moga serve` of a MOGA home (docs/decisions/shared-serve.md#life): real processes started, killed and left
 // (ops/shared-serve.ts, cli/serve.ts), and the rule it leaves by (server/shared-serve.ts).
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
-import { atLeast, parseServe, serves, type ServeInfo } from '../core/serve-info.ts';
+import { atLeast, parseServe, serveArgs, serves, type ServeInfo } from '../core/serve-info.ts';
 import { askServe, takeServe } from '../ops/shared-serve.ts';
 import { newProject } from '../ops/projects.ts';
 import { sharedServe } from '../server/shared-serve.ts';
@@ -71,6 +71,49 @@ test('programs that want a serve at once share one, which outlives them and is r
   const free = takeServe();
   assert.ok(free);
   free.release();
+});
+
+test('serves started at once, none looked for first: one stays and the others end (the app on Windows)', async () => {
+  const all = [1, 2, 3].map(() => spawn(process.execPath, serveArgs(CLI), { cwd: HOME, stdio: 'ignore' }));
+  const ended = () => all.filter((c) => c.exitCode !== null);
+  await until('two of them end', () => ended().length === 2);
+  assert.deepEqual(
+    ended().map((c) => c.exitCode),
+    [0, 0],
+  );
+  const stays = all.find((c) => c.exitCode === null)!;
+  await until(
+    'the third answers',
+    async () => fs.existsSync(path.join(HOME, 'serve', 'serve.json')) && (await askServe('GET', `${written().url}/api/serve`)).status === 200,
+  );
+  assert.equal(written().pid, stays.pid);
+  stays.kill();
+  await until('it ends', () => stays.exitCode !== null || stays.signalCode !== null);
+});
+
+test('the address a dead serve left behind is not asked', async (t) => {
+  const asked: string[] = [];
+  const other = http.createServer((req, res) => (asked.push(req.url!), res.end()));
+  t.after(() => other.close());
+  await new Promise<void>((ok) => other.listen(0, '127.0.0.1', ok));
+  const gone = spawn(process.execPath, ['-e', '']);
+  await new Promise((ok) => gone.on('exit', ok));
+  const { port } = other.address() as { port: number };
+  const left: ServeInfo = {
+    pid: gone.pid!,
+    started: new Date().toISOString(),
+    url: `http://127.0.0.1:${port}/k/${'0'.repeat(32)}`,
+    channel: '',
+    version: '99.0.0',
+    protocols: [1],
+    from: '/',
+  };
+  fs.mkdirSync(path.join(HOME, 'serve'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'serve', 'serve.json'), JSON.stringify(left));
+  assert.match(await moga('serve', '--background'), /^MOGA started/);
+  assert.deepEqual(asked, []);
+  process.kill(written().pid);
+  await until('the serve ends', () => !fs.existsSync(path.join(HOME, 'serve', 'serve.json')));
 });
 
 test('a program whose serve cannot start is told why, in one line', async () => {

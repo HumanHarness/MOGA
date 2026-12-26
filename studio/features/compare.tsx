@@ -1,17 +1,17 @@
-// The two versions of a composition or asset share a playhead. A narrow preview can stack the frames.
+// The two versions of a composition share a playhead. A narrow preview can stack the frames.
 // In chat or on a phone the same pair can play inline, with a play bar of its own.
 import { previewFormat } from './preview-format';
 import { ARROW } from '../ui/cursors';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName } from './labels';
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
-import { base, inAppStage, WEB, type Region } from '../api';
+import { base, inAppStage, type Region } from '../api';
 import { tsxAt } from './history-list';
-import { answerAsk, handsDoc } from './stage-asks';
+import { answerAsk } from './stage-asks';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
-import { compareLength, duration, info, lang, mode, playhead, playing, revision, selection, stamp, timeline, versions } from '../store';
+import { compareLength, duration, info, lang, mode, playhead, playing, revision, selection, stamp, versions } from '../store';
 import { frameRate } from './frame-rate';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
@@ -33,30 +33,18 @@ import { grid, gridAudible, gridHasSound, gridTime, gridLengths, gridDuration, g
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
-/** Each version drawn by the engine natively, on a renderer of its own on the Studio's device (native-stage.tsx
- * EngineView), as the preview draws: on the desktop. The web version draws on the engine's page
- * (its Wasm build), which asks this side for the version's source and files; the phone app is handed its documents and
- * draws on the DOM stage's. */
-const native = () => supportsNativePreview && !handsDoc();
-/** Drawn by the engine, natively or on its page: it draws compositions, so no asset is seen alone. */
-const byEngine = () => native() || WEB;
-/** Whether a composition in TSX has the engine's page to be drawn on, as the preview's does (stage-page.ts `stagePage`):
- * the web version's asks this side for the version's source and files. The phone app has none. */
-const enginePage = () => WEB || !handsDoc();
+/** Whether each version is drawn by the engine natively, on a renderer of its own on the Studio's device
+ * (native-stage.tsx EngineView), as the preview draws: on the desktop. The web version and the phone app draw on the
+ * engine's page (its Wasm build), which asks this side for the version's source and files. */
+const native = supportsNativePreview;
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
 export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
 const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
 
-/** The whole frame, only the element looked at, or an asset alone. */
-const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
-scopeEffect(() => {
-  // a new element looked at: back to the whole frame, unless it is an asset seen alone
-  focused();
-  if (scope() === 'alone' && (!target()?.asset || byEngine())) scope.set('frame');
-});
-
+/** The whole frame, or only the element looked at. */
+const scope = scoped<'frame' | 'solo'>('frame');
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
  * step from the start of each side's changes (span), so a stretch that moved or grew starts together on both. */
 const align = scoped<'element' | 'clock' | 'span'>('clock');
@@ -66,7 +54,7 @@ scopeEffect(() => {
   const t = target();
   // the whole step: side by side, at the same clock time, once per step looked at
   if (whole()) {
-    const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
+    const key = t ? `${t.from}..${t.to}:${t.composition ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
     align.set('clock');
@@ -112,8 +100,6 @@ const delta = () => {
   if (whole()) return align() === 'span' && s.before && s.after ? s.before.from - s.after.from : 0;
   return align() === 'element' && moved(u) ? u!.before!.enter - u!.after!.enter : 0;
 };
-/** How far the before side's times sit from the playhead's (the timeline draws its changes there). */
-export const beforeShift = () => delta();
 /** The changes start at different times on the two sides: lining them up is worth offering. */
 const shifted = () => {
   const s = spans();
@@ -147,33 +133,24 @@ const sideLabel = (side: 'before' | 'after') => {
 
 /** NSH sets up its reply channel for a page it is handed as HTML. Each window shares one copy
  * of each page across all the frames in its comparison. */
-const html = scoped('');
 const engineHtml = scoped('');
 const stageSrc = () => inAppStage(base());
-function page(at: string, name: string, set: (page: string) => void) {
+scopeEffect(() => {
+  if (native || !comparing()) return;
+  if (stageSrc()) return engineHtml.set('in-app');
   const request = new AbortController();
-  fetch(`${at}/runtime/${name}.html`, { signal: request.signal })
+  fetch(`${base()}/runtime/engine-stage.html`, { signal: request.signal })
     .then((r) => (r.ok ? r.text() : ''))
-    .then((page) => !request.signal.aborted && set(page))
-    .catch(() => !request.signal.aborted && set(''));
+    .then((page) => !request.signal.aborted && engineHtml.set(page))
+    .catch(() => !request.signal.aborted && engineHtml.set(''));
   return () => request.abort();
-}
-scopeEffect(() => {
-  const at = base();
-  if (native() || WEB) return;
-  if (inAppStage(at)) return html.set('in-app');
-  return page(at, 'stage', html.set);
-});
-scopeEffect(() => {
-  if (comparing() && enginePage() && !native()) return page(base(), 'engine-stage', engineHtml.set);
 });
 
-/** The layers to solo: the element looked at, or every layer an asset is used by. */
+/** The layers to solo: the element looked at. */
 const soloLayers = () => {
   const u = unit();
   if (scope() !== 'solo' || !u) return [];
   if (u.kind === 'layer') return [u.layer!];
-  if (u.kind === 'asset') return (timeline()?.tracks ?? []).filter((t) => t.asset === u.asset).flatMap((t) => t.parts.map((p) => p.layer));
   return [];
 };
 
@@ -187,12 +164,9 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     // Local branches retain TSX sources outside the project's linear history.
     if (props.branch !== undefined) return true;
     const c = name();
-    if (!c || (scope() === 'alone' && target()?.asset)) return false;
-    const item = info()?.compositions.find((x) => x.name === c);
-    return tsxAt(c, props.version, !!item && 'format' in item && item.format === 'tsx', versions());
+    if (!c) return false;
+    return tsxAt(c, props.version, !!info()?.compositions.some((x) => x.name === c), versions());
   });
-  const page = () => (byEngine() || tsx() ? 'engine-stage' : 'stage');
-  const documentHtml = () => (page() === 'engine-stage' ? engineHtml() : html());
   let web: WebViewRef | null = null;
   const ready = signal(false);
   /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
@@ -226,12 +200,10 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     const t = target();
     if (!t || disposed) return;
     if (props.branch !== undefined && (!props.composition || !props.branch || !props.version || props.version === 'now')) return why.set('failed');
-    if (tsx() && !enginePage()) return why.set('failed');
-    const alone = (scope() === 'alone' && t.asset) || !name();
     // the engine draws compositions: an asset's change is seen in the compositions that use it (an asset record is
     // the old project format's, archived when a project is converted)
-    if (alone && byEngine()) return why.set('missing');
-    const what: Record<string, string> = alone ? { asset: t.asset! } : tsx() ? { tsx: `compositions/${name()}.tsx` } : { composition: name()! };
+    if (!name()) return why.set('missing');
+    const what: Record<string, string> = tsx() ? { tsx: `compositions/${name()}.tsx` } : { composition: name()! };
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
     // the whole step: the before side is the old version entire, unchanged parts and its own length included
@@ -329,14 +301,14 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
       <If
-        when={native()}
+        when={native}
         else={
-          <If when={documentHtml()}>
+          <If when={engineHtml()}>
             <WebView
               ref={(r) => (web = r)}
               src={stageSrc() || undefined}
-              html={stageSrc() ? undefined : documentHtml()}
-              baseUrl={`${base()}/runtime/${page()}.html`}
+              html={stageSrc() ? undefined : engineHtml()}
+              baseUrl={`${base()}/runtime/engine-stage.html`}
               scrollable={false}
               onMessage={bind((e) => message(e.data))}
               class="absolute inset-0"
@@ -393,18 +365,12 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
   // unless the list's row stresses it
   const big = (b: Mark) => !stressed().has(b.layer) && b.box.w * b.box.h >= 0.8 * W() * H();
   const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && !big(b));
-  // the after side: an element outlined before that it no longer draws (removed, or cut short) is a dashed ghost where it was
+  // the after side: an element outlined before that it no longer draws (removed) is a dashed ghost where it was
   const ghosts = () => {
     if (props.side === 'before') return [];
     const here = new Set(markBoxes.after().map((b) => b.layer));
     const before = new Set(marked('before').map((m) => m.layer));
-    // gone for good, or gone here: the play bar has it removed at the playhead (cut short)
-    const gone = (layer: string) => {
-      const u = diffUnits().get(layer);
-      if (u?.status === 'removed') return true;
-      const t = playhead();
-      return !delta() && !!u?.plays?.some((p) => p.status === 'removed' && t >= p.from && t < p.to);
-    };
+    const gone = (layer: string) => diffUnits().get(layer)?.status === 'removed';
     return markBoxes.before().filter((b) => before.has(b.layer) && !here.has(b.layer) && gone(b.layer) && !big(b));
   };
   // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)
@@ -463,14 +429,11 @@ function Frame(props: { side: 'before' | 'after'; width: number; height: number 
   );
 }
 
-const SCOPE_ICON = { frame: 'rectangle-horizontal', solo: 'focus', alone: 'shapes' } as const;
-const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
-/** What the frames can show of the change looked at: the whole frame, the element alone in its frame, an asset alone
- * (on a stage page only: the engine draws an asset's change in the compositions that use it). */
-const scopes = () =>
-  (['frame', 'solo', 'alone'] as const).filter(
-    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset && !byEngine()),
-  );
+const SCOPE_ICON = { frame: 'rectangle-horizontal', solo: 'focus' } as const;
+const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo' } as const;
+/** What the frames can show of the change looked at: the whole frame, or the element alone in its frame (an asset's
+ * change is seen in the compositions that use it). */
+const scopes = () => (['frame', 'solo'] as const).filter((s) => s === 'frame' || unit()?.kind === 'layer' || unit()?.kind === 'asset');
 /** What the frames show, as icons in the preview's header where the pick tools sit outside compare mode: set now and
  * then, not every minute, so no words (said on hover). Only when there is more than the whole frame to choose. */
 export function CompareScope() {

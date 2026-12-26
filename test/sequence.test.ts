@@ -3,13 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveSequences } from '../core/sequence.ts';
-import { layersOf } from '../core/core.ts';
 import * as history from '../ops/history.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import type { Doc, Layer } from '../core/types.ts';
-import { patchJson } from './patch-json.ts';
 
 const shot = (id: string, dur: number): Layer => ({ id, type: 'shape', dur, props: {} }) as Layer;
 const doc = (elements: Layer[]): Doc => ({ meta: { fps: 30 }, sequence: true, elements }) as Doc;
@@ -41,79 +39,18 @@ test('a part with no length, or attached to no part, says what to do', () => {
   assert.throws(() => resolveSequences(doc([shot('a', 1), { id: 's', type: 'text', attach: { to: 'nope' }, props: {} } as Layer])), /not a part/);
 });
 
-test('in a project: insert by patch and trim by edit_elements, and the compiled times follow', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
-  await run('put_composition', {
-    name: 'seq',
-    composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
-  });
-  await patchJson(run, { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }] });
-  const c = ctx.project.compiled({ composition: 'seq' });
-  const at = Object.fromEntries(layersOf(c).map((l) => [l.id, [l.start, l.end]]));
-  assert.deepEqual(at, { a: [0, 1], mid: [1, 2], b: [2, 5] });
-});
-
-test('revert takes back one change from the middle of history and keeps the ones after it', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
-  const last = () => history.head(ctx.project)!.id;
-  const times = () => Object.fromEntries(layersOf(ctx.project.compiled({ composition: 'seq' })).map((l) => [l.id, [l.start, l.end]]));
-  await run('put_composition', {
-    name: 'seq',
-    composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
-  });
-  await patchJson(run, { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
-  const insert = last();
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }] });
-  const trim = last();
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', props: { fill: '#ff0000' } }] });
-  assert.deepEqual(times(), { a: [0, 1], mid: [1, 2], b: [2, 5] });
-
-  // the insert goes; the trim and the recolour made after it stay, and b closes the gap
-  await run('revert', { commit: insert });
-  assert.deepEqual(times(), { a: [0, 1], b: [1, 4] });
-  assert.equal((ctx.project.get('compositions', 'seq') as any).elements[1].props.fill, '#ff0000');
-  assert.match(history.head(ctx.project)!.message, /撤销/);
-
-  // taking back the revert puts mid back between a and b
-  await run('revert', { commit: last() });
-  assert.deepEqual(times(), { a: [0, 1], mid: [1, 2], b: [2, 5] });
-
-  // a field changed again since: nothing is written, and the conflict is named
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1.5 }] });
-  await assert.rejects(run('revert', { commit: trim }), /elements\/a\/dur: changed again since/);
-  assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 5.5] });
-
-  // a removed element comes back next to its neighbours, even after the one after it changed
-  await patchJson(run, { name: 'seq', patch: [{ op: 'remove', path: '/elements/mid' }] });
-  const removal = last();
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', dur: 2 }] });
-  await run('revert', { commit: removal });
-  assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 4.5] });
-});
-
-test('an attr on a text element is refused, saying which prop to set', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 't',
-    composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'title', type: 'text', start: 0, end: 2, props: { text: 'Hi' } }] },
-  });
-  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'title', props: { 'attr:color': '#f00' } }] }), /set "color" itself/);
-});
-
 test('changes from two processes at once both land: each waits for the project lock', async () => {
   const { spawn } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
   const dir = tmpProject();
   const ctx = createContext(dir);
-  const rect = (id: string) => ({ id, type: 'shape', dur: 1, props: { x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
   await registry.run(
     'put_composition',
-    { name: 'seq', composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a')] } },
+    {
+      name: 'seq',
+      tsx: 'export default (<Composition id="seq" width={1920} height={1080} fps={30} duration={4}><Rect id="a" w={400} h={300} fill="#336699" /></Composition>);',
+    },
     ctx,
   );
   const add = () =>
@@ -124,7 +61,7 @@ test('changes from two processes at once both land: each waits for the project l
       spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: process.cwd(), stdio: 'inherit' }).on('exit', (c) => ok(c ?? 1));
     });
   assert.deepEqual(await Promise.all([add(), add()]), [0, 0]);
-  const ids = (ctx.project.get('compositions', 'seq').elements ?? []).map((l) => l.id).sort();
+  const ids = [...fs.readFileSync(path.join(dir, 'compositions/seq.tsx'), 'utf8').matchAll(/<Rect id="([^"]+)"/g)].map((m) => m[1]).sort();
   assert.equal(ids.length, 11, ids.join(','));
 });
 
@@ -212,7 +149,11 @@ test("a slow change's slow part runs before it takes the lock; other changes go 
   const web = http.createServer((_req, res) => {
     void (async () => {
       const held = fs.existsSync(lock);
-      await registry.run('put_composition', { name: 'meanwhile', composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [] } }, ctx);
+      await registry.run(
+        'put_composition',
+        { name: 'meanwhile', tsx: 'export default (<Composition id="meanwhile" width={1920} height={1080} fps={30} duration={4} />);' },
+        ctx,
+      );
       other = held ? 'the lock was held while the package downloaded' : 'landed';
       res.end(fs.readFileSync(file));
     })();
@@ -223,90 +164,5 @@ test("a slow change's slow part runs before it takes the lock; other changes go 
   await registry.run('import_package', { url }, ctx);
   assert.equal(other, 'landed');
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components', 'ex-tile', 'component.js')));
-  assert.ok(ctx.project.list('compositions').includes('meanwhile'));
-});
-
-test('dur outside a sequence is refused: start and end say when a shot plays there', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 't',
-    composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'a', type: 'shape', start: 0, end: 2, props: { fill: '#000000' } }] },
-  });
-  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', dur: 1 }] }), /not in a sequence/);
-});
-
-test('an element moved into a sequence takes its dur in the same edit', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 't',
-    composition: {
-      meta: { fps: 30, width: 1920, height: 1080, duration: 4 },
-      elements: [
-        { id: 'a', type: 'shape', props: { fill: '#000000' } },
-        { id: 'seq', type: 'composition', sequence: true, elements: [{ id: 'p1', type: 'shape', dur: 1, props: { fill: '#ffffff' } }] },
-      ],
-    },
-  });
-  // dur is checked where the element goes, not where it was: into a sequence it is its turn's length
-  await run('edit_elements', { composition: 't', elements: [{ element: 'a', into: 'seq', dur: 2 }] });
-  const seq = (await run('get_composition', { name: 't' })).elements.find((e: { id: string }) => e.id === 'seq');
-  assert.deepEqual(
-    seq.elements.map((e: { id: string; dur: number }) => [e.id, e.dur]),
-    [
-      ['p1', 1],
-      ['a', 2],
-    ],
-  );
-  // out of the sequence again, dur would change nothing
-  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', into: '', dur: 1 }] }), /not in a sequence/);
-});
-
-test('restoring an element, or taking back a change, that would leave a part without dur is refused, and writes nothing', async () => {
-  // A history step writes the files as they are now: what it would write must still compile, as an edit must (found
-  // by the monkey: an element brought back as it was before its group became a sequence).
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const last = () => history.head(ctx.project)!.id;
-  const group = (sequence: boolean, x: Layer): Layer =>
-    ({ id: 'g', type: 'composition', ...(sequence ? { sequence } : {}), elements: [x, shot('y', 1)] }) as Layer;
-  const film = (sequence: boolean, x: Layer) => ({ version: 2, meta: { width: 64, height: 48, fps: 30, duration: 3 }, elements: [group(sequence, x)] });
-  await run('put_composition', { name: 's', composition: film(false, { id: 'x', type: 'shape', props: {} } as Layer) });
-  // x gets its dur, then the group becomes a sequence
-  await patchJson(run, { name: 's', patch: [{ op: 'add', path: '/elements/x/dur', value: 1 }] });
-  const timed = last();
-  await patchJson(run, { name: 's', patch: [{ op: 'add', path: '/elements/g/sequence', value: true }] });
-  const file = () => JSON.stringify(ctx.project.get('compositions', 's'));
-  const now = file();
-  await assert.rejects(run('restore', { commit: timed, composition: 's', element: 'x', before: true }), /give it dur/);
-  assert.equal(file(), now);
-  await assert.rejects(run('revert', { commit: timed }), /give it dur/);
-  assert.equal(file(), now);
-});
-
-test('putting an element back where it was, while one of its id stands elsewhere now, is refused and writes nothing', async () => {
-  // edit_change and review_change's rollback write a removed element back into the group it was in; its id taken since
-  // by an element outside that group would be two elements with one id (found by the monkey).
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const last = () => history.head(ctx.project)!.id;
-  const x = { id: 'x', type: 'shape', props: { fill: '#ff0000' } };
-  await run('put_composition', {
-    name: 's',
-    composition: { version: 2, meta: { width: 64, height: 48, fps: 30, duration: 3 }, elements: [{ id: 'g', type: 'composition', elements: [x] }] },
-  });
-  await patchJson(run, { name: 's', patch: [{ op: 'remove', path: '/elements/g/elements/x' }] });
-  const removed = last();
-  await patchJson(run, { name: 's', patch: [{ op: 'add', path: '/elements/-', value: { ...x, props: { fill: '#00ff00' } } }] });
-  const file = () => JSON.stringify(ctx.project.get('compositions', 's'));
-  const now = file();
-  const unit = (await run('changes', { commit: removed })).units[0];
-  await assert.rejects(
-    run('edit_change', { commit: removed, values: [{ unit: unit.id, path: unit.fields[0].path, value: x }] }),
-    /two elements have the id "x"/,
-  );
-  assert.equal(file(), now);
-  await assert.rejects(run('review_change', { commit: removed, units: [unit.id], decision: 'rollback', force: true }), /two elements have the id "x"/);
-  assert.equal(file(), now);
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'compositions/meanwhile.tsx')));
 });

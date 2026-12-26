@@ -3,20 +3,17 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { Effect } from 'effect';
 import { ffmpeg, runFfmpeg } from '../ops/ffmpeg.ts';
-import { holdMemory, leasePages, poolState } from '../ops/memory-lease.ts';
+import { holdMemory, poolState } from '../ops/memory-lease.ts';
+import { holdInTurn } from './hold-in-turn.ts';
 import { reservedMiB } from '../ops/memory-ledger.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { holdPlace } from '../ops/proxy-jobs.ts';
-import { encoderR } from '../ops/render-encoder.ts';
 import { home } from '../ops/projects.ts';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-want-'));
 const ledger = () => path.join(home(), 'memory');
 const names = (end: string) => (fs.existsSync(ledger()) ? fs.readdirSync(ledger()).filter((n) => n.endsWith(end)) : []);
 const mib = (n: string) => Number(n.split('.')[1]);
@@ -116,25 +113,7 @@ test('each kind of work starts soon beside a full preview cache, which then fill
     void long.catch(() => {});
     t.after(() => long);
   });
-  await soon('three pages', () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          assert.equal(yield* leasePages('page', 3), 3);
-        }),
-      ),
-    ),
-  );
-  await soon('a Chromium export', () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const e = yield* encoderR(path.join(dir, 'x.mp4'), 30, true, undefined, { size: { w: 320, h: 180 }, workers: 3 });
-          assert.equal(e.pages.n, 3);
-        }),
-      ),
-    ),
-  );
+  await soon('a large job', async () => (await holdInTurn(1.4))());
   await soon('a proxy', async () => (await holdPlace({ gib: 0.5, signal: new AbortController().signal }))());
   await soon('a borrower that asks again by itself', async () => {
     let release: (() => void) | undefined;
@@ -161,13 +140,7 @@ test('a preview seen while it is giving its frames back is still asked for the r
     const last = all.findLastIndex((n) => n.endsWith('.claim'));
     return all.filter((_, i) => i !== last);
   });
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        assert.equal(yield* leasePages('page', 3), 3);
-      }),
-    ),
-  );
+  (await holdInTurn(1.4))();
   assert.equal(torn, 0);
 });
 
@@ -218,7 +191,8 @@ test('work that asks for nothing takes nothing of a preview that looks while the
 });
 
 const workerCode = `
-import { holdMemory, holdPagesSoon } from './ops/memory-lease.ts';
+import { holdMemory } from './ops/memory-lease.ts';
+import { holdInTurn } from './test/hold-in-turn.ts';
 import { ffmpeg, runFfmpeg } from './ops/ffmpeg.ts';
 import { setMemoryCap } from './ops/memory.ts';
 let release, stop;
@@ -229,7 +203,7 @@ process.on('message', async ({ op, n }) => {
   const at = performance.now();
   let took = true;
   try {
-    if (op === 'page') { const l = await holdPagesSoon('page', 1); release = l.release; }
+    if (op === 'turn') release = await holdInTurn(0.95);
     else if (op === 'ffmpeg') { stop = new AbortController(); await runFfmpeg(ffmpeg(), ['-re', '-f', 'lavfi', '-i', 'anullsrc', '-t', '0.06', '-f', 'null', '-'], { signal: stop.signal }); }
     else { for (let i = 0; i < 40 && !(release = holdMemory(n)); i++) await new Promise((r) => setTimeout(r, 100)); took = !!release; }
   } catch (e) { if (e.message !== 'stopped') took = false; }
@@ -281,7 +255,7 @@ test('seed 2358: requests, withdrawals, deaths and budgets in any order', { time
         deaths++;
         continue;
       }
-      w.op = ['page', 'ffmpeg', 'hold'][pick(3)]!;
+      w.op = ['turn', 'ffmpeg', 'hold'][pick(3)]!;
       w.busy = once(w.p, 'message').then(([m]) => m as { took: boolean; ms: number });
       w.p.send({ op: w.op, n: 0.25 + pick(3) / 4 });
       if (what === 1) {
@@ -299,7 +273,7 @@ test('seed 2358: requests, withdrawals, deaths and budgets in any order', { time
     // at rest, what is granted from the pool fits in it: no two were let through on the same room
     const inPool = () =>
       names('.claim')
-        .filter((n) => !/^[bcdf]-/.test(n.split('.')[2]!))
+        .filter((n) => !/^[bcd]-/.test(n.split('.')[2]!))
         .reduce((n, x) => n + mib(x), 0);
     await until(`${inPool()} MiB granted of ${pool}`, 3000, () => inPool() <= pool);
     for (const w of workers) w.p.send({ op: 'stop' });

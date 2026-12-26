@@ -35,7 +35,7 @@ import {
   type Entry,
 } from './export';
 import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
-import { exportVia, moreItems, picked } from './export-menu';
+import { exportVia, moreItems } from './export-menu';
 import { framesOf } from './export-frame';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
@@ -43,7 +43,7 @@ import { framesOf } from './export-frame';
  * two groups, what is exporting or waiting and what has ended (done, failed or stopped, videos and files). Each row
  * says only what it is and how it went in one line; its settings open under it when asked. With nothing asked for
  * yet, the body offers what is open: the composition on screen as a card (its size, frame rate, length and
- * languages, and 渲染视频), and the element picked, when it is made from an asset or draws a project component. */
+ * languages, and 渲染视频), and the element picked, when it draws a project component. */
 export function ExportsPane() {
   const active = () => queue().filter((e) => e.status === 'waiting' || e.status === 'running');
   const ended = () =>
@@ -126,7 +126,6 @@ function Offers() {
   const shown = shownComposition;
   const tl = () => (shown() ? formatOf(shown()) : undefined);
   const ls = () => info()?.langs?.length ?? 1;
-  const p = () => picked();
   return (
     <Scroll class="flex-1">
       <View class="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="export-offers">
@@ -177,24 +176,6 @@ function Offers() {
               onPress={openLayerExport}
               testID="export-offer-layer"
             />
-            <If when={p()?.component}>
-              <Offer
-                icon="file-code"
-                title={tr('export.offer_component')}
-                body={tr('export.offer_component_body', { tag: p()!.component! })}
-                onPress={() => void exportFile('component', p()!.component!)}
-                testID="export-offer-component"
-              />
-            </If>
-            <If when={p()?.asset}>
-              <Offer
-                icon="shapes"
-                title={tr('export.offer_asset')}
-                body={tr('export.offer_asset_body', { name: p()!.asset! })}
-                onPress={() => void exportFile('asset', p()!.asset!)}
-                testID="export-offer-asset"
-              />
-            </If>
           </View>
         </If>
       </View>

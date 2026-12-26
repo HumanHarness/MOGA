@@ -1,10 +1,10 @@
-// The stage's messages (runtime/host.ts) answered by MOGA's own engine, run in its worker with this page's canvas handed
+// The stage's messages answered by MOGA's own engine, run in its worker with this page's canvas handed
 // to it (runtime/engine-client.ts; on this page where a web view cannot) and spoken to in the engine protocol, where
 // every time is a frame at the composition's rate (engine/src/protocol.rs): `load` fetches the composition as the engine's
 // source (/api/engine-source) and its faces, `frame` draws one time, `play` runs the clock and answers `time` each frame
 // and `ended` at the end, and `unplayable` names a clip this browser cannot decode. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
-// `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
+// `hit` (a marquee or lasso), `drawn` and `near`; `solo` draws only
 // the elements named, or leaves those hidden out.
 //
 // In the web version the page is a sandboxed frame of no origin (NSH's web view), which the tab's service worker never
@@ -23,10 +23,10 @@ import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
-import { answered, askVia, viaApp } from './app-fetch.ts';
+import { answered, askVia, reachedServer, served, viaApp } from './app-fetch.ts';
 import { addFonts, addSheet, type PackageFonts } from './stage-faces.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
-import { reachedServer, served } from './footage.ts';
+import { quietMenu } from './quiet-menu.ts';
 import { stageRoot } from './stage-root.ts';
 
 type Pick = { scene: string; layer: string };
@@ -69,7 +69,7 @@ type Msg = {
   max?: number;
   tune?: Tune | null;
   wants?: { id: string; attr: string }[];
-  /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
+  /** a "view" message's frame, in a viewport of the size given (studio/features/stage-page.ts `PreviewFrame`) */
   width?: number;
   height?: number;
   viewportWidth?: number;
@@ -158,7 +158,7 @@ let owners: Record<string, string> = {};
 /** What is locked: a click or a region on the frame passes it. */
 let locked: string[] = [];
 let follow: Pick[] = [];
-/** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
+/** The Studio's solo and hide: what it leaves out is neither drawn nor picked. */
 let solo: string[] = [];
 let hidden: string[] = [];
 /** The elements heard alone, as the engine was last told (none: the whole film's sound). */
@@ -186,13 +186,13 @@ async function reportBoxes(command?: number) {
   if ((command === undefined || command === transport) && follow === picks && t === seconds && gen === loadGen)
     reply({ type: 'boxes', t, boxes: followedBoxes(boxes, picks) });
 }
-/** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
+/** Every pickable element drawn at `seconds`, with its group and box. */
 const drawnAt = async (seconds: number) =>
   (await boxesAt(seconds, Object.keys(owners))).filter(shownHere).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
-// The stage page's window contract (runtime/protocol.ts) that the Studio's heavy check drives (scripts/ui-heavy.ts):
+// The stage page's window contract that the Studio's heavy check drives (scripts/ui-heavy.ts):
 // a frame drawn exactly, the frames painted while playing, and the elements the frame shown drew.
 const tally = { frames: 0 };
 Object.assign(window, {
@@ -721,4 +721,5 @@ void boot();
 addEventListener('pagehide', () => {
   if (shown?.package) ready?.marketPages?.({});
 });
+quietMenu(window);
 reply({ type: 'hello', engine: true });

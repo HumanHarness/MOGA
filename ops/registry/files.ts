@@ -21,7 +21,8 @@ import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
 import { liveBring, liveMedia } from '../live-sync.ts';
-import { mediaUsed } from '../media-used.ts';
+import { tsxMediaNamed } from '../media-used.ts';
+import { needComposition } from '../tsx-target.ts';
 import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
 import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
@@ -176,13 +177,15 @@ export const FILE_OPERATIONS: Operation[] = [
   rpcOperation('media_state', {
     fr: 'FR1',
     description:
-      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; elsewhere: its bytes are only on another device, with only {from: that device, why: over-quota (the cloud space was full; need: the bytes short), kept (kept off the cloud) or paused}, and it goes up by itself once it can; missing: named by an element but not in the project, not coming and on no other device) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, elsewhere, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
+      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; elsewhere: its bytes are only on another device, with only {from: that device, why: over-quota (the cloud space was full; need: the bytes short), kept (kept off the cloud) or paused}, and it goes up by itself once it can; missing: named by an element but not in the project, not coming and on no other device) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, elsewhere, missing, or a format MOGA does not read). composition: the media it uses (nested compositions included); path: one file; nothing: every file still to come. Read-only.',
     positional: ['composition'],
     run: (ctx, i) => {
       const dir = ctx.project.dir;
       if (i.path) return mediaStates(dir, [i.path]);
-      if (i.asset) return mediaStates(dir, mediaUsed(ctx.project, { asset: i.asset }));
-      if (i.composition) return mediaStates(dir, mediaUsed(ctx.project, { composition: i.composition }));
+      if (i.composition) {
+        needComposition(dir, i.composition);
+        return mediaStates(dir, tsxMediaNamed(dir, i.composition));
+      }
       return mediaStates(dir);
     },
   }),

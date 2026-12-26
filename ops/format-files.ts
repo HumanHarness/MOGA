@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { behind } from '../core/format-version.ts';
+import type { PageFiles } from '../core/page-domains-named.ts';
 import { inFormat } from '../core/project-format.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { upgrade, type TsxFile } from '../core/tsx-upgrade.ts';
@@ -37,6 +38,21 @@ export function formatFiles(dir: string): string[] {
       .filter(inFormat)
       .sort();
   });
+}
+
+/** What a project's pages may be of, as the step to 5.0 reads them (core/page-domains-named.ts): its files, without what
+ * MOGA makes or keeps aside. */
+export function pageFilesIn(dir: string): PageFiles {
+  const paths: string[] = [];
+  const walk = (sub: string) => {
+    for (const e of fs.readdirSync(path.join(dir, sub), { withFileTypes: true })) {
+      if (e.name.startsWith('.') || e.name === 'node_modules' || (!sub && ['out', 'history', 'archive', 'chats'].includes(e.name))) continue;
+      if (e.isDirectory()) walk(`${sub}${e.name}/`);
+      else if (e.isFile()) paths.push(`${sub}${e.name}`);
+    }
+  };
+  walk('');
+  return { paths, read: (rel) => fs.readFileSync(path.join(dir, rel), 'utf8') };
 }
 
 const said = fileMemo<{ format?: unknown; view?: unknown } | undefined>();

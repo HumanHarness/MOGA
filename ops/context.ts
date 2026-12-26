@@ -4,18 +4,15 @@ import { Renderer } from './render.ts';
 import { EngineRenderer } from './engine-draw.ts';
 import { Chats } from '../agent/chat.ts';
 import { openChats } from './open-chats.ts';
-import type { DeckStage } from './presentation-deck.ts';
 import type { Lease } from './extension-lease.ts';
 
-// Everything an operation needs. One per process; the renderer starts Chromium lazily.
+// Everything an operation needs. One per process.
 export type Surface = 'cli' | 'mcp' | 'http';
 export type Context = {
   project: Project;
   renderer: Renderer;
   chats: Chats;
   outDir: string;
-  /** On web, the stage for an offline HTML deck is bundled at build time, not by a Node subprocess. */
-  htmlDeckStage?: () => Promise<DeckStage>;
   surface?: Surface;
   /** The conversation turn an agent works for (moga mcp --by <chat>:<message>), kept on the commits it makes. */
   by?: { chat: string; message: string };
@@ -51,13 +48,13 @@ export type Context = {
   previewStyles?: () => Promise<string[]>;
 };
 
-export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: string; opened?: boolean } = {}): Context {
+export function createContext(dir?: string, { opened }: { opened?: boolean } = {}): Context {
   const root = dir ? path.resolve(dir) : findProject();
   if (!root) throw new Error('no moga.json found here or above; pass --project <dir>');
   const project = new Project(root);
   return {
     project,
-    renderer: new EngineRenderer(project, { baseUrl }),
+    renderer: new EngineRenderer(project),
     chats: openChats(project),
     outDir: path.join(project.dir, 'out'),
     ...(opened ? { opened } : {}),

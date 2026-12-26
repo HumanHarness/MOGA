@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { verifyOfflineDeck } from './web-deck-proof.ts';
 import { newComposition } from './web-new-composition.ts';
 import { launchChromium } from './web-chromium.ts';
 
@@ -339,9 +338,9 @@ test("the phone app's stage, a web view of its own, reaches MOGA on the engine p
   });
   // the stage opened as the app opens it: a top-level page at the project's stage address, beside the engine page
   const stage = await context.newPage();
-  await stage.goto(new URL(`p/${projects[0]!.id}/runtime/stage.html`, base).href);
+  await stage.goto(new URL(`p/${projects[0]!.id}/runtime/engine-stage.html`, base).href);
   const answer = await stage.evaluate(async () => {
-    const r = await fetch('../api/stage?composition=missing');
+    const r = await fetch('../api/engine-source?composition=missing');
     return { status: r.status, text: await r.text() };
   });
   // MOGA answered (a composition that is not there), not the worker saying no page runs it (503)
@@ -458,7 +457,7 @@ test("a right click shows no browser menu on the Studio's page or the stage, but
   assert.equal(await browserMenu(page, '#words'), true, 'selected text');
 
   const stage = await browser.newPage();
-  await stage.goto(new URL('stage.html', base).href);
+  await stage.goto(new URL('engine-stage.html', base).href);
   await stage.waitForLoadState('load');
   assert.equal(await browserMenu(stage, 'body'), false, 'the stage');
 });
@@ -476,15 +475,11 @@ test('look at several times in the tab: one grid of those frames, each with its 
     // a code element, whose page is of another origin: it paints red before 1 s and blue after, in the left half
     const page =
       '<canvas id="c"></canvas><script>const c = document.getElementById("c"); c.width = 960; c.height = 1080; const g = c.getContext("2d");' +
-      'window.seek = (t) => { g.fillStyle = t < 1 ? "#ff0000" : "#0000ff"; g.fillRect(0, 0, 960, 1080); };</script>';
-    await op('put_composition', {
-      name: 'look-check',
-      composition: {
-        version: 2,
-        meta: { width: 1920, height: 1080, fps: 30, duration: 4, background: '#ffffff' },
-        elements: [{ id: 'page', type: 'code', start: 0, end: 4, props: { html: page, x: 480, y: 540, w: 960, h: 1080 } }],
-      },
-    });
+      'moga.onFrame((t) => { g.fillStyle = t < 1 ? "#ff0000" : "#0000ff"; g.fillRect(0, 0, 960, 1080); });</script>';
+    const film = '<Composition id="look-check" width={1920} height={1080} fps={30} duration={4} background="#ffffff" />';
+    await op('put_composition', { name: 'look-check', tsx: `export default ${film};\n` });
+    const code = await op('add_code', { composition: 'look-check', id: 'page', html: page, x: 480, y: 540, w: 960, h: 1080 });
+    if (!code.ok) return { look: code };
     // a list of times sent as its JSON text, as a model sometimes writes it
     const look = await op('look', { composition: 'look-check', t: '[0.5, 2]' });
     if (!look.ok) return { look };
@@ -657,83 +652,6 @@ test('a UAT web build routes sign-in and Hub operations to the UAT Hub and never
   }
 });
 
-test("the preview's media go to the stage's frame once, as files: a load carries the document's paths, not the bytes", { timeout: 120_000 }, async () => {
-  const page = await browser.newPage();
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(base);
-  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
-  const r = await page.evaluate(async () => {
-    const op = async (name: string, input: unknown) =>
-      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
-    // a 2x2 red picture
-    const c = new OffscreenCanvas(2, 2);
-    const g = c.getContext('2d')!;
-    g.fillStyle = '#ff0000';
-    g.fillRect(0, 0, 2, 2);
-    const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
-    const img = await op('import_file', { name: 'dot.png', data: btoa(String.fromCharCode(...png)) });
-    await op('put_composition', {
-      name: 'files-check',
-      composition: {
-        version: 2,
-        meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#ffffff' },
-        elements: [{ id: 'dot', type: 'image', start: 0, end: 1, props: { src: img.result.src, x: 160, y: 90, w: 320, h: 180 } }],
-      },
-    });
-    // what the Studio asks for on the web: the document with its paths, and the stamp of each file it names
-    const stage = await (await fetch('/api/stage?composition=files-check&inline=refs')).json();
-    const stamp = await (await fetch('/api/media-stamp?path=media/dot.png')).json();
-    // the stage page as the Studio's web view loads it: HTML in a frame with no origin of its own, strings only
-    const html = await (await fetch('/runtime/stage.html')).text();
-    const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.style.cssText = 'width:320px;height:180px';
-    frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/stage.html">`);
-    const said: { type: string; message?: string }[] = [];
-    const heard = (type: string) =>
-      new Promise<{ type: string; message?: string }>((ok) => {
-        const look = () => {
-          const m = said.find((x) => x.type === type || x.type === 'error');
-          if (m) ok(m);
-          else setTimeout(look, 50);
-        };
-        look();
-      });
-    addEventListener('message', (e) => {
-      if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
-      try {
-        said.push(JSON.parse(e.data));
-      } catch {}
-    });
-    document.body.appendChild(frame);
-    await heard('hello');
-    const blob = await (await fetch('/media/dot.png')).blob();
-    const data = await new Promise<string>((ok) => {
-      const fr = new FileReader();
-      fr.onload = () => ok(String(fr.result));
-      fr.readAsDataURL(blob);
-    });
-    frame.contentWindow!.postMessage(JSON.stringify({ type: 'files', files: { 'media/dot.png': data } }), '*');
-    const load = JSON.stringify({ type: 'load', composition: 'files-check', doc: stage.doc, tokens: stage.tokens, seq: 1 });
-    frame.contentWindow!.postMessage(load, '*');
-    const loaded = await heard('loaded');
-    return {
-      media: stage.media,
-      stamp,
-      inDoc: JSON.stringify(stage.doc).includes('/media/dot.png'),
-      dataInDoc: JSON.stringify(stage.doc).includes('data:'),
-      loaded,
-      loadBytes: load.length,
-    };
-  });
-  assert.deepEqual(Object.keys(r.media), ['media/dot.png']);
-  assert.equal(r.media['media/dot.png'], r.stamp.stamp);
-  assert.ok(r.inDoc && !r.dataInDoc, 'the document names the file by its path, with no bytes in it');
-  assert.equal(r.loaded.type, 'loaded', r.loaded.message);
-  assert.deepEqual(errors, []);
-});
-
 test(
   'MOGA runs in a worker of the tab, and a render with sound goes through: the page draws the frames and mixes the sound',
   { timeout: 120_000 },
@@ -777,11 +695,12 @@ test(
       const tone = await op('import_file', { name: 'tone.wav', data: btoa(bin) });
       const put = await op('put_composition', {
         name: 'worker-render',
-        composition: {
-          version: 2,
-          meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#3366ff' },
-          elements: [{ id: 'tone', type: 'audio', start: 0, end: 1, props: { src: tone.result.src } }],
-        },
+        tsx: `export default (
+  <Composition id="worker-render" width={320} height={180} fps={30} duration={1} background="#3366ff">
+    <Audio id="tone" src="${tone.result.src}" />
+  </Composition>
+);
+`,
       });
       const render = await op('render', { composition: 'worker-render', quality: 'draft' });
       return { tone, put, render };
@@ -792,7 +711,5 @@ test(
     assert.deepEqual(errors, []);
   },
 );
-
-test('the Web Studio engine exports a standalone presentation the browser can play offline', { timeout: 120_000 }, () => verifyOfflineDeck(browser, base, tmp));
 
 test('New composition opens the selected timeline in the tab', { timeout: 120_000 }, () => newComposition(browser, base, !!real));

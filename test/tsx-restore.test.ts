@@ -78,3 +78,28 @@ test('one that comes back brings the import it needs, and is refused when that f
   await assert.rejects(back(one, 'tag'), /would not compile after this, so nothing was changed/);
   assert.equal(readFilm(dir), now);
 });
+
+test('a composition goes back with its parts, and the rest of the project stays', async () => {
+  const { dir, run, last } = open();
+  const part = path.join(dir, 'compositions/teaser/badge.tsx');
+  const other = path.join(dir, 'compositions/other.tsx');
+  const rect = (w: number) => `export default () => <Rect id="badge" h={10} w={${w}} />;\n`;
+  const film = (w: number) =>
+    `export default (\n  <Composition id="other" duration={1} fps={30} height={100} width={100}>\n    <Rect id="r" h={10} w={${w}} />\n  </Composition>\n);\n`;
+  fs.mkdirSync(path.dirname(part), { recursive: true });
+  const write = async (w: number) => {
+    fs.writeFileSync(part, rect(w));
+    fs.writeFileSync(other, film(w));
+    await run('snapshot', { name: `width ${w}` });
+    return last();
+  };
+  const one = await write(1);
+  await write(2);
+  const r = await run('restore', { commit: one, paths: ['compositions/teaser.tsx'] });
+  assert.deepEqual(r.files, ['compositions/teaser/badge.tsx']);
+  assert.equal(fs.readFileSync(part, 'utf8'), rect(1));
+  assert.equal(fs.readFileSync(other, 'utf8'), film(2));
+  // a part that was not there yet goes
+  await run('restore', { commit: one, before: true, paths: ['compositions/teaser.tsx'] });
+  assert.equal(fs.existsSync(part), false);
+});

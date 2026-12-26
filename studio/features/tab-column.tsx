@@ -1,5 +1,5 @@
 // The tab column at the preview's left or right side, as a browser's vertical tabs: the pinned tabs in a grid at the
-// top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx), or in an element's own tab the values it tunes (params.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
+// top, then the open tabs (tabs.tsx), then the tree of the composition in front, its values in it (tsx-nodes.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
 // it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons; resting on the handle says so,
 // and a click on it folds the column to its narrowest, the next opens it back to the width it had. The side button under its tabs moves it to the preview's other side.
 import { batch, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
@@ -20,13 +20,11 @@ import { aloneId } from './alone';
 import { sourceEntry } from './open-layer';
 import { columnSizes } from './preview-layout';
 import { secondPress } from './double-press';
-import { ElementList, elementsShown } from './tab-elements';
-import { ParamList, paramsShown } from './param-rows';
 import { SourceUses, sourceShown } from './source-uses';
 import { TsxNodes, tsxShown } from './tsx-nodes';
 import { WithEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
-import { elementsOpen, folded, iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabsShare, tabWidth, toggleFold } from './tab-layout';
+import { folded, iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabsShare, tabWidth, toggleFold } from './tab-layout';
 import { listNeeds, moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
 import type { MenuEntries } from '../ui/menu';
 
@@ -140,10 +138,9 @@ function TabColumn(props: { side: 'left' | 'right' }) {
   const grid = signal(0);
   // the tabs as tall as they are, uncut: the pin grid, the gap (--space-3), the list and the space under it (--space-2)
   const needs = () => Math.max(CELL + 2 * GAP, grid()) + 8 + listNeeds() + 4;
-  // something under the tabs (elements or values), and whether it is open past its heading
-  const under = () => elementsShown() || paramsShown() || tsxShown() || sourceShown();
-  const open = () => (elementsShown() && elementsOpen()) || paramsShown() || tsxShown() || sourceShown();
-  const sizes = () => columnSizes(height() - 8, needs(), tabsShare(), open());
+  // something under the tabs: a composition's layers and values, or where a file is used
+  const under = () => tsxShown() || sourceShown();
+  const sizes = () => columnSizes(height() - 8, needs(), tabsShare(), under());
   // Keep room for one open tab and the add/side buttons, even with many pins.
   const pinHeight = () => Math.max(0, (under() ? sizes().top : height()) - listNeeds(40) - 8 - 4);
   const topClick = clicks(() => {
@@ -173,7 +170,7 @@ function TabColumn(props: { side: 'left' | 'right' }) {
         onResize={(e) => {
           const h = height() - 8;
           if (h <= 0 || e.sizes.length < 2) return;
-          if (open() && Math.abs(e.sizes[0]! - sizes().top) > 1) setTabs({ share: e.sizes[0]! / h });
+          if (under() && Math.abs(e.sizes[0]! - sizes().top) > 1) setTabs({ share: e.sizes[0]! / h });
         }}
       >
         <ResizablePanel size={under() ? sizes().top : null} minSize={sizes().topMin} maxSize={under() ? sizes().topMax : null} fixed={under()} class="flex">
@@ -189,18 +186,16 @@ function TabColumn(props: { side: 'left' | 'right' }) {
         </ResizablePanel>
         <ResizablePanel visible={under()} minSize={sizes().middleMin} class="flex">
           <View class="min-h-0 flex-1 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-low p-(--space-2)" testID="tab-column-below">
-            {/* compare mode on an agent's turn: its edits one by one, over the elements they touched, a handle between */}
-            <WithEdits>
-              <ElementList />
-            </WithEdits>
-            <If when={paramsShown()}>
-              <ParamList />
-            </If>
-            {/* a composition in TSX: its layers, their nodes and their values */}
             <If when={sourceShown()}>
               <SourceUses />
             </If>
-            <TsxNodes />
+            {/* a composition's layers, their nodes and their values; in compare mode on an agent's turn its edits one by
+                one over them, a handle between */}
+            <If when={tsxShown()}>
+              <WithEdits>
+                <TsxNodes />
+              </WithEdits>
+            </If>
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>
