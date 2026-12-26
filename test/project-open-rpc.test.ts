@@ -37,12 +37,11 @@ test('new, opened, exported and revealed projects keep their answers through HTT
     const made = await (await requestOperation(base, 'new_project', { name: '海边', lang: 'zh', dir: path.join(where, 'sea') })).json();
     assert.ok(made.ok);
     assert.deepEqual([made.result.name, made.result.dir, made.result.composition], ['海边', path.join(where, 'sea'), 'main']);
-    const main = JSON.parse(fs.readFileSync(path.join(made.result.dir, 'compositions', 'main.json'), 'utf8'));
-    assert.equal(main.meta.title, '主合成');
+    assert.match(fs.readFileSync(path.join(made.result.dir, 'compositions', 'main.tsx'), 'utf8'), /"title":"主合成"/);
     assert.equal(head(new Project(made.result.dir))?.message, '新项目的主合成');
     const en = await (await plain(base, 'new_project', { name: 'Shore', dir: path.join(where, 'shore') })).json();
     assert.ok(en.ok);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(en.result.dir, 'compositions', 'main.json'), 'utf8')).meta.title, 'Main');
+    assert.match(fs.readFileSync(path.join(en.result.dir, 'compositions', 'main.tsx'), 'utf8'), /"title":"Main"/);
     assert.deepEqual(Object.keys(made.result).sort(), Object.keys(en.result).sort());
     assert.ok((await listed()).some((p) => p.id === made.result.id));
 
@@ -54,7 +53,7 @@ test('new, opened, exported and revealed projects keep their answers through HTT
     // name names the copy's folder; the project keeps the name its moga.json was packed with
     assert.deepEqual([path.basename(opened.result.dir), opened.result.name], ['Sea copy', '海边']);
     assert.notEqual(opened.result.id, made.result.id);
-    assert.ok(fs.existsSync(path.join(opened.result.dir, 'compositions', 'main.json')));
+    assert.ok(fs.existsSync(path.join(opened.result.dir, 'compositions', 'main.tsx')));
     const again = await (await plain(base, 'open_pack', { data, name: 'Sea copy' })).json();
     assert.ok(again.ok);
     assert.equal(again.result.dir, `${opened.result.dir}-2`);

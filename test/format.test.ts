@@ -5,12 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { jsonProject } from './helpers.ts';
 import { fitNested } from '../core/fit.ts';
-import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(jsonProject());
@@ -37,7 +35,7 @@ test('a new composition has the frame rate and size asked for, and they can chan
 
 test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orientation turns them; any frame rate', async () => {
   const meta = async (input: Record<string, unknown>) => (await run('new_composition', input)).meta;
-  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, theme: 'light', duration: 5, background: 'transparent' });
+  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, duration: 5 });
   const v = await meta({ name: 'f-short', format: 'vertical', fps: 60 });
   assert.deepEqual([v.width, v.height, v.fps], [1080, 1920, 60]);
   const p = await meta({ name: 'f-4k-tall', format: '4k', orientation: 'portrait', fps: 29.97 });
@@ -48,61 +46,15 @@ test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orie
   assert.deepEqual([(await meta({ name: 'f-own', format: '4k', width: 1000, height: 500 })).width], [1000]);
   assert.deepEqual([(await meta({ name: 'f-plain' })).width], [1920]);
   // a new composition paints no ground unless it is given one
-  assert.equal((await meta({ name: 'f-ground', background: '{md.sys.color.surface-container}' })).background, '{md.sys.color.surface-container}');
+  const ground = (name: string) => /background="([^"]*)"/.exec(fs.readFileSync(path.join(ctx.project.dir, `compositions/${name}.tsx`), 'utf8'))?.[1];
+  assert.equal(ground('f-plain'), 'transparent');
+  await run('new_composition', { name: 'f-ground', background: '{md.sys.color.surface-container}' });
+  assert.equal(ground('f-ground'), '{md.sys.color.surface-container}');
   // a later change of format keeps the frame rate; turning keeps the resolution
   await run('set_format', { composition: 'f-short', orientation: 'landscape' });
   const t = await run('timeline', { composition: 'f-short' });
   assert.deepEqual([t.width, t.height, t.fps], [1920, 1080, 60]);
   await assert.rejects(run('new_composition', { name: 'f-bad', format: 'imax' }), /format/);
-});
-
-test('a composition nests in another as a layer, at its own size and time; never in itself', async () => {
-  await run('new_composition', { name: 'card', format: 'vertical', duration: 2 });
-  await patchJson(run, {
-    name: 'card',
-    patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: '竖屏', x: 540, y: 960, fontSize: 96 } } }],
-  });
-  await run('new_composition', { name: 'film', format: '1080p', duration: 4 });
-  const r = await run('nest_composition', { composition: 'film', nested: 'card', h: 960, start: 1 });
-  assert.equal(r.element, 'card');
-  assert.deepEqual(r.nested, { name: 'card', width: 1080, height: 1920, fps: 30 });
-  // a side not given is the nested composition's own
-  assert.deepEqual(r.box, { x: 960, y: 540, w: 1080, h: 960 });
-  // it lasts as long as it plays (1 s held, then its own 2 s), like a clip on a timeline, not the outer 4 s
-  assert.deepEqual([r.start, r.end], [0, 3]);
-  const doc = () => ctx.project.get('compositions', 'film') as { elements: { id: string; end?: unknown }[] };
-  assert.equal(doc().elements.find((e) => e.id === 'card')!.end, 3);
-  // from in, at rate: the rest of it, sped up; looped or held, as long as what holds it
-  await run('new_composition', { name: 'reel', duration: 4 });
-  assert.equal((await run('nest_composition', { composition: 'reel', nested: 'card', id: 'fast', in: 0.5, rate: 3 })).end, 0.5);
-  assert.equal((await run('nest_composition', { composition: 'reel', nested: 'card', id: 'looped', loop: true })).end, 4);
-  const reel = ctx.project.get('compositions', 'reel') as { elements: { id: string; end?: unknown }[] };
-  assert.equal(reel.elements.find((e) => e.id === 'looped')!.end, undefined);
-  const c = ctx.project.compiled({ composition: 'film' });
-  assert.ok(c.nested?.card, 'the nested composition is compiled with the outer one');
-  assert.equal(MG.layerOf(c, 'card')!.type, 'composition');
-  assert.deepEqual((await run('info', {})).compositions.find((x: any) => x.name === 'film').nests, ['card']);
-  // its time: held on its first frame before start, gone after its end unless it loops
-  const { nestedTime } = await import('../core/core.ts');
-  assert.equal(nestedTime({ start: 1 }, 0.5, c.nested!.card), 0);
-  assert.equal(nestedTime({ start: 1 }, 2.5, c.nested!.card), 1.5);
-  assert.equal(nestedTime({ start: 1 }, 3.5, c.nested!.card), null);
-  assert.equal(nestedTime({ start: 1, loop: true }, 3.5, c.nested!.card), 0.5);
-  assert.ok(nestedTime({ start: 1, hold: true }, 9, c.nested!.card)! > 1.9, 'held, it stays on its last frame');
-  assert.equal(nestedTime({ rate: 2 }, 0.5, c.nested!.card), 1);
-  // a cycle is refused, directly or through another composition
-  await assert.rejects(run('nest_composition', { composition: 'card', nested: 'film' }), /nests itself/);
-  await assert.rejects(run('nest_composition', { composition: 'film', nested: 'film', id: 'again' }), /nests itself/);
-  await assert.rejects(run('nest_composition', { composition: 'film', nested: 'nowhere' }), /does not exist/);
-  // a stretched one is a warning; a missing one an error
-  await run('set_props', { composition: 'film', layer: 'card', props: { fit: 'fill', w: 1920, h: 1080 } });
-  await patchJson(run, {
-    name: 'film',
-    patch: [{ op: 'add', path: '/elements/-', value: { id: 'gone', type: 'composition', props: { composition: 'nowhere' } } }],
-  });
-  const lint = await run('lint', { composition: 'film', render: false });
-  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/stretched' && x.element === 'card'));
-  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/missing' && x.element === 'gone'));
 });
 
 test('a crop is the part of a nested composition that is fitted into the box', () => {

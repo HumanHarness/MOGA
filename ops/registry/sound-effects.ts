@@ -14,7 +14,7 @@ import { soundEffectKinds, type SoundEffectKind } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { S } from './inputs.ts';
 
 /** The tags a sound may hold, as `list_sound_effects` names them. */

@@ -1,4 +1,4 @@
-// export_item, read_item, pack_component, pack_project and export_html over HTTP and the Studio's Hono client, the
+// export_item, read_item, pack_component and pack_project over HTTP and the Studio's Hono client, the
 // calls the Studio's 导出 menu and its slide deck export make: each writes from the project of the request URL, answers
 // what it wrote, and keeps its refusals' words; an input the schema does not take is refused before anything is written.
 import { test } from 'node:test';
@@ -80,24 +80,6 @@ test('the export menu writes bundles, packages, projects and decks through HTTP 
     assert.equal(project.result.bytes, fs.statSync(project.result.file).size);
     const empty = await (await plain(base, 'pack_project', { to: '' })).json();
     assert.deepEqual([empty.ok, empty.error], [false, 'invalid input for pack_project: to must NOT have fewer than 1 characters']);
-
-    // a slide deck is one HTML file whose pages start at the breaks; executable components are refused until trusted
-    const out = path.join(to, 'deck.html');
-    const deck = await (await requestOperation(base, 'export_html', { composition: 'teaser', out, allow_components: true, breaks: [2] })).json();
-    assert.ok(deck.ok);
-    assert.deepEqual(deck.result.pages, [
-      { from: 0, to: 60 },
-      { from: 60, to: 320 },
-    ]);
-    assert.deepEqual([path.resolve(ctx.project.dir, deck.result.out), deck.result.playback, deck.result.fps], [out, 'moga-stage', 30]);
-    assert.ok(fs.readFileSync(out, 'utf8').startsWith('<!'));
-    const untrusted = await (await plain(base, 'export_html', { composition: 'teaser', out })).json();
-    assert.equal(untrusted.error, 'This HTML deck uses executable project components. Use --allow_components only for components you trust.');
-    const named = await (await requestOperation(base, 'export_html', { composition: 'teaser', out: path.join(to, 'deck.txt'), allow_components: true })).json();
-    assert.deepEqual(named.ok ? null : named.error, 'name the output <name>.html');
-    const breaks = await (await plain(base, 'export_html', { composition: 'teaser', breaks: ['soon'] })).json();
-    assert.equal(breaks.ok, false);
-    assert.match(breaks.error, /^invalid input for export_html: breaks/);
   } finally {
     srv.close();
     fs.rmSync(to, { recursive: true, force: true });

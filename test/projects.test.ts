@@ -8,6 +8,7 @@ import { FORMAT } from '../core/format-version.ts';
 import { recent } from '../core/log.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
 import { head } from '../ops/history.ts';
 import { createContext } from '../ops/context.ts';
 import { seedMentionSources } from './mention-sources.ts';
@@ -534,16 +535,18 @@ test('an indexed folder lists the projects in it; exporting puts a copy there fo
 
 test('a new project holds its main composition, empty, titled in its language, made as a change in its history', async () => {
   const zh = await run('new_project', { name: '主合成项目', lang: 'zh-CN' });
-  const doc = JSON.parse(fs.readFileSync(path.join(zh.dir, 'compositions', 'main.json'), 'utf8'));
-  assert.deepEqual(doc.meta, { title: '主合成', width: 1920, height: 1080, fps: 30, duration: 10, theme: 'light', background: 'transparent' });
-  assert.deepEqual(doc.elements, []);
-  assert.deepEqual(fs.readdirSync(path.join(zh.dir, 'compositions')), ['main.json']);
   const there = createContext(zh.dir);
+  const { composition } = await compileTsx(zh.dir, 'compositions/main.tsx');
+  assert.deepEqual([composition?.width, composition?.height, composition?.fps, composition?.duration], [1920, 1080, 30, 10]);
+  assert.deepEqual(composition?.elements, []);
+  const source = (dir: string) => fs.readFileSync(path.join(dir, 'compositions', 'main.tsx'), 'utf8');
+  assert.match(source(zh.dir), /"title":"主合成"/);
+  assert.deepEqual(fs.readdirSync(path.join(zh.dir, 'compositions')), ['main.tsx']);
   const log = (await registry.run('history', {}, there)) as { op: string; message: string }[];
   assert.equal(log[0].op, 'new_composition');
   assert.equal(log[0].message, '新项目的主合成');
   const en = await run('new_project', { name: 'Main project' });
-  assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'compositions', 'main.json'), 'utf8')).meta.title, 'Main');
+  assert.match(source(en.dir), /"title":"Main"/);
 });
 
 test('a project packed as one .moga file opens as a new project, the same either way between desktop and web', async () => {
@@ -595,7 +598,7 @@ test("the start screen's menu: rename, duplicate, take off the list, delete to t
   assert.notEqual(c.id, a.id);
   assert.equal(path.dirname(c.dir), path.dirname(a.dir));
   assert.equal(c.name, '新名字 副本');
-  assert.ok(fs.existsSync(path.join(c.dir, 'compositions', 'main.json')));
+  assert.ok(fs.existsSync(path.join(c.dir, 'compositions', 'main.tsx')));
   assert.ok(!fs.existsSync(path.join(c.dir, 'out')));
   const c2 = await run('duplicate_project', { id: a.id, name: '新名字 副本' });
   assert.equal(c2.dir, `${c.dir}-2`);
@@ -746,7 +749,7 @@ test("the Home's folders: each project says which indexed folder it is in, how m
   assert.equal(m.dir, path.join(mine, '发布会'));
   assert.equal(m.folder, mine);
   assert.ok(!fs.existsSync(a.dir));
-  assert.ok(fs.existsSync(path.join(m.dir, 'compositions', 'main.json')));
+  assert.ok(fs.existsSync(path.join(m.dir, 'compositions', 'main.tsx')));
   const after = (await run('list_projects', {})).map((p: any) => p.id);
   assert.equal(after.indexOf(m.id), before.indexOf(a.id));
   assert.ok(!after.includes(a.id));

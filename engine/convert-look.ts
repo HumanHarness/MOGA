@@ -1,10 +1,8 @@
-// How a group looks while it comes in over the group before it, or goes out under the next (runtime.ts paint): its
+// How a group looks while it comes in over the group before it, or goes out under the next in a 0.x project, for the converter (convert-core.ts): its
 // transform, opacity, filters, clip and mask for each transition type (core/types.ts TRANSITIONS says what each does
 // on the frame). Pure: the same phase always gives the same look.
 import { clamp } from '../core/core.ts';
-import type { Compiled, Live, TransitionType } from '../core/types.ts';
-import { nextGroup } from '../core/compiled-layers.ts';
-import { anchorOffset } from './props.ts';
+import type { TransitionType } from '../core/types.ts';
 
 export const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 // how fast eIO moves at k (its slope), for motion blur on the moving transitions
@@ -14,7 +12,7 @@ const eQ = (k: number) => (k < 0.5 ? 8 * k ** 4 : 1 - Math.pow(-2 * k + 2, 4) / 
 const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
 
 /** The clock wipe's visible wedge: a polygon from the centre, swept clockwise from 12 o'clock by `k` of a turn. */
-export function wedge(k: number): string {
+function wedge(k: number): string {
   if (k >= 1) return '';
   const pts = ['50% 50%', '50% -100%'];
   const n = Math.max(1, Math.ceil(k * 32));
@@ -25,7 +23,7 @@ export function wedge(k: number): string {
   return `polygon(${pts.join(',')})`;
 }
 
-export type GroupLook = {
+type GroupLook = {
   tr: string;
   op: number;
   /** On the group (a defocus, a burn to white), and on its world (a swap blurs what is in the shot, not its ground). */
@@ -37,46 +35,10 @@ export type GroupLook = {
   z: string;
   origin: string;
   hide: string;
-  /** Motion blur along x (a standard deviation in px) and a round defocus, for sceneBlur. */
+  /** Motion blur along x (a standard deviation in px) and a round defocus. */
   sx: number;
   round: number;
 };
-
-/** In the parent, the next sibling's entrance is this group's exit. Opening the group shows its local frame. */
-export function frameLook(c: Compiled, live: Live, localFrame = false) {
-  return groupLook({
-    inType: localFrame ? null : live.inType,
-    outType: localFrame ? null : live.outType,
-    pin: live.pin,
-    pout: live.pout,
-    W: c.meta.width,
-    H: c.meta.height,
-    fps: c.meta.fps,
-    inDur: live.group.transition?.dur || 0.001,
-    outDur: nextGroup(c, live.group)?.transition?.dur || 0.001,
-  });
-}
-
-/** The transition draws the contents of the frame. Its placement moves that whole result in the parent. */
-export function applyGroupLook(se: HTMLDivElement, worlds: HTMLDivElement[], id: string, look: GroupLook, p: Record<string, any> | undefined, c: Compiled) {
-  se.style.filter = look.filter;
-  for (const world of worlds) world.style.filter = look.worldFilter;
-  se.style.clipPath = look.clip;
-  se.style.webkitMaskImage = look.mask;
-  se.style.maskImage = look.mask;
-  se.style.zIndex = look.z;
-  se.style.transformOrigin = look.origin;
-  se.style.backfaceVisibility = look.hide;
-  sceneBlur(se, id, look.sx, look.round);
-  const dx = p ? p.x - c.meta.width / 2 : 0;
-  const dy = p ? p.y - c.meta.height / 2 : 0;
-  const transform =
-    p && (dx || dy || p.rotate || p.scale !== 1 || p.anchorX != null || p.anchorY != null)
-      ? `translate(${dx}px,${dy}px) rotate(${p.rotate}deg) scale(${p.scale})${anchorOffset(p)} `
-      : '';
-  se.style.transform = transform + look.tr;
-  se.style.opacity = String(look.op * clamp(p?.opacity ?? 1));
-}
 
 /** The look of a group at phase pin (its transition in, 0 → 1) and pout (the next one's, over it). */
 export function groupLook(a: {
@@ -213,32 +175,6 @@ export function groupLook(a: {
   return { tr, op, filter, worldFilter, drift, clip, mask, z, origin, hide, sx: mbx * 0.3, round };
 }
 
-const SVG = 'http://www.w3.org/2000/svg';
-const definitions = new WeakMap<HTMLElement, { svg: SVGSVGElement; filters: Map<string, SVGFilterElement> }>();
-let filterId = 0;
-
-/** Chromium snapshots the contents of a drawable canvas for a grade. Referenced filters must be inside that snapshot. */
-export function stageFilter(parent: HTMLElement, key: string): SVGFilterElement {
-  let defs = definitions.get(parent);
-  if (!defs) {
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('width', '0');
-    svg.setAttribute('height', '0');
-    svg.style.position = 'absolute';
-    parent.appendChild(svg);
-    defs = { svg, filters: new Map() };
-    definitions.set(parent, defs);
-  }
-  let filter = defs.filters.get(key);
-  if (!filter) {
-    filter = document.createElementNS(SVG, 'filter');
-    filter.id = `moga-blur-${++filterId}`;
-    defs.svg.appendChild(filter);
-    defs.filters.set(key, filter);
-  }
-  return filter;
-}
-
 /** The softest Gaussian an export draws, in screen px. Chromium, which renders at the film's size, draws a Gaussian
  * (SVG feGaussianBlur and CSS blur() alike) as three box blurs d px wide, d = ⌊σ·3√(2π)/4 + ½⌋, the SVG spec's
  * approximation: under 0.8 px that is no blur, and above it the blur comes in steps. WebKit (the Mac's preview, Safari)
@@ -260,18 +196,4 @@ export function drawn(s: number) {
 export function cssBlur(screen: number, k = 1) {
   const s = drawn(screen);
   return s ? `blur(${(s / k).toFixed(2)}px)` : '';
-}
-
-/** A moving shot's motion blur: a Gaussian stretched along x, plus a round defocus. */
-export function sceneBlur(se: HTMLDivElement, id: string, sx: number, round: number) {
-  const x = drawn(sx + round),
-    y = drawn(round);
-  if (!x && !y) return;
-  const f = stageFilter(se.parentElement!, 'transition:' + id);
-  if (!f.firstElementChild) {
-    for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
-    f.appendChild(document.createElementNS(SVG, 'feGaussianBlur'));
-  }
-  f.firstElementChild!.setAttribute('stdDeviation', `${x.toFixed(2)} ${y.toFixed(2)}`);
-  se.style.filter = `url(#${f.id}) ${se.style.filter}`.trim();
 }

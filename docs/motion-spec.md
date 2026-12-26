@@ -2,8 +2,8 @@
 
 A motion component is a web element that draws itself at any moment of time. MOGA renders them into video, and the
 same component plays in any web page, in React, in Remotion or in HyperFrames, because it asks its host for nothing but
-time, props and a small `ctx`. This page is the contract between a component and a host. MOGA's stage
-(`runtime/runtime.ts`) is one host; `@moga/player` (`packages/player`) is the other, and the one to copy.
+time, props and a small `ctx`. This page is the contract between a component and a host. MOGA
+(`runtime/component-host.ts`) is one host; `@moga/player` (`packages/player`) is the other, and the one to copy.
 
 Status: v0, December 2026. The names below are what MOGA ships today; a later version may rename the `x-m3e-*` and
 `x-moga-*` keywords to neutral ones and will keep reading these.

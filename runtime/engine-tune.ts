@@ -2,7 +2,7 @@
 // wrote is edited at the spans the engine reports as editable (`moga-gpu --check`'s `editable`), and compiled again in
 // the page, in milliseconds instead of a conversion's second. Only where that is exactly what the stage draws: a
 // number for one of an element's placing props, which the converter writes as the value itself (engine/convert.ts
-// `place`), fixed or keyed (every key set to it, so it stands at every time, as runtime/props.ts draws a tune).
+// `place`), fixed or keyed (every key set to it, so it stands at every time).
 // Anything else answers null, and the page converts the composition again with the tune.
 
 /** A span of the source the engine can edit, in UTF-8 bytes; `computed` when it is an expression. */

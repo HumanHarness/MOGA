@@ -396,3 +396,6 @@ export function onCard(l: CompiledLayer, p: Record<string, any>, layers: Compile
     cardZ: n(q.z),
   };
 }
+
+/** How far the eye is from a flat composition's elements when they tilt: as a 50 mm lens sees a 1080 px frame. */
+export const FLAT_EYE = 2000;

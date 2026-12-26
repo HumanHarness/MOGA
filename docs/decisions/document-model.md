@@ -50,14 +50,14 @@ Answers and names follow (PR 4): `layers_at` is `elements_at` (the old name stil
 
 Why: with scenes gone, `scene` named nothing, and `layer` beside `element` (`get_composition`, `move_element`, `render`) gave one thing two names, so a model had to learn which tool wanted which. One name, everywhere, also lets the chat show any tool call's target the same way.
 
-Enforced by: `test/library.test.ts` (every scope, old and new names), `test/ops.test.ts` (set_props, notes), `test/render.test.ts` (`elements_at`), the lint tests (`issues[].element`), and `renamedArgs` in `ops/registry.ts`, which every call goes through.
+Enforced by: `test/library.test.ts` (every scope, old and new names), `test/ops.test.ts` (set_props, notes), `test/tsx-nest.test.ts` (`elements_at`), the lint tests (`issues[].element`), and `renamedArgs` in `ops/registry.ts`, which every call goes through.
 
 ## 4. Depth is a z per element, not a stack of layers
 
 <a id="depth-space"></a>
 _Accepted with the depth space change._
 
-A camera may have a `lens` (px). With one, its composition is a depth space: every element stays flat and faces the camera, and is drawn at its `z` (px, 0 life size with the camera at z 0, higher nearer, as CSS and three.js count it) in perspective, scale `lens / (lens + camera.z − z)` about the camera's point, so moving the camera's `z` gives parallax. What is nearer is drawn over what is farther whatever the element order, which only breaks ties. `aperture` is the depth-of-field blur, in screen px, of something infinitely far: the blur follows a lens (`aperture · lens · |1/d − 1/d_focus|`), so a thing rushing past the camera melts into a soft shape and fades out in the last fifth of the lens. `focus` is a z, or `"@<element>"` to follow that element's z at every frame, so a keyframe from `"@title"` to `"@hero"` is a focus pull that then tracks the hero. A nested composition with `"space": "shared"` has no frame of its own: its elements go into the space of the composition it is in, seen through that camera and sorted with its elements, while keeping their own start and end. That holds for a composition element naming another composition of the project too (`core/collapse.ts`): marked shared, it collapses, as After Effects' collapsed 3D layers do, into an inline nested composition of that composition's elements (ids `<element>-<id>`) on its clock, standing where the element is placed (its `x`/`y` put the composition's centre there, its `z` sets it back; unset or at the centre, nothing moves), so a whole project can be one world of shots at their own places while each composition is still built on its own; one that plays at another rate or loops cannot, and stays a flat card. An element can be put on another of its group (`card`): it then travels, turns, scales and fades with that element as one plane and is drawn in its depth, so a card of several elements turns whole and its parts never sort behind its own background; the plane is computed at paint time (`runtime/depth.ts`), not baked into keyframes. A shape with `points` (`[x, y, z]` each, from its own `x`/`y`/`z`) is a line through the space: a Catmull-Rom curve through them, cut into pieces of about 60 px of its length, each drawn as its own frame-sized SVG at its own depth (z-index, stroke width, lens blur, near fade), with the element itself left without a transform, opacity or z-index so it forms no stacking context and its pieces sort between the other elements; `draw`/`drawStart` keep their meaning along the curve's length. A line is the one thing a flat element cannot fake by its centre's depth: a stroke that weaves behind one card and out in front of another. Without a lens nothing changes: the camera pans and zooms, `z` stacks (higher on top) and blurs by aperture px per unit, and every frame of an existing document is what it was.
+A camera may have a `lens` (px). With one, its composition is a depth space: every element stays flat and faces the camera, and is drawn at its `z` (px, 0 life size with the camera at z 0, higher nearer, as CSS and three.js count it) in perspective, scale `lens / (lens + camera.z − z)` about the camera's point, so moving the camera's `z` gives parallax. What is nearer is drawn over what is farther whatever the element order, which only breaks ties. `aperture` is the depth-of-field blur, in screen px, of something infinitely far: the blur follows a lens (`aperture · lens · |1/d − 1/d_focus|`), so a thing rushing past the camera melts into a soft shape and fades out in the last fifth of the lens. `focus` is a z, or `"@<element>"` to follow that element's z at every frame, so a keyframe from `"@title"` to `"@hero"` is a focus pull that then tracks the hero. A nested composition with `"space": "shared"` has no frame of its own: its elements go into the space of the composition it is in, seen through that camera and sorted with its elements, while keeping their own start and end. That holds for a composition element naming another composition of the project too (`core/collapse.ts`): marked shared, it collapses, as After Effects' collapsed 3D layers do, into an inline nested composition of that composition's elements (ids `<element>-<id>`) on its clock, standing where the element is placed (its `x`/`y` put the composition's centre there, its `z` sets it back; unset or at the centre, nothing moves), so a whole project can be one world of shots at their own places while each composition is still built on its own; one that plays at another rate or loops cannot, and stays a flat card. An element can be put on another of its group (`card`): it then travels, turns, scales and fades with that element as one plane and is drawn in its depth, so a card of several elements turns whole and its parts never sort behind its own background; the plane is computed at paint time, not baked into keyframes. A shape with `points` (`[x, y, z]` each, from its own `x`/`y`/`z`) is a line through the space: a Catmull-Rom curve through them, cut into pieces of about 60 px of its length, each drawn as its own frame-sized SVG at its own depth (z-index, stroke width, lens blur, near fade), with the element itself left without a transform, opacity or z-index so it forms no stacking context and its pieces sort between the other elements; `draw`/`drawStart` keep their meaning along the curve's length. A line is the one thing a flat element cannot fake by its centre's depth: a stroke that weaves behind one card and out in front of another. Without a lens nothing changes: the camera pans and zooms, `z` stacks (higher on top) and blurs by aperture px per unit, and every frame of an existing document is what it was.
 
 Why: a move that crosses several nested compositions (an element that starts far behind the first and lands in front of the third) could not be written: each nested composition was a closed frame, and the outer composition could only draw an element over or under a whole nested one, by element order. After Effects answers that with 3D layers and a camera; here the stage is already a web page, so an element only needs a number for its depth, painted with a transform, a z-index and a blur, and the element order (the timeline's rows) goes back to being a way to group and find things. A shared nested composition draws no camera, ground or transition because it has no frame to put them on; a transition between parts of one space is a camera move or a focus pull.
 
@@ -108,7 +108,7 @@ A component gives its element a box and draws from the element's time (`ctx.dura
 
 We compared three ways ([prototype](https://claude.ai/artifact/D5JLEoAbaxtLayrnyxxptB)): referenced compositions (this one), inline copies (`elements` of a group, kept for a part used once: each copy is changed by itself and its keyframes are shifted by hand), and components with their own timeline (rejected: a black box in the hierarchy, edited only in code).
 
-Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept, the new composition nested elsewhere is used in both, what cannot move is refused and nothing is half done), `test/format.test.ts` and `test/used-in.test.ts` (`in`, `rate`, `loop` and the time taken back).
+Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept) and `test/tsx-nest.test.ts` (what is written, and what cannot move is refused).
 
 ## A project branch starts at an explicit recorded version
 
@@ -161,35 +161,6 @@ A drawn element places its local anchor point at `x`, `y` in the coordinate syst
 A flat nested composition draws its contents, camera and ground together. Its placement in the parent applies to that whole picture. An inline composition uses the dimensions of the enclosing frame. Each reference to another composition has its own placement. Editing a placement leaves the coordinates and keyframes of its contents in their own space. A composition with `space: "shared"` uses the shared depth space described above.
 
 `element_params` describes the properties and their keyframes. `edit_elements` sets them together on the placement. Anchor coordinates, position, scale, rotation and opacity can each be keyframed on the element's clock. Changing the numeric anchor keeps the authored position, so the picture moves relative to that position.
-
-## HTML presentation
-
-An HTML deck uses the original composition timeline: each page is a half-open
-range on that clock and stops on its last frame. Moving between pages plays the
-new range; the person can pause or replay it. A deck is not a video element or
-a new editable document type. The single file embeds the MOGA stage and the
-document data for the whole composition, without review notes or unused assets.
-It does not fetch the original project or run its code.
-
-`moga export-html main` picks page boundaries from contiguous, sequential
-top-level compositions. For other structures, give explicit page starts,
-for example `moga export-html main --breaks '[4,8]'`. Decks support native text, shapes, nested compositions and selected project-local
-audio and video containers. Source media is embedded without flattening a page into
-video. The exported viewport contains only the composition, fit without cropping.
-Arrow keys and single-finger swipes turn pages. Tap/click or Space plays or pauses,
-and R replays the current page. The first audio playback needs a gesture, as
-required by the browser. Add
-audio on the main composition's clock; separately referenced nested composition
-audio is not yet supported. The exporter limits embedded media to 48 MiB and
-rejects remote files, missing files, and linked files. Playback depends on browser
-codec support.
-
-Built custom components run only with `--allow_components true` and only for
-projects you trust. Their stage is an opaque-origin sandbox, with CSP restricting
-external resource loads and no permission to navigate the parent. The raw document
-does not carry unused modules. Other code elements and linked fonts are reported,
-not silently flattened. System fonts can differ
-across devices. The export is available in the CLI and in Web Studio.
 
 ## Tracks: absolute times on numbered rows
 

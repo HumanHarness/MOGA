@@ -168,14 +168,12 @@ test('media_state over HTTP keeps path, asset, composition and pending-file prec
 test('source_uses keeps repeated placements separate and resolves literal TSX nodes', async () => {
   const name = 'shared-sound';
   const media = 'media/shared.wav';
-  await run('put_composition', {
-    name,
-    composition: {
-      version: 2,
-      meta: { title: name, width: 1280, height: 720, duration: 4, fps: 30, background: '#ffffff' },
-      elements: [media, '/' + media, media + '.wav'].map((src, i) => ({ id: 'sound' + i, type: 'audio', start: i, end: i + 1, props: { src } })),
-    },
-  });
+  const repeated = `compositions/${name}.tsx`;
+  const audio = [media, '/' + media, media + '.wav'].map((src, i) => `<Audio id="sound${i}" src="${src}" start={${i}} duration={1} />`).join('');
+  fs.writeFileSync(
+    path.join(dir, repeated),
+    `export default (<Composition id="${name}" duration={4} fps={30} width={1280} height={720}>${audio}</Composition>);`,
+  );
   const composition = 'compositions/sound.tsx';
   fs.writeFileSync(
     path.join(dir, composition),
@@ -183,8 +181,8 @@ test('source_uses keeps repeated placements separate and resolves literal TSX no
   );
   const before = head(ctx.project)?.id;
   assert.deepEqual(await run('source_uses', { path: media }), [
-    { composition: name, element: 'sound0' },
-    { composition: name, element: 'sound1' },
+    { composition: repeated, element: 'sound0' },
+    { composition: repeated, element: 'sound1' },
     { composition, element: 'music', node: 'intro' },
   ]);
   assert.equal(head(ctx.project)?.id, before);

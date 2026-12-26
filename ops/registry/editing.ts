@@ -200,19 +200,6 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
 }
 /** A camera edited as an element ("@camera", "<nested composition>@camera"): only its props and keyframes. */
 export const CAMERA = /@camera$/;
-const CAMERA_PROPS = ['x', 'y', 'zoom', 'z', 'roll', 'motionBlur', 'lens', 'focus', 'aperture'];
-export function cameraEdit(x: { [k: string]: any }, d: Doc): void {
-  for (const k of ['name', 'start', 'end', 'dur', 'order', 'into', 'space'] as const)
-    if (x[k] !== undefined) throw new Error(`${x.element}: a camera has no ${k}; it has props and keyframes (${CAMERA_PROPS.join(', ')})`);
-  for (const k of [...Object.keys(x.props ?? {}), ...Object.keys(x.keyframes ?? {})])
-    if (!CAMERA_PROPS.includes(k)) throw new Error(`${x.element}: a camera has no ${k}; its props are ${CAMERA_PROPS.join(', ')}`);
-  // a focus that follows an element ("@hero") must name one
-  const focus = [x.props?.focus, ...((x.keyframes?.focus as { v: unknown }[] | null) ?? []).map((s) => s.v)];
-  for (const v of focus)
-    if (typeof v === 'string' && v.startsWith('@') && !MG.findElement(d, v.slice(1)))
-      throw new Error(`${x.element}: focus "${v}" names no element (elements: ${MG.elementIds(d).slice(0, 30).join(', ')}); give a z or "@<element id>"`);
-}
-
 export function paramTarget(c: Compiled, id: string, doc: Doc) {
   const layer = paramLayerOf(c, id);
   if (layer) return layer;
@@ -245,19 +232,6 @@ export const listOf = (doc: Doc, into?: string): Layer[] => {
   if (!MG.isGroup(g)) throw new Error(`"${into}" is not a composition nested in this one`);
   return g.elements!;
 };
-
-/** After elements moved into another composition (into): a card is an element beside it, so one moved away from its
- * card, or a card moved away from those on it, is refused. Moved together in one change, they stay beside each other. */
-export function cardsStayBeside(doc: Doc, moved: Set<string>): void {
-  const walk = (list: Layer[]) => {
-    for (const l of list) {
-      if (l.card && (moved.has(l.id) || moved.has(l.card)) && !list.some((m) => m.id === l.card))
-        throw new Error(`"${l.id}" is on the card "${l.card}", which would not be beside it: move them together, or take it off the card first (card: null)`);
-      if (MG.isGroup(l)) walk(l.elements ?? []);
-    }
-  };
-  if (moved.size) walk(doc.elements ?? []);
-}
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 export const LINT_AFTER = new Set([

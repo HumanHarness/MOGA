@@ -17,7 +17,8 @@ import { Project } from '../ops/project.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { modelKey, prices } from '../ops/pricing.ts';
-import type { CompiledLayer } from '../core/types.ts';
+import { tsxNames } from '../ops/tsx-where.ts';
+import { readComposition, type Placed } from './bench-tsx.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SAMPLE = path.join(REPO, 'examples/sample/media');
@@ -58,28 +59,25 @@ function downloads(): string {
   return dir;
 }
 
-type Check = (p: Project) => boolean;
-const shownAt = (p: Project, t: number): CompiledLayer[] => {
-  try {
-    const c = p.compiled({ composition: 'cafe-promo' });
-    return c.groups.flatMap((g) => g.layers).filter((l) => (l.type === 'image' || l.type === 'video') && l.start <= t && t < l.end);
-  } catch {
-    return [];
-  }
+type Check = (p: Project) => Promise<boolean>;
+/** The pictures and videos on screen at a time, by what the composition's file says. */
+const shownAt = async (p: Project, t: number): Promise<Placed[]> => {
+  const film = await readComposition(p.dir, 'cafe-promo').catch(() => undefined);
+  return (film?.all ?? []).filter((e) => (e.tag === 'Image' || e.tag === 'Video') && e.start <= t && t < e.end);
 };
 const shows =
-  (t: number, file: string, clip?: (l: CompiledLayer) => boolean): Check =>
-  (p) =>
-    shownAt(p, t).some((l) => {
-      // an element names a file by its id ("media:coffee") or, in an older document, by its path
-      const src = String(l.props.src ?? '');
+  (t: number, file: string, clip?: (e: Placed) => boolean): Check =>
+  async (p) =>
+    (await shownAt(p, t)).some((e) => {
+      // an element names a file by its path from the composition, or by its id ("media:coffee")
+      const src = String(e.attrs.src ?? '');
       const id = MEDIA_REF.exec(src)?.[1];
-      return (id ? (pathOf(p.dir, id) ?? '') : src).includes(file) && (!clip || clip(l));
+      return (id ? (pathOf(p.dir, id) ?? '') : src).includes(file) && (!clip || clip(e));
     });
 /** The clip second shown at composition time t. */
-const clipAt = (l: CompiledLayer, t: number) => Number(l.props.in ?? 0) + (t - l.start) * Number(l.props.rate ?? 1);
+const clipAt = (e: Placed, t: number) => Number(e.attrs.offset ?? 0) + (t - e.start) * Number(e.attrs.speed ?? 1);
 
-type Step = { text: string; done: Check; pick?: (p: Project) => { t: number; to: number; layers: string[] } | undefined };
+type Step = { text: string; done: Check; pick?: (p: Project) => Promise<{ t: number; to: number; layers: string[] } | undefined> };
 const STEPS: Step[] = [
   {
     text: '我刚把网上下载的一些图片和视频拖进了素材库。新建一个合成 cafe-promo（1080p，9 秒），开头 0–3 秒用那张拿铁拉花咖啡的照片铺满画面做背景。',
@@ -91,7 +89,7 @@ const STEPS: Step[] = [
   },
   {
     text: 'cafe-promo 的 6–9 秒放一张雪山湖面倒影的风景照收尾，铺满画面。',
-    done: (p) => shows(7.5, 'unsplash-1501785888041')(p) || shows(7.5, 'mixkit-montage-4211', (l) => clipAt(l, 7.5) >= 6)(p),
+    done: async (p) => (await shows(7.5, 'unsplash-1501785888041')(p)) || shows(7.5, 'mixkit-montage-4211', (l) => clipAt(l, 7.5) >= 6)(p),
   },
   {
     text: '开头那张咖啡图换成办公桌那张（有眼镜和绿植的）。',
@@ -99,8 +97,8 @@ const STEPS: Step[] = [
   },
   {
     text: '我选中的这一段画面里是什么？把它换成混剪视频里湖景的那几秒。',
-    pick: (p) => {
-      const l = shownAt(p, 4.5)[0];
+    pick: async (p) => {
+      const l = (await shownAt(p, 4.5))[0];
       return l ? { t: 3.5, to: 5.5, layers: [l.id] } : undefined;
     },
     done: shows(4.5, 'mixkit-montage-4211', (l) => clipAt(l, 4.5) >= 6),
@@ -158,9 +156,9 @@ async function turn(p: Project, step: Step) {
   requests = [];
   calls = [];
   const chats = new Chats(p, REPO);
-  const on = p.list('compositions').includes('cafe-promo') ? 'cafe-promo' : undefined;
+  const on = tsxNames(p).includes('cafe-promo') ? 'cafe-promo' : undefined;
   const chat = chats.create('deepseek', on);
-  const pick = step.pick?.(p);
+  const pick = await step.pick?.(p);
   const t0 = Date.now();
   // a turn that hangs (a request or a render that never answers) counts as not done after ten minutes
   const hung = new Promise<never>((_, no) => setTimeout(() => no(new Error('timed out after 600 s')), 600_000).unref());
@@ -184,7 +182,7 @@ async function turn(p: Project, step: Step) {
     cached: sum((r) => r.cached),
     output: sum((r) => r.output),
     cost: sum((r) => r.cost),
-    done: step.done(p),
+    done: await step.done(p),
   };
 }
 

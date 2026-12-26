@@ -56,7 +56,7 @@ Stop == /\ doc.on[Id] # "none"
 \* The person keys the place by hand (only a camera that follows nothing has a place of its own to key).
 Key == /\ doc.on[selected] = "none"
        /\ Write([doc EXCEPT !.place[selected] = "keys", !.keyed[selected] = TRUE])
-\* edit_elements / delete_elements are compiled before they are written (tsx-ops.ts checked): a parent on a camera
+\* edit_elements / delete_elements are compiled before they are written (tsx-run.ts checked): a parent on a camera
 \* that follows, or deleting the layer followed, is refused.
 SetParent == /\ ~doc.parent[selected]
              /\ IF Checked /\ doc.on[selected] # "none" THEN Refuse ELSE Write([doc EXCEPT !.parent[selected] = TRUE])

@@ -32,9 +32,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {
-      await app.waitFor('id:param-row-angle', { timeout: 15000 });
+      await app.waitFor('id:tsx-value-spinner-param:angle', { timeout: 15000 });
       await app.wait(1500);
-      await app.press('id:key-chip-angle');
+      await app.press('id:key-chip-spinner/param:angle');
       await app.wait(500);
       await app.press('id:curve-toggle');
       await app.waitFor('id:curve-plot', { timeout: 5000 });
@@ -90,11 +90,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       const p0 = app.layout('id:curve-point-1')!;
       await app.drag('id:playbar-key-45', { x: 0, y: 0 });
       await app.waitFor('id:key-value', { timeout: 5000 });
-      await app.press('id:key-value-angle-field');
-      await app.waitFor('id:key-value-angle-field-input', { timeout: 3000 });
+      await app.press('id:key-value-spinner/param:angle-field');
+      await app.waitFor('id:key-value-spinner/param:angle-field-input', { timeout: 3000 });
       for (let i = 0; i < 4; i++) await app.keyboard.press('backspace');
-      await app.type('id:key-value-angle-field-input', '200');
-      await app.submit('id:key-value-angle-field-input');
+      await app.type('id:key-value-spinner/param:angle-field-input', '200');
+      await app.submit('id:key-value-spinner/param:angle-field-input');
       await app.wait(400);
       const p1 = app.layout('id:curve-point-1')!;
       expect(p1.y < p0.y - 10).toBe(true);

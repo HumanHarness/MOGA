@@ -1,6 +1,12 @@
 # Render graph
 
-Date: 2026-12-11 · Status: proposed
+Date: 2026-12-11 · Status: superseded 2026-12-25
+
+This page is about the page stage and the JSON compositions it drew, which went with #2420, and the tests it names went
+with them. The engine draws every frame now ([gpu-engine.md](gpu-engine.md), [frame-supply.md](frame-supply.md)). The
+random edits it plans for are held on TSX by `test/tsx-ops-monkey.test.ts` (every operation, undo and redo),
+`test/tsx-tracks-monkey.test.ts` (the timeline), `test/tsx-sync-monkey.test.ts` (live sync, with dropped sockets and
+unreported writes) and `test/monkey-cloud.test.ts` (cloud saves). It is kept for its findings.
 
 ## Context
 

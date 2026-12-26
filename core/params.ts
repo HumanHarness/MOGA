@@ -334,28 +334,6 @@ export function keysOf(stops: Record<string, Stop[]>, fps: number): { t: number;
 /** The curve into a keyframe a person adds: M3's standard easing (emphasized's calmer sibling), as a speed curve. */
 export const KEY_EASE = [0.2, 0, 0, 1];
 
-/** A param's stops with one moment set to a value: the stop there takes it, or a new stop goes in at that moment (the
- * ease into it is the one into the stop after). */
-export function withStop(stops: Stop[], t: number, v: unknown, fps: number): Stop[] {
-  const f = Math.round(t * fps);
-  const i = stops.findIndex((s) => Math.round(s.t * fps) === f);
-  if (i >= 0) return stops.map((s, k) => (k === i ? { ...s, v } : s));
-  const after = stops.findIndex((s) => Math.round(s.t * fps) > f);
-  // the curve into it: the one into the stop after (the curve keeps its feel), else M3's standard bezier, which spans
-  // the time from the stop before, so the value lands exactly on its keyframe (a spring would land when it settles)
-  const ease = (after >= 0 ? stops[after] : stops.at(-1))?.ease ?? KEY_EASE;
-  const stop: Stop = { t: f / fps, v, ...(stops.length ? { ease } : {}) };
-  return after < 0 ? [...stops, stop] : [...stops.slice(0, after), stop, ...stops.slice(after)];
-}
-
-/** A param's stops as set_param writes them: like segmentsOf, but a stop alone holds its value (from and to the same)
- * rather than moving there from where the value rests, so a first keyframe changes nothing until a second one comes. */
-export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
-  stops.length === 1 ? [{ prop, from: stops[0]!.v as Value, to: stops[0]!.v as Value, at: stops[0]!.t }] : segmentsOf(prop, stops);
-
-/** A param's stops without the one at a moment. */
-export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
-
 /** Integer switches, counts and seeds are not continuous curves. Their existing editing paths are unchanged. */
 export const canFitProp = (prop: string) => !['front', 'sides', 'typed', 'staggerSeed'].includes(prop);
 
@@ -493,20 +471,6 @@ export function segmentsOf(prop: string, stops: Stop[]): Segment[] {
   return out;
 }
 
-/** A param's stops with the one at a moment moved to another (on a whole frame; a stop already there gives way). */
-export function movedStop(stops: Stop[], t: number, to: number, fps: number): Stop[] {
-  const f = Math.round(t * fps),
-    g = Math.round(to * fps);
-  const s = stops.find((x) => Math.round(x.t * fps) === f);
-  if (!s || f === g) return stops;
-  return [...stops.filter((x) => x !== s && Math.round(x.t * fps) !== g), { ...s, t: g / fps }].sort((a, b) => a.t - b.t);
-}
-
-/** A param's stops with the curve into the one at a moment set: a speed curve [x1, y1, x2, y2], "linear", or a spring
- * token (which lands when it settles, not on the keyframe). */
-export const easedStop = (stops: Stop[], t: number, ease: unknown, fps: number): Stop[] =>
-  stops.map((s) => (Math.round(s.t * fps) === Math.round(t * fps) ? { ...s, ease } : s));
-
 type Bezier = [number, number, number, number];
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
@@ -543,35 +507,6 @@ export function splitBezier([x1, y1, x2, y2]: Bezier, u: number): { p: number; l
   return { p: my, left: [lx1!, ly1!, lx2!, ly2!].map(r6) as Bezier, right: [rx1!, ry1!, rx2!, ry2!].map(r6) as Bezier };
 }
 
-const isBezier = (e: unknown): e is Bezier => Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number' && Number.isFinite(n));
-
-/**
- * A param's stops with a new one at a moment that keeps the motion as it was: between two stops whose curve is a speed
- * curve or linear, the stretch is cut exactly there (splitBezier), the new stop taking the value the curve reaches and
- * the first half's curve, the stop after it the second half's; a spring or a named curve cannot be cut, so the new stop
- * takes `here` (the value at that moment) and the same curve. Before the first stop or after the last, it holds `here`.
- * `mix` is the value p of the way from a to b, as a keyframe draws it (mixValue). A stop already there: unchanged.
- */
-export function splitStop(stops: Stop[], t: number, fps: number, mix: (a: unknown, b: unknown, p: number) => unknown, here: unknown): Stop[] {
-  const f = Math.round(t * fps);
-  if (stops.some((s) => Math.round(s.t * fps) === f)) return stops;
-  const i = stops.findIndex((s) => Math.round(s.t * fps) > f);
-  if (i <= 0) return withStop(stops, t, here, fps);
-  const a = stops[i - 1]!,
-    b = stops[i]!;
-  const at = f / fps;
-  // the stretch as segmentsOf writes it: its time on whole milliseconds
-  const u = (at - a.t) / +(b.t - a.t).toFixed(3);
-  const put = (s: Stop, next: Stop) => [...stops.slice(0, i), s, next, ...stops.slice(i + 1)];
-  const num = (v: unknown) => (typeof v === 'number' ? r6(v) : v);
-  if (isBezier(b.ease)) {
-    const { p, left, right } = splitBezier(b.ease, u);
-    return put({ t: at, v: num(mix(a.v, b.v, p)), ease: left }, { ...b, ease: right });
-  }
-  if (b.ease === 'linear') return put({ t: at, v: num(mix(a.v, b.v, u)), ease: 'linear' }, b);
-  return put({ t: at, v: here, ...(b.ease !== undefined ? { ease: b.ease } : {}) }, b);
-}
-
 /** The tokens a list of params needs to be drawn between its keyframes by anyone else (the Studio works out the values
  * at the playhead itself): those its values and stops name, and the curve a stop that names none moves on. */
 export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], tokens: Tokens): Tokens {
@@ -596,8 +531,7 @@ export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], token
 export type Grader = { id: string; name?: string; lut?: string; start: number; end: number };
 
 /** The adjustment elements that grade an element: those drawn after it in its own group, then those drawn after the
- * group it is in, and so up to the composition (an adjustment grades everything drawn before it in its group,
- * runtime/adjust.ts). A composition nested by reference is compiled on its own, so a grade in the outer one never
+ * group it is in, and so up to the composition (an adjustment grades everything drawn before it in its group). A composition nested by reference is compiled on its own, so a grade in the outer one never
  * reaches here when that composition is opened by itself. Nearest first. */
 export function gradersOf(c: Pick<Compiled, 'groups'>, id: string): Grader[] {
   const groups = new Map(c.groups.map((g) => [g.id, g]));

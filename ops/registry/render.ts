@@ -16,7 +16,6 @@ import type { Job, Progress, VideoResult } from '../render.ts';
 import type { FileCheck, NotedJob, RenderedVideo } from '../../core/render-rpc.ts';
 import { background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
-import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { EXPORT_SOUND } from './export-sound.ts';
 import { pagesFor } from '../memory.ts';
 import { drawnLang, tsxTarget } from '../tsx-target.ts';
@@ -186,7 +185,6 @@ export const RENDER_OPERATIONS: Operation[] = [
     },
   }),
   EXPORT_SOUND,
-  ...PRESENTATION_DECK_OPERATIONS,
 ];
 
 /** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */

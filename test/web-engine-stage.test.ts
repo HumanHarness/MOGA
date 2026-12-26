@@ -25,15 +25,14 @@ fs.writeFileSync(
   '<!doctype html><html lang="en"><head><title>stand-in</title><link rel="manifest" href="/manifest.json"></head><body><script type="module" src="nsh-start.0123456789abcdef.js"></script></body></html>',
 );
 const market = marketStageTarget({ kind: 'layer', name: 'pulse', package: { name: '@demo/indicators' } });
-const doc = {
-  version: 2,
-  meta: { width: 640, height: 360, fps: 30, duration: 2, background: '#204060' },
-  elements: [
-    { id: 'card', type: 'shape', start: 0, end: 2, props: { x: 320, y: 180, w: 300, h: 160, fill: '#f0c020', radius: 24 } },
-    { id: 'title', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 320, y: 300, fontSize: 40 } },
-  ],
-};
-// The stand-in Studio: writes the composition and converts it to TSX, as a project in JSON is when it opens, then frames the engine's page
+const CARD = `export default (
+  <Composition id="card" width={640} height={360} fps={30} duration={2} background="#204060">
+    <Rect id="card" x={320} y={180} w={300} h={160} fill="#f0c020" radius={24} />
+    <Text id="title" text="Hello" x={320} y={300} size={40} />
+  </Composition>
+);
+`;
+// The stand-in Studio: writes the composition, then frames the engine's page
 // as NSH's web view does (srcdoc, sandboxed without its origin, a <base> where the project serves its stage) and
 // answers what the page asks for as answerAsk does.
 fs.writeFileSync(
@@ -47,11 +46,8 @@ globalThis.standIn = (async () => {
   if (!market && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
     tsx = await op('read_tsx', {});
   } else if (!market) {
-    const put = await op('put_composition', { name: 'card', composition: ${JSON.stringify(doc)} });
+    const put = await op('put_composition', { name: 'card', tsx: ${JSON.stringify(CARD)} });
     if (!put.ok) return put;
-    // converted as a project in JSON is when it opens (convertOnOpen, which has run for this one already)
-    const converted = await op('convert_project', {});
-    if (!converted.ok) return converted;
     tsx = await op('read_tsx', {});
   }
   const html = await (await fetch('/runtime/engine-stage.html')).text();
@@ -427,10 +423,13 @@ test('a video layer shows its picture in the preview, at the time the preview is
       (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
     const got = await op('import_file', { name: 'clip.webm', data });
     if (!got.ok) return got;
-    const elements = [{ id: 'clip', type: 'video', start: 0, end: 2, props: { src: 'media/clip.webm', x: 320, y: 180, w: 320, h: 180 } }];
-    const meta = { width: 640, height: 360, fps: 30, duration: 2, background: '#401010' };
-    const wrote = await op('put_composition', { name: 'film', composition: { version: 2, meta, elements } });
-    return wrote.ok ? op('convert_project', {}) : wrote;
+    const tsx = `export default (
+  <Composition id="film" width={640} height={360} fps={30} duration={2} background="#401010">
+    <Video id="clip" src="media/clip.webm" x={320} y={180} w={320} h={180} />
+  </Composition>
+);
+`;
+    return op('put_composition', { name: 'film', tsx });
   }, fs.readFileSync(clip).toString('base64'))) as Answer;
   assert.ok(put.ok, put.error);
   const post = (m: object) => page.evaluate((m) => (globalThis as unknown as { post(m: object): void }).post(m), m);

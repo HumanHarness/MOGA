@@ -2902,16 +2902,6 @@ tool.bake:
   de: 'Vorschau backen'
   fr: 'Précalculer l’aperçu'
   pt: 'Fazer bake da prévia'
-tool.export_html:
-  en: 'Export HTML slides'
-  zh: '导出 HTML 幻灯片'
-  zh-Hant: '匯出 HTML 投影片'
-  ja: 'HTML スライドを書き出し'
-  ko: 'HTML 슬라이드 내보내기'
-  es: 'Exportar diapositivas HTML'
-  de: 'HTML-Folien exportieren'
-  fr: 'Exporter des diapositives HTML'
-  pt: 'Exportar slides HTML'
 tool.proxy_settings:
   en: 'Proxy settings'
   zh: '代理文件设置'

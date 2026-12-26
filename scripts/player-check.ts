@@ -2,8 +2,7 @@
 // player (packages/player/dist) with its theme preset in a plain page, against `still` of the same frames from the
 // motion example, light and dark, pixel for pixel.
 //   node scripts/player-check.ts [--out <dir>]      exits 1 when a frame differs; --out keeps the shots and diffs
-// Needs Playwright's Chromium (as rendering does). Run it after changing packages/player, runtime/runtime.ts
-// componentCtx or core's eases.
+// Needs Playwright's Chromium (as rendering does). Run it after changing packages/player, runtime/component-ctx.ts or core's eases.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';

@@ -14,8 +14,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { operationBody } from '../studio/operation-client.ts';
 import { renamedShape, shapeEdit, type ShapeDraft } from '../studio/features/shape-gesture.ts';
 import { tmpProject } from './helpers.ts';
-import { pick } from './monkey/catalogue.ts';
-import { random } from './monkey/project.ts';
+import { pick, random } from './monkey/random.ts';
 
 const tags = ['Rect', 'Ellipse', 'Polygon', 'Star'] as const;
 type Shape = (typeof tags)[number];

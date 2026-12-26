@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8" />
+<script type="application/moga+json">
+  {
+    "params": {
+      "angle": { "type": "number", "label": "旋转角度", "min": 0, "max": 360, "default": 0 },
+      "size": { "type": "number", "label": "大小", "min": 80, "max": 800, "default": 420 },
+      "tint": { "type": "color", "label": "颜色", "default": "#4e5e8c" },
+      "fade": { "type": "number", "label": "不透明度", "min": 0, "max": 1, "default": 1 },
+      "shape": { "type": "string", "label": "形状", "default": "soft" }
+    }
+  }
+</script>
+<style>
+  body {
+    margin: 0;
+  }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+  const g = document.getElementById('c').getContext('2d');
+  moga.onFrame((t, p) => {
+    g.clearRect(0, 0, 1920, 1080);
+    g.save();
+    g.translate(960, 540);
+    g.rotate((p.angle * Math.PI) / 180);
+    g.globalAlpha = p.fade;
+    g.fillStyle = p.tint;
+    const s = p.size;
+    g.beginPath();
+    if (p.shape === 'circle') g.arc(0, 0, s / 2, 0, Math.PI * 2);
+    else g.roundRect(-s / 2, -s / 2, s, s, p.shape === 'soft' ? s / 5 : 0);
+    g.fill();
+    g.restore();
+  });
+</script>

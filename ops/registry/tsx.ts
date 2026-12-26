@@ -76,7 +76,7 @@ async function checkedAttrs<T>(
   return plan.write();
 }
 import { dependencies } from '../../core/tsx-dependencies.ts';
-import { fingerprint } from '../../core/bake-key.ts';
+import { fingerprint } from '../../core/fingerprint.ts';
 function inspect(dir: string, file: string) {
   const result = readTsx(dir, file);
   return { ...result, dependencies: dependencies(result.tree), fingerprint: fingerprint(result.text) };

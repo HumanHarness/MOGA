@@ -345,7 +345,7 @@ const poster = perScope(() => ({ name: '' }));
 /** The tab in front. */
 export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 /** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
- * take either: ops/registry/tsx-ops.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
+ * take either: ops/registry/tsx-run.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
 export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
 // Capture at pointer down, before a held gesture can outlive a rename or replacement.
 export function moveTarget(composition: string) {

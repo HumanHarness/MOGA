@@ -1,7 +1,6 @@
-// An element's values follow the playhead with no request per frame: element_params is asked once for the element (and
-// again when the document changes), and the values between keyframes are worked out in the Studio from its stops
-// (features/param-now.ts, features/params-sync.ts). A scrub across the play bar asks for nothing, and the rows still
-// show the values there. A baked value of 600 keyframes unfolds to a list that makes only the rows near its window,
+// An element's values follow the playhead with no request: the composition's file, read once, holds the keyframes, and
+// the values between them are worked out in the Studio (features/param-now.ts). A scrub across the play bar asks for
+// nothing, and the rows still show the values there. A baked value of 600 keyframes unfolds to a list that makes only the rows near its window,
 // opened at the playhead's keyframe, with a press back to it. Light and dark; pictures in out/studio-nsh/.
 // Against a running `moga serve` (moga.server below names its address): nsh test --target web test/params-sync.test.tsx
 import { expect, test, type App } from 'nsh/test';
@@ -22,11 +21,9 @@ for (const colorScheme of THEMES) {
     await app.waitFor('id:rail-chat', { timeout: 30000 });
     await app.keyboard.press('f6');
     try {
-      await app.waitFor('id:param-row-angle', { timeout: 15000 });
+      await app.waitFor('id:tsx-value-spinner-param:angle', { timeout: 15000 });
       await app.wait(1500);
-      const before = asked(app);
-      expect(before >= 1).toBe(true);
-      const shown = () => Number(app.accessibility('id:param-angle-field')?.value);
+      const shown = () => Number(app.accessibility('id:tsx-value-spinner-param:angle-field')?.value);
       const start = shown();
       // across the play bar in a run of short drags: each lands on another frame
       for (let i = 0; i < 8; i++) {
@@ -34,7 +31,7 @@ for (const colorScheme of THEMES) {
         await app.wait(120);
       }
       await app.wait(800);
-      expect(asked(app)).toBe(before);
+      expect(asked(app)).toBe(0);
       expect(shown() > start).toBe(true);
       // A drag in points ends on different frames at different window widths.
       // Sample frame 76 of the 90° → 225° curve on the same clock everywhere.
@@ -42,7 +39,7 @@ for (const colorScheme of THEMES) {
       await app.type('id:clock', '2.53');
       await app.submit('id:clock');
       await app.waitUntil(() => Math.round(shown()) === 220);
-      expect(asked(app)).toBe(before);
+      expect(asked(app)).toBe(0);
       await app.screenshot(out(`params-scrub-${colorScheme}`));
     } finally {
       await app.keyboard.press('f7');
@@ -55,24 +52,24 @@ for (const colorScheme of THEMES) {
     await app.waitFor('id:rail-chat', { timeout: 30000 });
     await app.keyboard.press('f10');
     try {
-      await app.waitFor('id:param-row-angle', { timeout: 20000 });
+      await app.waitFor('id:tsx-value-spinner-param:angle', { timeout: 20000 });
       await app.wait(1000);
-      await app.press('id:param-stops-toggle-angle');
-      await app.waitFor('id:param-stops-angle', { timeout: 10000 });
+      await app.press('id:param-stops-toggle-spinner/param:angle');
+      await app.waitFor('id:param-stops-spinner/param:angle', { timeout: 10000 });
       await app.wait(800);
       // how many of the 600 keyframe rows exist now (one every 4 frames)
-      const made = () => Array.from({ length: 600 }, (_, i) => app.count(`id:param-stop-angle-${i * 4}`)).reduce((a, b) => a + b, 0);
+      const made = () => Array.from({ length: 600 }, (_, i) => app.count(`id:param-stop-spinner/param:angle-${i * 4}`)).reduce((a, b) => a + b, 0);
       expect(made() > 0).toBe(true);
       expect(made() < 80).toBe(true);
       // a keyframe pressed takes the playhead there; scrolled far away, the press on 到播放头 brings it back
-      await app.press('id:param-stop-angle-0');
+      await app.press('id:param-stop-spinner/param:angle-0');
       await app.wait(600);
-      await app.scroll('id:param-stops-angle', 9000);
+      await app.scroll('id:param-stops-spinner/param:angle', 9000);
       await app.wait(600);
-      expect(app.shows('id:param-stop-angle-0')).toBe(false);
-      await app.press('id:param-stops-here-angle');
+      expect(app.shows('id:param-stop-spinner/param:angle-0')).toBe(false);
+      await app.press('id:param-stops-here-spinner/param:angle');
       await app.wait(800);
-      expect(app.shows('id:param-stop-angle-0')).toBe(true);
+      expect(app.shows('id:param-stop-spinner/param:angle-0')).toBe(true);
       expect(made() < 80).toBe(true);
       await app.screenshot(out(`params-long-${colorScheme}`));
     } finally {

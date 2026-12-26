@@ -12,7 +12,7 @@ import { registry } from '../ops/registry.ts';
 import { compileTsx, tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tmpProject } from './helpers.ts';
-import { random } from './monkey/project.ts';
+import { random } from './monkey/random.ts';
 
 const opened: Context[] = [];
 after(() => Promise.all(opened.map((c) => c.renderer.close())));

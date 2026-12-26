@@ -1,9 +1,9 @@
-// The blur the preview draws for a σ (runtime/transitions.ts drawn): none where the export (Chromium's three box
+// The blur a 0.x project's transition converts to for a σ (engine/convert-look.ts drawn): none where the export (Chromium's three box
 // blurs, d = ⌊σ·3√(2π)/4 + ½⌋ px wide) draws none, and otherwise a σ that gives the export back the same boxes, so
 // the film is unchanged and WebKit's true Gaussian shows the film's step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MIN_BLUR_SIGMA, cssBlur, drawn } from '../runtime/transitions.ts';
+import { MIN_BLUR_SIGMA, cssBlur, drawn } from '../engine/convert-look.ts';
 
 const box = (s: number) => Math.floor((s * 3 * Math.sqrt(2 * Math.PI)) / 4 + 0.5);
 

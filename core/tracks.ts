@@ -3,7 +3,6 @@
 // for the operations that write tracks; the draw order a track composition implies (a higher track on top) is worked
 // out here before anything draws it.
 import type { Doc, Layer, Time, Track } from './types.ts';
-import { coded } from './error-code.ts';
 
 export const isTrackComposition = (d: Pick<Doc, 'timeline'>): boolean => d.timeline === 'tracks';
 
@@ -12,35 +11,7 @@ export const isTrackComposition = (d: Pick<Doc, 'timeline'>): boolean => d.timel
  * says it in its language. */
 export const trackNumber = (tracks: readonly Track[], id: string) => tracks.findIndex((t) => t.id === id) + 1;
 
-/** A refusal to change an element on a locked track: the message names the track by its label (`say` words it, by
- * default `"<id>" is on track 2, which is locked`), the code carries the element and the track's number. */
-export const onLockedTrack = (tracks: readonly Track[], id: string, track: string, say = (label: string) => `"${id}" is on ${label}, which is locked`) =>
-  coded('element/on_locked_track', { id, n: trackNumber(tracks, track) }, say(trackLabels(tracks).get(track)!));
-/** A refusal to change a locked track itself. */
-export const trackLocked = (tracks: readonly Track[], track: string, tail = '') =>
-  coded('track/locked', { n: trackNumber(tracks, track) }, `${trackLabels(tracks).get(track)} is locked${tail}`);
-
-/** A free id for a new track of a JSON track composition: `v<n>` from the number it would have on top. */
-export function freeTrackId(d: Pick<Doc, 'tracks'>): string {
-  const taken = new Set((d.tracks ?? []).map((t) => t.id));
-  let k = taken.size + 1;
-  while (taken.has(`v${k}`)) k++;
-  return `v${k}`;
-}
-
-/** The id of the track `new_track` (move_elements, add_elements) adds at its place, refused where it cannot go;
- * undefined when it is not given. A move's `ripple` is refused here too: only a TSX composition's move takes it. */
-export function newTrackFor(d: Doc, i: { new_track?: number; track?: string; ripple?: boolean }): string | undefined {
-  if (i.ripple) throw new Error('ripple on a move is for a TSX track composition: this one is in JSON');
-  if (i.new_track === undefined) return undefined;
-  const n = (d.tracks ?? []).length;
-  if (!isTrackComposition(d)) throw new Error('new_track is for track compositions: a layer composition has a row per element');
-  if (i.track !== undefined) throw new Error('track or new_track, one of them');
-  if (i.new_track > n) throw new Error(`new_track ${i.new_track} is past the top: the composition has ${n} tracks (0 to ${n})`);
-  return freeTrackId(d);
-}
-
-export function trackLabels(tracks: readonly Track[]): Map<string, string> {
+function trackLabels(tracks: readonly Track[]): Map<string, string> {
   return new Map(tracks.map((t, k) => [t.id, t.name ? `track ${k + 1} (${t.name})` : `track ${k + 1}`]));
 }
 

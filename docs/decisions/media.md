@@ -147,7 +147,7 @@ Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which 
 _Accepted; built._
 
 Today the Studio's preview is the stage page: video layers show ffmpeg's stills while paused and WebCodecs frames while
-playing (`runtime/footage.ts`, `runtime/preview-clips.ts`), and the live-or-bake work decides when a stretch is baked.
+playing, and the live-or-bake work decides when a stretch is baked.
 The engine's own window (`moga-play`) draws a source to the screen with nothing read back.
 
 For the engine's preview to play video, its `Decoder` decodes ahead of the playhead on a thread of its own, a few frames

@@ -816,10 +816,8 @@ count as left (`ops/history-lock.ts`).
 
 - **No operation waits on the serving thread for a program** (`ops/run-beside.ts`, `ffmpegBeside` in `ops/ffmpeg.ts`):
   the sound of an export or of `export_sound` (mix, encode, counting its pictures), its loudness, the check of a file
-  that was rendered, the conversion of a JSON composition for the preview with its check, goldens, a comparison, a frame
-  of a reference, a search for media, a linked codebase's listing, a project on its way to the Trash and the first
-  download of Chromium. Two that convert into one folder go one after the other, and each reads what it made before the
-  next; a project on its way to the Trash is opened by nobody.
+  that was rendered, goldens, a comparison, a frame of a reference, a search for media, a linked codebase's listing and
+  a project on its way to the Trash, which nobody opens meanwhile.
 - `test/server-unblocked.test.ts` runs each of these kinds and fails when a program was started with a call that waits.
   It does not time them: a turn longer than a frame depends on the machine. A large file read or parsed in place is
   not found by it.

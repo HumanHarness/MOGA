@@ -8,7 +8,7 @@ import { TAGS_INPUT } from './library-rpc.ts';
 import { FORMATS } from './formats.ts';
 import { COMPOSITION_ICONS, LABELS } from './labels.ts';
 import { CLEAR } from './ground.ts';
-import type { Doc, Layer, Origin } from './types.ts';
+import type { Doc, Origin } from './types.ts';
 
 /** A composition's size, frame rate and name, as every operation that makes or resizes one takes them
  * (ops/registry/inputs.ts S spreads them). */
@@ -81,24 +81,18 @@ export const compositionInputs = {
       label: LABEL,
       icon: ICON,
       tags: TAGS_INPUT,
-      tsx: {
-        type: 'boolean',
-        description:
-          'Write it in TSX (compositions/<name>.tsx). Default: when the project already has compositions in TSX and none in JSON; its title, label and icon go in its `export const meta`',
-      },
     },
   },
   separate_compositions: { type: 'object', properties: {} },
   put_composition: {
     type: 'object',
-    required: ['name'],
+    required: ['name', 'tsx'],
     properties: {
       name,
-      composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] },
       tsx: {
         type: 'string',
         description:
-          'A composition in TSX, the whole file (export default (<Composition id=…>…</Composition>);), written to compositions/<name>.tsx in canonical layout. Give it or composition, not both',
+          'A composition in TSX, the whole file (export default (<Composition id=…>…</Composition>);), written to compositions/<name>.tsx in canonical layout',
       },
       tags: TAGS_INPUT,
     },
@@ -170,14 +164,11 @@ export type Dropped = { removed?: string[]; examples_kept?: string[]; examples_d
 
 export type CompositionResults = {
   get_composition:
-    | Doc
-    | { path: string; element: Layer }
-    /** a TSX composition: its file as written and its tree, or one element (its path of ids, tag, attributes' source) */
-    | { path: string; text: string; tree: TsxTree }
-    | { path: string; tsx: { id: string; tag: string; attrs: Record<string, string>; children: string[] } };
-  new_composition: { name: string; meta: Doc['meta'] } | { name: string; path: string; meta: { width: number; height: number; fps: number; duration: number } };
-  /** a TSX composition: its file in canonical layout and its tree */
-  put_composition: Doc | { path: string; text: string; tree: TsxTree };
+    /** its file as written and its tree, or one element (its path of ids, tag, attributes' source) */
+    { path: string; text: string; tree: TsxTree } | { path: string; tsx: { id: string; tag: string; attrs: Record<string, string>; children: string[] } };
+  new_composition: { name: string; path: string; meta: { width: number; height: number; fps: number; duration: number } };
+  /** its file in canonical layout and its tree */
+  put_composition: { path: string; text: string; tree: TsxTree };
   separate_compositions: { created: string[]; updated: string[] };
   set_format: { composition: string; meta: Doc['meta'] };
   import_item: ImportedItem | ImportedTaste;
