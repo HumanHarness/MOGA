@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Unit } from '../core/change-review.ts';
 import type { RowClip, TimelineRow, TimelineRows } from '../core/timeline-edit-rpc.ts';
+import { changeRanges, type RangeUnit } from '../studio/features/change-ranges.ts';
 import { changesInOrder, countKinds, markRows, markSpan, oldSpan, shownRows, type Mark, type MarkRow } from '../studio/features/compare-marks.ts';
 
 const clip = (element: string, start: number, end: number): RowClip => ({ element, type: 'Video', start, end });
@@ -92,6 +93,16 @@ test('a track composition: what only follows is told from what moved, and a clip
   assert.deepEqual(step, ['v1/new', 'v3/title', 'v1/c']);
   assert.deepEqual(oldSpan(m.get('v1/b')!, shifts), { start: 5, end: 8 }, 'lined up by content it was where it is');
   assert.ok(markSpan(m.get('v1/c')!, shifts).end > m.get('v1/c')!.after!.clip.end, 'what was trimmed off is part of where the change is');
+});
+
+test('a clip put on another track is one changed stretch on the play bar too, and a different one put in is not', () => {
+  const place = (start: number, end: number) => ({ start, end });
+  const gone = { status: 'removed' as const, layer: 'v1/title', before: place(5, 6) };
+  const came = (id: string) => ({ status: 'added' as const, layer: `v2/${id}`, after: place(6, 7) });
+  const of = (units: RangeUnit[], tracks = true) => changeRanges(units, undefined, tracks).map((r) => r.status);
+  assert.deepEqual(changeRanges([gone, came('title')], undefined, true), [{ from: 6, to: 7, status: 'changed' }]);
+  assert.deepEqual(of([gone, came('logo')]), ['added', 'removed']);
+  assert.deepEqual(of([gone, came('title')], false), ['added', 'removed'], 'a layer in another group is not');
 });
 
 test('a composition placed in another: what changed inside it is said on its clip, which opens it', () => {
