@@ -9,9 +9,9 @@
 // MOGA wrote (written): `hash` is which package it is, copyHash what an unchanged copy of it holds.
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkFileType, contentHash, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
+import { checkFileType, contentHash, PRESET_EXT, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
 import { checkLicense } from './package-format.ts';
-import { folderFiles, type PackageRecord } from './packages.ts';
+import { folderFiles, importPackage, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 
 // the format version source packages are written in today (moga.json "format")
@@ -118,12 +118,15 @@ export function packSource(
   const skip = new Set(o.skip ?? []);
   const files = Object.fromEntries(Object.entries(folderFiles(dir)).filter(([rel]) => !skip.has(rel.split('/')[0]!)));
   for (const rel of Object.keys(files)) checkFileType(rel, rel.startsWith('media/'));
-  const components = Object.keys(files)
-    .filter((rel) => !rel.includes('/') && rel.endsWith('.tsx'))
-    .map((rel) => rel.slice(0, -4))
-    .filter((c) => SOURCE_COMPONENT.test(c))
-    .sort();
-  if (!components.length) throw new Error(`${dir} has no components (.tsx files at its top)`);
+  const named = (ext: string) =>
+    Object.keys(files)
+      .filter((rel) => !rel.includes('/') && rel.endsWith(ext))
+      .map((rel) => rel.slice(0, -ext.length))
+      .filter((c) => SOURCE_COMPONENT.test(c))
+      .sort();
+  const components = named('.tsx');
+  const presets = named(PRESET_EXT);
+  if (!components.length && !presets.length) throw new Error(`${dir} has no components (.tsx files at its top)`);
   const hashes = Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, sha(b)]));
   const manifest: SourceManifest = {
     format: 1,
@@ -135,6 +138,7 @@ export function packSource(
     license: checkLicense(meta.license ?? 'MIT'),
     engine: FORMAT,
     components,
+    ...(presets.length ? { presets } : {}),
     ...(meta.tags?.length ? { tags: meta.tags } : {}),
     files: hashes,
     hash: contentHash(hashes),
@@ -149,6 +153,8 @@ export type SourceImport = {
   /** where it is, from the project: packages/@scope/name */
   folder: string;
   components: string[];
+  /** the presets it holds, by their files from the project (apply_preset's preset) */
+  presets?: string[];
   /** Already here, the same: nothing was written. */
   already?: boolean;
   /** Another version of it was replaced. */
@@ -165,7 +171,9 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   if (m.kind !== 'source') throw new Error(`this package is a ${m.kind}, not a source package`);
   const dir = sourceDir(p.dir, m.name);
   const rec = sourceRecords(p)[m.name];
-  const base = { name: m.name, version: m.version, hash: m.hash, folder: path.relative(p.dir, dir).split(path.sep).join('/'), components: m.components };
+  const folder = path.relative(p.dir, dir).split(path.sep).join('/');
+  const presets = m.presets?.length ? { presets: m.presets.map((c) => `${folder}/${c}${PRESET_EXT}`) } : {};
+  const base = { name: m.name, version: m.version, hash: m.hash, folder, components: m.components, ...presets };
   // written in a format before today's: its components come in written in today's (core/tsx-upgrade.ts)
   const today = upgradedFiles(files, m.engine);
   const copy = recorded({ name: m.name, version: m.version, hash: m.hash }, hashOf(today));
@@ -198,4 +206,19 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   fs.renameSync(next, dir);
   setSourceRecord(p, m.name, { ...copy, ...(o.url ? { url: o.url } : {}) });
   return { ...base, ...(replaced ? { replaced } : {}) };
+}
+
+/** A package's file dropped on the project (import_file): a component comes in as import_package brings it, under its
+ * own tag; a layer or a preset (pack_layer, pack_preset) stays whole in its package. */
+export function importPackageFile(
+  project: Project,
+  bytes: Uint8Array,
+  o: { replace?: boolean },
+): { kind: 'component' | 'layer' | 'preset'; name: string; path: string } {
+  if (readAny(bytes).manifest.kind !== 'source') {
+    const { tag } = importPackage(project, bytes, o);
+    return { kind: 'component', name: tag, path: `components/${tag}` };
+  }
+  const { name, folder, presets } = importSource(project, bytes, o);
+  return presets ? { kind: 'preset', name, path: presets[0]! } : { kind: 'layer', name, path: folder };
 }

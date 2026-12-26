@@ -4,7 +4,7 @@
 // composition lives: the engine preview reloads from it, live sync sends it, the history keeps it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { printTree, type TsxEl, type TsxLines, type TsxTree } from '../core/tsx-tree.ts';
+import { printTree, type TsxEl, type TsxLines, type TsxTop, type TsxTree } from '../core/tsx-tree.ts';
 import {
   addNode,
   deleteNodes,
@@ -156,7 +156,7 @@ export function writeLayer(
   dir: string,
   rel: string,
   layerId: string | null,
-  write: (layer: TsxEl, tree: TsxTree) => Written,
+  write: (layer: TsxEl, tree: TsxTree) => Written & { tops?: TsxTop[] },
   renamed: Record<string, Record<string, string>> = {},
   topRenamed: Record<string, string> = {},
   at?: Record<string, { x: number; y: number }>,
@@ -168,7 +168,8 @@ export function writeLayer(
   if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
   const w = write(found.layer, tree);
   if (!w.ok) throw refused(w);
-  const next = found.put(w.layer);
+  // what it names may need imports the file did not have (tops)
+  const next = { ...found.put(w.layer), ...(w.tops ? { tops: w.tops } : {}) };
   const text = printTree(next);
   // read back before it is written: a tree the format cannot read is refused and the file left as it was
   const lines = tsxLines(text);

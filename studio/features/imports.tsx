@@ -24,6 +24,7 @@ import { watchDownload } from './watch-download';
 import { coded, errorCode } from '../../core/error-code.ts';
 import { moveJob, type JobState } from './import-job';
 import { errorWords } from './error-words';
+import { presetsChanged } from './presets';
 import { size } from './sizes';
 
 /** What a file became in the project (import_file's answer): media of a kind (with its id), an asset, a skill. */
@@ -33,7 +34,10 @@ export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: str
 export function refOfImport(x: Imported): Ref | null {
   const id = x.id ?? x.path;
   switch (x.kind) {
+    // a layer is placed by its file and a preset is applied to a layer: a message names neither yet
     case 'skill':
+    case 'layer':
+    case 'preset':
       return null;
     case 'video':
       return { kind: 'reference', id, label: x.name };
@@ -304,6 +308,7 @@ export async function importFiles(files: FileToImport[], to: ImportTo = {}): Pro
     return [];
   }
   settle(w);
+  if (got.some((x) => x.kind === 'preset')) presetsChanged(w);
   await tellImported(w, got);
   return current() ? got : [];
 }
@@ -618,6 +623,8 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   skill: 'slash',
   document: 'file-text',
   codebase: 'folder-code',
+  layer: 'layers',
+  preset: 'bookmark',
 };
 /** By what it became, or before that by the name's extension. */
 export function iconOf(j: Job): IconName {

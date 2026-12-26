@@ -144,31 +144,18 @@ function read(dir: string, rel: string) {
   return fs.readFileSync(file, 'utf8');
 }
 
-async function prepare(dir: string, pick: PickLayer, name?: string) {
-  await loadFormat();
-  const rel = 'compositions/' + pick.composition + '.tsx';
-  const { top, held, meta, start, preview, layers } = selection(parseTsx(read(dir, rel)), pick.element);
-  const tag =
-    pick.element
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, '-')
-      .replace(/^-+/, '')
-      .slice(0, 64) || 'layer';
-  if (!SOURCE_COMPONENT.test(tag)) throw new Error('Invalid layer name');
+/**
+ * The files a package holds of what it is made from: `root` and each file it reaches by its imports, printed with those
+ * imports pointing inside the package, and the pictures, video and sound they draw. `made` are the files written for
+ * the package, not read from the project, each with its path in the package; every other one goes under deps/. `scoped`
+ * is the package's name, which a resource's path in it starts with once it is imported.
+ */
+export function gather(dir: string, scoped: string, root: string, made: Map<string, { tree: TsxTree; out: string }>) {
   const files = new Map<string, string>();
   const resources = new Map<string, Uint8Array | string>();
   const active = new Set<string>();
-  const graph = rel.replace(/\.tsx$/, '.graph.json');
-  if (fs.existsSync(path.join(dir, graph))) {
-    const data = JSON.parse(fs.readFileSync(checkedPath(dir, graph), 'utf8')) as { layers?: Record<string, unknown> };
-    const entries = Object.entries(data.layers ?? {}).filter(([id]) => layers.includes(id));
-    if (entries.length) resources.set(`${tag}/${PART}.graph.json`, JSON.stringify({ layers: Object.fromEntries(entries) }));
-  }
   const assets = new Set<string>();
-  const scoped = name ?? '@local/' + tag;
-  if (!scoped.startsWith('@') || !NAME.test(scoped)) throw new Error('Expected @scope/name');
   const seen = new Set<string>();
-  const made = new Map<string, TsxTree>();
   let size = 0,
     media = 0;
   function collect(file: string, tree: TsxTree, out: string) {
@@ -209,8 +196,8 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
       if (!spec.startsWith('.') && !spec.startsWith('@')) throw new Error('Unresolved dependency ' + spec);
       const child = spec.startsWith('@') ? 'packages/' + spec : path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
       if (active.has(child)) throw new Error('Circular dependency ' + child);
-      const dest = made.has(child) ? `${tag}/${PART}.tsx` : 'deps/' + child;
-      if (!seen.has(child)) collect(child, made.get(child) ?? parseTsx(read(dir, child)), dest);
+      const dest = made.get(child)?.out ?? 'deps/' + child;
+      if (!seen.has(child)) collect(child, made.get(child)?.tree ?? parseTsx(read(dir, child)), dest);
       const from = path.posix.relative(path.posix.dirname(out), dest);
       return [{ ...t, src: 'import ' + m[1] + ' from ' + JSON.stringify(from.startsWith('.') ? from : './' + from) + ';' }];
     });
@@ -220,13 +207,42 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
     files.set(out, text);
     active.delete(file);
   }
+  const first = made.get(root)!;
+  collect(root, first.tree, first.out);
+  return { files, resources, dependencies: [...seen].filter((f) => !made.has(f)).concat([...assets]) };
+}
+
+async function prepare(dir: string, pick: PickLayer, name?: string) {
+  await loadFormat();
+  const rel = 'compositions/' + pick.composition + '.tsx';
+  const { top, held, meta, start, preview, layers } = selection(parseTsx(read(dir, rel)), pick.element);
+  const tag =
+    pick.element
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+/, '')
+      .slice(0, 64) || 'layer';
+  if (!SOURCE_COMPONENT.test(tag)) throw new Error('Invalid layer name');
+  const scoped = name ?? '@local/' + tag;
+  if (!scoped.startsWith('@') || !NAME.test(scoped)) throw new Error('Expected @scope/name');
   const parts = partsFolder(rel);
   const beside = fs.existsSync(path.join(dir, parts)) ? fs.readdirSync(path.join(dir, parts)).map((f) => f.replace(/\..*$/, '')) : [];
   const part = `${parts}/${freeId(PART, new Set(beside))}.tsx`;
-  made.set(rel, top).set(part, held);
   const spec = `./${path.posix.relative(path.posix.dirname(rel), part)}`;
   top.tops.unshift({ id: `import:${spec}`, src: `import Held from "${spec}";` });
-  collect(rel, top, tag + '.tsx');
+  const made = new Map([
+    [rel, { tree: top, out: tag + '.tsx' }],
+    [part, { tree: held, out: `${tag}/${PART}.tsx` }],
+  ]);
+  const resources = new Map<string, Uint8Array | string>();
+  const graph = rel.replace(/\.tsx$/, '.graph.json');
+  if (fs.existsSync(path.join(dir, graph))) {
+    const data = JSON.parse(fs.readFileSync(checkedPath(dir, graph), 'utf8')) as { layers?: Record<string, unknown> };
+    const entries = Object.entries(data.layers ?? {}).filter(([id]) => layers.includes(id));
+    if (entries.length) resources.set(`${tag}/${PART}.graph.json`, JSON.stringify({ layers: Object.fromEntries(entries) }));
+  }
+  const { files, resources: drawn, dependencies: needed } = gather(dir, scoped, rel, made);
+  for (const [file, bytes] of drawn) resources.set(file, bytes);
   const entry = '/export/compositions/preview.tsx';
   const sources: Record<string, string> = { [entry]: componentSource('../components/' + tag + '.tsx', preview) };
   for (const [file, text] of files) sources['/export/components/' + file] = text;
@@ -243,7 +259,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
     meta,
     files,
     resources,
-    plan: { tag, start, ...preview, layers, dependencies: [...seen].filter((f) => !made.has(f)).concat([...assets]), revision },
+    plan: { tag, start, ...preview, layers, dependencies: needed, revision },
   };
 }
 

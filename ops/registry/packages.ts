@@ -8,6 +8,7 @@ import type { Context } from '../context.ts';
 import { rpcOperation, runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
+import { packPreset } from '../preset-package.ts';
 import { layerDependencies, packLayer } from '../layer-package.ts';
 import { importSource } from '../source-packages.ts';
 import { LICENSES, readAny } from '../package-format.ts';
@@ -52,6 +53,14 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       'Export a TSX layer with its node graph, timing, keys and dependencies to a reusable source .mogapkg. Review layer_dependencies first. Open the file using open_pack or install it with import_package.',
     positional: ['composition', 'element'],
     run: packLayer,
+  }),
+  rpcOperation('pack_preset', {
+    fr: 'FR1',
+    writes: true,
+    description:
+      "Export a preset (save_preset's: a layer's node graph, or its effects alone) as one .mogapkg file, with the shader files, components and pictures it uses: preset names one of the project's, or path, layer and name take it from a layer without saving it here. import_package brings the file into another project, where list_presets says which layers it fits and apply_preset writes it into one. Refused with why when it would not draw. A whole layer, to place in a composition, is pack_layer.",
+    positional: ['preset'],
+    run: packPreset,
   }),
   {
     name: 'pack_folder',
@@ -162,7 +171,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. A bundle's component whose tag this project already gives to another (its own, or another bundle's) comes in as <tag>-<bundle> instead (renamed), every file of the bundle saying the new tag. Use it like any project component afterwards (search kind component, look with component). A source package (kind source) goes whole into packages/<name>/ instead, recorded under its name, and compositions import its components by name.",
+      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. A bundle's component whose tag this project already gives to another (its own, or another bundle's) comes in as <tag>-<bundle> instead (renamed), every file of the bundle saying the new tag. Use it like any project component afterwards (search kind component, look with component). A source package (kind source) goes whole into packages/<name>/ instead, recorded under its name, and compositions import its components by name; the presets it holds (presets in the answer) are given to apply_preset by those paths.",
     mutates: true,
     input: {
       type: 'object',

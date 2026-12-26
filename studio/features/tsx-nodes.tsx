@@ -502,7 +502,7 @@ function LayerRow(props: { layer: TsxEl }) {
   // what the preview's own menu has for the element, and what only its row does
   const menu = () =>
     previewMenu([
-      ...layerMenu(props.layer.id),
+      ...layerMenu(props.layer),
       ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
     ]);
   return (

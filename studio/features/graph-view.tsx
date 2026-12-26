@@ -324,9 +324,9 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
           </>
         </If>
       </View>
-      <If when={props.layer && presetsOpen()}>
-        <PresetsRow layer={props.layer!} />
-      </If>
+      <Each of={props.layer && presetsOpen() ? [props.layer] : []} key={(l) => l.id}>
+        {(l) => <PresetsRow layer={l()} />}
+      </Each>
     </View>
   );
 }

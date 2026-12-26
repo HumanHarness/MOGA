@@ -27,6 +27,8 @@ async function openPackage(bytes: Uint8Array, o: OpenOptions = {}): Promise<Proj
   const { manifest: m, remote } = readAny(bytes);
   // a project package is a project already: it opens as itself
   if (m.kind === 'project') return openProjectPackage(bytes, o);
+  if (m.kind === 'source' && !m.components.length)
+    throw new Error(`${m.name} is a preset, which a layer takes: import it into a project (import_package), then apply it (apply_preset)`);
   if (componentFolders(m).length) await o.convertReady?.();
   const built = prebuild(bytes, o.builds);
   const proposed = (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'package';

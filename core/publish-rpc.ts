@@ -44,6 +44,23 @@ export const publishInputs = {
       to: { type: 'string' },
     },
   },
+  pack_preset: {
+    type: 'object',
+    properties: {
+      preset: { type: 'string', description: 'A preset of the project, presets/<name>.layer.tsx' },
+      path: { type: 'string', description: 'Or a layer, not saved first: its composition, compositions/<name>.tsx' },
+      layer: { type: 'string', description: 'The id of the <Layer>, with path' },
+      name: { type: 'string', description: "The preset's name (needed with path)" },
+      effects: { type: 'boolean', description: 'With path: only its effects, taking the picture' },
+      package: { type: 'string', description: '@scope/name (default @local/<name>-preset)' },
+      version: { type: 'string', description: 'default 1.0.0' },
+      title: { type: 'string' },
+      description: { type: 'string' },
+      license: { type: 'string', enum: [...LICENSES] },
+      tags: PACKAGE_TAGS,
+      to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+    },
+  },
   hub_import: {
     type: 'object',
     required: ['name'],
@@ -173,9 +190,22 @@ export type Skipped = { kind: string; name: string; why: string };
 export type Published = { name: string; version: string; hash: string; latest?: string; already?: boolean; visibility?: 'public' | 'private'; review?: string };
 
 export type LayerPlan = { tag: string; start: number; duration: number; fps: number; layers: string[]; dependencies: string[]; revision: string };
+/** ops/preset-package.ts: a preset written as one file. `preset` is its name in the package, `dependencies` the project's
+ * files that came with it. */
+export type PackedPreset = {
+  file: string;
+  bytes: number;
+  name: string;
+  version: string;
+  hash: string;
+  preset: string;
+  files: string[];
+  dependencies: string[];
+};
 export type PublishResults = {
   layer_dependencies: LayerPlan;
   pack_layer: LayerPlan & { file: string; bytes: number; name: string; version: string; hash: string; files: string[]; previews: string[]; warnings: string[] };
+  pack_preset: PackedPreset;
   hub_import: ImportResult | BundleImport | ProjectOpened | SourceImport;
   hub_outdated: Outdated[];
   folder_bundle: { items: { kind: BundleKind; name: string }[]; skipped: Skipped[]; brought?: string[] };
