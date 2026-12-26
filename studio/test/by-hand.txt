@@ -268,9 +268,11 @@ studio/test/reply-mentions.test.tsx
 studio/test/retired-panel.test.tsx
 studio/test/review-verdict.test.tsx
 studio/test/review.test.tsx
+studio/test/row-outline.test.tsx
 studio/test/rule-shots.test.tsx
 studio/test/said-card-drag.test.tsx
 studio/test/said-card-width.test.tsx
+studio/test/save-preset-shots.test.tsx
 studio/test/scrub.test.tsx
 studio/test/selection-model.test.tsx
 studio/test/selection-toolbar.test.tsx

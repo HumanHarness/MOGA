@@ -249,7 +249,13 @@ file name), a toggle to save only the layer's effects (its picture is then what 
 that turns into replace when the name is taken. Below it each preset in the project is listed with the ports it takes
 and an apply button, which is off where it doesn't fit; when a port could take more than one of the layer's nodes,
 chips choose which. Applying writes the preset's nodes into the layer (ids that are taken get a `-2`, and the row says
-so) and wires the layer's output to the last of them.
+so) and wires the layer's output to the last of them. Each listed preset also has a button that exports it as a file.
+
+A preset is made without the graph open too (2026-12-26, [#2978](https://github.com/HumanHarness/MOGA/issues/2978)): a
+`<Layer>` row's right-click menu has 导出预设… and 存成预设… beside 导出图层…. Both open one dialog: the preset's name, the
+whole node graph or, when the layer has effects, only those, and a line saying which is which: a layer is placed in a
+composition, a preset is applied to a layer. A preset imported in a package is listed with the project's own, by its
+name and its package's.
 
 ## Open
 

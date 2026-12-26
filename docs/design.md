@@ -540,6 +540,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/clients.ts`
   - `ops/item-covers.ts`
   - `ops/layer-package.ts`
+  - `ops/preset-package.ts`
   - `ops/refs.ts`
   - `cli/`
   - `mcp/`
@@ -693,6 +694,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-steps.ts`
   - `ops/live-lazy.ts`
   - `ops/live-late.ts`
+  - `ops/live-taken.ts`
   - `ops/presence.ts`
   - `ops/presence-live.ts`
   - `ops/project-link.ts`

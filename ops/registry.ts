@@ -86,6 +86,7 @@ import { labelRows } from './labels.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
+import { importPackageFile } from './source-packages.ts';
 import * as tokens from './tokens.ts';
 import { checkClaims } from '../agent/chat.ts';
 import { mayWrite } from './live-sync.ts';
@@ -967,7 +968,7 @@ const LISTED: Operation[] = [
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data such as .json) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component, layer or preset package (.mogapkg, pack_component, pack_layer, pack_preset) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data such as .json) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
     run: filingImports(async (ctx, given) => {
       if (!given.data && !given.upload && !given.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
@@ -1041,11 +1042,7 @@ const LISTED: Operation[] = [
         const d = await importDocument(ctx.project.dir, base, bytes, i.replace);
         return { kind: 'document', name: d.name, path: `documents/${d.name}`, pages: d.pages, chars: d.chars, ...(d.scanned ? { scanned: true } : {}) };
       }
-      // a component package (pack_component) comes in as import_package brings it, under its own tag
-      if (ext === '.mogapkg') {
-        const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
-        return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
-      }
+      if (ext === '.mogapkg') return importPackageFile(ctx.project, bytes, { replace: i.replace });
       // a composition exported as one file (export_item zip) comes in as import_item brings a bundle
       if (base.toLowerCase().endsWith('.moga.zip')) {
         let file = i.path as string | undefined;

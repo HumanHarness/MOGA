@@ -8,8 +8,8 @@ import '../App';
 
 const TITLE = `export default (
   <Composition id="opening" width={1920} height={1080} fps={30} duration={4}>
-    <Rect id="card" x={960} y={540} w={800} h={400} fill="{md.sys.color.primary}" />
-    <Text id="words" x={960} y={540} text="Opening" size={120} color="{md.sys.color.on-primary}" />
+    <Rect id="card" x={960} y={540} w={800} h={400} fill="{md.sys.color.surface-container-highest}" />
+    <Text id="words" x={960} y={540} text="Opening" size={120} color="{md.sys.color.on-surface}" />
   </Composition>
 );
 `;

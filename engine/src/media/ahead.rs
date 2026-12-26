@@ -310,8 +310,10 @@ struct Taken {
     waits: [usize; 3],
     /// frames decoding now
     turns: usize,
-    /// whether one of them is a coming cut's on the video engine
-    coming: bool,
+    /// the reader of the coming cut's among them that is on the video engine, and when its cut comes
+    coming: Option<(usize, Option<Instant>)>,
+    /// cuts known to come whose clips are not open yet, or have no place to be ([`Turns::expect`])
+    expected: HashMap<u64, Instant>,
     /// the readers waiting for that one, by when their cuts come
     cuts: BTreeSet<(Option<Instant>, usize)>,
 }
@@ -371,12 +373,14 @@ impl Turns {
             };
             let coming = engine && due == Due::Coming;
             if s.turns < self.cap
-                && (!coming || !s.coming && s.cuts.first() == Some(&(cut, reader.id())))
+                && (!coming || s.coming.is_none() && s.cuts.first() == Some(&(cut, reader.id())))
                 && s.waits[..due as usize].iter().all(|&n| n == 0)
             {
                 reader.leaves(&mut s);
                 s.turns += 1;
-                s.coming |= coming;
+                if coming {
+                    s.coming = Some((reader.id(), cut));
+                }
                 if s.turns < self.cap {
                     self.free.notify_all();
                 }
@@ -384,6 +388,16 @@ impl Turns {
             }
             s = self.free.wait(s).unwrap();
         }
+    }
+
+    /// A cut comes whose clip, `key`, waits for no turn yet as it is not open; None: it is now. What a clip reading on
+    /// has to leave time for ([`Way`]).
+    pub(super) fn expect(&self, key: u64, cut: Option<Instant>) {
+        let mut s = self.state.lock().unwrap();
+        match cut {
+            Some(cut) => s.expected.insert(key, cut),
+            None => s.expected.remove(&key),
+        };
     }
 
     /// Moves `reader`'s waiting workers to where what it wants now belongs. Called with its queue not locked.
@@ -399,7 +413,7 @@ impl Drop for Turn<'_> {
         let mut s = self.0.state.lock().unwrap();
         s.turns -= 1;
         if let Some(reader) = self.1 {
-            s.coming = false;
+            s.coming = None;
             reader.stays(&mut s);
         }
         drop(s);
@@ -407,12 +421,43 @@ impl Drop for Turn<'_> {
     }
 }
 
+/// What a decoder on the video engine asks, between the frames it passes over, whether it lets the clips on screen have
+/// the engine in between ([`Decoder::gives_way`], [`super::pace`]).
+pub struct Way(Arc<Wanted>);
+
+impl Way {
+    /// When the cut it decodes a frame for comes, then those of the clips that wait for the engine or are not open yet. None when it
+    /// decodes for no coming cut, or the playhead waits on it by now, or one of the cuts does not say when it comes.
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(dead_code, reason = "asked by Media Foundation's decoder")
+    )]
+    pub(super) fn cuts(&self) -> Option<Vec<Instant>> {
+        let mut s = self.0.turns.state.lock().unwrap();
+        let (_, own) = s.coming.filter(|(id, _)| *id == self.0.id())?;
+        let q = self.0.queue.lock().unwrap();
+        if q.urgent.is_some_and(|i| q.taken.contains(&i)) {
+            return None;
+        }
+        let now = Instant::now();
+        s.expected.retain(|_, cut| *cut > now);
+        let waiting = s.cuts.iter().map(|(cut, _)| *cut);
+        let mut cuts: Vec<Instant> = waiting
+            .chain(s.expected.values().copied().map(Some))
+            .collect::<Option<_>>()?;
+        cuts.sort_unstable();
+        cuts.insert(0, own?);
+        Some(cuts)
+    }
+}
+
 /// One decoded frame, and how long it took in milliseconds.
 type Read = (usize, Result<Picture, Error>, f64);
 
 /// A worker's loop: take a frame, decode it, hand it back.
-fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>, alone: bool) {
+fn work(mut decoder: Box<dyn Decoder>, wanted: &Arc<Wanted>, put: &Sender<Read>, alone: bool) {
     decoder.cancel_with(wanted.cancel.clone());
+    decoder.gives_way(Way(wanted.clone()));
     while wanted.wait() {
         let Some(turn) = wanted.turns.take(wanted, decoder.on_engine()) else {
             continue;
@@ -1275,6 +1320,34 @@ mod tests {
             let order: Vec<Due> = got.iter().map(|g| wants[g.0].1).collect();
             assert!(order.is_sorted(), "seed {seed}: {order:?}");
         }
+    }
+
+    /// A decoder reading on for a coming cut is told when that cut and those behind it come, and no more once the
+    /// playhead waits on its frame, when it has to hurry.
+    #[test]
+    fn a_decoder_hears_when_the_cuts_it_holds_up_come() {
+        let rig = Rig::on_engine(2);
+        let start = Instant::now();
+        let cut = |s: u64| start + Duration::from_secs(s);
+        let first = rig.other();
+        first.queue.lock().unwrap().cut = Some(cut(1));
+        let turn = rig.turns.take(&first, true).unwrap();
+        first.take(false).unwrap();
+        for (r, s) in [(0, 3), (1, 2)] {
+            rig.readers[r].queue.lock().unwrap().cut = Some(cut(s));
+            rig.want(r, 7, Due::Coming);
+        }
+        rig.settled([Due::Coming, Due::Coming].into_iter());
+        let way = Way(first.clone());
+        assert_eq!(way.cuts(), Some(vec![cut(1), cut(2), cut(3)]));
+        assert_eq!(Way(rig.readers[0].clone()).cuts(), None, "it only waits");
+        rig.turns.expect(9, Some(cut(3) - Duration::from_millis(1)));
+        assert_eq!(way.cuts().unwrap().len(), 4, "one not open yet");
+        rig.turns.expect(9, None);
+        assert_eq!(way.cuts().unwrap().len(), 3);
+        first.queue.lock().unwrap().urgent = Some(0);
+        assert_eq!(way.cuts(), None, "the playhead waits on it");
+        drop(turn);
     }
 
     /// #1542: with turns to spare, clips on the video engine decode for coming cuts one at a time, whatever the others do:

@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::time::{Rate, ticks};
 
 mod ahead;
-pub use ahead::Turns;
+pub use ahead::{Turns, Way};
 pub use reading::{Read, files_read};
 #[cfg(target_os = "android")]
 mod android;
@@ -57,6 +57,8 @@ pub mod libav;
 mod moving;
 #[cfg(all(feature = "libav", target_os = "linux"))]
 mod nvml;
+#[cfg(any(windows, test))]
+mod pace;
 pub mod places;
 mod proxy;
 mod reading;
@@ -482,6 +484,11 @@ pub trait Decoder {
     fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
         let _ = stop;
     }
+    /// What a decoder on the video engine asks whether to let the clips on screen go first, between the frames it decodes
+    /// to reach one ([`Way`]). None by default.
+    fn gives_way(&mut self, way: Way) {
+        let _ = way;
+    }
 }
 
 /// What a decoder answers when its reader went, or its playhead jumped away, while it decoded ([`Decoder::cancel_with`]).
@@ -554,6 +561,13 @@ impl Looks {
                     .cut
                     .is_some_and(|cut| crate::clock::Instant::now() < cut))
     }
+}
+
+fn hash_of(it: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::hash::DefaultHasher::new();
+    it.hash(&mut h);
+    h.finish()
 }
 
 /// `lead` seconds from now, or none for a time gone by.
@@ -1707,15 +1721,12 @@ impl Media {
     /// its file open now names a software decoder (`ffmpeg`, `libav`; Media Foundation names only its hardware one, as
     /// a clip there may move onto the GPU).
     fn has_room(&self, key: &Stream) -> bool {
-        use std::hash::{Hash, Hasher};
         let software = self.clips.iter().any(|(k, c)| {
             k.src == key.src
                 && c.as_ref()
                     .is_ok_and(|c| c.decoder.backend().is_some_and(|b| !b.ends_with("-hw")))
         });
-        let mut h = std::hash::DefaultHasher::new();
-        key.hash(&mut h);
-        self.backend.has_room(h.finish(), software)
+        self.backend.has_room(hash_of(key), software)
     }
 
     fn stream_colour(&mut self, key: &Stream) -> Option<crate::colour::Source> {
@@ -1792,9 +1803,18 @@ impl Media {
     /// `lead`: how many seconds from now the cut comes. Of cuts waiting for the video engine the soonest goes first.
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64) {
         self.pin_start(src, element, k, fps, lead, false);
-        if let Some(request) = self.requested.get_mut(&self.stream(src, element)) {
+        let key = self.stream(src, element);
+        let cut = crate::clock::Instant::now() + ahead(lead);
+        if let Some(request) = self.requested.get_mut(&key) {
             request.look = Some(self.looks.count);
-            request.cut = Some(crate::clock::Instant::now() + ahead(lead));
+            request.cut = Some(cut);
+        }
+        if self.pace == Pace::Live && !self.frames.contains_key(src) {
+            let waits = !self.clips.contains_key(&key);
+            let id = (Arc::as_ptr(&self.ledger) as usize, &key);
+            self.backend
+                .turns()
+                .expect(hash_of(&id), waits.then_some(cut));
         }
     }
 

@@ -145,7 +145,7 @@ function log(p: Pick<Project, 'dir'>): Log {
   });
 }
 /** Every commit, oldest first (a new array; the commits in it are shared, never change one). */
-export const commits = (p: Project): Commit[] => log(p).list.slice();
+export const commits = (p: Pick<Project, 'dir'>): Commit[] => log(p).list.slice();
 export const head = (p: Pick<Project, 'dir'>): Commit | null => log(p).list.at(-1) ?? null;
 /** The files whose last version does not parse, each with that version's hash. */
 export function brokenNow(p: Pick<Project, 'dir'>): Map<string, string> {

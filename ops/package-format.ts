@@ -28,7 +28,8 @@
 // A source package is components in the engine's format (docs/decisions/tsx-format.md#refs): { format: 1, kind:
 // "source", name, version, title, description, license, engine: "<the format version it is written in>", components:
 // [<file name without .tsx>, …], tags?, files, hash }, its files under source/ at their paths in the package's folder
-// (<component>.tsx, what they import, fonts.css). It is kept whole in a project's packages/<name>/ and imported there by
+// (<component>.tsx, what they import, fonts.css); a preset shared as a file is one too, `presets` naming its
+// <name>.layer.tsx, which a layer takes instead of placing. It is kept whole in a project's packages/<name>/ and imported there by
 // name (`import Card from '@moga/motion/title-card.tsx'`), never copied into the project's own components; the Hub
 // lists it only when asked (kind source), as a MOGA from before it refuses one.
 import crypto from 'node:crypto';
@@ -241,6 +242,8 @@ export type SourceManifest = {
   engine: string;
   /** Its components, each the file <name>.tsx at the package's top. */
   components: string[];
+  /** Its presets (docs/decisions/tsx-format.md#presets), each the file <name>.layer.tsx at the package's top. */
+  presets?: string[];
   /** A layer's video and sound kept outside the zip by the Hub, as a bundle's media are. */
   remote?: Remote;
   /** What the Marketplace finds it by (tags.ts). Outside the hash. */
@@ -251,6 +254,8 @@ export type SourceManifest = {
 };
 /** A source package's component: the file name a composition imports, without .tsx. */
 export const SOURCE_COMPONENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** What a preset's file ends with, in a project and in a package. */
+export const PRESET_EXT = '.layer.tsx';
 /** The format versions a source package may say it is written in. */
 export const FORMAT_VERSION = /^\d+\.\d+$/;
 
@@ -540,11 +545,16 @@ function checkSource(m: SourceManifest, files: Record<string, Uint8Array>, remot
   if (!m.name.startsWith('@')) throw new Error(`a source package is named @scope/name, as a composition imports it: ${m.name}`);
   if (typeof m.engine !== 'string' || !FORMAT_VERSION.test(m.engine))
     throw new Error('the package does not say which format version it is written in (engine)');
-  if (!Array.isArray(m.components) || !m.components.length) throw new Error('the package lists no components');
+  if (!Array.isArray(m.components) || (m.presets !== undefined && !Array.isArray(m.presets))) throw new Error('the package does not list its components');
+  if (!m.components.length && !m.presets?.length) throw new Error('the package lists no components');
   for (const c of m.components) {
     if (typeof c !== 'string' || !SOURCE_COMPONENT.test(c))
       throw new Error(`invalid component name ${JSON.stringify(c)}: lowercase letters, digits and hyphens`);
     if (!files[`${c}.tsx`]) throw new Error(`the package lists the component ${c} but holds no ${c}.tsx`);
+  }
+  for (const c of m.presets ?? []) {
+    if (typeof c !== 'string' || !SOURCE_COMPONENT.test(c)) throw new Error(`invalid preset name ${JSON.stringify(c)}: lowercase letters, digits and hyphens`);
+    if (!files[`${c}${PRESET_EXT}`]) throw new Error(`the package lists the preset ${c} but holds no ${c}${PRESET_EXT}`);
   }
   // A layer's video and sound sit under media/, kept apart on the Hub as a bundle's are.
   for (const rel of Object.keys(remote))

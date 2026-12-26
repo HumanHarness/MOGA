@@ -170,6 +170,10 @@ _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, neve
 A source package holding one layer as it was made: its nodes, its length and keyframes, the layers it reads (a parent, a mask, a control) and the pictures, colour looks, video and sound it uses. Placing it puts that layer into a composition at a time, playing as it did where it was made. What the Marketplace shares in place of 0.x components ([decision](docs/decisions/hub.md#shared-layers)).
 _Avoid_: component (for a shared layer), clip package, layer preset (a preset is a layer's nodes without its placement or time)
 
+**Preset package** (预设包):
+A source package holding one preset, a layer's nodes or only its effects, with the shader files, components and pictures it uses. Bringing it in adds the preset to the project, ready to apply to a layer it fits; a layer package is placed in a composition instead ([decision](docs/decisions/tsx-format.md#presets)).
+_Avoid_: effect package, node package, layer package (for a preset)
+
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
 _Avoid_: asset (an element template), entry, piece

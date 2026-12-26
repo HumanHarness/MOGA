@@ -1,4 +1,5 @@
 import { t as tr } from 'nsh/i18n';
+import type { TsxEl } from '../../core/tsx-tree.ts';
 import { here } from '../scope';
 import { rpc } from '../api';
 import { tellError } from '../store';
@@ -7,11 +8,14 @@ import type { MenuEntries } from '../ui/menu';
 import { exportDestination } from './folder';
 import { deliverExport } from './export-delivery';
 import { startPublishLayer } from './publish';
+import { openSavePreset } from './save-preset';
 import { tsxState } from './tsx-open';
 import { errorWords } from './error-words';
 
-/** An element as a package: exported to a file, or shared. */
-export function layerMenu(element: string): MenuEntries {
+/** An element as a package: exported to a file, or shared. A `<Layer>`'s nodes also go alone, as a preset for other
+ * layers: to a file, or into the project. */
+export function layerMenu(layer: TsxEl): MenuEntries {
+  const element = layer.id;
   const { phase, path, flight, queue } = tsxState();
   const composition = /^compositions\/(.+)\.tsx$/.exec(path ?? '')?.[1];
   if (!composition || phase !== 'ready' || flight || queue.length) return [];
@@ -35,6 +39,12 @@ export function layerMenu(element: string): MenuEntries {
   }
   return [
     { label: tr('publish.export_layer'), icon: 'download', testID: 'export-layer', onSelect: () => void prepare(false) },
+    ...(layer.tag === 'Layer'
+      ? [
+          { label: tr('graph.preset_export'), icon: 'download' as const, testID: 'export-preset', onSelect: () => openSavePreset(path!, layer, 'export') },
+          { label: tr('graph.preset_save_as'), icon: 'bookmark' as const, testID: 'save-preset', onSelect: () => openSavePreset(path!, layer, 'save') },
+        ]
+      : []),
     { label: tr('publish.share_layer'), icon: 'cloud-upload', testID: 'publish-layer', onSelect: () => void prepare(true) },
   ];
 }
