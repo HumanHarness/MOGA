@@ -247,8 +247,6 @@ export function aboutOf(c: ToolCall): string {
         i.duration !== undefined ? times(i.duration) : '',
         i.fps ? `${i.fps}fps` : '',
       );
-    case 'nest_composition':
-      return join(`${str(i.nested)} → ${comp}`, i.start !== undefined ? times(i.start) : '');
     case 'add_sound':
       return join(`${str(i.src).replace(/^.*\//, '')} → ${comp}`, i.at !== undefined ? times(i.at) : '');
     case 'add_code':
