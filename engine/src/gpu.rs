@@ -4418,6 +4418,27 @@ mod tests {
         }
     }
 
+    /// A staged frame let go of after the last poll waits for its buffer to be mapped again, which holds no device: that
+    /// goes with its renderer and frames (#2936).
+    #[test]
+    fn a_staged_frame_on_its_way_back_holds_no_device() {
+        use crate::media::{Layout, Pool, YuvMatrix, staging};
+        use std::sync::Arc;
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let held = Arc::new(());
+        let gone = Arc::downgrade(&held);
+        device.set_device_lost_callback(move |_, _| drop(held.clone()));
+        let ring = staging::share(&device, &queue);
+        let nv12 = Layout::Nv12(YuvMatrix::Bt709);
+        let frame = staging::pack(64, 32, nv12, true, &Pool::default(), |_, _, row| {
+            row.fill(90)
+        });
+        staging::take(&frame, &ring).expect("staged in it");
+        drop(frame);
+        drop((ring, device, queue));
+        assert!(gone.upgrade().is_none());
+    }
+
     /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, gives its pixels back to its pool
     /// and draws as the same frame uploaded from them, again once its texture was let go; the CPU reads its pixels
     /// from the buffer, before and after the GPU took it; once it is dropped its buffer comes back, and the next frame

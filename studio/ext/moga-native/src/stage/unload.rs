@@ -173,3 +173,23 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
     drop(last);
     assert!(account.upgrade().is_none());
 }
+
+/// Nothing keeps the device past the stage: NSH lets go of its own once no view is left, and what the device keeps for
+/// itself (#2936: on Direct3D 12 the memory of every frame's commands) goes only with the last hold on it.
+#[test]
+fn a_stage_that_went_holds_no_device() {
+    let _account = give_back::account();
+    let mut rig = give_back::Rig::new(64, 1);
+    let held = Arc::new(());
+    let gone = Arc::downgrade(&held);
+    rig.device
+        .set_device_lost_callback(move |_, _| drop(held.clone()));
+    rig.draw();
+    assert!(gone.upgrade().is_some());
+    drop(rig);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while gone.upgrade().is_some() {
+        assert!(Instant::now() < deadline, "the device is still held");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

@@ -14,7 +14,8 @@
 //! where it stays in cache and written out once, where packing into its pixels and staging those after cost two passes
 //! over the frame (#1822: 6 ms each for a 4K ProRes HQ frame, a sixth of its decode).
 //!
-//! Each renderer shares its device ([`share`]); frames are staged for the device shared last, the preview's. A frame
+//! Each renderer shares its device ([`share`]) and keeps its buffers; frames are staged for the device shared last, the
+//! preview's, for as long as its renderer lives. A device's own memory goes only once nothing holds it (#2936). A frame
 //! staged when the buffers were all in use keeps its pixels and is uploaded from them as before. A staged picture read
 //! on the CPU ([`Picture::packed`], or drawn by another renderer) is read back from its buffer ([`Staged::read`]): the
 //! preview never is, as its renderer copies on the GPU.
@@ -22,6 +23,8 @@
 // On the web no frame is staged: its device is not shared between threads, and there no thread decodes.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Weak;
 use std::sync::{Arc, Mutex};
 
 use super::{Layout, Picture};
@@ -174,9 +177,15 @@ impl Ring {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-static SHARED: Mutex<Option<Arc<Ring>>> = Mutex::new(None);
+static SHARED: Mutex<Weak<Ring>> = Mutex::new(Weak::new());
 
-/// Makes `device` the one frames are staged for from now on, in the ring returned.
+/// The buffers of the device shared last, while its renderer keeps them.
+#[cfg(not(target_arch = "wasm32"))]
+fn shared() -> Option<Arc<Ring>> {
+    SHARED.lock().unwrap().upgrade()
+}
+
+/// Makes `device` the one frames are staged for from now on, in the ring returned, until that is dropped.
 pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
     let ring = Arc::new(Ring {
         device: device.clone(),
@@ -188,7 +197,7 @@ pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
     });
     #[cfg(not(target_arch = "wasm32"))]
     {
-        *SHARED.lock().unwrap() = Some(ring.clone());
+        *SHARED.lock().unwrap() = Arc::downgrade(&ring);
     }
     ring
 }
@@ -247,11 +256,7 @@ pub fn pack(
 ) -> Picture {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let ring = SHARED
-            .lock()
-            .unwrap()
-            .clone()
-            .filter(|r| uploaded(layout, opaque, r.norm16));
+        let ring = shared().filter(|r| uploaded(layout, opaque, r.norm16));
         // each row packed where it stays in cache, then written out once: mapped memory may be write-combined, where
         // the scattered writes a pack makes are slow
         let mut scratch = Vec::new();
@@ -299,8 +304,7 @@ pub struct Staged {
 /// Nothing when no device is shared.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn stage(pic: &mut Picture) {
-    let ring = SHARED.lock().unwrap().clone();
-    if let Some(ring) = ring {
+    if let Some(ring) = shared() {
         ring.stage(pic);
     }
 }
@@ -395,12 +399,17 @@ impl Drop for Staged {
             self.ring.give(buffer);
             return;
         }
-        let (ring, back) = (self.ring.clone(), buffer.clone());
+        // the device keeps this until it is polled: holding the ring, and so the device, it would keep both for good
+        // when no renderer is left to poll
+        let (ring, back) = (Arc::downgrade(&self.ring), buffer.clone());
         buffer
             .slice(..)
-            .map_async(wgpu::MapMode::Write, move |mapped| match mapped {
-                Ok(()) => ring.give(back),
-                Err(_) => ring.lose(back),
+            .map_async(wgpu::MapMode::Write, move |mapped| {
+                let Some(ring) = ring.upgrade() else { return };
+                match mapped {
+                    Ok(()) => ring.give(back),
+                    Err(_) => ring.lose(back),
+                }
             });
     }
 }
