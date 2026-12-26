@@ -24,6 +24,8 @@ const START: usize = 2 * QUEUED;
 pub(crate) struct Lately {
     start: f64,
     frame: f64,
+    /// how many frames the longest of them had
+    longest: f64,
 }
 
 /// One read of a coming cut's frame, by the frames it passes over.
@@ -41,7 +43,8 @@ pub(crate) struct Pace {
 impl Pace {
     /// Whether it may go on giving way, asked after each frame passed over: `done` are decoded and `left` are still to
     /// be, its own frame among them. `cuts`: when its cut comes and then those known to come after it, each taken to need
-    /// a read like this one.
+    /// a read like this one, and the longest there was lately once: they do not say how far they read, and short reads that
+    /// gave way with time for their like made the long one after them late.
     ///
     /// It may while each of them will be met, and while such a read takes no longer than there is from one cut to the
     /// next. With cuts closer than that the reads live on the time gained before them, and giving that away made the
@@ -81,11 +84,15 @@ impl Pace {
                 (frame * left as f64, read)
             }
         };
-        let read = Duration::from_secs_f64(read);
+        let long = lately.map_or(read, |l| {
+            read.max(l.start + l.frame * (l.longest - START as f64))
+        });
+        let (read, long) = (Duration::from_secs_f64(read), Duration::from_secs_f64(long));
         let mut there = now + Duration::from_secs_f64(needs.max(0.0));
         let mut last = None;
         self.hurries = cuts.into_iter().any(|cut| {
-            let late = there > cut || last.is_some_and(|last| last + read > cut);
+            let more = last.map_or(Duration::ZERO, |_| long - read);
+            let late = there + more > cut || last.is_some_and(|last| last + read > cut);
             there += read;
             last = Some(cut);
             late
@@ -110,10 +117,15 @@ impl Pace {
             ),
             (None, None) => return,
         };
-        let was = lately.unwrap_or(Lately { start, frame });
+        let was = lately.unwrap_or(Lately {
+            start,
+            frame,
+            longest: frames as f64,
+        });
         *lately = Some(Lately {
             start: 0.8 * was.start + 0.2 * start,
             frame: 0.8 * was.frame + 0.2 * frame,
+            longest: (0.8 * was.longest + 0.2 * frames as f64).max(frames as f64),
         });
     }
 }
@@ -133,9 +145,9 @@ mod tests {
 
     /// A film on a video engine of its own time, in milliseconds: a clip on screen that shows a frame every 33 ms and
     /// reads up to 4 ahead, and cuts, each with the frames its clip reads on from a key frame. The clips read one after
-    /// another in the order of their cuts, each known a second and a half before, and the first frame of each takes a
-    /// while longer to come through. Frames late on screen, and cuts late.
-    fn play(cuts: &[(f64, usize)], frame: f64, gives: Gives) -> (usize, usize) {
+    /// another in the order of their cuts, each known a second and a half before and open from the time said last, and the
+    /// first frame of each takes a while longer to come through. Frames late on screen, and cuts late.
+    fn play(cuts: &[(f64, usize, f64)], frame: f64, gives: Gives) -> (usize, usize) {
         const TEXTURES: usize = 19;
         const FIRST: f64 = 40.0;
         let start = Instant::now();
@@ -144,14 +156,15 @@ mod tests {
         let (mut free, mut t) = (0.0f64, 0.0f64);
         // the clip on screen: the frame it reads, and when the last one it asked for is there
         let (mut shown, mut asked, mut late) = (0usize, None::<f64>, 0usize);
-        let mut reading = cuts.iter().enumerate().peekable();
+        let mut unread: Vec<_> = cuts.to_vec();
+        let mut reading = None;
         let mut missed = 0;
         // when the last frame asked for by the clip reading on comes through
         let mut last = 0.0f64;
         // when each of its frames in the engine is done, how many it has asked for, and its pace
         let mut queue = VecDeque::<f64>::new();
         let (mut sent, mut pace, mut lately) = (0, Pace::default(), None);
-        while reading.peek().is_some() || (shown as f64) * 33.3 < end {
+        while !unread.is_empty() || (shown as f64) * 33.3 < end {
             if asked.is_some_and(|there| there <= t) {
                 late += usize::from(asked.take().unwrap() > shown as f64 * 33.3 + 133.0);
                 shown += 1;
@@ -164,19 +177,24 @@ mod tests {
             while t % 20.0 < 10.0 && queue.front().is_some_and(|&there| there <= t) {
                 queue.pop_front();
             }
-            if let Some(&(k, &(cut, needs))) = reading.peek()
-                && cut - 1500.0 <= t
-            {
+            if reading.is_none() {
+                reading = unread.iter().position(|c| c.2 <= t);
+            }
+            if let Some(k) = reading {
+                let (cut, needs, _) = unread[k];
                 if sent == needs {
                     if queue.is_empty() {
                         missed += usize::from(t > cut);
                         pace.ends(at(t), needs, &mut lately);
-                        reading.next();
+                        unread.remove(k);
+                        reading = None;
                         (sent, pace) = (0, Pace::default());
                     }
                 } else {
                     let done = sent - queue.len();
-                    let known = cuts[k..].iter().take_while(|c| c.0 - 1500.0 <= t);
+                    let others = unread.iter().enumerate().filter(|c| c.0 != k).map(|c| c.1);
+                    let known =
+                        std::iter::once(&unread[k]).chain(others.take_while(|c| c.0 - 1500.0 <= t));
                     let short = match gives {
                         Gives::Never => false,
                         Gives::Always => true,
@@ -232,7 +250,7 @@ mod tests {
             let cuts: Vec<_> = (1..=12)
                 .map(|k| {
                     at += if k <= 6 { every } else { then };
-                    (at, 20 + random(40) as usize)
+                    (at, 20 + random(40) as usize, at - 1500.0)
                 })
                 .collect();
             let frame = 4.0 + random(30) as f64 / 10.0;
@@ -250,5 +268,27 @@ mod tests {
         assert!(in_time.0 * 5 < never.0 * 4, "{in_time:?} {never:?}");
         assert!(in_time.1 * 8 < always.1, "{in_time:?} {always:?}");
         assert!(always.1 > never.1, "{always:?} {never:?}");
+    }
+
+    /// The film measured on an RTX 3090 (#1542): a cut every quarter of a second, short reads and long ones by turns, which
+    /// ask for nearly all the engine has. The short ones gave way with time to spare for their like, and the long ones came
+    /// late.
+    #[test]
+    fn a_short_read_leaves_the_long_ones_their_time() {
+        for frame in [4.0, 4.5, 5.0, 5.5, 6.0, 6.5] {
+            for open in [600.0, 900.0, 1500.0] {
+                let mut at = 1500.0;
+                let cuts = [39, 60, 21, 42, 3, 24, 45, 6, 27, 48, 9, 30].map(|frames| {
+                    at += 250.0;
+                    (at, frames, at - open)
+                });
+                let (_, never) = play(&cuts, frame, Gives::Never);
+                let (_, in_time) = play(&cuts, frame, Gives::InTime);
+                assert!(
+                    in_time <= never,
+                    "{frame} ms a frame, open {open} ms ahead: {in_time} late, {never} if it never gives way"
+                );
+            }
+        }
     }
 }
