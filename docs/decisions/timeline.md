@@ -623,7 +623,8 @@ an element moved on the frame ([§7.19](#transform-box)).
   On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
   small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
   picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform
-  goes there too. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
+  goes there too. Picked, the strip and what is under it are the label's solid colour together (#2998), so the words
+  and the waveform, in the background colour, read on it. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
   a thin line of stills under it, large (64 px, a track's own unless sized) stills 44 px high, where they read
   (_decided 2026-12-19_). Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for
   a Retina screen), so dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the
@@ -1047,7 +1048,10 @@ A track composition has the layer timeline's tools too (issue 2168). A press on 
 unless set), from its menu or by dragging its header's bottom edge; it is a view setting kept on this device per
 composition and track, not in the project. A clip's right-click menu has split at the playhead, trim the head or tail
 to the playhead, copy, duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its
-sound entries, ripple delete and delete, each acting on that clip as the matching key does. Search keeps every track
+sound entries, ripple delete and delete, each acting on that clip as the matching key does. With several clips picked
+and the menu opened on one of them, what does the same to each acts on all of them in one change: copy, duplicate, the
+label, hide or show, its own sound off or on, separate audio, ripple delete and delete (#2998); a locked clip among them
+keeps its label and switches. Search keeps every track
 and dims the clips it does not find, as it dims hidden clips; a clip's source span shows only while its edge is
 dragged.
 

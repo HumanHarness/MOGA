@@ -29,6 +29,7 @@ import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
 import { clipPicked } from './timeline-pick';
+import { clipsWith, idsOf } from './timeline-clip-menu';
 import './timeline-follow';
 import { PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
@@ -261,7 +262,9 @@ function RowHeader(props: { row: TreeRow; slots: () => Slot[] }) {
   };
   const pick = (l: Label | null) => {
     labelling.set(null);
-    write('set_layers', { elements: [r.id], label: l });
+    // every picked layer when this row is one of them, as a clip's menu
+    const own = r.clips.find((c) => c.element === r.id);
+    write('set_layers', { elements: own ? idsOf(clipsWith(own)) : [r.id], label: l });
   };
   const rename = () => {
     const name = newName().trim();
