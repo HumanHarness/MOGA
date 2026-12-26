@@ -16,6 +16,8 @@ import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
 import { coded, refused } from '../../core/error-code.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { elementUnlocked } from '../../core/tsx-tracks.ts';
+import { insideSource } from '../../core/tsx-source.ts';
+import { compositionLength } from '../tsx-length.ts';
 import * as history from '../history.ts';
 
 type Time = number | string;
@@ -29,7 +31,12 @@ export const fpsOf = (tree: TsxTree) => {
 export const seconds = (t: Time, fps: number) => Math.round(toFrames(t, fps) + 1e-9) / fps;
 
 /** Edits made one after another on the file's tree, written once; refused whole with why. */
-function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] | ReturnType<typeof editTree>): TsxTree {
+function apply(
+  ctx: Context,
+  rel: string,
+  edits: (tree: TsxTree) => TimeEdit[] | ReturnType<typeof editTree>,
+  check?: (before: TsxTree, after: TsxTree) => void,
+): TsxTree {
   const { tree } = readTsx(ctx.project.dir, rel);
   const made = edits(tree);
   let next = tree;
@@ -41,6 +48,7 @@ function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] |
     }
   else if (!made.ok) throw refused(made);
   else next = made.tree;
+  check?.(tree, next);
   writeTsxTree(ctx.project.dir, rel, next);
   return next;
 }
@@ -144,7 +152,7 @@ function intoRow(tree: TsxTree, elements: string[], row: string) {
 export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {
   if (i.ripple) throw new Error(`ripple ${TRACKS}`);
   if ((i.by === undefined) === (i.to === undefined)) throw new Error('give by (how far) or to (where the edge goes), one of them');
-  const tree = apply(ctx, rel, (t) => {
+  const edits = (t: TsxTree): TimeEdit[] => {
     const fps = fpsOf(t);
     for (const name of i.elements) elementUnlocked(found(t, name));
     if (i.by !== undefined) return [{ edit: 'trim', elements: i.elements, edge: i.edge, by: seconds(i.by, fps) }];
@@ -155,8 +163,15 @@ export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput &
       if ('why' in f) throw refused(f);
       const w = windowOf(t, f.path);
       if ('why' in w) throw refused(w);
-      return { edit: 'trim' as const, elements: [name], edge: i.edge, by: to - (i.edge === 'head' ? w.start : w.end) };
+      return { edit: 'trim', elements: [name], edge: i.edge, by: to - (i.edge === 'head' ? w.start : w.end) };
     });
+  };
+  const tree = apply(ctx, rel, edits, (before, after) => {
+    const paths = i.elements.flatMap((name) => {
+      const f = findElement(before, name);
+      return 'why' in f ? [] : [f.path];
+    });
+    insideSource(before, after, rel, paths, i.edge, compositionLength(ctx.project.dir));
   });
   return { elements: windows(tree, i.elements) };
 }
