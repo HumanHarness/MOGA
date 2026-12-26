@@ -707,7 +707,7 @@ const LISTED: Operation[] = [
   rpcOperation('read_item', {
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by name from search, the exact TSX import or a 0.x tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why and its cases; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by name from search, the exact TSX import or a 0.x tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     positional: ['kind', 'name'],
     run: async (ctx, i): Promise<ItemText> => {
       const LANG: Record<string, string> = {
@@ -795,7 +795,7 @@ const LISTED: Operation[] = [
           path: rel(ctx, file),
         };
       }
-      // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
+      // a taste rule as a page: what it wants, why, and the cases it must keep telling apart
       const cell = (v: unknown) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       const lines = [
         `# ${r.id}`,
