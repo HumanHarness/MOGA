@@ -16,7 +16,7 @@ const SPACE = 30;
 export const lookPause = (took: number) => Math.min(LOOK_MAX_MS, Math.max(LOOK_MS, Math.round(took * SPACE)));
 
 /** What a copy asks of its files' stamps. */
-export type Stamps = Pick<FileStamps, 'start' | 'stop' | 'changed' | 'saw'>;
+export type Stamps = Pick<FileStamps, 'start' | 'stop' | 'changed' | 'wrote' | 'saw'>;
 
 /** What a taking gave (ops/project-watch.ts): `files` changed, came or went; `broken` are recorded and do not parse. */
 export type Taken = { files: string[]; broken: string[] };
@@ -68,6 +68,11 @@ export class FileStamps {
     const now = (this.was = this.now());
     if (!was) return [];
     return [...[...now].filter(([f, s]) => was.get(f)?.key !== s.key).map(([f]) => f), ...[...was.keys()].filter((f) => !now.has(f) && !skip(f))];
+  }
+  /** Whether this file was written, came or went since it was last looked at (false before the first look). */
+  wrote(dir: string, f: string): boolean {
+    const was = this.was?.get(f);
+    return !!this.was && observe(path.join(dir, f), was).key !== (was?.key ?? '-');
   }
   /** These files were written by the copy itself (what the room sent, put here): their stamps now are the ones compared
    * with, so the next look does not take the copy's own write for the person's. Returns `files`. */

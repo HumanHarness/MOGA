@@ -100,6 +100,12 @@ export class Unread {
     return out;
   }
 
+  /** f, found unreadable, was written here since the copy looked: its change started from this value. */
+  since(f: string, from: unknown): void {
+    if (!this.from.has(f)) this.from.set(f, structuredClone(from));
+    this.held(f);
+  }
+
   /** Whether f could not be read when last read; then every such file is changed here again and read again in a while
    * (`again`), even if nothing touches it meanwhile (a lock let go changes no stamp) and a change heard meanwhile took
    * it for unchanged. The timer holds no process open, and `again` does nothing once its copy stopped. */

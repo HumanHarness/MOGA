@@ -162,6 +162,8 @@ export class ProjectWatch implements SharedLooks {
         was = now();
         return [...[...was].filter(([f, k]) => before.get(f) !== k).map(([f]) => f), ...[...before.keys()].filter((f) => !was.has(f) && !skip(f))];
       },
+      // a name this watch takes for a half-made file is none it can say anything of
+      wrote: (dir, f) => this.wanted(f) && observe(path.join(dir, f), this.seen.get(f)).key !== (was.get(f) ?? '-'),
       saw: (dir, files) => {
         for (const f of files) {
           const s = observe(path.join(dir, f), this.seen.get(f));

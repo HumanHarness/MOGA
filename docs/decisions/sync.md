@@ -526,6 +526,25 @@ A file on its way (`FetchStamps`, [e2ee](#e2ee)) with a new stamp that cannot be
 
 The bytes that arrived are kept, never fetched again (_changed 2026-12-19_, `Arrived` in `ops/live-unread.ts`). Before, the copy dropped them and started the fetch over, and a download deletes the chunks it finished, so each try fetched the whole file: a 2 GB video another app held cost 2 GB every 5 s, for as long as it was held, and for good when it was not allowed. Now they are kept in memory up to `Arrived.MEMORY` (32 MB), and above that in a temporary file in the project's `.moga/arriving/` (local, never synced, named as `tempBeside` so one a killed process left is swept). Only putting them in place is tried again, under the lock, each time looking at the disk again first (`ended`) and checking that the file is still on its way for those bytes and that the room still names them. The waits double from `Unread.RETRY` (5 s) up to `Arrived.CAP` (5 min), so a file that stays unreadable costs a look every few minutes. The kept bytes go once they are in place, once the file is no longer on its way for them (the room named others, the person wrote over it, it was removed), and when the copy stops (a restart fetches again); bytes that arrive after the copy stopped are dropped, never kept (a temporary file then would lie in `.moga/arriving/` for as long as the process runs, since the sweep spares a living process's). Putting them in place may fail too (Windows refuses to replace a file another app holds open): they are kept and tried again the same way, and the fetch's job still settles. Checked in `test/live-unread.test.ts`: one download while the file stays held for several tries, in memory and in a temporary file, then the file lands from the kept bytes; bytes kept for an older version go when the room names a newer one; bytes arriving after a stop leave nothing; a file replaced by a folder is removed.
 
+<a id="late"></a>
+
+## A write made while the copy takes the room's change is kept
+
+_Decided 2026-12-26_ (#2962, `ops/live-late.ts`). To take a change from the room, a copy looks at its files' stamps, reads the files changed here, works out what each file is to be, and writes them, all under the project's lock. An editor, git or an agent's own file tool takes no such lock and may write a file between any two of these steps. Before, the copy then wrote its plan over that write: the write was gone from the disk and was never in the history, and nothing said so. The time between is a few milliseconds on a busy computer. It is there for each change heard, the answer to the copy's own change included. It showed as a cancelled run whose own write was in no list to review.
+
+Now the copy asks for a file's stamp again right before it writes that file. A file written since the look keeps that write, and it is sent like any other change made here:
+
+- **A document**: what was written since the plan goes over the room's value, property by property, as the edit in a held file does (`TsxFiles.late`). One that does not parse yet is held, and one that cannot be read yet waits ([unreadable](#unreadable)).
+- **A media file**: the bytes here stay and go to the room. When both are new files at one path, the one made here goes beside the room's (`clip-2.mp4`), as one made a moment earlier does.
+- **A file removed here** stays removed.
+- **A file written again with the same content** is no change: the room's value is written.
+
+A copy that puts a run's files back (`ops/live-fence.ts`) asks in the same way. The stamp of the copy's own write is taken right after that write, before the history's commit. Before, it was taken after the commit, so a write made during the commit counted as the copy's own and was not sent.
+
+What is left is the time between asking for one file and writing it, with no other work in between. No file system offers a write that fails when the file changed. A value both changed is this copy's, as the later one. A public link's viewer keeps nothing written in it.
+
+Checked for every order in `formal/sync/Late.tla` (`LateBefore.cfg` and `LateStamp.cfg`, the code before, break `Kept` and `Noticed`), and on the real code in `test/live-late.test.ts`, which puts each write in that very moment.
+
 <a id="delete"></a>
 
 ## Deleting a cloud project while it is open

@@ -130,7 +130,7 @@ function entries(dir: string, mine: Change[], names: Names, table: unknown): Cha
 }
 
 /** Moves the files whose bytes the project wants at another path (have: as they are here, and after; want: as they are
- * to be), all at once, and answers where to: before anything is fetched over them, and nothing here is fetched again. */
+ * to be), all at once, and answers from and to where: before anything is fetched over them, and nothing here is fetched again. */
 export function moveHere(
   dir: string,
   files: Iterable<string>,
@@ -138,7 +138,7 @@ export function moveHere(
   want: Files,
   coming: (file: string) => boolean,
   hashes: Record<string, Cached>,
-): string[] {
+): { from: string; to: string }[] {
   const all = [...files];
   const free = all.filter((f) => isBytes(have[f]) && !same(have[f], want[f]) && !sameBytes(have[f], want[f]) && !coming(f) && !comingPointer(dir, f));
   if (!free.length) return [];
@@ -160,5 +160,5 @@ export function moveHere(
     have[to] = want[to];
   }
   for (const { from } of steps) if (!steps.some((s) => s.to === from)) delete hashes[from];
-  return steps.map((s) => s.to);
+  return steps;
 }
