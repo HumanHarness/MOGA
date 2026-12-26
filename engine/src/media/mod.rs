@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::time::{Rate, ticks};
 
 mod ahead;
-pub use ahead::Turns;
+pub use ahead::{Turns, Way};
 pub use reading::{Read, files_read};
 #[cfg(target_os = "android")]
 mod android;
@@ -55,6 +55,8 @@ mod inputs;
 ))]
 pub mod libav;
 mod moving;
+#[cfg(any(windows, test))]
+mod pace;
 pub mod places;
 mod proxy;
 mod reading;
@@ -479,6 +481,11 @@ pub trait Decoder {
     /// gives up ([`CANCELLED`]), so the hardware goes to frames still wanted (#1542). None by default.
     fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
         let _ = stop;
+    }
+    /// What a decoder on the video engine asks whether to let the clips on screen go first, between the frames it decodes
+    /// to reach one ([`Way`]). None by default.
+    fn gives_way(&mut self, way: Way) {
+        let _ = way;
     }
 }
 

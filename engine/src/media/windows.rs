@@ -22,7 +22,11 @@
 //!
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
-use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
+use super::pace::{Pace, QUEUED};
+use super::{
+    Backend, Decoder, Error, Layout, Picture, Pool, Timing, Way, YuvMatrix, err, timing_of,
+};
+use crate::clock::Instant;
 use crate::colour::{Primaries, Source, Transfer};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -86,9 +90,6 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 /// Frames a clip on the GPU keeps in video memory: the decoder's own and the shared ones it hands over (a dozen: 150 MB
 /// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
 const KEPT: u64 = 12;
-/// Frames a clip reading on to the one it wants has in the video engine at once ([`Clip::keep_short`]): one being decoded
-/// and one behind it, so the engine never waits for the clip.
-const QUEUED: usize = 2;
 
 pub struct MediaFoundation;
 
@@ -1166,7 +1167,9 @@ fn open_video(
         ring: Vec::new(),
         split: None,
         done: None,
-        corner: None,
+        way: None,
+        pace: None,
+        passed: 0,
         queued: VecDeque::new(),
         stop: super::Stop::default(),
     }))
@@ -1208,9 +1211,12 @@ struct Clip {
     split: Option<Split>,
     /// set by the decoders' [`Fence`] once what this clip waits for is done, for its thread to wait on
     done: Option<Event>,
-    /// a corner of each frame passed over is copied here, which the GPU can do only once the frame is decoded
-    corner: Option<(ID3D11Texture2D, DXGI_FORMAT)>,
-    /// what the decoders' [`Fence`] counts to as those copies are done, oldest first
+    /// asked whether the clips on screen go first ([`Decoder::gives_way`])
+    way: Option<Way>,
+    /// how the read under way goes ([`Clip::keep_short`]), and the frames it passed over
+    pace: Option<Pace>,
+    passed: usize,
+    /// what the decoders' [`Fence`] counts to as those are decoded, oldest first
     queued: VecDeque<u64>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
@@ -1329,6 +1335,8 @@ impl Clip {
             }
             self.seek(index)?;
         }
+        (self.pace, self.passed) = (None, 0);
+        self.queued.clear();
         loop {
             self.stop.check()?;
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
@@ -1369,47 +1377,38 @@ impl Clip {
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
             if shown < index {
-                self.keep_short(&sample)?;
+                self.keep_short(&sample, index - shown)?;
                 continue;
             }
-            // its frame is waited for as it is handed over, and those before it are done by then
-            self.queued.clear();
             return self.copy_out(&sample).map(Some);
         }
     }
 
-    /// Waits until the video engine has no more than [`QUEUED`] frames of this clip to decode, `sample`'s the last.
+    /// Waits until the video engine has no more than [`QUEUED`] frames of this clip to decode, `sample`'s the last and
+    /// `left` still to come, while its cut leaves time for the clips on screen to have the engine in between ([`Pace`]).
     ///
-    /// The source reader gives a frame as soon as its decoding is asked of the engine, so a clip reading on from a key
-    /// frame asked for some 19 frames in a millisecond, as many as the decoder has textures. The engine decodes in the
-    /// order asked, whichever clip a frame is of: the next frame of a clip on screen came after all of them, 110 ms
-    /// at 4K on an RTX 3090 (#1542).
-    fn keep_short(&mut self, sample: &IMFSample) -> Result<(), Error> {
-        let (Some((tex, slice)), Some(fence)) = (texture_of(sample), decoder_fence()) else {
+    /// The source reader gives a frame as soon as its decoding is asked of the engine, so without this a clip reading on
+    /// from a key frame asked for as many as the decoder has textures at once.
+    fn keep_short(&mut self, sample: &IMFSample, left: usize) -> Result<(), Error> {
+        let (Some((tex, _)), Some(fence)) = (texture_of(sample), decoder_fence()) else {
             return Ok(());
         };
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        unsafe { tex.GetDesc(&mut desc) };
-        let device = unsafe { tex.GetDevice() }.map_err(mf)?;
-        if self.corner.as_ref().is_none_or(|(_, f)| *f != desc.Format) {
-            let bind = D3D11_BIND_SHADER_RESOURCE.0 as u32;
-            let made = texture(&device, (2, 2), desc.Format, bind, false)?;
-            self.corner = Some((made, desc.Format));
-        }
-        let corner = &self.corner.as_ref().unwrap().0;
-        let area = D3D11_BOX {
-            left: 0,
-            top: 0,
-            front: 0,
-            right: 2,
-            bottom: 2,
-            back: 1,
+        let Some(cuts) = self.way.as_ref().and_then(Way::cuts) else {
+            return Ok(());
         };
-        // SAFETY: both textures are of the device whose context this is, and live through the call
+        self.passed += 1;
+        let now = Instant::now();
+        let done = self.passed.saturating_sub(self.queued.len() + 1);
+        let left = left + self.passed - done;
+        let pace = self.pace.get_or_insert_with(|| Pace::new(now));
+        if !pace.gives_way(now, done, left, cuts) {
+            return Ok(());
+        }
+        let device = unsafe { tex.GetDevice() }.map_err(mf)?;
+        // SAFETY: the context is this device's, which is held
         let value = unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
             let _held = Held::new(&device)?;
-            context.CopySubresourceRegion(corner, 0, 0, 0, 0, &tex, slice, Some(&area));
             fence.signal(&context)?
         };
         self.queued.push_back(value);
@@ -1775,6 +1774,10 @@ impl Decoder for Clip {
 
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
+    }
+
+    fn gives_way(&mut self, way: Way) {
+        self.way = Some(way);
     }
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {

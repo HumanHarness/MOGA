@@ -1,0 +1,164 @@
+//! Whether a clip reading on to a coming cut's frame lets the clips on screen have the video engine in between (#1542).
+//!
+//! The video engine decodes frames in the order they are asked for, whichever clip they are of. A clip that reads on from
+//! a key frame asks for as many as its decoder has textures, some 19, and a clip on screen gets its next frame after all
+//! of them: 110 ms at 4K on an RTX 3090. With a few of them asked for at a time the clip on screen is on time, but the
+//! one reading on takes about a third longer, and a film of short cuts has no such time to give: a cut every quarter of
+//! a second came late twice as often. So a clip gives way only while its own cut, and those of the clips waiting behind
+//! it, will still be met at the pace it has.
+
+use crate::clock::Instant;
+use std::time::Duration;
+
+/// Frames a clip that gives way has in the video engine at once. With 4 frames of 4K the clip on screen was never late and
+/// the one reading on no slower than with 1 or 2 (RTX 3090).
+pub(crate) const QUEUED: usize = 4;
+
+/// One read of a coming cut's frame, from the first frame it passes over.
+pub(crate) struct Pace {
+    began: Instant,
+    /// it has no time to give any more, and takes the engine until its frame is there
+    hurries: bool,
+}
+
+impl Pace {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            began: now,
+            hurries: false,
+        }
+    }
+
+    /// Whether it may go on giving way, asked after each frame passed over: `done` are decoded and `left` are still to
+    /// be, its own frame among them. `cuts`: when its cut comes and then those of the clips waiting behind it, each taken
+    /// to need as many frames as this one. Once not, never again: it would only fill the engine by turns.
+    pub(crate) fn gives_way(
+        &mut self,
+        now: Instant,
+        done: usize,
+        left: usize,
+        cuts: impl IntoIterator<Item = Instant>,
+    ) -> bool {
+        if self.hurries {
+            return false;
+        }
+        if done == 0 {
+            return true;
+        }
+        let frame = now.saturating_duration_since(self.began).as_secs_f64() / done as f64;
+        let mut frames = left;
+        self.hurries = cuts.into_iter().any(|cut| {
+            let needs = Duration::from_secs_f64(frame * frames as f64);
+            frames += done + left;
+            cut.saturating_duration_since(now) < needs
+        });
+        !self.hurries
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// What a clip reading on does about the others.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Gives {
+        Never,
+        Always,
+        InTime,
+    }
+
+    /// A film on a video engine of its own time, in milliseconds: a clip on screen that shows a frame every 33 ms and
+    /// reads up to 4 ahead, and cuts, each with the frames its clip reads on from a key frame. The clips read one after
+    /// another in the order of their cuts, each known a second and a half before. Frames late on screen, and cuts late.
+    fn play(cuts: &[(f64, usize)], frame: f64, gives: Gives) -> (usize, usize) {
+        const TEXTURES: usize = 19;
+        let start = Instant::now();
+        let at = |ms: f64| start + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
+        let end = cuts.last().unwrap().0;
+        let (mut free, mut t) = (0.0f64, 0.0f64);
+        // the clip on screen: the frame it reads, and when the last one it asked for is there
+        let (mut shown, mut asked, mut late) = (0usize, None::<f64>, 0usize);
+        let mut reading = cuts.iter().enumerate().peekable();
+        let mut missed = 0;
+        // the clip reading on: when each frame in the engine is done, how many it has asked for, and its pace
+        let mut queue = VecDeque::<f64>::new();
+        let (mut sent, mut pace) = (0, None::<Pace>);
+        while reading.peek().is_some() || (shown as f64) * 33.3 < end {
+            if asked.is_some_and(|there| there <= t) {
+                late += usize::from(asked.take().unwrap() > shown as f64 * 33.3 + 133.0);
+                shown += 1;
+            }
+            if asked.is_none() && shown as f64 * 33.3 <= t {
+                free = free.max(t) + frame;
+                asked = Some(free);
+            }
+            while queue.front().is_some_and(|&there| there <= t) {
+                queue.pop_front();
+            }
+            if let Some(&(k, &(cut, needs))) = reading.peek()
+                && cut - 1500.0 <= t
+            {
+                if sent == needs {
+                    if queue.is_empty() {
+                        missed += usize::from(t > cut);
+                        reading.next();
+                        (sent, pace) = (0, None);
+                    }
+                } else {
+                    let done = sent - queue.len();
+                    let known = cuts[k..].iter().take_while(|c| c.0 - 1500.0 <= t);
+                    let short =
+                        match gives {
+                            Gives::Never => false,
+                            Gives::Always => true,
+                            Gives::InTime => pace
+                                .get_or_insert_with(|| Pace::new(at(t)))
+                                .gives_way(at(t), done, needs - done, known.map(|c| at(c.0))),
+                        };
+                    while sent < needs && queue.len() < if short { QUEUED } else { TEXTURES } {
+                        // a frame handed over one by one costs the engine a little more
+                        free = free.max(t) + frame + if short { frame / 6.0 } else { 0.0 };
+                        queue.push_back(free);
+                        sent += 1;
+                    }
+                }
+            }
+            t += 0.5;
+        }
+        (late, missed)
+    }
+
+    /// Films of random cuts: giving way while there is time keeps the clip on screen on time far more often than never
+    /// giving way, and makes no more cuts late, which always giving way does.
+    #[test]
+    fn a_clip_gives_way_only_with_time_to_spare() {
+        let mut sums = [(0, 0); 3];
+        for seed in 1..=60u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let every = [250.0, 500.0, 1000.0][random(3) as usize];
+            let cuts: Vec<_> = (1..=12)
+                .map(|k| (1000.0 + f64::from(k) * every, 20 + random(40) as usize))
+                .collect();
+            let frame = 4.0 + random(30) as f64 / 10.0;
+            for (sum, gives) in sums
+                .iter_mut()
+                .zip([Gives::Never, Gives::Always, Gives::InTime])
+            {
+                let (late, missed) = play(&cuts, frame, gives);
+                *sum = (sum.0 + late, sum.1 + missed);
+            }
+        }
+        let [never, always, in_time] = sums;
+        assert!(in_time.0 * 3 < never.0 * 2, "{in_time:?} {never:?}");
+        assert!(in_time.1 <= never.1, "{in_time:?} {never:?}");
+        assert!(always.1 > never.1, "{always:?} {never:?}");
+    }
+}
