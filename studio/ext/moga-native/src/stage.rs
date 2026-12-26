@@ -2871,19 +2871,18 @@ impl GpuRenderer for Stage {
                     session.painter.set_stamp(&self.content);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
-                    // Idle pages have their own renderer, so their textures never replace the live ones.
                     let by_pages = page_fill.is_some();
-                    let outside = page_fill.map(|(_, idle)| {
-                        gpu.outside
-                            .replace(Box::new(HandedRenderer(std::rc::Rc::new(
-                                std::cell::RefCell::new(idle),
-                            ))))
-                    });
-                    let eligible = prims.outside.is_empty() || outside.is_some();
-                    let kept = eligible && cache.fill(gpu, place, &prims, whole, size);
-                    if let Some(live) = outside {
-                        gpu.outside = live;
-                    }
+                    let eligible = prims.outside.is_empty() || by_pages;
+                    let mut fill =
+                        |gpu: &mut _| eligible && cache.fill(gpu, place, &prims, whole, size);
+                    let kept = match page_fill {
+                        // the pages on screen keep their own renderer and textures
+                        Some((_, idle)) => {
+                            let idle = std::rc::Rc::new(std::cell::RefCell::new(idle));
+                            gpu.with_outside(Box::new(HandedRenderer(idle)), fill)
+                        }
+                        None => fill(gpu),
+                    };
                     // a clip read from another file than told is there: the frame is drawn again under its new name
                     let coming = (session.painter.media.as_ref()).is_some_and(|m| {
                         let t = m.timeliness();
@@ -4693,6 +4692,9 @@ mod replaced;
 // the test makes proxies, named by Unix file times
 #[cfg(all(test, unix))]
 mod read_from;
+
+#[cfg(test)]
+mod page_shown;
 
 #[cfg(test)]
 mod stands;

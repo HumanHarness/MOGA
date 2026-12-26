@@ -77,6 +77,11 @@ impl Rig {
         }
     }
 
+    /// The view has another size from its next draw on.
+    pub(super) fn resize(&mut self, size: u32) {
+        self.size = size;
+    }
+
     pub(super) fn draw(&mut self) {
         self.drawn();
     }
