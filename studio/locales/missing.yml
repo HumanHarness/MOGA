@@ -171,16 +171,6 @@ missing.detail:
   de: 'Fehlt · verwendet: %{n}'
   fr: 'Manquant · utilisations : %{n}'
   pt: 'Em falta · locais de uso: %{n}'
-missing.element:
-  en: 'The file of %{name} is missing'
-  zh: '%{name} 的文件丢失了'
-  zh-Hant: '%{name} 的檔案遺失了'
-  ja: '%{name} のファイルが見つかりません'
-  ko: '%{name}의 파일을 찾을 수 없습니다'
-  es: 'Falta el archivo de %{name}'
-  de: 'Die Datei von %{name} fehlt'
-  fr: 'Le fichier de %{name} manque'
-  pt: 'Falta o ficheiro de %{name}'
 missing.composition_note:
   en: 'Missing files here: %{n}'
   zh: '这里有 %{n} 个素材文件丢失'

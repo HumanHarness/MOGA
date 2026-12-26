@@ -3,14 +3,13 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
-import { timelineName } from './history-list';
 import { answerAsk } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
-import { activeTab, composition, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
+import { activeTab, duration, lang, mode, playhead, playing, reference, tell, tellError, timeline } from '../store';
 import { frameRate } from './frame-rate';
-import { directElements, layerSpan, openGroup } from './layer-focus';
+import { aloneSpan } from './alone';
 import { previewMotion, previewScale } from './preview-quality';
 import { noteStageFormat } from './preview-format';
 import { previewMapping } from './held-mapping';
@@ -18,7 +17,6 @@ import {
   fetchStageHtml,
   loadRevision,
   loadWhat,
-  namedTsx,
   nativeStageShown,
   remountStage,
   stageAddress,
@@ -175,7 +173,7 @@ export const refreshing = scoped(false);
 export const refreshSlow = scoped(false);
 export const REFRESH_QUIET_MS = 1000;
 /** What the preview asks its stage to show; the same target loaded again is a refresh. */
-const target = () => `${reference() ?? ''}|${composition() ?? ''}|${tsxShown() ?? ''}`;
+const target = () => `${reference() ?? ''}|${tsxShown() ?? ''}`;
 /** Unknown inputs (loading, an older stage or a comparison) conservatively follow every component edit. */
 export function usesStageComponent(tag: string): boolean {
   const own = st();
@@ -477,8 +475,8 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     }
     const t = (m as unknown as { t: number }).t;
     if (own.record?.(t, false)) return;
-    // a layer's tab plays its element's stretch over and over, and with loop on the work area (timeline.md §7.5)
-    const span = layerSpan() ?? (looping() ? workArea() : null);
+    // an element's own tab plays its stretch over and over, and with loop on the work area (timeline.md §7.5)
+    const span = aloneSpan() ?? (looping() ? workArea() : null);
     if (span && t >= span.to - 1e-6) {
       playAt(span.from);
       return;
@@ -500,7 +498,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? [], untracked(drawnRevision), (m as { viewpoint?: number }).viewpoint);
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
-    const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
+    const from = aloneSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning
       st().lastT = -1;
@@ -521,9 +519,9 @@ export function load() {
   const seq = ++st().loadSeq;
   stageLoads().start(seq);
   st().loadAt = Date.now();
-  note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, reference: reference() ? 'yes' : null } });
+  note('debug', 'stage.load', { data: { seq, composition: tsxShown(), reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
-  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : (tsxShown() ?? '');
+  const named = reference() ? `reference ${reference()}` : (tsxShown() ?? '');
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
@@ -544,7 +542,7 @@ export function load() {
     // holds. The page's hello loads again.
     if (seq !== own.loadSeq || !own.helloAt) return;
     own.frameHost = WEB && own.web && keepsFrames(m, reference()) && base() === server ? { server, seq, view: own.web } : null;
-    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuning().forLoad(), group: untracked(openGroup) ?? '' });
+    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuning().forLoad() });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -560,8 +558,7 @@ scopeEffect(() => {
   const inputs = comparing()
     ? null
     : JSON.stringify([
-        composition(),
-        namedTsx(),
+        tsxShown(),
         reference(),
         reference() && mediaColour(reference())?.id,
         lang(),
@@ -591,13 +588,7 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (!ready() || (composition() && timelineName(timeline()) !== composition())) return;
-  post({
-    type: 'solo',
-    ...looking(),
-    group: openGroup() ?? '',
-    selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined,
-  });
+  if (ready()) post({ type: 'solo', ...looking() });
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
@@ -629,7 +620,7 @@ scopeEffect(() => {
       const ms = Math.round(performance.now() - own.playAt);
       const fps = ms > 0 ? +(own.playFrames / (ms / 1000)).toFixed(1) : 0;
       playbackFps.set(fps);
-      note('info', 'stage.playback', { ok: true, ms, data: { frames: own.playFrames, fps, composition: untracked(composition) || null } });
+      note('info', 'stage.playback', { ok: true, ms, data: { frames: own.playFrames, fps, composition: untracked(tsxShown) } });
     }
     own.playAt = 0;
     own.playFrames = 0;
@@ -644,10 +635,10 @@ scopeEffect(() => {
   own.playAt = 0;
   own.playFrames = 0;
   // played again where it stopped at the end, it starts from the beginning, as a video player does
-  if (!untracked(layerSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
+  if (!untracked(aloneSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
   if (!comparing()) {
-    // a layer's tab played from the end of its stretch starts it again
-    const span = untracked(layerSpan);
+    // an element's own tab played from the end of its stretch starts it again
+    const span = untracked(aloneSpan);
     if (span && untracked(playhead) >= span.to - 1 / (untracked(timeline)?.fps ?? 30)) playhead.set(span.from);
     if (untracked(ready)) playAt(untracked(playhead));
     return;

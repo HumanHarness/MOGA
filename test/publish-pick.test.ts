@@ -64,5 +64,8 @@ test('a preview tab offers publishing what it shows, when a bundle can carry it'
   assert.deepEqual(tabItem({ kind: 'doc', name: 'skill:score-kit' }), { kind: 'skill', name: 'score-kit' });
   assert.deepEqual(tabItem({ kind: 'doc', name: 'rule:score-max' }), { kind: 'rule', name: 'score-max' });
   assert.equal(tabItem({ kind: 'doc', name: 'code:src/a.ts' }), null);
-  assert.deepEqual(tabItem({ kind: 'composition', name: 'main' }), { kind: 'composition', name: 'main' });
+  assert.deepEqual(tabItem({ kind: 'tsx', name: 'compositions/main.tsx' }), { kind: 'composition', name: 'main' });
+  // one element of it alone, or a component's file, is not an item of the library
+  assert.equal(tabItem({ kind: 'tsx', name: 'compositions/main.tsx', only: 'title' }), null);
+  assert.equal(tabItem({ kind: 'tsx', name: 'components/card.tsx' }), null);
 });

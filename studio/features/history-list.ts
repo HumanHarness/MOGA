@@ -24,12 +24,7 @@ export const compositionOf = (file: string) => (!file.endsWith('.graph.json') ? 
 /** The composition the tab is showing, by name in either format. */
 export function tabComposition(tab: { kind: string; name: string } | null) {
   if (tab?.kind === 'tsx') return compositionOf(tab.name);
-  if (tab?.kind === 'composition') return tab.name;
 }
-
-/** The composition a timeline is of, by name: one in TSX says its file. */
-export const timelineName = (tl: { composition?: string | null } | null | undefined) =>
-  tl?.composition ? (compositionOf(tl.composition) ?? tl.composition) : undefined;
 
 /** A conversion may have changed both files in one version. Follow the listed changes back from
  * the project's current format to choose the page for each side, including a since-deleted file. */

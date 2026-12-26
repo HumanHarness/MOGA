@@ -13,13 +13,12 @@ import { spot, type Drag } from '../ui/spot';
 import { RangeBand } from './tab-range-header';
 import { activeTab, playhead, playing, stamp } from '../store';
 import { onFrame, previewTime, type TimeSource } from './time-source';
-import { layerSpan } from './layer-focus';
+import { aloneSpan } from './alone';
 import { Ticks } from './playbar-ticks';
 import { KeyRow, SNAP_PX } from './param-keys';
 import { KeyChipLine } from './param-chips';
 import { snapTo } from './params';
 import { changedRanges } from './compare';
-import { TrimBar } from './crop-trim';
 import { END, NoteSpanBar, noteSpan, onNoteBar, START } from './time-chips';
 import { VisibilityBadge } from './visibility';
 import { OthersOnBar } from './presence-stage';
@@ -29,18 +28,17 @@ import { OthersOnBar } from './presence-stage';
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
  * the track, a row of icons for each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a row
  * of its keyframes directly above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in compare mode, the stretches
- * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`). The preview's own (`badge`) carries the what-is-hidden
+ * the version changed are lit. The preview's own (`badge`) carries the what-is-hidden
  * chip above its right end (visibility.tsx). It is a line of its own under the frame, as wide as the preview, over the
  * row of controls; rows of moments over the track (keyframes, then what was said) stack above it, growing the bar
  * upward, and never move the track or the controls under it. */
 /** Where the preview's own bar runs, in the column of rows under the frame (its left edge and width, points), and the
  * composition's length (seconds): what lines up with it under it (the curve area, curve-area.tsx) reads it. */
 export const trackBox = signal({ x: 0, w: 0, d: 1 });
-/** The stretch the bar runs over: a layer's tab its element's, else the whole composition (`d` seconds). */
-export const barFrom = () => layerSpan()?.from ?? 0;
-export const barEnd = (d: number) => Math.max((layerSpan()?.to ?? d) - 1 / previewTime.fps(), barFrom() + 0.01);
-/** The bar's whole stretch: a layer's tab its element's, else the composition's. */
+/** The stretch the bar runs over: an element's own tab its element's, else the whole composition (`d` seconds). */
+export const barFrom = () => aloneSpan()?.from ?? 0;
+export const barEnd = (d: number) => Math.max((aloneSpan()?.to ?? d) - 1 / previewTime.fps(), barFrom() + 0.01);
+/** The bar's whole stretch: an element's own tab its element's, else the composition's. */
 const fullRange = (d: number): Span => ({ from: barFrom(), to: barEnd(d) });
 /** The window the bar was zoomed to by hand (time-view.ts), or none: the whole stretch. What a person only looks at,
  * so it stays on this device and in no project file. */
@@ -59,7 +57,7 @@ export const setTimeView = (view: Span) => setView(view, trackBox().d);
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   const width = signal(0);
-  // a layer's tab: the bar runs over its element's stretch only; zoomed in, over the window shown (time-view.ts)
+  // an element's own tab: the bar runs over its element's stretch only; zoomed in, over the window shown (time-view.ts)
   const full = () => fullRange(props.d);
   // Only a change of window moves the keyframes along the bar. Playback within it moves the playhead alone.
   const view = computed(
@@ -112,7 +110,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         tooltip={<Hint>{tr('preview.time_hint')}</Hint>}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
-        <If when={props.badge && !layerSpan() && !activeTab()?.compare && (activeTab()?.kind === 'composition' || activeTab()?.kind === 'tsx')}>
+        <If when={props.badge && !aloneSpan() && !activeTab()?.compare && activeTab()?.kind === 'tsx'}>
           <RangeBand from={from()} to={end()} width={width()} fps={previewTime.fps()} />
         </If>
         <Slider
@@ -135,10 +133,9 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           ranges={changedRanges()}
           testID="playbar"
           handleTestID="playbar-handle"
-          // a layer's tab plays its element's stretch over and over: the bar glides there too
+          // an element's own tab plays its stretch over and over: the bar glides there too
           playing={playing()}
         />
-        <TrimBar from={from()} to={end()} />
         {/* the selection toolbar's start and end: handles of their own on the track, each dragged along (time-chips.tsx) */}
         <If when={props.badge}>
           <NoteSpanBar from={from()} to={end()} />

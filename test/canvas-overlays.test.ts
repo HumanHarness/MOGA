@@ -1,6 +1,5 @@
 // What the Studio draws over the frame, in step with the picture the stage draws under it: the outline of the element
-// under the pointer (studio/features/preview.tsx) and the crop and trim of a nested composition (crop-trim.tsx). The
-// modules run with everything they do not decide here stood in.
+// under the pointer (studio/features/preview.tsx). The modules run with everything they do not decide here stood in.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { holder } from '../studio/features/held-value.ts';
@@ -42,46 +41,6 @@ test('the camera moving the picture takes the outline of what was hovered away',
     else if (by === 'cameraMiddle') canvas.onMouseMove(at);
     else canvas.onWheel(at);
     assert.equal(hover.hovered(), null, by);
-  }
-});
-
-test('a crop and a trim are written only once the pick is read with them', async () => {
-  for (const save of ['saveCrop', 'saveTrim']) {
-    let crop: object | null = null;
-    let reread = noop as () => void;
-    const reads: (() => void)[] = [];
-    const m = run('crop-trim.tsx', {
-      effect: (f: () => void) => (reread = f)(),
-      picksOf: () => [{ layer: 'nested' }],
-      selection: signal(null),
-      composition: () => 'main',
-      playhead: () => 0,
-      timeline: () => ({ tracks: [{ type: 'composition', composition: 'tiles', parts: [{ layer: 'nested', start: 0, end: 2 }] }] }),
-      fitOf: () => ({ ox: 0, oy: 0, sx: 1, sy: 1 }),
-      rpc: (name: string) =>
-        name === 'edit_elements'
-          ? Promise.resolve((crop = { w: 50 }))
-          : new Promise((done) => {
-              const props = { crop };
-              reads.push(() => done({ element: { element: { props } }, at: { elements: [] }, width: 100, height: 100, duration: 2, fps: 30 }));
-            }),
-      refresh: async () => reread(),
-    });
-    const tick = () => new Promise((done) => setImmediate(done));
-    m.CropToggle();
-    for (const read of reads.splice(0)) read();
-    await tick();
-    const pick = m.nestedPick();
-    assert.equal(pick.props.crop, null);
-    let written = false;
-    const box = { x: 0, y: 0, w: 100, h: 100 };
-    const saved = (save === 'saveCrop' ? m.saveCrop(pick, box, { x: 0, y: 0, w: 50, h: 50 }) : m.saveTrim(pick, 0, 1)).then(() => (written = true));
-    await tick();
-    assert.equal(reads.length, 2, 'the pick is being read again');
-    assert.equal(written, false, 'the drag still covers the old pick');
-    for (const read of reads) read();
-    await saved;
-    assert.deepEqual(m.nestedPick().props.crop, { w: 50 });
   }
 });
 

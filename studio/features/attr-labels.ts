@@ -5,7 +5,7 @@
 // blur radius on a Glow. A name with no word here (a component's own input, a shader's uniform, a text animator's unit
 // value, which unit-rows.ts names) is shown as it is written in the source, and every row's hint still shows that name.
 import { t as tr } from 'nsh/i18n';
-import type { ElementParams, Param } from '../../core/params.ts';
+import type { Param } from '../../core/params.ts';
 
 type Key = Parameters<typeof tr>[0];
 
@@ -265,20 +265,6 @@ export function attrWord(attr: string): string | undefined {
  * text animator's unit row), else its attribute's word on the element's tag. */
 export function paramLabel(x: Pick<Param, 'label' | 'prop' | 'control'>, tag: string | undefined): string {
   return x.control || x.label !== x.prop ? x.label : attrLabel(tag, x.prop);
-}
-
-const named = new WeakMap<ElementParams, { locale: string; out: ElementParams }>();
-/** An element's values (element_params) with each attribute named in the Studio's language (`locale`, read so a change
- * of language names them again); the same answer for the same values and language. */
-export function namedParams<P extends ElementParams>(p: P, locale: string): P {
-  const had = named.get(p);
-  if (had?.locale === locale) return had.out as P;
-  const out = {
-    ...p,
-    params: p.params.map((x) => ({ ...x, label: paramLabel(x, p.tag) })),
-  };
-  named.set(p, { locale, out });
-  return out;
 }
 
 /** In depth the same planar rotation is the Z axis. Keep the usual label in 2D. */

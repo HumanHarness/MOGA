@@ -1,9 +1,10 @@
 // What was said about the open composition, one list for every place that shows it: people's comments and good / bad
 // marks, each with its kind, its moment (or stretch) and whether it still waits. The feedback panel lists them as rows;
 // the preview's play bar marks where each one was said.
+import { clipOf } from './timeline-rows';
 import type { Example, Note } from '../api';
 import type { TargetNow } from '../../core/feedback-place.ts';
-import { listedAsNote, shownNotes, timeline } from '../store';
+import { listedAsNote, shownNotes, timeline, examples, noteComposition } from '../store';
 import { waiting } from './note-detail';
 import { isSound } from './tab-look';
 import { t as tr } from 'nsh/i18n';
@@ -50,8 +51,6 @@ const whereOf = (x: { scene?: string; layer?: string; layers?: string[]; track?:
 
 /** `lapsed`: keep lapsed feedback too (the panel lists it under 已失效; the bar leaves it out). */
 export function items(opts: { lapsed?: boolean } = {}): Item[] {
-  const tl = timeline();
-  // a picture, a sound or a text has no timeline: only its comments
   const notes: Item[] = shownNotes()
     // lapsed (every target gone) is listed under 已失效 in the panel, not shown on the bar
     .filter((n) => !n.lost && (opts.lapsed || !n.placed?.lapsed) && listedAsNote(n))
@@ -72,19 +71,16 @@ export function items(opts: { lapsed?: boolean } = {}): Item[] {
       at: n.thread?.[n.thread.length - 1]?.at ?? n.id,
       note: n,
     }));
-  if (!tl) return notes;
+  // the good and bad marks of the composition or the video in front; a picture, a sound or a text takes comments only
+  const film = noteComposition();
+  const judged = timeline()?.examples ?? (film ? examples().filter((e) => e.composition === film) : []);
   // a mark is listed from its example (its snapshot, clip); where it is now comes with its note (the same record)
-  const placedOf = (id: string) => tl.notes.find((n) => n.id === id)?.placed;
-  const marks: Item[] = tl.examples.map((e) => ({
+  const placedOf = (id: string) => shownNotes().find((n) => n.id === id)?.placed;
+  const marks: Item[] = judged.map((e) => ({
     key: `example-${e.id}`,
     kind: e.verdict === 'good' ? 'good' : 'bad',
     // a mark on an element (a nested composition too) with no moment of its own sits where the element comes in
-    t:
-      e.from ??
-      e.t ??
-      (e.layer ? tl.tracks.flatMap((x) => x.parts).find((p) => p.layer === e.layer && (!e.scene || p.scene === e.scene))?.start : undefined) ??
-      tl.scenes.find((s) => s.id === (e.scene ?? e.layer))?.start ??
-      0,
+    t: e.from ?? e.t ?? (e.layer ? clipOf(e.layer)?.start : undefined) ?? 0,
     to: e.to,
     text: e.note,
     where: e.scope === 'composition' ? tr('scope.composition') : whereOf(e),

@@ -57,8 +57,7 @@ linear light; nothing here adds a Chromium path.
 ### The Studio and the timeline
 
 - There is **no camera row** on the timeline and no way to add, move or delete a camera from the UI. With nothing
-  selected, the parameters panel shows the open composition's `@camera` values and keyframes (`adjusted.ts`
-  `valueFocus`, `param-rows.tsx`), and `edit_elements` / `set_props` edit `@camera` like an element.
+  selected, the parameters panel shows the open composition's `@camera` values and keyframes (`param-rows.tsx`), and `edit_elements` / `set_props` edit `@camera` like an element.
 - There is **no 3D switch, no parent column, no null** and no camera tool on the preview. The preview's transform
   box (TB35, in progress) reports boxes in the camera's space (`parent`), but cannot move a camera.
 - `studio/features/camera.tsx` is the webcam panel for screen recordings, unrelated to this.

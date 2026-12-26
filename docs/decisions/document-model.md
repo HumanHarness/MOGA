@@ -87,7 +87,7 @@ In the Studio, a picked composition element gets a crop switch on the selection 
 
 Why: agents made a full-frame code element or composition for a small part (an icon, a badge's loop) because the default box is the frame, and could not reuse one composition for two different parts of it. A part made at its own size renders, exports and nests at that size (`render` of a 40×40 composition writes a 40×40 video), and a crop lets one picture serve several places instead of copies of it.
 
-Enforced by: `test/crop-render.test.ts` (a crop shows only its region, pixel for pixel; a crop outside the picture is `composition/crop` and the default box is the crop's size; a 40×40 composition renders and stills at 40×40), `test/format.test.ts` (`fitNested`), `test/crop-fit.test.ts` (the Studio's copy gives the renderer's answer).
+Enforced by: `test/crop-render.test.ts` (a crop shows only its region, pixel for pixel; a crop outside the picture is `composition/crop` and the default box is the crop's size; a 40×40 composition renders and stills at 40×40), `test/format.test.ts` (`fitNested`).
 
 ## 7. A board is a composition that says it is no film
 

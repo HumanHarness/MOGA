@@ -11,7 +11,7 @@ import { answerAsk } from './stage-asks';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
-import { compareLength, duration, info, lang, mode, playhead, playing, revision, selection, stamp, timeline, versions } from '../store';
+import { compareLength, duration, info, lang, mode, playhead, playing, revision, selection, stamp, versions } from '../store';
 import { frameRate } from './frame-rate';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
@@ -148,12 +148,11 @@ scopeEffect(() => {
   return () => request.abort();
 });
 
-/** The layers to solo: the element looked at, or every layer an asset is used by. */
+/** The layers to solo: the element looked at. */
 const soloLayers = () => {
   const u = unit();
   if (scope() !== 'solo' || !u) return [];
   if (u.kind === 'layer') return [u.layer!];
-  if (u.kind === 'asset') return (timeline()?.tracks ?? []).filter((t) => t.asset === u.asset).flatMap((t) => t.parts.map((p) => p.layer));
   return [];
 };
 
@@ -168,8 +167,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     if (props.branch !== undefined) return true;
     const c = name();
     if (!c) return false;
-    const item = info()?.compositions.find((x) => x.name === c);
-    return tsxAt(c, props.version, !!item && 'format' in item && item.format === 'tsx', versions());
+    return tsxAt(c, props.version, !!info()?.compositions.some((x) => x.name === c), versions());
   });
   let web: WebViewRef | null = null;
   const ready = signal(false);

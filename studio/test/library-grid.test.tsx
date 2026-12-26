@@ -22,18 +22,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:library-grid', { timeout: 10000 });
     await app.waitFor('id:card-media-media/coffee.webp', { timeout: 10000 });
     // two cards side by side in the panel
-    const a = app.layout('id:card-asset-botCard')!,
-      b = app.layout('id:card-asset-cardLabel')!;
+    const a = app.layout('id:card-component-m3e-button')!,
+      b = app.layout('id:card-component-m3e-chip')!;
     expect(a.y).toBe(b.y);
     expect(b.x > a.x + a.width).toBe(true);
     // frames of the composition and the video come in
     await app.wait(4000);
     await app.screenshot(out(`library-grid-${colorScheme}`));
+    await app.scroll('id:library-grid', 1200);
+    await app.waitFor('id:card-open-media-media/music.mp3', { timeout: 5000 });
     // a sound plays in place, its card says so
     await app.press('id:card-open-media-media/music.mp3');
     await app.waitFor('label:暂停 music.mp3', { timeout: 5000 });
     await app.press('id:card-open-media-media/music.mp3');
     // a picture opens in its tab on a double click
+    await app.waitFor('id:card-open-media-media/coffee.webp', { timeout: 5000 });
     await app.press('id:card-open-media-media/coffee.webp');
     await app.press('id:card-open-media-media/coffee.webp');
     await app.waitFor('id:media-image', { timeout: 5000 });

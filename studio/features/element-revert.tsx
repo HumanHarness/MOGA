@@ -1,5 +1,5 @@
-// Taking back one element's part of the change compare mode shows: under each row of the element list the change
-// touched, 撤回此改动 puts the fields the change set on that element (on what is inside it, for a nested composition)
+// Taking back one element's part of the change compare mode shows: under each layer's row the change touched,
+// 撤回此改动 puts the fields the change set on that layer and on what is inside it
 // back to their values before it, as a version of its own (review_change rollback, the operation agents call too), so
 // undo takes it back like any edit. A field a later edit changed again is kept as it is: the press first lists those
 // (the field, its value before the change and now) and offers to revert the rest or to overwrite them anyway. Once
@@ -13,14 +13,11 @@ import { dialogBox } from '../ui/dialog';
 import { Icon } from '../ui/icon';
 import { cornersOf } from '../ui/list';
 import { scoped } from '../scope';
-import { diffUnits, insideUnits, target } from './diff-status';
+import { diffUnits, target } from './diff-status';
 import { rollback, unitName } from './review';
 
-/** A row's part of the change: its element's own unit and, for a nested composition, the units inside it. */
-const rowUnits = (id: string): Unit[] => {
-  const own = diffUnits().get(id);
-  return [...(own ? [own] : []), ...(insideUnits().get(id) ?? [])];
-};
+/** A row's part of the change: its layer's own unit and those of the elements inside the layer, by their path of ids. */
+export const rowUnits = (id: string): Unit[] => [...diffUnits()].flatMap(([at, u]) => (at === id || at.startsWith(id + '/') ? [u] : []));
 /** Every unit of the row is as it was before the change. */
 const back = (us: Unit[]) => us.length > 0 && us.every((u) => u.now === 'before');
 
@@ -69,13 +66,13 @@ export function RevertRow(props: { id: string; name: string }) {
 
 /** A conflict's line: the element, and the field inside it (props.y) unless the change made or took the element whole. */
 function fieldOf(u: Unit, path: string) {
-  const id = u.layer ?? u.scene;
-  const inside = (id ? (path.split(`/elements/${id}`).at(-1) ?? '') : path).replace(/^\//, '').replaceAll('/', '.');
+  const inside = (u.path && path.startsWith(u.path) ? path.slice(u.path.length) : path).replace(/^\/(attrs\/)?/, '').replaceAll('/', '.');
   return inside ? `${unitName(u)} · ${inside}` : unitName(u);
 }
 const shown = (v: unknown) => {
   if (v === undefined) return '—';
-  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  // an attribute as the source writes it: `{260}` reads as 260
+  const s = typeof v === 'string' ? v.replace(/^\{(.*)\}$/s, '$1') : JSON.stringify(v);
   return s.length > 32 ? `${s.slice(0, 31)}…` : s;
 };
 

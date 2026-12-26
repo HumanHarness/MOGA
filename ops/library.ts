@@ -62,7 +62,7 @@ const sec = (n: number) => `${+n.toFixed(2)}s`;
 /**
  * Where a judgement sits, as one path a person or an agent can type, search and sort by, like a file path:
  *   teaser · teaser/team · teaser/logo · teaser/@ctaButton · teaser@6.2s · teaser@5s-10s
- *   asset:botCard · media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
+ *   media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
  * A region adds #x,y,w,h.
  */
 export function addressOf(

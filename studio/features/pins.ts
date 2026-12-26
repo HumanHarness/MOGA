@@ -8,6 +8,7 @@ import { tellError } from '../error-notice';
 import { projectId } from '../api';
 import { perScope, scoped, scopeEffect, scopes } from '../scope';
 import { readIdentity } from './tsx-open';
+import { pinNow } from './tabs-gone';
 import { keyOf } from './tab-views';
 import { info, tabs, type Tab } from '../store';
 
@@ -82,7 +83,7 @@ async function restore(shelf: Shelf) {
       )
     )
       throw new Error('Invalid pinned tabs');
-    list = parsed;
+    list = parsed.map(pinNow);
   } catch (error) {
     // Never write an empty baseline over preferences that we could not read.
     loading.delete(key);

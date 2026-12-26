@@ -961,7 +961,7 @@ const LISTED: Operation[] = [
   rpcOperation('timeline', {
     fr: 'FR1',
     description:
-      'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
+      'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (its attributes as written) with its path of ids. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
     positional: ['composition', 't'],
     run: (ctx, i: FromSchema<typeof timelineInput>) => (i.reference || i.media ? clipTimeline(ctx, i) : tsxTimeline(ctx, tsxFile(ctx, i.composition), i)),
   }),
@@ -1009,7 +1009,7 @@ const LISTED: Operation[] = [
   rpcOperation('list_examples', {
     fr: 'FR1',
     description:
-      'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
+      'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
   }),
   searchOperation(ALL_SEARCH_KINDS, searchRows),
@@ -1049,7 +1049,7 @@ const LISTED: Operation[] = [
     name: 'move_media',
     fr: 'FR1',
     description:
-      'Rename a file under media/ or move it to another folder there, as an editor files its footage: every element names it by its id ("media:<id>"), so nothing that uses it changes. to is its new path in the project (media/brand/logo.png), or a folder ending in / (media/brand/) to keep its name. A file moved on disk outside MOGA is found again by itself; a linked video that moved is relink_reference. Returns { id, src, from, to }.',
+      'Rename a file under media/ or move it to another folder there, as an editor files its footage: every composition, part and component that names it gets the new path. to is its new path in the project (media/brand/logo.png), or a folder ending in / (media/brand/) to keep its name. A file moved on disk outside MOGA is found again by itself; a linked video that moved is relink_reference. Returns { id, src, from, to }.',
     mutates: true,
     input: {
       type: 'object',

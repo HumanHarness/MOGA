@@ -9,8 +9,6 @@ export type TabsPlace = 'left' | 'right';
 /** The side the column starts on, and where a place no longer offered goes. */
 export const DEFAULT_PLACE: TabsPlace = 'right';
 export const tabsPlace = signal<TabsPlace>(DEFAULT_PLACE);
-/** The column's list of the elements of the composition in front is open (folded, only its heading shows). */
-export const elementsOpen = signal(true);
 /** The person picked the column's side themselves (its side button, a tab's menu, Settings), so it is kept. */
 let chosen = false;
 
@@ -42,7 +40,6 @@ const save = () =>
       width: tabWidth(),
       unfolded,
       share: tabsShare(),
-      elements: elementsOpen(),
     }),
   ).catch(() => {});
 
@@ -55,27 +52,24 @@ void Storage.getItem('moga.tabs')
       width?: number;
       unfolded?: number;
       share?: number;
-      elements?: boolean;
     };
     chosen = s.chosen === true && (s.place === 'left' || s.place === 'right');
     tabsPlace.set(chosen ? (s.place as TabsPlace) : DEFAULT_PLACE);
     if (typeof s.width === 'number') tabWidth.set(clamp(s.width));
     if (typeof s.unfolded === 'number') unfolded = clamp(s.unfolded);
     if (typeof s.share === 'number') tabsShare.set(Math.max(0.1, Math.min(0.9, s.share)));
-    elementsOpen.set(s.elements !== false);
     // a strip along the header (`top`), or a side saved before it was chosen, is the default side from now on
     if (s.place !== undefined && s.place !== tabsPlace()) save();
   })
   .catch(() => {});
 
-export function setTabs(s: { place?: TabsPlace; width?: number; share?: number | null; elements?: boolean }) {
+export function setTabs(s: { place?: TabsPlace; width?: number; share?: number | null }) {
   if (s.place !== undefined) {
     tabsPlace.set(s.place);
     chosen = true;
   }
   if (s.width !== undefined) tabWidth.set(clamp(s.width));
   if (s.share !== undefined) tabsShare.set(s.share === null ? null : Math.max(0.1, Math.min(0.9, s.share)));
-  if (s.elements !== undefined) elementsOpen.set(s.elements);
   save();
 }
 /** A click on the column's handle: folds the column to its narrowest, or opens a folded one back to the width it was

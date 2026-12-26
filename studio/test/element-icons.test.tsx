@@ -1,5 +1,4 @@
-// An element shows with its own icon (studio/features/labels.ts elementLook) wherever it is named: its tab, while its
-// composition is in front and while another one is, the @ list, the chips in the composer and the search (⌘K).
+// An element shows with its own icon (studio/features/labels.ts elementLook) wherever it is named: the @ list, the chips in the composer and the search (⌘K).
 // Against a running `moga serve` on its default port: nsh test --target web test/element-icons.test.tsx
 // Pictures land in out/studio-nsh/element-icons-*.png.
 import { expect, test } from 'nsh/test';
@@ -20,15 +19,7 @@ for (const colorScheme of THEMES)
     await app.staged({ timeout: 30000 });
     await app.keyboard.press('f6');
     try {
-      await app.waitUntil(() => app.texts().includes('wave'), { timeout: 15000 });
-      await app.wait(2500);
-      await app.screenshot(out(`element-icons-tabs-${colorScheme}`));
-      // another composition in front: its elements' tabs still show what they are
-      await app.keyboard.press('f8');
-      await app.wait(3000);
-      expect(app.texts()).toContain('grade');
-      await app.screenshot(out(`element-icons-tabs-elsewhere-${colorScheme}`));
-      await app.keyboard.press('f9');
+      await app.waitUntil(() => app.texts().includes('icondemo 代码'), { timeout: 15000 });
       await app.wait(2500);
 
       // @: the elements on screen and in the frame, each with its own icon

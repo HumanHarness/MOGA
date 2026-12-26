@@ -54,8 +54,6 @@ export { fmt, setTimeUnit, stamp, timeUnit } from './features/time-unit';
 export const info = scoped<Info | null>(null);
 export const tabs = scoped<Tab[]>([]);
 export const active = scoped(0);
-/** The composition on screen ('' when the tab shows something else). */
-export const composition = scoped('');
 /** On screen ('' otherwise): the reference video by its path; a picture or a sound by its path under media/ (looked at
  * or listened to, nothing to edit); a library item as text (a rule, a skill, a code file) as "<kind>:<name>". */
 export const reference = scoped(''),
@@ -66,10 +64,10 @@ export const timeline = scoped<Timeline | null>(null);
  * reference video, the picture or sound, the rule, skill or code file; '' on a composition (or a layer's tab, which is
  * its composition's) and on what takes no comment (the tokens, the market preview). */
 export const noteOn = scopedComputed(() =>
-  composition() ? '' : reference() ? `reference:${reference()}` : mediaFile() ? `media:${mediaFile()}` : /^(rule|skill|code):/.test(docItem()) ? docItem() : '',
+  reference() ? `reference:${reference()}` : mediaFile() ? `media:${mediaFile()}` : /^(rule|skill|code):/.test(docItem()) ? docItem() : '',
 );
 /** The composition on screen by its name: the one open, or a TSX tab's (its timeline edits use the file path). */
-export const shownComposition = () => composition() || tabComposition(activeTab()) || '';
+export const shownComposition = () => tabComposition(activeTab()) ?? '';
 /** Feedback addresses the composition on screen by its name. */
 export const noteComposition = shownComposition;
 /** What feedback operations in the tab in front name: its composition, or the library item it is on; null for none. */
@@ -235,10 +233,7 @@ export async function loadProject() {
         info.set(i);
         error.set('');
       });
-      if (!tabs().length && first)
-        openTab(
-          'format' in first && first.format === 'tsx' ? { kind: 'tsx', name: `compositions/${first.name}.tsx` } : { kind: 'composition', name: first.name },
-        );
+      if (!tabs().length && first) openTab({ kind: 'tsx', name: `compositions/${first.name}.tsx` });
       // the read sent above has what changed before it, not the files written since
       else return refresh({ after: heard });
     });
@@ -253,7 +248,7 @@ export function clearProject(id: string) {
   batch(() => {
     for (const s of [tabs, versions, examples, itemNotes] as const) s.set([]);
     chats.set(UNREAD);
-    for (const s of [composition, reference] as const) s.set('');
+    for (const s of [reference] as const) s.set('');
     for (const s of [info, timeline, lint, selection, chat, opening] as const) s.set(null);
     for (const s of [active, playhead] as const) s.set(0);
     playing.set(false);
@@ -286,7 +281,7 @@ async function readOpen(opts: { after?: number; tsx?: false }) {
   if (activeTab()?.kind === 'tsx' && opts.tsx !== false) tsxEvent({ type: 'reread', ...(opts.after !== undefined ? { after: opts.after } : {}) }, s);
   // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
   const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
-  const target = composition() ? { composition: composition() } : reference() ? { reference: reference() } : sound;
+  const target = reference() ? { reference: reference() } : sound;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
   const read = readTimeline(target, docItem());
@@ -310,11 +305,6 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   const s = here();
   batch(() => {
     if (tl) timeline.set(tl);
-    // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
-    const first = tl?.scenes?.[0];
-    if (!activeTab()?.compare && poster().name && poster().name === composition() && first && playhead() === 0)
-      playhead.set(+((first.start + first.end) / 2).toFixed(3));
-    poster().name = '';
     examples.set(ex);
     references.set(rf);
     media.set(md);
@@ -326,12 +316,11 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   rpc('lint', { ...(target ?? { composition: timelineComposition() }), render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
-const poster = perScope(() => ({ name: '' }));
 /** The tab in front. */
 export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 /** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
  * take either: ops/registry/tsx-run.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
-export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
+export const timelineComposition = scopedComputed(() => (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
 // Capture at pointer down, before a held gesture can outlive a rename or replacement.
 export function moveTarget(composition: string) {
   if (!composition.startsWith('compositions/') || !composition.endsWith('.tsx')) return { composition };
@@ -354,8 +343,6 @@ function show(i: number) {
     timeline.set(null);
     itemNotes.set([]);
     lint.set(null);
-    // a layer's tab (features/layer-focus.ts) plays its element in its composition
-    composition.set(t.kind === 'composition' ? t.name : (t.kind === 'doc' && /^layer:([^#]+)#/.exec(t.name)?.[1]) || '');
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');
     docItem.set(t.kind === 'doc' ? t.name : '');
@@ -364,7 +351,6 @@ function show(i: number) {
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
-  poster().name = !v && t.kind === 'composition' ? t.name : '';
   // a TSX tab brought forward has just asked for its file (the open above): not asked again
   void refresh({ after: asked });
 }
@@ -403,7 +389,7 @@ function closeTabs(stay: (j: number) => boolean, to?: number) {
     return batch(() => {
       tabs.set(next);
       active.set(0);
-      for (const s of [composition, reference, mediaFile, docItem] as const) s.set('');
+      for (const s of [reference, mediaFile, docItem] as const) s.set('');
       tsxEvent({ type: 'close' });
       timeline.set(null);
       itemNotes.set([]);

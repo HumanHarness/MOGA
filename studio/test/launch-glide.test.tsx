@@ -1,17 +1,17 @@
 // The launch ends either way (Settings → 外观 → 启动动画): 滑入, the loading tile gliding onto the start screen's
 // tile, or 推进, the zoom. Either way the start screen is left with its own tile showing.
 import { expect, open, test } from 'nsh/test';
+import { FILM, FILM_TAB } from './film-answers';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const READY = { 'moga.ask-analytics': 'off', 'moga.onboarded': '1', 'moga.seen-version': '9.9.9', 'moga.settings': ZH };
 
 const ok = (result: unknown) => ({ body: { ok: true, result } });
-const FILM = { composition: 'film', duration: 10, fps: 30, width: 1920, height: 1080, compositions: [], tracks: [], notes: [], examples: [] };
 /** A MOGA that answers at once, with one project open. */
 const ANSWERS = {
   'POST */api/ops/beta': ok({ unlocked: true }),
   'POST */api/ops/info': ok({ id: 'a', dir: '/a', name: 'A', compositions: [{ name: 'film', title: 'Film', duration: 10 }], langs: [] }),
-  'POST */api/ops/timeline': ok(FILM),
+  ...FILM,
   'POST */api/ops/browse': ok({ folder: '', folders: [], items: [], counts: {} }),
   'POST */api/ops/list_*': ok([]),
 };
@@ -78,7 +78,7 @@ test('a launch whose project loads at once ends without a wait', async () => {
     storage: { 'moga.ask-analytics': 'off', 'moga.launcher': 'off', 'moga.setup': 'done' },
     network: ANSWERS,
   });
-  await app.waitFor('id:tab-composition-film');
+  await app.waitFor(FILM_TAB);
   await app.wait(500 + 750);
   expect(app.shows('id:splash')).toBe(false);
 });

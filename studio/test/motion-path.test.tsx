@@ -24,7 +24,7 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:palette-row-composition:intro', { timeout: 5000 });
     await app.press('id:palette-row-composition:intro');
     await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
-    await app.press('id:element-row-intro-glow');
+    await app.press('id:tsx-layer-intro-glow');
     await app.waitFor('id:motion-key-1', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`motion-path-before-${colorScheme}`));

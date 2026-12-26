@@ -505,7 +505,7 @@ MOGA 已收录在 Glama，可以在那里浏览它的工具、查看质量评分
 ```
 moga.json                 { name, tokens }
 TASTE.md                  项目的风格、动效预设和学到的规则
-assets/<name>.json        可复用元素：type、props、动效、preview
+components/<tag>/         你自己的元素，合成里按名字使用
 compositions/<name>.tsx   TSX 格式的合成：元素、时间和关键帧（JSON 工程在 MOGA 打开时自动转换）
 library/                  标记过的例子：好的拿来复用，不好的当回归用例
 golden/                   CI 的基准帧

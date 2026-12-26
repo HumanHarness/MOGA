@@ -1118,8 +1118,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
   }
 
   /**
-   * A scene among its siblings, with the transitions it comes in and goes out by (core/core.ts groupsAt, runtime/
-   * transitions.ts groupLook): it plays on past its end for the next one's transition, and while either runs it is
+   * A scene among its siblings, with the transitions it comes in and goes out by (core/core.ts groupsAt): it plays on past its end for the next one's transition, and while either runs it is
    * moved, scaled, faded, blurred, burnt to white, or shown through a growing shape, sampled on every frame. A scene
    * with no transition either way is written as it was.
    */

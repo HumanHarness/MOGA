@@ -142,7 +142,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/revert.ts`
   - `core/sequence.ts`
   - `core/tracks.ts`
-  - `core/isolate.ts`
   - `core/ground.ts`
   - `ops/trail.ts`
   - `ops/where.ts`
@@ -364,7 +363,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-text.ts`
   - `core/place-link.ts`
   - `core/home-link.ts`
-  - `core/element-colors.ts`
   - `ops/stage-server.ts`
   - `ops/local-guard.ts`
   - `ops/ports.ts`

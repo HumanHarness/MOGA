@@ -10,6 +10,14 @@ type Item = { kind: string; name: string };
 /** What the project has, as `info` says it. */
 type Has = { compositions: { name: string }[]; tsxOrigins?: Record<string, string> };
 
+/** A pin kept by an earlier MOGA, which opened a composition by its name and an element of it by `layer:`: the tab that
+ * shows the same now. */
+export function pinNow<T extends Item>(p: T): T & { only?: string } {
+  if (p.kind === 'composition') return { ...p, kind: 'tsx', name: `compositions/${p.name}.tsx` };
+  const element = p.kind === 'doc' && /^layer:([^#]+)#[^#]*#(.+)$/.exec(p.name);
+  return element ? { ...p, kind: 'tsx', name: `compositions/${element[1]}.tsx`, only: element[2]! } : p;
+}
+
 /** Something the project no longer has. asset: what a pin made in an earlier MOGA can still name. */
 export type Gone = { kind: 'composition' | 'asset' | 'reference'; name: string };
 
@@ -67,7 +75,6 @@ export function renamedTo(g: Gone, commits: Commit[], has: { compositions: { nam
 /** Tab (or pin) `t` pointed at what a rename (`from` → `to`) now calls it; itself when it shows something else. */
 export function renamedTab<T extends Item>(t: T, kind: Gone['kind'], from: string, to: string): T {
   if (kind === 'composition' && t.kind === 'tsx' && tabComposition(t) === from) return { ...t, name: `compositions/${to}.tsx` };
-  if (t.kind === kind && t.name === from) return { ...t, name: to };
   if (kind === 'composition' && t.kind === 'doc' && t.name.startsWith(`layer:${from}#`))
     return { ...t, name: `layer:${to}#${t.name.slice(`layer:${from}#`.length)}` };
   return t;

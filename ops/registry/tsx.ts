@@ -374,8 +374,6 @@ export function tsxRows(project: Project, folderOf: (name: string) => string, ju
     return {
       kind: 'composition',
       name,
-      title: name,
-      detail: '合成 · TSX',
       ...tsxRow(project, name),
       tsx: path,
       folder: folderOf(name),

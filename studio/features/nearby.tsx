@@ -12,10 +12,11 @@ import { previewFormat } from './preview-format';
 // the playhead moving alone does not. With an end, what is near the start or the end is offered (its smallest gap of the two). Hovered, or held by a
 // finger, a card outlines its element on the preview (peek.ts). With the toolbar's stretch this is how several elements
 // and a time range are picked without a timeline.
+import { clipOf, clipPlays } from './timeline-rows';
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { lang, mode, playing, selection, stamp, timeline, shownComposition } from '../store';
+import { lang, mode, playing, selection, shownComposition, stamp, timeline } from '../store';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
@@ -30,10 +31,7 @@ import { elementIcon, elementLabel } from './labels';
 import { base, outUrl, rpc, viewable, type Region } from '../api';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
-const nameOf = (layer: string) => {
-  for (const t of timeline()?.tracks ?? []) for (const p of t.parts) if (p.layer === layer) return p.name ?? layer;
-  return layer;
-};
+const nameOf = (layer: string) => clipOf(layer)?.name ?? layer;
 
 /** Adds a nearby element to what is picked, or takes it out (toggleLayer: a circled region becomes the elements it
  * held, and a stretch the person set is kept). */
@@ -51,15 +49,12 @@ const GROW = 3;
  * (the preview shows the frame itself). */
 const CUT_W = 128;
 
-/** What a card says of its element besides its name: a text's words, a clip's length, a picture's size, a component's
- * tag (and the words it draws), else its size on the frame. */
+/** What a card says of its element besides its name: a text's words, a clip's length, a picture's size, else its size on the frame. */
 export function aboutOf(layer: string, n: { box?: Region; text?: string; size?: [number, number] } | undefined): string {
-  const track = timeline()?.tracks.find((t) => t.parts.some((p) => p.layer === layer));
-  const part = track?.parts.find((p) => p.layer === layer);
-  const type = track?.type;
-  if (type === 'video' && part) return stamp(part.end - part.start);
-  if (type === 'image' && n?.size) return `${n.size[0]}×${n.size[1]}`;
-  if (type === 'component' && track?.component) return n?.text ? `${track.component} · ${n.text}` : track.component;
+  const clip = clipOf(layer);
+  const plays = clip && clipPlays(clip);
+  if (clip && plays && plays !== 'composition') return stamp(clip.end - clip.start);
+  if (clip?.picture && n?.size) return `${n.size[0]}×${n.size[1]}`;
   if (n?.text) return n.text;
   return n?.box ? `${Math.round(n.box.w)}×${Math.round(n.box.h)}` : '';
 }
@@ -254,6 +249,8 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   // the pick a card's own press made, at the time the row was asked about: that one grows the row instead of replacing it
   let kept = { key: '', when: '', source: '', version: -1 };
   let carding = false;
+  /** The pick a card's press left, for the row asked again only once the press is over. */
+  let carded = '';
   const ask = (ls: string[], grow: boolean, at: { from: number; to: number }) => {
     const n = ++asked;
     clearTimeout(wait);
@@ -302,7 +299,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     }
     if (k) still.ask(from, version);
     const ls = untracked(layers);
-    const grow = carding && when === kept.when && source === kept.source;
+    const grow = (carding || carded === k) && when === kept.when && source === kept.source;
     kept = { key: k, when, source, version };
     if (!ls.length) return void (asked++, found.set([]));
     ask(ls, grow, { from, to });
@@ -315,6 +312,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     carding = true;
     toggleNearby(n);
     carding = false;
+    carded = untracked(key);
   };
   // a card under the pointer outlines its element: let it go when the row goes (nothing is picked any more)
   cleanup(() => {

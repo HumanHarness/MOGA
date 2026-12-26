@@ -1,5 +1,5 @@
 import { keymap, mount, signal, Storage, View } from 'nsh';
-import { composition, timeline } from '../store';
+import { tabs, timeline } from '../store';
 import { TabSide } from '../features/tab-column';
 import { HeightGrip } from '../features/curve-tools';
 import { curveHeight } from '../features/params';
@@ -8,7 +8,7 @@ import { PreviewQuality } from '../features/preview-quality-menu';
 import { st } from '../features/preview-stage';
 import { layoutDragging } from '../ui/collapse';
 
-composition.set('film');
+tabs.set([{ kind: 'tsx', name: 'compositions/film.tsx' }]);
 timeline.set({ composition: 'film', asset: null, duration: 5, fps: 30, width: 1600, height: 900, scenes: [], tracks: [], notes: [], examples: [] });
 const room = signal({ width: 0, height: 0 });
 let watching = false;

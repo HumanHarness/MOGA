@@ -91,7 +91,7 @@ Why: picking several elements is the common case (a comment about a title and th
 
 Costs: picking one element in place of several takes a clear first (Esc, ✕, a press on nothing) or Option-click; each card asks for a still of the frame (one per frame and theme, shared by the row); a long row has to be scrolled sideways to reach its last cards.
 
-Enforced by: `toggleLayer` and `elementsOf` in `studio/features/feedback.ts` (the one way a press changes the pick), `studio/features/nearby.tsx`, `tab-elements.tsx` and `preview.tsx`; `studio/test/selection-model.test.tsx` (web target, desktop and iPad sizes, light and dark).
+Enforced by: `toggleLayer` and `elementsOf` in `studio/features/feedback.ts` (the one way a press changes the pick), `studio/features/nearby.tsx`, `tsx-nodes.tsx` and `preview.tsx`; `studio/test/selection-model.test.tsx` (web target, desktop and iPad sizes, light and dark).
 
 ## 6. Floating surfaces are moved by their empty surface, and rise while they can be
 
@@ -126,7 +126,7 @@ It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`)
 
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
-Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
+Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept; the note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
 ## 8. Baked frames: removed with the DOM stage, back in the engine
 
@@ -223,12 +223,12 @@ Costs: the composition's tab cannot be played as it is now while it compares (�
 
 Enforced by: [compare mode](../../studio/test/history-tab.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).
 
-## 13. An element's values are fetched once per version and worked out at the playhead in the Studio
+## 13. An element's values are read once per version and worked out at the playhead in the Studio
 
 <a id="params-sync"></a>
 _Accepted 2026-12-07._
 
-An element's tab asks `element_params` for its values and their keyframes once per element and document version (the files' `revision` and the values set here), never per frame. Fetching is one state machine, `studio/features/params-sync.ts`, built as live sync's link is (`ops/live-link.ts`): named states (idle, loading, ready, refreshing while the last answer still shows, error) and every move checked against its table, `SYNC`. Each request carries the number its state was given, and an answer or failure is heard only by the state still waiting for that number, so a slow answer for an element or version since left behind never overwrites a newer one.
+The values and keyframes of a composition's layers come from its file, read once per version (`read_tsx`, `studio/features/tsx-open.ts` and `tsx-keys.ts`), never per frame. _Changed 2026-12-25: an element's tab asked `element_params` once per element and version, through a state machine of its own; both went with the JSON format's tabs._
 
 The values at the playhead are worked out from the stops in the Studio (`studio/features/param-now.ts`) through core's sampler (`core/sampler.ts`, the one the keyframe row and the curve area read: core's own `easeSpec`, `easeAt` and `mixValue` over the segments `set_param` writes, each curve parsed once and a moment found by binary search), in the composition's theme with the tokens the stops name, which `element_params` now sends (`theme`, `tokens`). They match the operation's own `now` at every frame for speed curves, springs, named curves, linear moves, colours and holds (`test/params-sync.test.ts`). They follow the playhead's frame, not the playhead: a move within a frame recomputes nothing, and the list of values is not asked for again. `element_params` keeps `t` and `now` for agents and takes `stops: false` for a small answer.
 
@@ -238,7 +238,7 @@ Why not a cache keyed by moment (as before): every frame the playhead rested on 
 
 On a scrub across the play bar (2.5 s, 150 moves): `element_params` requests went from 145 / 151 / 106 (baseline / 7.5k stops / 20k stops) to 0, and 0.3 / 77.5 / 153.8 MB to 0. The play bar's keyframe row, which then still blocked the main thread on a baked path, is drawn as a long list is (#634, [dense keyframes](#dense-keyframes)).
 
-Enforced by: [params sync](../../test/params-sync.test.ts), `studio/test/params-sync.test.tsx`.
+Enforced by: `studio/test/params-sync.test.tsx`.
 
 ## 14. A value is written when the hand lets go, never while it moves
 
@@ -359,13 +359,10 @@ A media tab previews the source. Its list of direct uses (`source_uses`) leads t
 its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
 not expressions, and skips files that cannot be read.
 
-The default is to adjust values in the composition ([21](#adjust-in-composition)). In a JSON composition, double
-pressing a nested composition opens it. Double pressing any other element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
-same element on its parent's clock, with a flat list of values and just one set of property chips above the
-play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
-tree edits values in place. To reuse an animation, nest the composition that owns it.
+The default is to adjust values in the composition ([21](#adjust-in-composition)): the node tree edits them in place.
+Double pressing an element isolates it. To reuse an animation, nest the composition that owns it.
 
-In a composition written in TSX (2026-12-24) the element's tab is the same file's, naming the element it shows
+The element's tab (2026-12-24) is the same file's, naming the element it shows
 (`studio/features/alone.ts`), so its tree, edits, history, clock and comments are the composition's. The stage draws
 only that element, over its own stretch, and plays only what it holds; the tab column lists it and what it holds. What
 only acts on a picture (a grade, an adjustment, an effect, a camera, a null) keeps the whole picture. A line over the
@@ -386,29 +383,24 @@ tab is open leaves the composition in that tab, and undoing the delete brings it
 asked of its session, and an edit starts a new one, so the new session takes over what the last was asked
 (`formal/look-alone`).
 
-## 21. An element's values and keyframes are tuned in its composition (调整)
+## 21. An element's values and keyframes are tuned in its composition
 
 <a id="adjust-in-composition"></a>
 _Accepted 2026-12-09._
 
-An element’s disclosure button opens its values and keyframes under its row: the composition, then the element, then a value
-(its chip), then a keyframe (its diamond, then its popover).
+An element's disclosure button opens its values and keyframes under its row in the tab column's tree (`LayerValues` in
+`studio/features/tsx-nodes.tsx`): the composition, then the element, then a value, then a keyframe.
 
-- **Under its row, not under the list.** Its values open right after its row in the tab column's element list
-  (`ElementValues` in `studio/features/param-rows.tsx`), so with 25 elements the third one's values are under the third
-  one, not a scroll away in a section after all of them. The column has no section of its own for them.
+- **Under its row, not under the list**, so with 25 elements the third one's values are under the third one, not a
+  scroll away in a section after all of them.
 - **Over the play bar.** The values with keyframes are chips in one line that scrolls sideways, and their keyframes a row
-  of diamonds, over the play bar's track on the composition's clock (`KeyChipLine`, `KeyRow`), as an element's tab
-  showed them; a diamond opens its popover and the curve area.
-- **Every value, the keyed ones first.** All of an element's values are listed: its own (a shape's, a component's
-  props, a code element's params) and, on every element drawn in the frame, its place and look as an After Effects
-  layer's transform: x, y, scale, rotation, opacity (`element_params`, group `transform`), and a nested composition's
-  timing in the one it is placed in: in and speed (group `timing`, set where they rest). A composition element's own
-  keyframes there are its own, apart from those inside the composition it shows. By default only the values with
-  keyframes are listed while it has any; a chip shows all of them, and back. A value without keyframes changed sets
-  where it rests; its ◇ starts its keyframes at the playhead. Editing a value or keyframe keeps the property order. Extra numeric tracks without a declared position follow the declared properties in property-name order.
-- **Selection and disclosure.** Clicking a row selects it. Its chevron opens or closes its values independently. The toolbar's 调整 operates on the selected element. Start and end use the containing composition's clock. Each endpoint can be trimmed independently. Moving the time position shifts both endpoints by the same number of frames in one edit. Duration displays their difference in frames. The containing composition's document order gives the rows their stable order while trimming. Timing has no keyframes. A sequence places its parts consecutively, so the start of an unattached part follows the preceding part. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
-- Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.
+  of diamonds over the play bar's track on the composition's clock; a diamond opens its popover and the curve area.
+- **Every value.** An element's own and its place and look as a layer's transform. The diamond count lists only those
+  with keyframes. A value without keyframes changed sets where it rests; its ◇ starts its keyframes at the playhead.
+- **Selection and disclosure are apart.** Clicking a row selects it; its chevron opens or closes its values.
+
+_Changed 2026-12-25: the selection toolbar's 调整 button and the element list it opened went with the JSON format; the
+tree in the tab column is the one place._
 
 ## 22. A timeline panel: tracks for a film, one row per element for a shot
 

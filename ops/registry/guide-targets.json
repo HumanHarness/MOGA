@@ -476,13 +476,13 @@
       "panel": "preview",
       "en": {
         "title": "Elements",
-        "what": "The composition's elements: open one, jump to its start, show only what a version changed."
+        "what": "The composition's layers and their values: pick one to see and set them, and add an effect to it."
       },
       "zh": {
         "title": "元素列表",
-        "what": "合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。"
+        "what": "合成里的图层和它们的值：选中一个，查看和修改它的值，给它加效果。"
       },
-      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only", "effect-add-*", "layer-effect-add-*"]
+      "controls": ["tsx-nodes", "tsx-node-*", "effect-add-*", "layer-effect-add-*"]
     },
     {
       "id": "preview-several",
@@ -761,7 +761,7 @@
         "title": "导出一部分",
         "what": "把一个图层导出成透明视频，或把代码层打包。"
       },
-      "controls": ["export-offer-layer", "export-offer-component"],
+      "controls": ["export-offer-layer"],
       "keywords": ["透明", "alpha"]
     },
     {
@@ -3675,31 +3675,6 @@
       "file": "studio/features/about.tsx"
     },
     {
-      "id": "crop-*",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "Hint",
-      "label": {
-        "en": "Drag to show less or more of the nested composition",
-        "zh": "拖动以显示嵌套合成的更少或更多部分"
-      },
-      "file": "studio/features/crop-trim.tsx"
-    },
-    {
-      "id": "crop-frame",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/crop-trim.tsx"
-    },
-    {
-      "id": "crop-rect",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/crop-trim.tsx"
-    },
-    {
       "id": "crumb-top",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -4374,33 +4349,18 @@
       "file": "studio/features/effect-drop-cue.tsx"
     },
     {
-      "id": "element-look-*",
+      "id": "element-revert-*",
       "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "IconButton",
-      "label": {
-        "en": "Hidden: press to show %{name} again",
-        "zh": "已隐藏：点一下，重新显示 %{name}"
-      },
-      "file": "studio/features/visibility.tsx"
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Press",
+      "file": "studio/features/element-revert.tsx"
     },
     {
-      "id": "element-values-*",
+      "id": "element-reverted-*",
       "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
-      "id": "element-values-toggle-*",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "Chip",
-      "label": {
-        "en": "Show all %{n} values",
-        "zh": "显示全部 %{n} 个值"
-      },
-      "file": "studio/features/param-rows.tsx"
+      "file": "studio/features/element-revert.tsx"
     },
     {
       "id": "error-notice",
@@ -8449,52 +8409,6 @@
       "file": "studio/App.tsx"
     },
     {
-      "id": "param-graded-*",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
-      "id": "param-heading",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
-      "id": "param-key-toggle-*",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "IconButton",
-      "label": {
-        "en": "Remove this keyframe",
-        "zh": "删掉这个关键帧"
-      },
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
-      "id": "param-keyed-only",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "Press",
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
-      "id": "param-list",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
-      "id": "param-rows",
-      "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "Scroll",
-      "file": "studio/features/param-rows.tsx"
-    },
-    {
       "id": "parameter-key",
       "panel": null,
       "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -10264,6 +10178,53 @@
       "file": "studio/features/history.tsx"
     },
     {
+      "id": "revert-conflict-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/element-revert.tsx"
+    },
+    {
+      "id": "revert-conflicts",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Dialog",
+      "file": "studio/features/element-revert.tsx"
+    },
+    {
+      "id": "revert-conflicts-cancel",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Cancel",
+        "zh": "取消"
+      },
+      "file": "studio/features/element-revert.tsx"
+    },
+    {
+      "id": "revert-conflicts-force",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Overwrite anyway",
+        "zh": "仍然覆盖"
+      },
+      "file": "studio/features/element-revert.tsx"
+    },
+    {
+      "id": "revert-conflicts-skip",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Revert the rest",
+        "zh": "撤回其余字段"
+      },
+      "file": "studio/features/element-revert.tsx"
+    },
+    {
       "id": "review-accept",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
@@ -11775,49 +11736,6 @@
       "features": ["timeline-layers"]
     },
     {
-      "id": "timeline-group-*-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "IconButton",
-      "file": "studio/features/timeline-group.tsx"
-    },
-    {
-      "id": "timeline-group-bar-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/timeline-group.tsx"
-    },
-    {
-      "id": "timeline-group-fold-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "IconButton",
-      "label": {
-        "en": "Unfold the group",
-        "zh": "展开这个组"
-      },
-      "file": "studio/features/timeline-group.tsx"
-    },
-    {
-      "id": "timeline-group-name-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Press",
-      "file": "studio/features/timeline-group.tsx"
-    },
-    {
-      "id": "timeline-group-rename-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "TextField",
-      "label": {
-        "en": "Rename",
-        "zh": "重命名"
-      },
-      "file": "studio/features/timeline-group.tsx"
-    },
-    {
       "id": "timeline-halves",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -11828,20 +11746,6 @@
       },
       "file": "studio/features/timeline-halves.tsx",
       "features": ["shortcuts"]
-    },
-    {
-      "id": "timeline-head-group-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/timeline-group.tsx"
-    },
-    {
-      "id": "timeline-row-group-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/timeline-group.tsx"
     },
     {
       "id": "timeline-tool-*",
@@ -12139,17 +12043,6 @@
       "file": "studio/features/toolbar-size.tsx"
     },
     {
-      "id": "toolbar-crop",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "IconButton",
-      "label": {
-        "en": "Crop",
-        "zh": "裁剪"
-      },
-      "file": "studio/features/crop-trim.tsx"
-    },
-    {
       "id": "toolbar-draft",
       "panel": null,
       "kind": "RichEditor",
@@ -12215,27 +12108,6 @@
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Canvas",
       "file": "studio/features/transform-box.tsx"
-    },
-    {
-      "id": "trim-*",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "Hint",
-      "file": "studio/features/crop-trim.tsx"
-    },
-    {
-      "id": "trim-bar",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/crop-trim.tsx"
-    },
-    {
-      "id": "trim-span",
-      "panel": null,
-      "panels": ["market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/crop-trim.tsx"
     },
     {
       "id": "tsx-composition-properties",
@@ -12381,14 +12253,16 @@
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Row",
-      "file": "studio/features/tsx-nodes.tsx"
+      "file": "studio/features/tsx-nodes.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "tsx-nodes",
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
-      "file": "studio/features/tsx-nodes.tsx"
+      "file": "studio/features/tsx-nodes.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "tsx-phase-*",
@@ -13596,17 +13470,6 @@
       "kind": "View",
       "file": "studio/features/export-pane.tsx",
       "features": ["export-queue"]
-    },
-    {
-      "id": "export-offer-component",
-      "panel": "exports",
-      "kind": "Offer",
-      "label": {
-        "en": "Package the code layer",
-        "zh": "打包代码层"
-      },
-      "file": "studio/features/export-pane.tsx",
-      "features": ["export-part"]
     },
     {
       "id": "export-offer-layer",
@@ -15273,145 +15136,6 @@
       "file": "studio/features/preview-document.tsx"
     },
     {
-      "id": "element-adjust-*",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Fold the values",
-        "zh": "收起参数"
-      },
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-colors-*",
-      "panel": "preview",
-      "kind": "ColorDots",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-details-*",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-diff-*",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-diff-only",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Only what this version changed",
-        "zh": "只看这个版本改动的"
-      },
-      "file": "studio/features/tab-elements.tsx",
-      "features": ["preview-elements"]
-    },
-    {
-      "id": "element-diff-rest",
-      "panel": "preview",
-      "kind": "Press",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-diff-summary",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-item-*",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-list",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/tab-elements.tsx",
-      "features": ["preview-elements"]
-    },
-    {
-      "id": "element-list-toggle",
-      "panel": "preview",
-      "kind": "Press",
-      "file": "studio/features/tab-elements.tsx",
-      "features": ["preview-elements"]
-    },
-    {
-      "id": "element-menu-*",
-      "panel": "preview",
-      "kind": "RightMenu",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-missing-*",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "The file of %{name} is missing",
-        "zh": "%{name} 的文件丢失了"
-      },
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-open-*",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Open %{name} in a tab",
-        "zh": "在标签页中打开 %{name}"
-      },
-      "file": "studio/features/tab-elements.tsx",
-      "features": ["preview-elements"]
-    },
-    {
-      "id": "element-presence-*",
-      "panel": "preview",
-      "kind": "RowFaces",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-revert-*",
-      "panel": "preview",
-      "kind": "Press",
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
-      "id": "element-reverted-*",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
-      "id": "element-row-*",
-      "panel": "preview",
-      "kind": "Hint",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-rows",
-      "panel": "preview",
-      "kind": "Scroll",
-      "file": "studio/features/tab-elements.tsx"
-    },
-    {
-      "id": "element-seek-start-*",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Go to the start of %{name}",
-        "zh": "跳到 %{name} 的开始帧"
-      },
-      "file": "studio/features/tab-elements.tsx",
-      "features": ["preview-elements"]
-    },
-    {
       "id": "grid-cancel",
       "panel": "preview",
       "kind": "IconButton",
@@ -16110,48 +15834,6 @@
       "file": "studio/features/preview-outlines.tsx"
     },
     {
-      "id": "revert-conflict-*",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
-      "id": "revert-conflicts",
-      "panel": "preview",
-      "kind": "Dialog",
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
-      "id": "revert-conflicts-cancel",
-      "panel": "preview",
-      "kind": "Button",
-      "label": {
-        "en": "Cancel",
-        "zh": "取消"
-      },
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
-      "id": "revert-conflicts-force",
-      "panel": "preview",
-      "kind": "Button",
-      "label": {
-        "en": "Overwrite anyway",
-        "zh": "仍然覆盖"
-      },
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
-      "id": "revert-conflicts-skip",
-      "panel": "preview",
-      "kind": "Button",
-      "label": {
-        "en": "Revert the rest",
-        "zh": "撤回其余字段"
-      },
-      "file": "studio/features/element-revert.tsx"
-    },
-    {
       "id": "source-uses",
       "panel": "preview",
       "kind": "View",
@@ -16461,18 +16143,6 @@
       "features": ["timeline-keys"]
     },
     {
-      "id": "timing-*",
-      "panel": "preview",
-      "kind": "NumberField",
-      "file": "studio/features/element-timing.tsx"
-    },
-    {
-      "id": "timing-duration",
-      "panel": "preview",
-      "kind": "Text",
-      "file": "studio/features/element-timing.tsx"
-    },
-    {
       "id": "tool-row",
       "panel": "preview",
       "kind": "View",
@@ -16489,16 +16159,6 @@
       "panel": "preview",
       "kind": "View",
       "file": "studio/features/preview.tsx"
-    },
-    {
-      "id": "toolbar-adjust",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Adjust its values and keyframes",
-        "zh": "调整它的值和关键帧"
-      },
-      "file": "studio/features/adjust.tsx"
     },
     {
       "id": "tsx-code",

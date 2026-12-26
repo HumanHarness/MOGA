@@ -66,8 +66,9 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
         // kept as a cover (ops/covers.ts), whole: it is cut and enlarged
         rpc('still', { composition: e.composition, theme, t: [t], cover: true }, w),
       ]);
-      const on = at.elements.filter((x) => x.element === e.id);
-      const box = (on.find((x) => !e.in || x.in === e.in) ?? on[0])?.box;
+      // found by its path in the files; drawn under the end of it, from the last composition nested on the way
+      const on = at.elements.filter((x) => `/${e.id}`.endsWith(`/${x.element}`)).sort((x, y) => y.element.length - x.element.length);
+      const box = on[0]?.box;
       shot.set(still[0] ? { url: `${project}/${outPath(still[0].file)}`, w: tl.width, h: tl.height, ...(box ? { box } : {}) } : null);
     } catch {
       shot.set(null);

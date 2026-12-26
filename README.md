@@ -517,7 +517,7 @@ MOGA is listed on Glama, where you can browse its tools and check its quality sc
 ```
 moga.json                 { name, tokens }
 TASTE.md                  the project's look, motion presets and learned rules
-assets/<name>.json        reusable elements: type, props, motion, preview
+components/<tag>/         elements of your own, placed in compositions by name
 compositions/<name>.tsx   a composition in TSX: elements, their times and keyframes (a project in JSON is converted when MOGA opens it)
 library/                  marked examples: good ones to reuse, bad ones as regression cases
 golden/                   reference frames for CI

@@ -5,7 +5,7 @@
 //   taste                   the project's TASTE.md (its style, overrides and prose)
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
-//   composition:<name>  asset:<name>  template:<name>  reference:<path>  media:<path>  skill:<name>
+//   composition:<name>  reference:<path>  media:<path>  skill:<name>
 //   token:<id>  component:<tag>  codebase:<name>
 //   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a

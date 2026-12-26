@@ -22,7 +22,7 @@ export function branchChoices() {
     load(composition?: string) {
       const id = ++request;
       choices.set(null);
-      if (!composition || !info()?.compositions.some((c) => c.name === composition && 'format' in c && c.format === 'tsx')) return;
+      if (!composition || !info()?.compositions.some((c) => c.name === composition)) return;
       const w = here();
       const current = stillInProject(w);
       void ask(['list_branches', base(), composition], () => rpc('list_branches', { composition }, w), 0)

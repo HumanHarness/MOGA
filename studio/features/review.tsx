@@ -12,23 +12,8 @@ import { IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { base, rpc, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
-import {
-  active,
-  activeTab,
-  composition as current,
-  info,
-  launching,
-  loadVersions,
-  openTab,
-  playhead,
-  playing,
-  refresh,
-  reviseProject,
-  tabs,
-  tell,
-  versions,
-  shownNotes,
-} from '../store';
+import { active, activeTab, launching, loadVersions, playhead, playing, refresh, reviseProject, shownNotes, tabs, tell, versions } from '../store';
+import { openComposition } from './open-composition';
 import { noteFocused, seek } from './feedback';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { phone } from './phone-mode';
@@ -188,7 +173,7 @@ function land(u: Unit) {
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
   // the taste, a translation, or an asset of an earlier version is seen in the composition open now
-  const composition = c.composition ?? u?.composition ?? tabComposition(activeTab()) ?? (current() || undefined);
+  const composition = c.composition ?? u?.composition ?? tabComposition(activeTab());
   const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, chat: c.chat, turn: c.turn, against: c.against };
   // compare is a mode of the tab that shows what changed: the tab in front when it shows it (or for `against`, whatever
   // it is: a layer's tab too), else that composition's own tab, opened or brought to the front
@@ -196,9 +181,7 @@ export function openCompare(c: CompareTarget) {
   const fits = c.against || (t && composition && tabComposition(t) === composition);
   if (!fits) {
     if (!composition) return;
-    const item = info()?.compositions.find((x) => x.name === composition);
-    if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${composition}.tsx` });
-    else openTab({ kind: 'composition', name: composition });
+    openComposition(composition);
   }
   // one compare at a time: any other tab in compare mode goes back to itself
   const i = active();

@@ -11,7 +11,7 @@ import { cleanup, signal, untracked, type Signal } from 'nsh';
 import { command, type RichNodeJSON } from 'nsh/base';
 import type { Ref } from '../api';
 import { refOfImport, type Imported } from './imports';
-import { composition, sendKey } from '../store';
+import { sendKey, shownComposition } from '../store';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
 import { pick, picking, refOfEntry } from './palette';
@@ -22,7 +22,7 @@ import { chipsIn, noteEditor, refIcon, textOf } from './draft';
  * after it as #node/<node>, and one of its values as #node/<node>/<value>); none for what a note cannot point at. */
 export function mentionOf(r: Ref): string {
   if (r.kind === 'layer' || r.kind === 'scene')
-    return `element:${r.composition ?? composition()}/${r.id}${r.node ? `#node/${r.node}${r.param ? `/${r.param}` : ''}` : ''}`;
+    return `element:${r.composition ?? shownComposition()}/${r.id}${r.node ? `#node/${r.node}${r.param ? `/${r.param}` : ''}` : ''}`;
   return `${r.kind}:${r.id}`;
 }
 

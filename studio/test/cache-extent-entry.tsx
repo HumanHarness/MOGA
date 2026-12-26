@@ -1,7 +1,7 @@
 import { mount, View } from 'nsh';
 import { base } from '../api';
 import { focusScope, newScope } from '../scope';
-import { composition } from '../store';
+import { tabs } from '../store';
 import { cacheStrip } from '../features/cache-state';
 import { RangeBar } from '../features/timeline-range';
 import { rows } from '../features/timeline-rows';
@@ -9,7 +9,7 @@ import { rows } from '../features/timeline-rows';
 const w = newScope('editor');
 focusScope(w);
 w.run(() => {
-  composition.set('cut');
+  tabs.set([{ kind: 'tsx', name: 'compositions/cut.tsx' }]);
   rows.set({ version: null, layout: 'tracks', duration: 6, fps: 30, rows: [] });
   // Nine seconds of ruler, six of composition. Include a stale frame well past its end.
   const memory = Array.from({ length: 90 }, (_, i) => i + 120);

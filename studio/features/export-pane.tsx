@@ -35,7 +35,7 @@ import {
   type Entry,
 } from './export';
 import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
-import { exportVia, moreItems, picked } from './export-menu';
+import { exportVia, moreItems } from './export-menu';
 import { framesOf } from './export-frame';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
@@ -126,7 +126,6 @@ function Offers() {
   const shown = shownComposition;
   const tl = () => (shown() ? formatOf(shown()) : undefined);
   const ls = () => info()?.langs?.length ?? 1;
-  const p = () => picked();
   return (
     <Scroll class="flex-1">
       <View class="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="export-offers">
@@ -177,15 +176,6 @@ function Offers() {
               onPress={openLayerExport}
               testID="export-offer-layer"
             />
-            <If when={p()?.component}>
-              <Offer
-                icon="file-code"
-                title={tr('export.offer_component')}
-                body={tr('export.offer_component_body', { tag: p()!.component! })}
-                onPress={() => void exportFile('component', p()!.component!)}
-                testID="export-offer-component"
-              />
-            </If>
           </View>
         </If>
       </View>

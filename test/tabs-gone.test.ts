@@ -2,13 +2,13 @@
 // the front (studio/features/tabs-gone.ts; the Studio's closeTabsWhere and drop-gone.ts act on it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { destinations, sameVersion, frontAfter, missing, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
+import { destinations, sameVersion, frontAfter, missing, pinNow, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
 
 test('a deleted composition takes its own tab and the tabs of its elements, nothing else', () => {
   const g = { kind: 'composition', name: 'teaser' } as const;
-  assert.equal(shows({ kind: 'composition', name: 'teaser' }, g), true);
+  assert.equal(shows({ kind: 'tsx', name: 'compositions/teaser.tsx' }, g), true);
   assert.equal(shows({ kind: 'doc', name: 'layer:teaser#s1#headline' }, g), true);
-  assert.equal(shows({ kind: 'composition', name: 'teaser-slash' }, g), false);
+  assert.equal(shows({ kind: 'tsx', name: 'compositions/teaser-slash.tsx' }, g), false);
   assert.equal(shows({ kind: 'doc', name: 'layer:teaser-slash#s1#headline' }, g), false);
   assert.equal(shows({ kind: 'doc', name: 'skill:teaser' }, g), false);
 });
@@ -27,9 +27,9 @@ test('a deleted reference takes only its own tab', () => {
 
 test('what an agent deleted is found among the open tabs and pins, once each, with a pin of an asset from an earlier MOGA', () => {
   const open = [
-    { kind: 'composition', name: 'teaser' },
+    { kind: 'tsx', name: 'compositions/teaser.tsx' },
     { kind: 'doc', name: 'layer:gone#s1#title' },
-    { kind: 'composition', name: 'gone' },
+    { kind: 'tsx', name: 'compositions/gone.tsx' },
     { kind: 'asset', name: 'old' },
     { kind: 'reference', name: 'media/ref.mov' },
     { kind: 'doc', name: 'rule:pace' },
@@ -39,6 +39,16 @@ test('what an agent deleted is found among the open tabs and pins, once each, wi
     { kind: 'asset', name: 'old' },
   ]);
   assert.deepEqual(missing([...open], { compositions: [{ name: 'teaser' }, { name: 'gone' }] }), [{ kind: 'asset', name: 'old' }]);
+});
+
+test('a pin of a composition or its element from an earlier MOGA opens the tab that shows it now', () => {
+  assert.deepEqual(pinNow({ kind: 'composition', name: 'shots/first' }), { kind: 'tsx', name: 'compositions/shots/first.tsx' });
+  assert.deepEqual(pinNow({ kind: 'doc', name: 'layer:main#s1#title' }), { kind: 'tsx', name: 'compositions/main.tsx', only: 'title' });
+  for (const same of [
+    { kind: 'doc', name: 'rule:pace' },
+    { kind: 'tsx', name: 'compositions/main.tsx' },
+  ])
+    assert.equal(pinNow(same), same);
 });
 
 test('the tab in front stays in front, else the next one left after it, else the last one', () => {
@@ -83,7 +93,7 @@ test('a deleted one is not renamed: no new file with its content, a new name gon
 });
 
 test('a rename points a composition tab and its element tabs at the new name, nothing else', () => {
-  assert.deepEqual(renamedTab({ kind: 'composition', name: 'main' }, 'composition', 'main', 'promo'), { kind: 'composition', name: 'promo' });
+  assert.deepEqual(renamedTab({ kind: 'tsx', name: 'compositions/main.tsx' }, 'composition', 'main', 'promo'), { kind: 'tsx', name: 'compositions/promo.tsx' });
   assert.deepEqual(renamedTab({ kind: 'doc', name: 'layer:main#s1#title' }, 'composition', 'main', 'promo'), { kind: 'doc', name: 'layer:promo#s1#title' });
   const same = { kind: 'doc', name: 'layer:main-2#s1#title' };
   assert.equal(renamedTab(same, 'composition', 'main', 'promo'), same);

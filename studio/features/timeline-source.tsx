@@ -15,7 +15,7 @@ export function SourceSpans(props: { row: TimelineRow; x: (t: number) => number;
         // moved with its clip while dragged
         const by = () => {
           const m = moveDraft();
-          return m?.element === c.element || m?.members?.includes(c.element) ? moveBy() : 0;
+          return m?.element === c.element ? moveBy() : 0;
         };
         // a track's clip shows its source only while an edge of it is held
         const shows = () => !!props.row.layer || edgeDraft()?.element === c.element;

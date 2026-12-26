@@ -7,19 +7,13 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, composition, info, previewRevision, tell, tsxOpen } from '../store';
+import { activeTab, info, previewRevision, tell, tsxOpen } from '../store';
 import { supportsNativePreview } from './preview-quality';
 import { base, inAppStage, WEB } from '../api';
 import { refusedDomain } from '../../core/page-domains.ts';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
 export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
-/** The file of the composition shown by name (a layer's tab, a tab opened by name) when it is one in TSX. */
-export const namedTsx = scopedComputed(() => {
-  const name = composition();
-  const item = name ? info()?.compositions.find((c) => c.name === name) : undefined;
-  return item && 'format' in item && item.format === 'tsx' ? `compositions/${name}.tsx` : null;
-});
 /** What the preview loads again on: the project's revision, and the TSX file's own, which goes up once it is written. */
 export const loadRevision = scopedComputed(() => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
@@ -54,9 +48,11 @@ export const stageLoads = perScope(() => {
   };
 });
 
-/** What a load names, past a reference: the composition, or the one in TSX in front. */
-export const loadWhat = (): Record<string, string> | null =>
-  namedTsx() ? { tsx: namedTsx()! } : composition() ? { composition: composition()! } : tsxShown() ? { tsx: tsxShown()! } : null;
+/** What a load names, past a reference: the composition in front, by its file. */
+export const loadWhat = (): Record<string, string> | null => {
+  const file = tsxShown();
+  return file ? { tsx: file } : null;
+};
 
 /** The engine drawn natively, in place of any page: on a desktop, which fetches what it draws itself. */
 export const nativeStageShown = () => supportsNativePreview;
