@@ -90,3 +90,11 @@ export const liveDownload = (
   halted?: () => boolean,
 ): Promise<'fetched' | 'here'> =>
   liveDownloads(inMemory(f.size), async () => (dir && (await hereAlready(dir, rel, f)) ? 'here' : (await fetch(), 'fetched')), halted);
+
+export const COMMITS = 'history/commits.jsonl';
+/** The version history is one line per change, only ever added to: a pull keeps this folder's lines and adds the cloud's. */
+export function bothLogs(mine: Uint8Array, theirs: Uint8Array): Uint8Array {
+  const lines = (b: Uint8Array) => new TextDecoder().decode(b).split('\n').filter(Boolean);
+  const have = new Set(lines(theirs));
+  return new TextEncoder().encode([...lines(theirs), ...lines(mine).filter((l) => !have.has(l))].join('\n') + '\n');
+}
