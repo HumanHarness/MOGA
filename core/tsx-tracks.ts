@@ -59,7 +59,7 @@ export const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
  * through a matte is a folder of the two, and the one of them that has a time is the clip's, as a folder's span is what
  * it holds (core/tsx-time.ts windowOf): the timeline moves, trims and cuts it there, and the other stays as it is. A
  * folder of several with a time is the clip whole. */
-function clockPath(clip: TsxEl): TsxEl[] {
+export function clockPath(clip: TsxEl): TsxEl[] {
   if (clip.tag !== 'Group') return [clip];
   const timed: TsxEl[][] = [];
   const walk = (e: TsxEl, at: TsxEl[]) => {

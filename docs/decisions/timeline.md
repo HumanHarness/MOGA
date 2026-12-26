@@ -650,6 +650,10 @@ an element moved on the frame ([§7.19](#transform-box)).
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
   there, or 定格 with `hold`, or a mark at each repeat with `loop`.
+  _Decided 2026-12-26 (#2981):_ a nested composition's edge stops at its first and last frame, as in After Effects, on
+  a layer and on a track, by hand and through `trim_elements`, which refuses to go further (`core/tsx-source.ts`). One
+  whose `speed` or `time` is keyed is not held. A film that already runs past the end draws as before, and its edge can
+  only come back.
 - **Track compositions (Premiere).** Only the part played; while an edge is dragged, the rest of the source shows
   translucent to say how far it can go.
 - **Colour and icon.** A layer's bar is its row's layer label colour, with its type icon before its name, as on the row

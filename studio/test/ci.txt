@@ -31,6 +31,7 @@ studio/test/format.test.tsx
 studio/test/guide-visible.test.tsx
 studio/test/hand-feedback.test.tsx
 studio/test/held-values.test.tsx
+studio/test/home-serve.test.tsx
 studio/test/home.test.tsx
 studio/test/idle-still.test.tsx
 studio/test/import.test.tsx
@@ -52,6 +53,7 @@ studio/test/media-state-window.test.tsx
 studio/test/mention.test.tsx
 studio/test/missing-media-window.test.tsx
 studio/test/nested-effect.test.tsx
+studio/test/nested-ends.test.tsx
 studio/test/notify.test.tsx
 studio/test/operation-rpc.test.tsx
 studio/test/orchestration-settings-shots.test.tsx

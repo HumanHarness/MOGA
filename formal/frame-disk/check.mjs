@@ -67,6 +67,18 @@ check(here, 'FrameDisk', EXPECT, [
       FillDrawsAgain: 'temporal violated',
     },
   },
+  {
+    module: 'OneName',
+    expect: {
+      OneName: 'pass',
+      // a frame drawn paused written under its content: its damaged file stays, and is never read
+      TwoNames: 'temporal violated',
+      // a frame drawn before its page came kept as if it were whole
+      KeepsPageless: 'OnlyWhole violated',
+      // no filling at rest: a frame damaged and played without its page stays damaged
+      NoFill: 'temporal violated',
+    },
+  },
   { module: 'FrameWindow', expect: { FrameWindow: 'pass', FrozenWindow: 'Current violated', StaleUpload: 'Current violated', LostGrant: 'Bounded violated' } },
   {
     module: 'FileVersions',

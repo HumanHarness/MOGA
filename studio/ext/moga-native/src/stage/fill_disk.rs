@@ -197,7 +197,7 @@ fn whatever_came_before_a_rest_fills_the_film_seed_2385() {
                     f,
                     Sizes::whole((64, 64)),
                     rig.stage.placed,
-                    rig.stage.seen_n,
+                    rig.stage.seen_from,
                 );
                 let name = moga_gpu::frame_cache::disk::name(
                     cache.place_key(place),

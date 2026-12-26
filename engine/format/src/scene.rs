@@ -765,7 +765,7 @@ pub fn dashed(
 }
 
 /// How the values a frame is built with in Rust, never read from JSON, serialize: only a frame's key hashes them
-/// (the engine's `frame_cache::content_key`), so all of each goes in, paths as their points' bits.
+/// (the engine's `protocol::frame_key`), so all of each goes in, paths as their points' bits.
 mod keyed {
     use serde::Serializer;
     use serde::ser::SerializeStruct;

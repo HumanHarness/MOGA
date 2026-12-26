@@ -1,9 +1,10 @@
 // A clip's edge on the timeline panel (timeline-panel.tsx), dragged to trim it (held-timing.ts): caught by a moment near
-// it, else on whole frames, never shorter than a frame; in a track composition Ctrl/⌘ held (or the magnetic main
+// it, else on whole frames, never shorter than a frame, never past the ends of a nested composition; in a track composition Ctrl/⌘ held (or the magnetic main
 // track) ripples. With a clip's halves on (timeline-halves.tsx) each edge is two grips: the upper trims the clip alone,
 // the lower ripples, and Ctrl/⌘ turns one into the other. The playhead can follow the edge while it is held.
 import { View, type GestureResponderEvent } from 'nsh';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
+import { heldBySource } from '../../core/tsx-source.ts';
 import { bind } from '../scope';
 import { clipPress } from './timeline-clip-press';
 import { playhead, timelineComposition } from '../store';
@@ -72,8 +73,9 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
       const raw = from + (inContent(e).pageX - x0) * props.per();
       // caught by a moment near it, else on whole frames; never shorter than one
       const near = snapNear(raw, moments, SNAP_PX * props.per());
-      snapLine.set(near);
-      const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
+      // a nested composition's edge stops at its first and last frame, as in After Effects
+      const snapped = heldBySource(c(), props.edge, Math.round((near ?? raw) * drag.fps) / drag.fps, drag.fps);
+      snapLine.set(near !== null && Math.abs(near - snapped) < 0.5 / drag.fps ? near : null);
       const to = props.edge === 'head' ? Math.max(0, Math.min(c().end - f(), snapped)) : Math.max(c().start + f(), snapped);
       // in a track composition, the lower half, Ctrl/⌘ held (or the upper half with it), the Ripple trim tool or the
       // magnetic main track ripples: what comes after moves with the edge

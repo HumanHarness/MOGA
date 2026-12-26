@@ -30,6 +30,8 @@ import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
 import { layerRef, valueOf, displayNameOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
+import { placedAt } from '../../core/tsx-source.ts';
+import { compositionLength } from '../tsx-length.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
 import { knownMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
@@ -656,6 +658,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: 
         e?.children?.find((x) => x.id === k.id),
       ),
     );
+  const lengthOf = compositionLength(ctx.project.dir);
   const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
     const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
     for (const el of [...drawn].reverse()) {
@@ -687,6 +690,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: 
         ...(plays ? { plays } : {}),
         ...previewOf(ctx.project.dir, el),
         ...(wave ? { wave } : {}),
+        ...placedAt(tree, rel, at, lengthOf),
       };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = canSwitchDepth(el);
