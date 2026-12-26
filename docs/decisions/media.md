@@ -242,9 +242,11 @@ whichever clip they are of, and Media Foundation asks for some 19 at once while 
 screen got its next frame after all of them: with one 4K clip playing and another jumping, 150 of 360 frames came late
 on an RTX 3090. With at most 4 of the jumping clip's frames in the engine none did, but its reads took a third longer,
 and with a cut every quarter of a second twice as many frames came late as before. So a clip gives way only while its own
-cut and those waiting behind it will be met at the pace it has, and hurries from then on (`engine/src/media/pace.rs`).
-Its pace is measured from its first frame on: that one takes some 40 ms to come through the decoder, once a read, and
-counted to every frame left it made every read hurry.
+cut and those known to come after it will be met at the pace it has, and while such a read takes no longer than there is
+from one cut to the next; from then on it hurries (`engine/src/media/pace.rs`). With cuts closer than that the reads live
+on the time gained before them, and a clip that gave it away made cuts late that nobody knew of yet. The pace leaves out
+the start of a read: the first frame takes some 40 ms to come through the decoder, and counted to every frame left it
+made every read hurry.
 Which clip decodes next is not changed by it (`formal/frame-supply/DecodeTurns.tla`).
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with

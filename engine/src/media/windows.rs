@@ -28,11 +28,11 @@ use super::{
 };
 use crate::clock::Instant;
 use crate::colour::{Primaries, Source, Transfer};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -90,6 +90,9 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 /// Frames a clip on the GPU keeps in video memory: the decoder's own and the shared ones it hands over (a dozen: 150 MB
 /// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
 const KEPT: u64 = 12;
+
+/// The best pace clips of a size had, in seconds a frame, while they gave way ([`Pace::gives_way`]).
+static BEST: Mutex<BTreeMap<(u32, u32), Option<f64>>> = Mutex::new(BTreeMap::new());
 
 pub struct MediaFoundation;
 
@@ -1399,7 +1402,12 @@ impl Clip {
         self.passed += 1;
         let done = self.passed.saturating_sub(self.queued.len() + 1);
         let left = left + self.passed - done;
-        if !self.pace.gives_way(Instant::now(), done, left, cuts) {
+        let gives = {
+            let mut best = BEST.lock().unwrap();
+            let best = best.entry(self.size).or_default();
+            self.pace.gives_way(Instant::now(), done, left, best, cuts)
+        };
+        if !gives {
             return Ok(());
         }
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;

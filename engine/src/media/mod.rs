@@ -561,6 +561,13 @@ impl Looks {
     }
 }
 
+fn hash_of(it: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::hash::DefaultHasher::new();
+    it.hash(&mut h);
+    h.finish()
+}
+
 /// `lead` seconds from now, or none for a time gone by.
 fn ahead(lead: f64) -> std::time::Duration {
     std::time::Duration::from_secs_f64(lead.max(0.0))
@@ -1712,15 +1719,12 @@ impl Media {
     /// its file open now names a software decoder (`ffmpeg`, `libav`; Media Foundation names only its hardware one, as
     /// a clip there may move onto the GPU).
     fn has_room(&self, key: &Stream) -> bool {
-        use std::hash::{Hash, Hasher};
         let software = self.clips.iter().any(|(k, c)| {
             k.src == key.src
                 && c.as_ref()
                     .is_ok_and(|c| c.decoder.backend().is_some_and(|b| !b.ends_with("-hw")))
         });
-        let mut h = std::hash::DefaultHasher::new();
-        key.hash(&mut h);
-        self.backend.has_room(h.finish(), software)
+        self.backend.has_room(hash_of(key), software)
     }
 
     fn stream_colour(&mut self, key: &Stream) -> Option<crate::colour::Source> {
@@ -1797,9 +1801,18 @@ impl Media {
     /// `lead`: how many seconds from now the cut comes. Of cuts waiting for the video engine the soonest goes first.
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64) {
         self.pin_start(src, element, k, fps, lead, false);
-        if let Some(request) = self.requested.get_mut(&self.stream(src, element)) {
+        let key = self.stream(src, element);
+        let cut = crate::clock::Instant::now() + ahead(lead);
+        if let Some(request) = self.requested.get_mut(&key) {
             request.look = Some(self.looks.count);
-            request.cut = Some(crate::clock::Instant::now() + ahead(lead));
+            request.cut = Some(cut);
+        }
+        if self.pace == Pace::Live && !self.frames.contains_key(src) {
+            let waits = !self.clips.contains_key(&key);
+            let id = (Arc::as_ptr(&self.ledger) as usize, &key);
+            self.backend
+                .turns()
+                .expect(hash_of(&id), waits.then_some(cut));
         }
     }
 

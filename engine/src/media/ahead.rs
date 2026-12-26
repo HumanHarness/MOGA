@@ -312,6 +312,8 @@ struct Taken {
     turns: usize,
     /// the reader of the coming cut's among them that is on the video engine, and when its cut comes
     coming: Option<(usize, Option<Instant>)>,
+    /// cuts known to come whose clips are not open yet, or have no place to be ([`Turns::expect`])
+    expected: HashMap<u64, Instant>,
     /// the readers waiting for that one, by when their cuts come
     cuts: BTreeSet<(Option<Instant>, usize)>,
 }
@@ -388,6 +390,16 @@ impl Turns {
         }
     }
 
+    /// A cut comes whose clip, `key`, waits for no turn yet as it is not open; None: it is now. What a clip reading on
+    /// has to leave time for ([`Way`]).
+    pub(super) fn expect(&self, key: u64, cut: Option<Instant>) {
+        let mut s = self.state.lock().unwrap();
+        match cut {
+            Some(cut) => s.expected.insert(key, cut),
+            None => s.expected.remove(&key),
+        };
+    }
+
     /// Moves `reader`'s waiting workers to where what it wants now belongs. Called with its queue not locked.
     fn rank(&self, reader: &Wanted) {
         if reader.rank(&mut self.state.lock().unwrap()).1 {
@@ -414,22 +426,28 @@ impl Drop for Turn<'_> {
 pub struct Way(Arc<Wanted>);
 
 impl Way {
-    /// When the cut it decodes a frame for comes, then those of the clips waiting behind it for the engine. None when it
+    /// When the cut it decodes a frame for comes, then those of the clips that wait for the engine or are not open yet. None when it
     /// decodes for no coming cut, or the playhead waits on it by now, or one of the cuts does not say when it comes.
     #[cfg_attr(
         not(any(windows, test)),
         expect(dead_code, reason = "asked by Media Foundation's decoder")
     )]
     pub(super) fn cuts(&self) -> Option<Vec<Instant>> {
-        let s = self.0.turns.state.lock().unwrap();
+        let mut s = self.0.turns.state.lock().unwrap();
         let (_, own) = s.coming.filter(|(id, _)| *id == self.0.id())?;
         let q = self.0.queue.lock().unwrap();
         if q.urgent.is_some_and(|i| q.taken.contains(&i)) {
             return None;
         }
-        std::iter::once(own)
-            .chain(s.cuts.iter().map(|(cut, _)| *cut))
-            .collect()
+        let now = Instant::now();
+        s.expected.retain(|_, cut| *cut > now);
+        let waiting = s.cuts.iter().map(|(cut, _)| *cut);
+        let mut cuts: Vec<Instant> = waiting
+            .chain(s.expected.values().copied().map(Some))
+            .collect::<Option<_>>()?;
+        cuts.sort_unstable();
+        cuts.insert(0, own?);
+        Some(cuts)
     }
 }
 
@@ -1323,6 +1341,10 @@ mod tests {
         let way = Way(first.clone());
         assert_eq!(way.cuts(), Some(vec![cut(1), cut(2), cut(3)]));
         assert_eq!(Way(rig.readers[0].clone()).cuts(), None, "it only waits");
+        rig.turns.expect(9, Some(cut(3) - Duration::from_millis(1)));
+        assert_eq!(way.cuts().unwrap().len(), 4, "one not open yet");
+        rig.turns.expect(9, None);
+        assert_eq!(way.cuts().unwrap().len(), 3);
         first.queue.lock().unwrap().urgent = Some(0);
         assert_eq!(way.cuts(), None, "the playhead waits on it");
         drop(turn);

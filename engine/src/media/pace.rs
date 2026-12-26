@@ -14,13 +14,17 @@ use std::time::Duration;
 /// the one reading on no slower than with 1 or 2 (RTX 3090).
 pub(crate) const QUEUED: usize = 4;
 
+/// Frames a read is not judged by: the first takes some 40 ms to come through the decoder, and the next few about half as
+/// long again as those after them.
+const START: usize = 2 * QUEUED;
+
 /// One read of a coming cut's frame, by the frames it passes over.
 #[derive(Default)]
 pub(crate) struct Pace {
     /// when it was first asked
     began: Option<Instant>,
-    /// when it was first asked with a frame decoded, and how many were. The first frame's way through the decoder (some
-    /// 40 ms) is paid once a read: counted to each frame left, it made every read hurry.
+    /// when it was first asked with [`START`] frames decoded, and how many were. The start is paid once a read: counted to
+    /// each frame left, it made every read hurry.
     since: Option<(Instant, usize)>,
     /// it has no time to give any more, and takes the engine until its frame is there
     hurries: bool,
@@ -28,34 +32,49 @@ pub(crate) struct Pace {
 
 impl Pace {
     /// Whether it may go on giving way, asked after each frame passed over: `done` are decoded and `left` are still to
-    /// be, its own frame among them. `cuts`: when its cut comes and then those of the clips waiting behind it, each taken
-    /// to need as long a start and as many frames as this one. Its pace is known once as many frames as it has in the
-    /// engine at once have come one after another. Once it has no time to give it never gives way again: it would fill the engine by turns.
+    /// be, its own frame among them. `cuts`: when its cut comes and then those known to come after it, each taken to need
+    /// a read like this one.
+    ///
+    /// It may while each of them will be met, and while such a read takes no longer than there is from one cut to the
+    /// next. With cuts closer than that the reads live on the time gained before them, and giving that away made the
+    /// cuts late that were not known yet. Its pace is known once as many frames as it has in the engine at once have come
+    /// after the start; until then it goes by the `best` pace, in seconds a frame, of the reads before it, so a
+    /// read that could not make it even so gives nothing away. Once it has no time to give it never gives way again: it would fill the engine by turns.
     pub(crate) fn gives_way(
         &mut self,
         now: Instant,
         done: usize,
         left: usize,
+        best: &mut Option<f64>,
         cuts: impl IntoIterator<Item = Instant>,
     ) -> bool {
         if self.hurries {
             return false;
         }
         let began = *self.began.get_or_insert(now);
-        if done == 0 {
-            return true;
+        if done >= START {
+            self.since.get_or_insert((now, done));
         }
-        let (since, before) = *self.since.get_or_insert((now, done));
-        let timed = done - before;
-        if timed < QUEUED {
-            return true;
-        }
-        let frame = now.saturating_duration_since(since).as_secs_f64() / timed as f64;
-        let mut needs = frame * left as f64;
-        let next = (since - began).as_secs_f64() + frame * (done + left) as f64;
+        let timed = self.since.map(|(since, start)| (since, done - start));
+        let (frame, read) = match timed.filter(|&(_, timed)| timed >= QUEUED) {
+            Some((since, timed)) => {
+                let frame = (now - since).as_secs_f64() / timed as f64;
+                *best = Some(best.map_or(frame, |best| best.min(frame)));
+                let start = (since - began).as_secs_f64();
+                (frame, start + frame * (timed + left) as f64)
+            }
+            None => match *best {
+                Some(best) => (best, best * (done + left) as f64),
+                None => return true,
+            },
+        };
+        let read = Duration::from_secs_f64(read);
+        let mut there = now + Duration::from_secs_f64(frame * left as f64);
+        let mut last = None;
         self.hurries = cuts.into_iter().any(|cut| {
-            let late = cut.saturating_duration_since(now) < Duration::from_secs_f64(needs);
-            needs += next;
+            let late = there > cut || last.is_some_and(|last| last + read > cut);
+            there += read;
+            last = Some(cut);
             late
         });
         !self.hurries
@@ -81,7 +100,7 @@ mod tests {
     /// while longer to come through. Frames late on screen, and cuts late.
     fn play(cuts: &[(f64, usize)], frame: f64, gives: Gives) -> (usize, usize) {
         const TEXTURES: usize = 19;
-        const START: f64 = 40.0;
+        const FIRST: f64 = 40.0;
         let start = Instant::now();
         let at = |ms: f64| start + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
         let end = cuts.last().unwrap().0;
@@ -94,7 +113,7 @@ mod tests {
         let mut last = 0.0f64;
         // when each of its frames in the engine is done, how many it has asked for, and its pace
         let mut queue = VecDeque::<f64>::new();
-        let (mut sent, mut pace) = (0, Pace::default());
+        let (mut sent, mut pace, mut best) = (0, Pace::default(), None);
         while reading.peek().is_some() || (shown as f64) * 33.3 < end {
             if asked.is_some_and(|there| there <= t) {
                 late += usize::from(asked.take().unwrap() > shown as f64 * 33.3 + 133.0);
@@ -122,17 +141,21 @@ mod tests {
                     let short = match gives {
                         Gives::Never => false,
                         Gives::Always => true,
-                        Gives::InTime => {
-                            pace.gives_way(at(t), done, needs - done, known.map(|c| at(c.0)))
-                        }
+                        Gives::InTime => pace.gives_way(
+                            at(t),
+                            done,
+                            needs - done,
+                            &mut best,
+                            known.map(|c| at(c.0)),
+                        ),
                     };
                     while sent < needs && queue.len() < if short { QUEUED } else { TEXTURES } {
                         // a frame handed over one by one costs the engine a little more
                         free = free.max(t) + frame + if short { frame / 6.0 } else { 0.0 };
-                        last = free.max(if sent == 0 {
-                            free + START
-                        } else {
-                            last + frame
+                        last = free.max(match sent {
+                            0 => free + FIRST,
+                            1..START => last + frame * 1.5,
+                            _ => last + frame,
                         });
                         queue.push_back(last);
                         sent += 1;
@@ -175,8 +198,8 @@ mod tests {
         }
         let [never, always, in_time] = sums;
         assert!(slow[2] * 10 < slow[0], "a cut a second: {slow:?}");
-        assert!(in_time.0 * 3 < never.0 * 2, "{in_time:?} {never:?}");
-        assert!(in_time.1 * 4 < always.1, "{in_time:?} {always:?}");
+        assert!(in_time.0 * 5 < never.0 * 4, "{in_time:?} {never:?}");
+        assert!(in_time.1 * 8 < always.1, "{in_time:?} {always:?}");
         assert!(always.1 > never.1, "{always:?} {never:?}");
     }
 }
