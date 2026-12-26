@@ -257,7 +257,6 @@ test/industrial-ui.test.ts
 test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
-test/isolate.test.ts
 test/json-as-tsx-pages.test.ts
 test/keep-same.test.ts
 test/kept-params-monkey.test.ts

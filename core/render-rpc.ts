@@ -1,5 +1,5 @@
 // Rendering a composition to a video and following its job, as the Studio's export queue does: the inputs the operation
-// registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
+// registry and the Studio's Hono client share for render, jobs and cancel, and what each answers.
 import type { SoundReport } from './sound-track.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { AUDIO_CODECS, CODECS, COLOURS, PRESETS, SOUND_FORMATS } from '../ops/encode.ts';
@@ -40,11 +40,6 @@ export const viewField = {
 const JOB = { type: 'string', description: 'The job id render or jobs returned (render-1)' } as const;
 
 export const renderInputs = {
-  pin: {
-    type: 'object',
-    required: ['composition'],
-    properties: { composition: timeFields.composition, lang: renderFields.lang, release: { type: 'boolean', default: false } },
-  },
   render: {
     type: 'object',
     required: ['composition'],
@@ -201,7 +196,6 @@ export type FileCheck =
 export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck; view?: DeliveredView };
 
 export type RenderResults = {
-  pin: { pin: string } | { released: boolean };
   render: NotedJob | RenderedVideo | RenderedVideo[];
   export_sound: SoundWritten & { from: number; to: number };
   jobs: Job[] | NotedJob;

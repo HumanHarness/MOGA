@@ -20,7 +20,6 @@ import type {
   OffFrame,
   Props,
   UnknownMotion,
-  Range,
   Segment,
   Sound,
   StaggerFrom,
@@ -31,7 +30,7 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
-import { groupOf, layerOf } from './compiled-layers.ts';
+import { groupOf } from './compiled-layers.ts';
 import { compilePlacement, setRestingAnchors } from './placement.ts';
 import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
@@ -330,23 +329,6 @@ function snap(v: Time, fps: number, bpm: number | undefined, where: Omit<OffFram
   if (Math.abs(raw - f) / fps > FRAME_TOL) offFrame.push({ ...where, value: v, frame: f, off: (raw - f) / fps });
   return f;
 }
-// [fromFrame, toFrame) of a selection: an element's or group's window, from/to times, or the whole timeline.
-export function frameRange(c: Compiled, sel: { element?: string; from?: Time; to?: Time } = {}): Range {
-  const fps = c.meta.fps;
-  let a = 0,
-    b = c.frames;
-  if (sel.element) {
-    const s = groupOf(c, sel.element) ?? layerOf(c, sel.element);
-    if (!s) throw new Error(`element "${sel.element}" not found`);
-    a = s.startFrame;
-    b = s.endFrame;
-  }
-  if (sel.from !== undefined) a = Math.round(toFrames(sel.from, fps, c.meta.bpm));
-  if (sel.to !== undefined) b = Math.round(toFrames(sel.to, fps, c.meta.bpm));
-  a = Math.max(0, Math.min(a, c.frames));
-  b = Math.max(a + 1, Math.min(b, c.frames));
-  return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
-}
 
 // A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (core/relative.ts).
 const presetValue = (v: unknown, rest: unknown, tokens: Tokens, by?: number): Value => relativeValue(v, () => Number(resolve(rest, tokens)) || 0, by);
@@ -589,7 +571,7 @@ export const isGroup = (l: Pick<Layer, 'type' | 'elements'>): boolean => l.type 
  * Every element of a document that is not a group, at any depth, with the group it is in ("" for none). A version 1
  * document is read as version 2 (a copy) unless migrated is false: then its own elements are walked, so they can be edited in place.
  */
-export function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: string }[] {
+function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: string }[] {
   const out: { layer: Layer; group: string }[] = [];
   const walk = (ls: Layer[], group: string) => {
     for (const l of ls) {
@@ -620,33 +602,7 @@ export function findElement(doc: Doc, id: string): { el: Layer; path: string; ke
   return walk(doc.elements || [], '/elements', '/elements', 'id') ?? walk(doc.elements || [], '/elements', '/elements', 'name');
 }
 
-/** Each element's name and its id, groups included (only the elements that have a name). */
-export function elementNames(doc: Doc): Map<string, string> {
-  const out = new Map<string, string>();
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      if (typeof l.name === 'string') out.set(l.name, l.id);
-      if (isGroup(l)) walk(l.elements!);
-    }
-  };
-  walk(doc.elements || []);
-  return out;
-}
-
 export { gainAt } from './types.ts';
-
-/** Every element id in a document, groups included. */
-export function elementIds(doc: Doc): string[] {
-  const out: string[] = [];
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      out.push(l.id);
-      if (isGroup(l)) walk(l.elements!);
-    }
-  };
-  walk(migrate(doc).elements || []);
-  return out;
-}
 
 export { groupOf, layerOf, timedOf, layersOf, siblingGroups, prevGroup, nextGroup, inGroupTime, layerLive } from './compiled-layers.ts';
 

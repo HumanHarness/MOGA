@@ -23,7 +23,7 @@ export const STILL = rpcOperation('still', {
     needTarget(i);
     const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
     // a reference picture: through the project's delivery view unless another is asked for, never the monitor's
-    const view = await stillView(ctx.project, target(i), i.view);
+    const view = await stillView(ctx.project, i.view);
     const draw = (outDir: string, requested = frames, width?: number) =>
       ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width, ...(view ? { view } : {}) });
     const files = i.cover

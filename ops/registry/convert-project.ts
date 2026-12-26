@@ -243,7 +243,7 @@ export async function convertProject(
       // The converter also asks for the raw props when preserving a custom component as a page.
       const raw = posix(path.resolve(source.dir, 'compositions', name + '.json'));
       const r = await convertComposition({
-        compiled: convertible(preview ?? ctx.project.stageDoc(name), preview ? source.tokens() : ctx.project.tokensFor(name)),
+        compiled: convertible(preview ?? ctx.project.stageDoc(name), preview ? source.tokens() : ctx.project.tokens()),
         composition: name,
         dir: posix(source.dir),
         out: posix(dir),

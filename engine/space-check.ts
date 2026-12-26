@@ -335,8 +335,8 @@ export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
         // what it plays: the sounds core hands the stage's mixer (meta.sounds), which stills cannot hear
         heard.push(JSON.stringify(ctx.project.compiled({ composition: `s${k}${side}` }).meta.sounds ?? []));
       }
-      // the same picture when no pixel differs by more than anti-aliasing (any channel by 12/255, as engine/compare.ts
-      // counts): Chromium's edges can come out a level or two apart between two paints of one picture
+      // the same picture when no pixel differs by more than anti-aliasing (any channel by
+      // 12/255): Chromium's edges can come out a level or two apart between two paints of one picture
       const alike = (x: Buffer, y: Buffer) => {
         if (x.equals(y)) return true;
         const [a, b] = [PNG.sync.read(x).data, PNG.sync.read(y).data];
@@ -357,7 +357,7 @@ export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
 /**
  * The second oracle: each feature alone on each kind, drawn by the stage and by the engine from the converted TSX, at
  * the first, middle and last frames. A case passes when the share of pixels that differ by more than anti-aliasing
- * (any channel by 12/255, as engine/compare.ts counts) stays under `tolerance` on every frame. Kinds drawn by a page
+ * (any channel by 12/255) stays under `tolerance` on every frame. Kinds drawn by a page
  * (code, html, component) need the outside renderer and are left out unless `outside` names it.
  */
 export async function pixels(

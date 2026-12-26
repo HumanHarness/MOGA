@@ -175,11 +175,6 @@ export function groupLook(a: {
   return { tr, op, filter, worldFilter, drift, clip, mask, z, origin, hide, sx: mbx * 0.3, round };
 }
 
-/** The softest Gaussian an export draws, in screen px. Chromium, which renders at the film's size, draws a Gaussian
- * (SVG feGaussianBlur and CSS blur() alike) as three box blurs d px wide, d = ⌊σ·3√(2π)/4 + ½⌋, the SVG spec's
- * approximation: under 0.8 px that is no blur, and above it the blur comes in steps. WebKit (the Mac's preview, Safari)
- * draws some of these as true Gaussians, which are softer below 0.8 and between the steps (scripts/blur-curve.ts). */
-export const MIN_BLUR_SIGMA = 0.8;
 const BOX = (3 * Math.sqrt(2 * Math.PI)) / 4;
 /** The σ to draw for a blur of σ screen px so the preview shows the film's: 0 where the export draws none, else the σ
  * of the boxes the export draws (their variance), which gives the export the same boxes back. Past six px wide the
@@ -191,9 +186,10 @@ export function drawn(s: number) {
   // an odd width: three boxes d wide; an even one: two d wide and one d + 1 (so the result stays centred)
   return Math.sqrt(d % 2 ? (d * d - 1) / 4 : (2 * (d * d - 1) + (d + 1) ** 2 - 1) / 12);
 }
+
 /** A CSS blur() of `screen` px on screen, for an element drawn at scale k (a CSS filter is drawn before the transform
  * scales it), or '' when the export draws none. */
-export function cssBlur(screen: number, k = 1) {
+function cssBlur(screen: number, k = 1) {
   const s = drawn(screen);
   return s ? `blur(${(s / k).toFixed(2)}px)` : '';
 }

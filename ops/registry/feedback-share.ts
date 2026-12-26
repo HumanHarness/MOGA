@@ -4,6 +4,7 @@
 // frame it was given on, with what they framed boxed. Kept as one zip per piece of feedback under out/feedback/shared/,
 // then put on MOGA Hub's R2 in the background (hub/feedback.ts: the frame first, then the report), and counted as a
 // `feedback_shared` event under the feedback's id with the link to its frame (sizes and yes/no only, never the words).
+import { tsxWhere } from '../tsx-where.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { zipSync } from 'fflate';
@@ -70,9 +71,10 @@ async function frameOf(ctx: Context, e: Example): Promise<Buffer | null> {
   if (e.still && fs.existsSync(path.join(ctx.project.dir, e.still))) return fs.readFileSync(path.join(ctx.project.dir, e.still));
   if (!e.composition) return null;
   const tg = { composition: e.composition };
-  const c = ctx.project.compiled(tg);
+  const film = tsxWhere(ctx.project, e.composition);
+  if (!film) return null;
   const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
-  const [f] = await ctx.renderer.stills(tg, [Math.min(c.frames - 1, Math.max(0, Math.round(t * c.meta.fps)))], {
+  const [f] = await ctx.renderer.stills(tg, [Math.min(Math.round(film.duration * film.fps) - 1, Math.max(0, Math.round(t * film.fps)))], {
     outDir: path.join(ctx.outDir, 'tmp', 'shared'),
   });
   return f ? fs.readFileSync(f.file) : null;

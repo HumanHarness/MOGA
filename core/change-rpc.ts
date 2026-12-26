@@ -5,11 +5,6 @@ export const changeInputs = {
       from: { type: 'string', description: 'Commit to start from' },
       to: { type: 'string', description: 'Commit to end at (default: now)' },
       commit: { type: 'string', description: 'One commit alone' },
-      plays: {
-        type: 'boolean',
-        description:
-          'Also say where each unit plays differently (plays: stretches of seconds on the clock both versions play on, each added, removed or changed); empty when it plays the same',
-      },
     },
   },
   pending_changes: {

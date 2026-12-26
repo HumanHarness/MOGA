@@ -245,7 +245,7 @@ export type Layer = {
 export type Track = { id: string; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
 /** A group layer of a layer composition (docs/decisions/timeline.md#group-layer): a timeline row that holds adjacent
  * layers (each names it as its `layer_group`), so they are dragged together and folded away. It draws nothing. */
-export type GroupLayer = { id: string; name: string; label?: Label };
+type GroupLayer = { id: string; name: string; label?: Label };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each

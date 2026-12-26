@@ -1,5 +1,5 @@
-// pin, render, jobs and cancel over HTTP and the Studio's Hono client, the calls the Studio's export queue makes: pins
-// are named and released in the project of the request URL, the job list and a job's refusals keep their messages, and
+// render, jobs and cancel over HTTP and the Studio's Hono client, the calls the Studio's export queue makes: the
+// job list and a job's refusals keep their messages, and
 // a render asked with settings the schema does not take is refused before any page opens. A real render needs Chromium
 // and ffmpeg: test/render-jobs.test.ts follows one in the render list.
 import { test } from 'node:test';
@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
-test('the export queue pins, lists, refuses and cancels through HTTP and Hono', async () => {
+test('the export queue lists, refuses and cancels through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(jsonProject());
-  const other = createContext(jsonProject());
+  const ctx = createContext(filmProject());
+  const other = createContext(filmProject());
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(
     withProjects(createHandler(ctx.project, { registry, ctx }), (id) => {
@@ -24,25 +24,11 @@ test('the export queue pins, lists, refuses and cancels through HTTP and Hono', 
   const scoped = `${base}/p/${e.id}`;
   const plain = (at: string, op: string, body?: object) => fetch(`${at}/api/ops/${op}`, { method: 'POST', body: JSON.stringify(body) });
   try {
-    // a pin freezes the composition in the project the URL names, through each client, and is released once
-    const pinned = await (await requestOperation(scoped, 'pin', { composition: 'teaser', lang: 'en' })).json();
-    assert.ok(pinned.ok);
-    assert.deepEqual(pinned.result, { pin: 'teaser@1.en' });
-    const again = await (await plain(scoped, 'pin', { composition: 'teaser' })).json();
-    assert.deepEqual(again, { ok: true, result: { pin: 'teaser@2' } });
-    const mine = await (await requestOperation(base, 'pin', { composition: 'teaser' })).json();
-    assert.deepEqual(mine.ok && mine.result, { pin: 'teaser@1' });
-    const released = await (await requestOperation(scoped, 'pin', { composition: 'teaser@1.en', release: true })).json();
-    assert.deepEqual(released.ok && released.result, { released: true });
-    const twice = await (await plain(scoped, 'pin', { composition: 'teaser@1.en', release: true })).json();
-    assert.deepEqual(twice, { ok: true, result: { released: false } });
-    const nothing = await (await requestOperation(base, 'pin', { composition: 'nowhere' })).json();
-    assert.ok(!nothing.ok);
-    assert.match(nothing.error, /nowhere/);
-
     // no job has run: the list is empty, and a job that never was is refused by name, through both clients
-    const listed = await (await requestOperation(base, 'jobs', {})).json();
-    assert.deepEqual(listed, { ok: true, result: [] });
+    for (const at of [base, scoped]) {
+      const listed = await (await requestOperation(at, 'jobs', {})).json();
+      assert.deepEqual(listed, { ok: true, result: [] });
+    }
     for (const call of [
       () => requestOperation(base, 'jobs', { job: 'render-9' }),
       () => plain(base, 'jobs', { id: 'render-9', cancel: true }),

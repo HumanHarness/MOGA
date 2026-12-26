@@ -1,18 +1,16 @@
 // Writing assets and compositions (FR1): put one whole, start one, its format, nest one, nest elements in a new one,
 // add code and sound, patch it, move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
 // place, so the order every surface shows stays the same.
+import { tsxFile } from './tsx-run.ts';
 import { GRADE_OPERATIONS } from './grade.ts';
 import { LOUDNESS_OPERATIONS } from './loudness.ts';
 import { SOUND_EFFECT_OPERATIONS } from './sound-effects.ts';
 import { DUCK_OPERATIONS } from './duck.ts';
-import { mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
-import { MG } from '../project.ts';
 import { ICON, LABEL } from '../../core/composition-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS } from './code-params.ts';
 import { tsxSetLabel, tsxSetFormat } from './tsx-compositions.ts';
-import { tsxOf } from './tsx-read.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
 import { checked, editTsx, readTsx } from './tsx-run.ts';
@@ -74,31 +72,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     positional: ['composition', 'label', 'icon'],
     run: (ctx, i) => {
       if (i.label === undefined && i.icon === undefined) throw new Error('give a label, an icon or both');
-      const tsx = tsxOf(ctx, i);
-      if (tsx) return tsxSetLabel(ctx, tsx, i);
-      const set = (o: { label?: unknown; icon?: unknown }) => {
-        for (const k of ['label', 'icon'] as const) {
-          if (i[k] === null) delete o[k];
-          else if (i[k] !== undefined) o[k] = i[k];
-        }
-      };
-      let out: { label?: unknown; icon?: unknown } = {};
-      mutateComposition(ctx, i.composition, (d) => {
-        if (!i.element) {
-          d.meta = { ...d.meta };
-          set(d.meta);
-          out = d.meta;
-          return;
-        }
-        const f = MG.findElement(d, i.element);
-        if (!f || !Array.isArray(f.el.elements))
-          throw new Error(
-            `no composition nested inline as "${i.element}" in ${i.composition} (a composition referenced by name takes its own label: set_label on it)`,
-          );
-        set(f.el);
-        out = f.el;
-      });
-      return { composition: i.composition, ...(i.element ? { element: i.element } : {}), label: out.label ?? null, icon: out.icon ?? null };
+      return tsxSetLabel(ctx, tsxFile(ctx, i.composition), i);
     },
   },
   NEST_ELEMENTS,

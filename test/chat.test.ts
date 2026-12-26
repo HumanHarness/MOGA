@@ -590,7 +590,7 @@ test('a note brings everything it is about as it is now: several picked elements
     /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
   );
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
-  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /teaser is in TSX and has no tracks: name its elements/);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /teaser has no tracks to comment on: name its elements/);
 });
 
 test('prompt_preview gives each quote and mention of an unsent message the words chat_send puts in its prompt', async () => {

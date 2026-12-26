@@ -12,12 +12,12 @@ import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { elementsAbout, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
+import { keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
 import { noteAttrs } from './note-attrs.ts';
-import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
+import { whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
 import { tsxWhere } from '../ops/tsx-where.ts';
-import { exampleAttrs, motionOf, trailOf } from './pointed-context.ts';
+import { exampleAttrs, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
@@ -25,7 +25,7 @@ import { kindInMedia, probeReference } from '../ops/references.ts';
 import { keptAttrs } from '../ops/kept-files.ts';
 import { filePath } from '../ops/media-ids.ts';
 import { mediaLines } from './media-lines.ts';
-import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
+import { describedLine, descriptionOf } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, mentioned } from '../ops/codebases.ts';
 import { documentRef, GUIDE, withoutMentions } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
@@ -34,10 +34,8 @@ import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
-import { findElement, migrate } from '../core/core.ts';
 import { CHAT_REF_KINDS, type Ref } from '../core/chat-ref.ts';
 export type { Ref } from '../core/chat-ref.ts';
-import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { turnWrites } from './files.ts';
@@ -95,8 +93,6 @@ const ID = /^c[a-z0-9]{4,24}$/;
 export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
 /** A conversation the model reads more than this many tokens of is compacted before the next turn. */
 export const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
-/** How many elements a pointed moment or note brings in full; the rest are named. */
-const POINTED_MAX = 10;
 /** An api conversation as the model last read it, how big it was, and the composition's index the agent last had (a
  * session engine's file holds only that). The index keeps the form (indexFor) the first message on the composition
  * asked for, so each later change is a diff of like with like. */
@@ -313,12 +309,11 @@ export class Chats {
     return compositionNow(this.project, name, pointed);
   }
 
-  /** A moment or note with where it is in the document and everything it is about as it is now, so the agent can
-   * change it at once instead of reading first: the nested composition on screen then; each element picked (several,
-   * a track's) or else each element on screen at that moment or in that stretch, in full with its JSON Patch path and
-   * its time in the film (the first POINTED_MAX; the rest by id); and the trail of earlier feedback on them (each
-   * note's fixes and verdicts, and the values accepted fixes keep), or trail="none" when there is none; and what the
-   * pictures and clips among them show there, as described (shownIn). */
+  /** A moment or note with where it is in the file and what it is about as it is now, so the agent can change it at once
+   * instead of reading first (agent/tsx-pointed.ts): each element picked, or else each on screen at that moment or in
+   * that stretch, with its lines and times; the trail of earlier feedback on them (each note's fixes and verdicts, and
+   * the values accepted fixes keep), or trail="none" when there is none; and what the pictures and clips among them
+   * show, as described. */
   private pointed(
     tag: string,
     attrs: string,
@@ -341,54 +336,11 @@ export class Chats {
         where = whereAttrs(whereOf(this.project, composition, about)) + got.attrs + (story ? '' : ' trail="none"');
         return `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>`;
       }
-      const doc = this.project.get('compositions', composition);
-      const w = whereOf(this.project, composition, about); // as list_notes, inbox and trail give it (ops/where.ts)
-      where = whereAttrs(w);
-      const { ids, picked } = elementsAbout(this.project, composition, about);
-      const shown = ids.slice(0, POINTED_MAX);
-      const times = new Map(w.elements.map((e) => [e.id, elementTimeAttrs(e)]));
-      const nesting = new Map(w.elements.filter((e) => e.nesting.length).map((e) => [e.id, e.nesting.join('/')]));
-      const found = this.layerBlocks(doc, shown, times, nesting);
-      body = found.map((b) => '\n  ' + b).join('');
-      if (!picked) where += ` elements-here="${[...ids].reverse().join(', ')}"`;
-      else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
-      const motion = motionOf(this.project, found.join('\n'));
-      if (motion) body += '\n  ' + motion;
-      // what the pictures and clips about it show there, as described: no look needed to know
-      for (const line of shownIn(this.project, composition, ids, about.t, about.to)) body += '\n  ' + line;
-      const story = trailOf(this.project, composition, ids, self);
-      if (story) body += '\n  ' + story;
-      else where += ' trail="none"';
     } catch {
       const ls = [...(about.layer ? [about.layer] : []), ...(about.layers ?? [])];
       if (ls.length) where = ` elements="${ls.join(', ')}"`;
     }
     return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
-  }
-
-  /** Each named layer of a composition as it is now: its scene, JSON Patch path and fields, and what it takes from its
-   * asset (which set_props merges over). Layers not in the composition are left out. */
-  private layerBlocks(doc: Doc, ids: string[], times?: Map<string, string>, nesting?: Map<string, string>): string[] {
-    const d = migrate(doc);
-    return ids.flatMap((want) => {
-      const f = findElement(d, want);
-      if (!f) return [];
-      const { id, ...fields } = f.el as Layer & Record<string, unknown>;
-      let json = JSON.stringify(fields);
-      if (json.length > 1500) json = json.slice(0, 1500) + '…';
-      let asset = '';
-      if (typeof fields.use === 'string')
-        try {
-          const a = this.project.get('assets', fields.use) as { type?: string; props?: unknown; motion?: unknown };
-          const own = JSON.stringify({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) });
-          asset = `\n    <asset name="${fields.use}" type="${a.type ?? ''}">${own.length > 600 ? own.slice(0, 600) + '…' : own}</asset>\n  `;
-        } catch {
-          // a component or a missing asset: the element says what it uses
-        }
-      const time = times?.get(id);
-      const inside = nesting?.get(id);
-      return [`<element id="${id}" path="${f.path}"${inside ? ` nesting="${inside}"` : ''}${time ?? ''}>${json}${asset}</element>`];
-    });
   }
 
   private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
@@ -419,9 +371,6 @@ export class Chats {
       if (r.kind === 'composition') {
         const tsx = tsxMention(this.project, r.id, tag, !r.focus);
         if (tsx) return tsx;
-        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string } };
-        const open = notesOf(this.project, r.id).filter((n) => !n.mark && n.status === 'open').length;
-        return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
       }
       if (r.kind === 'example') {
         const e = lib.examples().find((x) => x.id === r.id);
@@ -478,8 +427,6 @@ export class Chats {
         const of = (r.composition ?? composition)!;
         const tsx = tsxWhere(this.project, of);
         if (tsx) return tsxElementRef(tsx, r.id, tag, of, undefined, r) ?? `<${tag} kind="element" composition="${of}" id="${esc(r.id)}" gone="true"/>`;
-        const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
-        if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
       if (r.kind === 'media') {
         const at = filePath(this.project.dir, r.id); // its id (media:<id>, kept through a move) or its path

@@ -91,9 +91,9 @@ void judgedExamples;
 
 async function changeReview(base: string) {
   const range = { from: 'c1', to: 'c2' };
-  const changes = await (await requestOperation(base, 'changes', { ...range, plays: true })).json();
+  const changes = await (await requestOperation(base, 'changes', { ...range })).json();
   if (changes.ok) {
-    changes.result.units[0]?.plays?.map((p) => p.from);
+    changes.result.units[0]?.after?.start.toFixed();
     changes.result.basis?.map((b) => b.title);
     // @ts-expect-error conflicts on a unit name the field, not the unit again
     void changes.result.units[0]?.conflicts?.[0]?.unit;
@@ -637,8 +637,6 @@ async function renderQueue(base: string) {
   void requestOperation(base, 'render', { composition: 'main', encode: { preset: 'quick' } });
   // @ts-expect-error cancel takes a job id
   void requestOperation(base, 'cancel', { job: 1 });
-  const pinned = await (await requestOperation(base, 'pin', { composition: 'main' })).json();
-  if (pinned.ok && 'pin' in pinned.result) pinned.result.pin.trim();
   const listed = await (await requestOperation(base, 'jobs', {})).json();
   if (listed.ok && Array.isArray(listed.result)) listed.result.map((j) => j.status satisfies 'running' | 'done' | 'failed' | 'cancelled');
   const stopped = await (await requestOperation(base, 'cancel', { job: 'render-1' })).json();

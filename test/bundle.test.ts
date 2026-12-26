@@ -10,7 +10,7 @@ import path from 'node:path';
 import { Project } from '../ops/project.ts';
 import { idOf } from '../ops/projects.ts';
 import { askServe } from '../ops/shared-serve.ts';
-import { compositionNames } from '../ops/tsx-list.ts';
+import { tsxNames } from '../ops/tsx-list.ts';
 import { asciiSource, bundlePrograms, PROGRAMS } from '../scripts/bundle.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -124,7 +124,7 @@ test(
     agent.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: hello }) + '\n');
     await once(agent.stdout, 'data');
     const { url } = JSON.parse(fs.readFileSync(path.join(process.env.MOGA_HOME!, 'serve', 'serve.json'), 'utf8')) as { url: string };
-    await askServe('POST', `${url}/p/${idOf(dir)}/api/ops/render`, { composition: compositionNames(new Project(dir))[0] }, 60_000);
+    await askServe('POST', `${url}/p/${idOf(dir)}/api/ops/render`, { composition: tsxNames(new Project(dir))[0] }, 60_000);
     assert.match(fs.readFileSync(ran, 'utf8'), /moga-gpu/);
   },
 );

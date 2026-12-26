@@ -10,6 +10,7 @@
 //   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
+import { needComposition } from './tsx-target.ts';
 import { tsxDefinition } from './tsx-components.ts';
 import { tsxNames, tsxSummary } from './tsx-list.ts';
 import { compileTsx } from './tsx-compile.ts';
@@ -27,7 +28,6 @@ import { statusOf } from './feedback.ts';
 import { describeRules, readTaste } from './taste.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
-import { elementIds } from '../core/core.ts';
 import { descriptionOf } from './descriptions.ts';
 import * as tokens from './tokens.ts';
 import { codebases, summarize } from './codebases.ts';
@@ -142,15 +142,12 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
         if (!m) throw coded('composition/missing', { name: id }, `no caption of "${id}" then`);
         return one({ title: m.line.text, summary: `${m.said.media.replace('/', ' · ')} · ${clock(m.line.start)}–${clock(m.line.end)}` });
       }
-      if (tsxNames(p).includes(id)) {
-        const s = tsxSummary(p, id);
-        return one({
-          title: s.title,
-          summary: `${s.width}×${s.height} · ${s.fps} fps · ${s.duration} s · ${s.elements} ${s.elements === 1 ? 'element' : 'elements'}`,
-        });
-      }
-      const d = p.get('compositions', id);
-      return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${elementIds(d).length} elements` });
+      needComposition(p.dir, id);
+      const s = tsxSummary(p, id);
+      return one({
+        title: s.title,
+        summary: `${s.width}×${s.height} · ${s.fps} fps · ${s.duration} s · ${s.elements} ${s.elements === 1 ? 'element' : 'elements'}`,
+      });
     }
     case 'reference': {
       const r = listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, id));
@@ -323,16 +320,7 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
             before: at.before?.text,
             after: at.after?.text,
           };
-        if (tsxNames(p).includes(b.id)) return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
-        return {
-          elements: (p.get('compositions', b.id).elements ?? []).map((l) => ({
-            id: l.id,
-            ...(l.start !== undefined ? { start: l.start } : {}),
-            ...(l.end !== undefined ? { end: l.end } : {}),
-            ...(l.elements ? { elements: l.elements.map((x) => x.id) } : {}),
-          })),
-          read: `get_composition ${b.id}`,
-        };
+        return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
       }
       case 'reference':
         return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));

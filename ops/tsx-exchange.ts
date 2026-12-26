@@ -261,7 +261,7 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
   const today = behind(said) ? inToday(src.dir, written, files, said) : { comps: written, files, tmp: undefined, notes: [] };
   const comps = today.comps;
   result.warnings.push(...today.notes);
-  const taken = (n: string) => dst.list('compositions').includes(n) || fs.existsSync(path.join(dst.dir, fileOf(n))) || hasParts(dst.dir, fileOf(n));
+  const taken = (n: string) => fs.existsSync(path.join(dst.dir, fileOf(n))) || hasParts(dst.dir, fileOf(n));
   const free = (n: string) => {
     if (!taken(n)) return n;
     for (let k = 2; ; k++) if (!taken(`${n}-${k}`)) return `${n}-${k}`;

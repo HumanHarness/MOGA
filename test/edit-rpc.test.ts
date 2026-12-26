@@ -73,7 +73,7 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
     assert.match(fs.readFileSync(path.join(other.project.dir, 'compositions/board.tsx'), 'utf8'), /finale\.tsx/);
     assert.ok(there(other, 'finale') && !there(other, 'ending'));
     const missing = await (await requestOperation(base, 'rename', { kind: 'composition', from: 'ending', to: 'finale' })).json();
-    assert.deepEqual(missing.ok ? null : missing.error, 'composition "ending" not found. The compositions: teaser');
+    assert.deepEqual(missing.ok ? null : missing.error, 'no composition "ending". The compositions: teaser');
     const blank = await (await plain(scoped, 'rename', { kind: 'composition', from: 'finale', to: '' })).json();
     assert.deepEqual([blank.ok, blank.error], [false, 'invalid input for rename: to must NOT have fewer than 1 characters']);
 

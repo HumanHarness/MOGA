@@ -10,16 +10,12 @@ import { coded } from '../../core/error-code.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { isTrackTree, lanes, trackName } from '../../core/tsx-tracks.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { JSON_NOT_DRAWN } from '../tsx-target.ts';
-import { tsxOf } from './tsx-read.ts';
+import { needComposition } from '../tsx-target.ts';
 
 /** The TSX file of the composition named, or why there is none. */
 export function tsxFile(ctx: Context, composition: string | undefined): string {
   if (!composition) throw new Error('name a composition');
-  const rel = tsxOf(ctx, { composition });
-  if (rel) return rel;
-  ctx.project.get('compositions', composition); // throws when there is none, naming those there are
-  throw new Error(JSON_NOT_DRAWN);
+  return needComposition(ctx.project.dir, composition);
 }
 
 type Run<I, R> = (ctx: Context, rel: string, i: I) => R | Promise<R>;

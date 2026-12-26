@@ -509,8 +509,8 @@ test(
     process.env.MOGA_GPU = gpu;
     try {
       const ctx = createContext(dir);
-      // a colour only the engine writes is refused while the composition is JSON: the engine draws TSX only
-      await assert.rejects(registry.run('render', { composition: 'f', encode: { codec: 'h265', colour: 'pq' } }, ctx), /convert the project first/);
+      // a composition in JSON is none until the project is converted: the engine draws TSX only
+      await assert.rejects(registry.run('render', { composition: 'f' }, ctx), /no composition "f"/);
       await registry.run('convert_project', {}, ctx);
       const r = (await registry.run('render', { composition: 'f' }, ctx)) as { out: string };
       // drawn by the engine from the TSX: nothing converted at export

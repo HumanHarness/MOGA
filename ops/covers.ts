@@ -23,7 +23,7 @@ import { bakedStamp } from './engine-baked.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { pngWidth } from './png-work.ts';
 import { thumbOf } from './thumb.ts';
-import { JSON_NOT_DRAWN, drawnLang, tsxTarget } from './tsx-target.ts';
+import { drawnLang, needComposition } from './tsx-target.ts';
 import type { Project, Target } from './project.ts';
 
 type Still = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[]; missing?: string[] };
@@ -125,8 +125,7 @@ export async function componentCards(project: Project, outDir: string, frames: S
 /** What a cover's frame is kept under: the composition's source and every file it imports (moga.json included) with the
  * project's media and fonts (bakedStamp). An edit to it draws its covers again, an edit elsewhere does not. */
 function keyerOf(project: Project, tg: Target, theme: string | undefined): (frame: number) => string {
-  const rel = tsxTarget(project.dir, tg);
-  if (!rel) throw new Error(JSON_NOT_DRAWN);
+  const rel = needComposition(project.dir, tg.composition);
   const { files } = sourceFiles(path.join(project.dir, rel), undefined, drawnLang(project, tg.lang));
   const source = fingerprint([
     'tsx',

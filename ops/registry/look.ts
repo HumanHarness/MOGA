@@ -14,11 +14,10 @@ import { MG } from '../project.ts';
 import { colourAt, filePath } from '../media-ids.ts';
 import { describedRef, descriptionOf } from '../descriptions.ts';
 import * as history from '../history.ts';
-import { stageDocAt } from '../review.ts';
 import { frameDiff } from '../frame-diff.ts';
 import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
-import { drawnLang, tsxTarget } from '../tsx-target.ts';
+import { drawnLang, needComposition } from '../tsx-target.ts';
 import { versionFolder } from '../engine-history.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
 import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
@@ -186,7 +185,7 @@ export async function look(
         : (({ fromFrame, toFrame: end }) => spread(fromFrame, end - 1, n))(range(ctx, tg));
     name = tg.composition + langSuffix(i);
     // a reference picture: through the project's delivery view, as still and covers are
-    const view = await stillView(ctx.project, target(tg));
+    const view = await stillView(ctx.project);
     files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
   }
   const span =
@@ -296,22 +295,12 @@ async function lookAgainst(ctx: Context, i: In) {
   const name = i.composition + langSuffix(i);
   const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
   // both through the delivery view the project has now, so only the composition's change shows
-  const view = await stillView(p, now);
+  const view = await stillView(p);
   const drawn = (side: string) => ({ theme: i.theme, outDir: path.join(dir, side), ...(view ? { view } : {}) });
-  const tsx = tsxTarget(p.dir, now);
-  let before: Still[];
-  if (tsx) {
-    if (!history.get(p, version).tree[tsx]) throw new Error(`composition "${i.composition}" is not in version ${version}`);
-    const sources = versionFolder(p, version, tsx, path.join(dir, 'source'), drawnLang(p, i.lang));
-    before = await ctx.renderer.stills(now, frames, { ...drawn('before'), sources });
-  } else {
-    const pin = p.pinDoc(i.composition, stageDocAt(p, version, { composition: i.composition, lang: i.lang }), i.lang);
-    try {
-      before = await ctx.renderer.stills({ composition: pin }, frames, drawn('before'));
-    } finally {
-      p.unpin(pin);
-    }
-  }
+  const tsx = needComposition(p.dir, i.composition);
+  if (!history.get(p, version).tree[tsx]) throw new Error(`composition "${i.composition}" is not in version ${version}`);
+  const sources = versionFolder(p, version, tsx, path.join(dir, 'source'), drawnLang(p, i.lang));
+  const before = await ctx.renderer.stills(now, frames, { ...drawn('before'), sources });
   const after = await ctx.renderer.stills(now, frames, drawn('after'));
   const { PNG } = await import('pngjs');
   const rows = after.map((a, k) => {

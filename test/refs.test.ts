@@ -137,5 +137,5 @@ export default (
   assert.equal(part.detail.path, file);
   assert.doesNotMatch(JSON.stringify(part), /get_composition|value:320|plate/);
   assert.equal(teaser.detail.path, 'compositions/teaser.tsx');
-  await assert.rejects(run('lookup', { ref: 'composition:absent' }, local), /not found/);
+  await assert.rejects(run('lookup', { ref: 'composition:absent' }, local), /no composition "absent"/);
 });

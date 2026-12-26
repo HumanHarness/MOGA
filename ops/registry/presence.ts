@@ -11,7 +11,7 @@ import path from 'node:path';
 import type { ComparisonSource } from '../../core/history.ts';
 import type { Project } from '../project.ts';
 import { get, head } from '../history.ts';
-import { compositionNames } from '../tsx-list.ts';
+import { tsxNames } from '../tsx-list.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { S } from './inputs.ts';
 import { readBranch } from './branch-store.ts';
@@ -29,7 +29,7 @@ type Source = Omit<ComparisonSource, 'version'> & { version?: string };
 
 /** Pin a current composition only if the version already holds those bytes. Showing never records an edit. */
 export function comparison(project: Project, sources: Source[]): ComparisonSource[] {
-  const names = new Set(compositionNames(project));
+  const names = new Set(tsxNames(project));
   const latest = head(project);
   const seen = new Set<string>();
   return sources.map(({ composition, branch, title, version }) => {
@@ -67,7 +67,7 @@ export function checkProperty(project: Project, i: Record<string, unknown>) {
     !i.element ||
     i.element.length > 512 ||
     typeof i.composition !== 'string' ||
-    !compositionNames(project).includes(i.composition) ||
+    !tsxNames(project).includes(i.composition) ||
     i.asset ||
     i.reference ||
     i.diff ||
@@ -177,7 +177,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       } else if (!i.composition && !i.guide && !i.tour) throw new Error('say what to show: composition, guide, tour or compare');
       // a tour points only at controls the Studio has, each with its panel filled in
       if (i.tour) i = { ...i, tour: checkTour(i.tour as Tour) };
-      if (i.composition && !compositionNames(ctx.project).includes(i.composition))
+      if (i.composition && !tsxNames(ctx.project).includes(i.composition))
         throw coded('composition/missing', { name: i.composition }, `no composition "${i.composition}"`);
       // the Studio hears this file change on its event stream; out/ is never versioned
       const show = { ...i, at: new Date().toISOString() };

@@ -8,15 +8,14 @@
 import type { Batch, FeedbackLink, Place, Unit } from '../core/change-review.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asset, Attempt, Doc, Tuned } from '../core/types.ts';
+import type { Attempt, Tuned } from '../core/types.ts';
 import * as history from './history.ts';
 import type { FieldChange } from './history.ts';
 import { keepOf, valueAt } from './trail.ts';
 import { statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
-import { MG, type Project } from './project.ts';
-import { compiles } from './history-check.ts';
-import { playsOf, wholeOf, type Play } from './plays.ts';
+import { type Project } from './project.ts';
+
 import { conflictsIn } from './change-conflicts.ts';
 import { versionFile } from './version-files.ts';
 import { parseFile } from '../core/sync-patch.ts';
@@ -28,7 +27,6 @@ export type Version = string;
 export type { Batch, FeedbackLink, Place, Unit } from '../core/change-review.ts';
 
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
-const rel = (kind: 'compositions' | 'assets', name: string) => `${kind}/${name}.json`;
 
 /** A tracked file as it was in a version (undefined when it did not exist): a composition in TSX as its tree when it
  * reads as one. */
@@ -50,47 +48,6 @@ function rawAt(p: Project, version: Version, file: string): unknown {
 
 /** A file's value as text again: a tree printed in canonical layout, JSON as the project writes it. */
 export const textOf = (v: unknown) => (typeof v === 'string' ? v : isTree(v) ? printTree(v) : JSON.stringify(v, null, 2) + '\n');
-function assetsAt(p: Project, version: Version): Record<string, Asset> {
-  if (version === 'now') return p.assets();
-  const tree = history.get(p, version).tree;
-  return Object.fromEntries(
-    Object.keys(tree)
-      .filter((f) => f.startsWith('assets/') && f.endsWith('.json'))
-      .map((f) => [f.slice('assets/'.length, -'.json'.length), history.show(p, version, f) as Asset]),
-  );
-}
-
-/** What the stage paints for a composition as it was in a version. */
-export function stageDocAt(p: Project, version: Version, target: { composition?: string; lang?: string; only?: { unit: string; on: Version } }): Doc {
-  if (target.only) return stageDocOnly(p, version, target.only.on, target.only.unit, target);
-  const doc = fileAt(p, version, rel('compositions', target.composition || '')) as Doc | undefined;
-  if (!doc) throw new Error(`composition "${target.composition}" is not in version ${version}`);
-  return p.stageDocOf(doc, assetsAt(p, version), target.lang, target.composition);
-}
-
-/** One element before, everything else after: the version `on` with only that element of the change from..on as it
- * was at `from`. Before and after then differ in that element alone, however much else the change did. An element that
- * is a whole file (or a file that is new or gone) is the version `from` itself. */
-function stageDocOnly(p: Project, from: Version, on: Version, id: string, target: { composition?: string; lang?: string }): Doc {
-  const plain = { composition: target.composition, lang: target.lang };
-  const u = changes(p, from, on).units.find((x) => x.id === id);
-  if (!u || u.fields.some((x) => x.path === '/')) return stageDocAt(p, from, plain);
-  const assets = { ...assetsAt(p, on) };
-  const file = rel('compositions', target.composition || '');
-  let doc = fileAt(p, on, file) as Doc | undefined;
-  const before = fileAt(p, from, u.file);
-  if (u.kind === 'asset' && u.asset) {
-    const a = structuredClone(assets[u.asset]) as unknown;
-    for (const x of u.fields) setAt(a, x.path, valueAt(before, x.path), before);
-    assets[u.asset] = a as Asset;
-  } else if (u.file === file && doc) {
-    doc = structuredClone(doc);
-    for (const x of u.fields) setAt(doc, x.path, valueAt(before, x.path), before);
-  } else return stageDocAt(p, on, plain);
-  if (!doc) throw new Error(`composition "${target.composition}" is not in version ${on}`);
-  return p.stageDocOf(doc, assets, target.lang);
-}
-
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Which element a field of a document belongs to: an element (or a composition nested in it) by its id, under the
@@ -155,80 +112,21 @@ function decide(p: Project, d: Omit<Decision, 'at'>) {
   fs.appendFileSync(reviewsFile(p), JSON.stringify({ at: new Date().toISOString(), ...d }) + '\n');
 }
 
-/** Compositions compiled as they were in a version, kept for one request: every unit of a change, and every change of
- * a list of them, asks where it sits in the same few, and compiling one reads the project's taste and assets again. */
-type Compiled = Map<string, ReturnType<typeof MG.compile> | null>;
-function compiledAt(p: Project, version: Version, composition: string, cache: Compiled) {
-  const key = `${version}\0${composition}`;
-  if (!cache.has(key)) {
-    try {
-      cache.set(key, MG.compile(stageDocAt(p, version, { composition }), p.tokens()));
-    } catch {
-      cache.set(key, null);
-    }
-  }
-  return cache.get(key) ?? undefined;
-}
-
-/** A change to a nested composition that only touched how it comes in (its transition): looked at, it is the cut, not
- * the whole of it. */
-const onlyTransition = (u: Unit) =>
-  u.kind === 'layer' && u.status === 'changed' && u.fields.length > 0 && u.fields.every((f) => f.path.startsWith(`${u.path}/transition`));
-/** How long the transition into a nested composition runs on one side (a cut, or none: 0). */
-const transitionDur = (s: { transition?: { type: string; dur?: number } }) => (s.transition && s.transition.type !== 'cut' ? (s.transition.dur ?? 0) : 0);
-/** How long the transition into the unit's nested composition runs in a version, compiled (its `dur` in frames or beats too). */
-function transitionAt(p: Project, version: Version, u: Unit, cache: Compiled): number {
-  const c = compiledAt(p, version, u.composition!, cache);
-  const g = c && u.layer ? MG.groupOf(c, u.layer) : undefined;
-  return g ? transitionDur(g) : 0;
-}
-/** Where an element (or a nested composition) is on the timeline of a composition in a version. A nested composition
- * whose transition alone changed is placed on the cut into it, the transition and a little either side, as long as the
- * longer of the two sides' (`dur`): the rest of it is the same on both. */
-function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Map(), dur?: number): Place | undefined {
-  if (!u.composition || !u.layer) return undefined;
-  if (isTsxPath(u.file)) {
+/** Compositions read as they were in a version, kept for one request: every unit of a change, and every change of a
+ * list of them, asks where it sits in the same few. */
+type Worlds = Map<string, ReturnType<typeof tsxWorld>>;
+/** Where an element is on the timeline of a composition in a version; none for a version from before TSX. */
+function placeOf(p: Project, version: Version, u: Unit, worlds: Worlds): Place | undefined {
+  if (!u.layer || !isTsxPath(u.file)) return undefined;
+  const key = `${version}\0${u.file}`;
+  if (!worlds.has(key)) {
     const read = (rel: string) => ((t) => (isTree(t) ? t : undefined))(fileAt(p, version, rel));
-    const e = tsxWorld(read, u.file)?.element(u.layer);
-    if (!e) return undefined;
-    const r = (x: number) => +x.toFixed(3);
-    return { start: r(e.start), end: r(e.end), enter: r(e.start), at: r(Math.min(e.end, e.start + Math.min(0.8, (e.end - e.start) / 2))) };
+    worlds.set(key, tsxWorld(read, u.file));
   }
-  try {
-    const c = compiledAt(p, version, u.composition, cache);
-    if (!c) return undefined;
-    const g = MG.groupOf(c, u.layer);
-    const l = g ? undefined : MG.layerOf(c, u.layer);
-    const s = g ?? l;
-    if (!s) return undefined;
-    if (g && onlyTransition(u)) {
-      const d = Math.max(dur ?? 0, transitionDur(g));
-      const pad = Math.max(0.25, d / 2);
-      const r = (x: number) => +x.toFixed(3);
-      // stop halfway through the transition, where the two ways in differ most (on a cut both ways: just after it)
-      const mid = Math.min(g.end - 1 / c.meta.fps, g.start + (d > 0 ? d / 2 : 2 / c.meta.fps));
-      return { start: r(Math.max(0, g.start - pad)), end: r(Math.min(g.end, g.start + d + pad)), enter: r(g.start), at: r(mid) };
-    }
-    const steps = (l?.anim ?? []).map((a) => a.at);
-    // when it comes in: its first step (never before it starts)
-    const enter = s.start + Math.max(0, steps.length ? Math.min(...steps) : 0);
-    // where its entrance has landed: the latest step that starts in the first part of it, plus a beat
-    const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
-    const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
-    const r = (x: number) => +x.toFixed(3);
-    // the composition it is in, and when its transition in has played: a moment before that shows the shot going out
-    const parent = l?.group ? MG.groupOf(c, l.group) : undefined;
-    const clear = parent ? Math.min(s.end - 1 / c.meta.fps, parent.start + transitionDur(parent)) : undefined;
-    return {
-      start: r(s.start),
-      end: r(s.end),
-      enter: r(enter),
-      at: r(Math.max(s.start, landed)),
-      ...(clear !== undefined && clear > s.start ? { clear: r(clear) } : {}),
-    };
-  } catch {
-    return undefined;
-  }
+  const e = worlds.get(key)?.element(u.layer);
+  if (!e) return undefined;
+  const r = (x: number) => +x.toFixed(3);
+  return { start: r(e.start), end: r(e.end), enter: r(e.start), at: r(Math.min(e.end, e.start + Math.min(0.8, (e.end - e.start) / 2))) };
 }
 /** A field that says when, not how it looks. */
 const TIMING = /\/(start|end|at|dur|duration|delay|stagger|transition|by|offset|to)(\/|$)/;
@@ -276,30 +174,8 @@ function pairMoves(units: Map<string, Unit>) {
   }
 }
 
-/** A composition's own fields that only name it: changing them plays the same. */
-const NAMING = /^\/meta\/(name|label|icon|description|tags)(\/|$)/;
-/** Where a unit plays differently (ops/plays.ts): an element sampled on both sides, a whole composition added, removed
- * or set otherwise; an asset or a file, through the elements that show it, says nothing of its own. */
-function playsOfUnit(p: Project, from: Version, to: Version, u: Unit, cache: Compiled): Play[] | undefined {
-  // a TSX composition's values over time are the engine's: said to play differently wherever it is on screen (change-ranges.ts)
-  if (!u.composition || isTsxPath(u.file)) return undefined;
-  const before = u.status === 'added' && u.kind === 'composition' ? undefined : compiledAt(p, from, u.composition, cache);
-  const after = u.status === 'removed' && u.kind === 'composition' ? undefined : compiledAt(p, to, u.composition, cache);
-  if (u.kind === 'composition') {
-    if (u.status === 'changed' && u.fields.every((f) => NAMING.test(f.path))) return [];
-    return wholeOf(before, after, u.status);
-  }
-  if (u.kind !== 'layer' || !u.layer) return undefined;
-  try {
-    return playsOf(before, after, u.layer);
-  } catch {
-    return undefined;
-  }
-}
-
-/** What changed from one version to another, element by element, with what a person decided about each. `plays` also
- * samples where each one plays differently (the compare tab's play bar), which costs a pass over its frames. */
-export function changes(p: Project, from: string, to: Version = 'now', compiled: Compiled = new Map(), o: { plays?: boolean } = {}) {
+/** What changed from one version to another, element by element, with what a person decided about each. */
+export function changes(p: Project, from: string, to: Version = 'now', worlds: Worlds = new Map()) {
   const fromId = history.get(p, from).id;
   const toId = to === 'now' ? 'now' : history.get(p, to).id;
   const d = history.diff(p, fromId, toId === 'now' ? undefined : toId);
@@ -350,12 +226,9 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const conflicts = now === 'moved' ? conflictsIn(u, doc) : [];
         const dec = said.get(u.id);
-        // a transition changed: both sides placed on the stretch of the longer one
-        const dur = onlyTransition(u) ? Math.max(transitionAt(p, fromId, u, compiled), transitionAt(p, toId, u, compiled)) : undefined;
-        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, compiled, dur);
-        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, compiled, dur);
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, worlds);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, worlds);
         const shown = after ?? before;
-        const plays = o.plays ? playsOfUnit(p, fromId, toId, u, compiled) : undefined;
         return {
           ...u,
           now,
@@ -363,7 +236,6 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(before ? { before } : {}),
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
-          ...(plays ? { plays } : {}),
           ...(conflicts.length ? { conflicts } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
@@ -483,7 +355,6 @@ export function tune(p: Project, from: string, to: Version, values: { unit: stri
     if (doc === undefined || !setAt(doc, v.path, v.value, doc)) throw new Error(`${v.path} is gone from ${u.file}`);
     if (JSON.stringify(agent) !== JSON.stringify(v.value)) out.push({ unit: u.id, path: v.path, agent, person: v.value });
   }
-  compiles(p, next);
   for (const [f, v] of next) fs.writeFileSync(path.join(p.dir, f), textOf(v));
   return out;
 }
@@ -522,12 +393,12 @@ export function batches(p: Project, o: { limit?: number; pending?: boolean } = {
     else runs.push([c]);
   }
   const out: Batch[] = [];
-  const compiled: Compiled = new Map();
+  const worlds: Worlds = new Map();
   for (const run of runs.filter((r) => r.length && r[0]!.parent).reverse()) {
     if (out.length >= (o.limit ?? 20)) break;
     const first = run[0]!,
       last = run.at(-1)!;
-    const c = changes(p, first.parent!, last.id, compiled);
+    const c = changes(p, first.parent!, last.id, worlds);
     const pending = c.units.filter((u) => !u.decision && u.now === 'after');
     if (o.pending && !pending.length) continue;
     out.push({

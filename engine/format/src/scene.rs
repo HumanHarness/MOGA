@@ -1,5 +1,5 @@
 //! One frame as the engine draws it: a flat list of items in paint order, every value already sampled at that frame
-//! (keyframes, springs, tokens and the theme are resolved on the TypeScript side, `engine/display-list.ts`). The engine
+//! (keyframes, springs, tokens and the theme are resolved before it is made). The engine
 //! knows nothing of time or of the document: what it is given is what it draws.
 
 use serde::Deserialize;

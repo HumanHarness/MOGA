@@ -15,12 +15,7 @@ import { tagMade } from './library-filing.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { coded } from '../../core/error-code.ts';
 
-function free(ctx: Context, name: string) {
-  if (ctx.project.list('compositions').includes(name)) throw coded('composition/taken', { name }, `composition "${name}" exists already, in JSON`);
-}
-
 export function tsxNewComposition(ctx: Context, rel: string, i: RpcInput<'new_composition'>) {
-  free(ctx, i.name);
   if (fs.existsSync(path.join(ctx.project.dir, rel))) throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already`);
   const size = formatSize(i, { width: 1920, height: 1080 });
   evenSides(size);
@@ -40,7 +35,6 @@ export function tsxNewComposition(ctx: Context, rel: string, i: RpcInput<'new_co
 }
 
 export function tsxPutComposition(ctx: Context, rel: string, i: RpcInput<'put_composition'>) {
-  free(ctx, i.name);
   const text = write(ctx, rel, i.tsx);
   tagMade(ctx.project, 'composition', i.name, i.tags);
   return { path: rel, text, tree: parseTsx(text) };

@@ -14,7 +14,7 @@ import { Branch, NODE_HEIGHT, TREE_SELECTION } from './preview-branch';
 // its change's colour (changed amber, added green, removed red; diff-status.ts), the elements it removed are listed
 // after the rest (resting or holding on one outlines where it was on the before frame), and a line over the rows counts
 // them. Only those rows show at first, with a row after them that shows the rest (and the filter beside the counts); a
-// press on one takes the playhead to where its change starts playing (ops/plays.ts), as the play bar lights it, and
+// press on one takes the playhead to where its change starts playing, as the play bar lights it, and
 // 撤回此改动 under it takes that element's part of the change back (element-revert.tsx).
 import { cleanup, computed, effect, List, type JSX, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';

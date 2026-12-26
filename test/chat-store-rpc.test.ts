@@ -90,7 +90,7 @@ test('the chat panel starts, lists, opens, renames, stops and deletes conversati
     const clean = await (await requestOperation(base, 'lint', { composition: 'teaser', render: false })).json();
     assert.deepEqual(clean.ok ? clean.result.issues.filter((x) => x.element === 'extra') : null, []);
     const nothing = await (await requestOperation(scoped, 'lint', { composition: 'nope', render: false })).json();
-    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "nope" not found. The compositions: teaser');
+    assert.deepEqual(nothing.ok ? null : nothing.error, 'no composition "nope". The compositions: teaser');
     const render = await (await plain(scoped, 'lint', { composition: 'teaser', render: 'no' })).json();
     assert.deepEqual([render.ok, render.error], [false, 'invalid input for lint: render must be boolean (render came as the text "no": send a boolean)']);
   } finally {

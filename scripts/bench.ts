@@ -23,6 +23,7 @@ import { createContext } from '../ops/context.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 import { MOST_ELSEWHERE, now, overlaps, stallProbe, withoutStalls } from './bench-stalls.ts';
 import { tmpProject } from '../test/helpers.ts';
+import { readComposition } from './bench-tsx.ts';
 
 process.env.MOGA_FILE_MANAGER = 'off';
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
@@ -181,11 +182,9 @@ for (const name of COMPOSITIONS) {
   if (got !== frames) accuracy.push(`${name}: the video has ${got} frames, the composition ${frames}`);
   // the key frames CI checks, plus frames in the middle of every cut (where a frame off shows most), each painted as
   // a still with its neighbours (the path goldens and checks use) and compared with the same frame of the video
-  const c = ctx.project.compiled({ composition: name });
-  const cuts = c.groups
-    .filter((g) => g.parent === '')
-    .slice(1)
-    .map((sc) => Math.round(sc.start * c.meta.fps) + 2);
+  const film = await readComposition(dir, name);
+  const parts = new Set(film.tree.root[0]!.children.map((e) => e.id));
+  const cuts = [...new Set(film.all.filter((e) => parts.has(e.id) && e.start > 0).map((e) => Math.round(e.start * film.fps) + 2))];
   const keys = [...new Set([...fs.readdirSync(path.join(dir, 'golden', name)).map((f) => parseInt(f.slice(1))), ...cuts])]
     .filter((n) => n > 0 && n < frames - 1)
     .sort((a, b) => a - b);

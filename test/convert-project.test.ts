@@ -232,7 +232,23 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
   // a note on an element, said while the composition is in JSON
-  await registry.run('add_note', { composition: 'showcase', element: 'logo-el', t: 6, text: 'the logo draws too fast' }, ctx);
+  const examples = path.join(dir, 'library/examples');
+  fs.mkdirSync(examples, { recursive: true });
+  const said = {
+    id: 'xlogotoofast',
+    scope: 'frame',
+    composition: 'showcase',
+    t: 6,
+    layer: 'logo-el',
+    note: 'the logo draws too fast',
+    author: 'human',
+    status: 'open',
+    createdAt: '2026-12-01T09:00:00.000Z',
+    anchor: { offset: 0.8 },
+    targets: [{ element: 'showcase/logo-el', kind: 'component' }],
+    time: { from: 0, offset: 0.8 },
+  };
+  fs.writeFileSync(path.join(examples, `${said.id}.json`), JSON.stringify(said));
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(
     r.converted.map((c) => c.composition),

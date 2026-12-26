@@ -15,7 +15,6 @@ import type { Project } from './project.ts';
 import { home } from './projects.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import {
-  NO_VIEW,
   VIEW_OUTPUT_COLOURS,
   colourSettingOf,
   type BrokenSelection,
@@ -30,8 +29,6 @@ import {
 export type { BrokenSelection, ColourViews };
 import type { Colour } from './encode.ts';
 import type { EngineView } from './render.ts';
-import { tsxTarget } from './tsx-target.ts';
-import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
 
 const colourSetting = (p: Project) => colourSettingOf(p.config);
@@ -279,14 +276,9 @@ export async function deliveryFor(p: Project, ask: ViewAsk | undefined, colour: 
  * same frames can be asked for again by name. */
 export const viewAnswer = (d: Delivery): DeliveredView => ({ display: d.display, view: d.view, chosen: d.chosen });
 
-/** The view a reference picture (`still`, `look`, a cover) of a target is drawn through: the project's delivery view
- * unless `ask` names another, as SDR. Only the engine draws through a view, so a target it does not draw is refused
- * rather than shown in MOGA's own output under the view's name. */
-export async function stillView(p: Project, tg: Target, ask?: ViewAsk): Promise<Delivery | null> {
-  const view = await deliveryFor(p, ask, 'sdr');
-  if (view && !tsxTarget(p.dir, tg)) throw new Error(NO_VIEW);
-  return view;
-}
+/** The view a reference picture (`still`, `look`, a cover) is drawn through: the project's delivery view
+ * unless `ask` names another, as SDR. */
+export const stillView = (p: Project, ask?: ViewAsk): Promise<Delivery | null> => deliveryFor(p, ask, 'sdr');
 
 /** What this computer's preview draws through (the engine's `view`, runtime/engine-stage.ts and the native stage): its
  * monitor view, or null for MOGA's own output (bypass, no config, or no view MOGA can draw). Asked at every load of

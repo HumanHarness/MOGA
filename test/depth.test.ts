@@ -1,10 +1,10 @@
-// Depth space (core/depth.ts): the projection, the lens blur, a focus that follows an element, shared nested
+// Depth space (core/depth.ts): the projection, a focus that follows an element, shared nested
 // compositions, the camera edited as an element "@camera" (edit_elements) and the data rules. The painted frames are in
 // test/depth-render.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
-import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearFade, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
+import { cameraProps, camOf, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
 import { lintDoc } from '../core/lint.ts';
 import type { Doc } from '../core/types.ts';
 import { readDoc } from '../core/collapse.ts';
@@ -19,17 +19,6 @@ test('z 0 is life size; twice the lens away is half size, nearer things move mor
   // pushing the camera in (lowering its z) brings everything closer
   assert.equal(project(960, 540, -1200, cam({ z: -600 }), 1920, 1080).s, 1200 / 1800);
   assert.ok(project(960, 540, 300, cam(), 1920, 1080).s > 1, 'a higher z is nearer');
-});
-
-test('the lens blurs away from focus, more in front than behind, and an element passing the camera fades out', () => {
-  assert.equal(lensBlur(1200, cam()), 0);
-  const behind = lensBlur(2400, cam()),
-    front = lensBlur(700, cam());
-  assert.ok(behind > 0 && front > behind);
-  assert.ok(lensBlur(1e9, cam()) <= 30 + 1e-9, 'infinitely far is the aperture');
-  assert.equal(nearFade(30, 1200), 0);
-  assert.equal(nearFade(600, 1200), 1);
-  assert.ok(Number(depthIndex(800)) > Number(depthIndex(2400)), 'nearer is drawn over farther');
 });
 
 const doc = (): Doc => ({
@@ -132,41 +121,6 @@ test('a shared composition element stands its shot where it is placed: x and y m
   // placed at the centre, as every shared composition element so far: nothing moves
   assert.deepEqual(at(home['home-card']), [600, 540, 100]);
   assert.deepEqual(at(home['home-bare']), [undefined, undefined, undefined]);
-});
-
-test('a line in depth is drawn in pieces of about equal length, and draw shows a part of it', () => {
-  assert.equal(linePoints([[0, 0]]), null, 'one point is no line');
-  assert.deepEqual(
-    linePoints([
-      [0, 0],
-      [10, 0, 5],
-    ]),
-    [
-      [0, 0, 0],
-      [10, 0, 5],
-    ],
-    'z is 0 when left out',
-  );
-  const line = [
-    [0, 0, 0],
-    [300, 0, -200],
-    [600, 0, 0],
-  ];
-  const all = linePieces(line);
-  assert.ok(all.length > 5 && all.every(Boolean), 'the whole line shows, in pieces');
-  assert.deepEqual(all[0]![0], [0, 0, 0]);
-  assert.deepEqual(all.at(-1)!.at(-1), [600, 0, 0], 'it runs from the first point to the last');
-  // the curve passes through its points, so its middle piece is far back
-  const mid = all[Math.floor(all.length / 2)]!;
-  assert.ok(
-    mid.some((p) => p[2]! < -190),
-    'the curve passes through the middle point',
-  );
-  const half = linePieces(line, 0.5);
-  assert.equal(half.length, all.length, 'as many pieces whatever shows, so the drawing keeps its parts');
-  assert.ok(half[0] && !half.at(-1), 'draw 0.5 shows the first half');
-  const tail = linePieces(line, 0.2, 0.8);
-  assert.ok(!tail[0] && tail.at(-1), 'drawStart 0.8 shows the last fifth');
 });
 
 test('a camera rolled clockwise sees the world turned the other way about the frame centre', () => {

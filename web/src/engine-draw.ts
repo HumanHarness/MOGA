@@ -14,7 +14,7 @@ import { ALPHA_CODECS, ENCODE_DEFAULTS, colourRefusal, cropAt, videoExt } from '
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { DisplayView } from '../../core/project-colour.ts';
 import type { Project, Target } from '../../ops/project.ts';
-import { JSON_NOT_DRAWN, drawnLang, tsxTarget } from '../../ops/tsx-target.ts';
+import { drawnLang, needComposition } from '../../ops/tsx-target.ts';
 import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
@@ -202,9 +202,7 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
 export type Drawn = { project: string; rel: string; lang?: string; sources?: string };
 /** A target as the engine draws it: its TSX file. */
 export function drawnOf(project: Project, tg: Target, sources?: string): Drawn {
-  const rel = tsxTarget(project.dir, tg);
-  if (!rel) throw new Error(JSON_NOT_DRAWN);
-  return { project: project.dir, rel, lang: drawnLang(project, tg.lang), sources };
+  return { project: project.dir, rel: needComposition(project.dir, tg.composition), lang: drawnLang(project, tg.lang), sources };
 }
 
 /** What the frames leave in: a film's colour, the display and view they are drawn through (ops/colour-views.ts), and the

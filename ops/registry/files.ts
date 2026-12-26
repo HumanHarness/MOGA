@@ -21,7 +21,8 @@ import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
 import { liveBring, liveMedia } from '../live-sync.ts';
-import { mediaUsed } from '../media-used.ts';
+import { tsxMediaNamed } from '../media-used.ts';
+import { needComposition } from '../tsx-target.ts';
 import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
 import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
@@ -181,7 +182,10 @@ export const FILE_OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       const dir = ctx.project.dir;
       if (i.path) return mediaStates(dir, [i.path]);
-      if (i.composition) return mediaStates(dir, mediaUsed(ctx.project, { composition: i.composition }));
+      if (i.composition) {
+        needComposition(dir, i.composition);
+        return mediaStates(dir, tsxMediaNamed(dir, i.composition));
+      }
       return mediaStates(dir);
     },
   }),

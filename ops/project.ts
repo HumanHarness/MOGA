@@ -19,7 +19,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
-import { isolate, withoutGround } from '../core/isolate.ts';
 import { sitesFonts, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
@@ -154,46 +153,6 @@ export class Project {
   }
   get name(): string {
     return this.config.name || path.basename(this.dir);
-  }
-  /** Compositions frozen as they were (`pin`): `<name>@<n>` serves that stage doc and those tokens, whatever is edited
-   * after, so an export renders what was there when it was asked for. Kept in memory until released. */
-  private pins = new Map<string, { doc: Doc; tokens: TokenTree }>();
-  private pinSeq = 0;
-  /** `only` keeps one element of it alone (core/isolate.ts); `transparent` leaves out its ground. */
-  pin(composition: string, lang?: string, o: { only?: string; transparent?: boolean } = {}): string {
-    let doc = structuredClone(this.stageDoc(composition, lang));
-    if (o.only) doc = isolate(doc, o.only);
-    if (o.transparent) doc = withoutGround(doc);
-    // a pin pinned again (an export's, made alone or transparent) keeps its language
-    const l = lang ?? (this.isPinned(composition) ? Project.pinLang(composition) : undefined);
-    const name = `${Project.unpinned(composition)}@${++this.pinSeq}${l ? '.' + l : ''}`;
-    this.pins.set(name, { doc, tokens: structuredClone(this.tokensFor(composition)) });
-    return name;
-  }
-  /** A stage doc made elsewhere (an older version, `review.stageDocAt`) pinned under the composition's name, painted
-   * with the project's tokens as they are now. */
-  pinDoc(composition: string, doc: Doc, lang?: string): string {
-    const name = `${Project.unpinned(composition)}@${++this.pinSeq}${lang ? '.' + lang : ''}`;
-    this.pins.set(name, { doc: structuredClone(doc), tokens: structuredClone(this.tokens()) });
-    return name;
-  }
-  unpin(name: string): boolean {
-    return this.pins.delete(name);
-  }
-  isPinned(name: string | undefined): boolean {
-    return !!name && this.pins.has(name);
-  }
-  /** The composition a pin was taken of (teaser@3 → teaser); any other name as it is. */
-  static unpinned(name: string): string {
-    return name.replace(/@\d+(\.[A-Za-z0-9-]+)?$/, '');
-  }
-  /** The language a pin was taken in (teaser@3.en → en), if it was taken in one. */
-  static pinLang(name: string): string | undefined {
-    return name.match(/@\d+\.([A-Za-z0-9-]+)$/)?.[1];
-  }
-  /** The tokens the stage paints a composition with: a pin's own, or the project's now. */
-  tokensFor(composition?: string): TokenTree {
-    return (composition && this.pins.get(composition)?.tokens) || this.tokens();
   }
   // read fresh every time: a person or an agent edits TASTE.md by hand
   taste(): Taste {
@@ -343,19 +302,7 @@ export class Project {
     // the films in TSX too: a name that is neither is told what there is
     const films = kind === 'compositions' ? tsxFiles(this.dir).map((f) => f.slice('compositions/'.length, -'.tsx'.length)) : [];
     const there = [...new Set([...this.list(kind), ...films])].sort();
-    const holder = kind === 'compositions' ? this.holderOf(name) : undefined;
-    return `${what} "${name}" not found${holder ? `; "${name}" is an element of composition "${holder}" (pass composition "${holder}", element "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
-  }
-  /** The composition that has an element with this id (none when it is a composition itself, or in none). */
-  holderOf(id: string): string | undefined {
-    if (this.list('compositions').includes(id)) return undefined;
-    return this.list('compositions').find((c) => {
-      try {
-        return !!MG.findElement(MG.migrate(readJSON(this.file('compositions', c))), id);
-      } catch {
-        return false;
-      }
-    });
+    return `${what} "${name}" not found. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const given = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
@@ -424,9 +371,6 @@ export class Project {
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
-    const pinned = this.pins.get(composition);
-    // a pin is already in its language
-    if (pinned) return structuredClone(pinned.doc);
     return this.stageDocOf(this.get('compositions', composition), this.assets(), lang, composition);
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
@@ -470,10 +414,7 @@ export class Project {
   /** A composition compiled, kept until a file it can be made from changes (shared: never change it). */
   compiled(target: Target): Compiled {
     const key = `compiled:${this.dir}:composition:${target.composition}:${target.lang ?? ''}`;
-    const make = () => {
-      return MG.compile(this.stageDoc(target.composition, target.lang), this.tokensFor(target.composition));
-    };
-    // a pin is this Project's own, frozen as it was
-    return this.isPinned(target.composition) ? make() : memo(key, () => this.inputs(), make);
+    const make = () => MG.compile(this.stageDoc(target.composition, target.lang), this.tokens());
+    return memo(key, () => this.inputs(), make);
   }
 }

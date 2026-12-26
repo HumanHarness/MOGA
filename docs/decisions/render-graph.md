@@ -426,10 +426,11 @@ What the first runs found:
   `dur`, which no stop list makes.
 - **Restoring an element, or reverting a change, could write a project that does not compile**: a part of a sequence
   put back without `dur`, or an element attached to a part no longer in its sequence. `rollback` and `edit_change`
-  checked, `restore_element` and `revert` did not. All four check now through `ops/history-check.ts`, before writing
-  anything (`test/sequence.test.ts`; found by the key monkey, seed 15, step 233).
+  checked, `restore_element` and `revert` did not. All four checked through `ops/history-check.ts` before writing
+  anything, until the JSON format went (#2420; found by the key monkey, seed 15, step 233).
 - **Taking back a change, or setting a field back, could leave two elements with one id** in a composition, when an
-  element of that id stood elsewhere by then. It is refused now (`test/sequence.test.ts`; seed 19, step 319).
+  element of that id stood elsewhere by then. It was refused (seed 19, step 319); in TSX a
+  change is written by the element's path, which no second element takes.
 - **Mutant:** a restore that leaves in place a file the version did not hold is caught by the files oracle (seed 1,
   step 398). `pick_variant` only marks examples (row 13).
 - **A file the media table names where it is not was found again by the next read, but a kept composition missed

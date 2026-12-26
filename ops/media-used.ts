@@ -1,38 +1,13 @@
-// The media files a composition or an asset draws or plays (FR1), nested compositions and the assets it uses included,
-// by path (media ids resolved): what its preview waits on while a project's media still come (media-state.ts).
+// The media files a composition draws or plays (FR1), the files it imports included, by path: what its preview waits on while a project's media still come (media-state.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { filePath, resolveMedia } from './media-ids.ts';
+import { filePath } from './media-ids.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import { mediaNamed, valueOf } from '../core/tsx-values.ts';
 import { tsxImports } from './tsx-imports.ts';
-import { mediaIn } from './exchange.ts';
-import type { Project } from './project.ts';
-
-export function mediaUsed(p: Project, what: { composition: string }): string[] {
-  // a composition written in TSX names its media in its source: the Studio's preview of one redraws when a file it
-  // names changes (media-state.ts redrawIfShown), which never happened while this read only JSON compositions
-  if (!p.list('compositions').includes(what.composition) && fs.existsSync(tsxFile(p.dir, what.composition))) return tsxMediaNamed(p.dir, what.composition);
-  const doc = resolveMedia(p.dir, p.stageDoc(what.composition)) as unknown as Record<string, unknown>;
-  // a stage doc carries every asset of the project: only those its elements use count
-  const { assets, ...rest } = doc;
-  const named = JSON.stringify(rest);
-  const used = Object.entries((assets as Record<string, unknown> | undefined) ?? {}).filter(([name]) => named.includes(JSON.stringify(name)));
-  return [...mediaIn([rest, used.map(([, a]) => a)])].sort();
-}
 
 const tsxFile = (dir: string, name: string) => path.join(dir, 'compositions', `${name}.tsx`);
-
-/** The compositions written in TSX (compositions/<name>.tsx), by name. */
-export const tsxCompositionNames = (dir: string) =>
-  fs.existsSync(path.join(dir, 'compositions'))
-    ? fs
-        .readdirSync(path.join(dir, 'compositions'))
-        .filter((f) => f.endsWith('.tsx'))
-        .map((f) => f.slice(0, -4))
-        .sort()
-    : [];
 
 /** The files of a TSX composition: its own and those it imports from the project, shader files included. */
 function treesOf(dir: string, name: string): TsxTree[] {

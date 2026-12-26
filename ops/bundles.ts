@@ -141,7 +141,7 @@ export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleK
       }
       const needs = compositionNeeds(p, i.name);
       if (!needs) {
-        skipped.push({ ...it, why: p.list('compositions').includes(i.name) ? 'it is still in JSON: convert_project writes it in TSX' : 'it is gone' });
+        skipped.push({ ...it, why: 'it is gone' });
         continue;
       }
       if (needs.unnamed.length) {
