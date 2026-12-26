@@ -601,9 +601,12 @@ which window is served first; today every stage asks the ledger as if it were al
 5. **Gone** (the window closed, or the app in the tray with its interface unloaded,
    [shared-serve.md](./shared-serve.md#tray)): the stage, its decoders, everything it held and its video memory
    are given back (`GoneHoldsNothing`; `KeepOnUnload`). When no window is left the app's device is released too.
+   That matters most on Direct3D 12, where the device keeps the memory of the commands of every heavy frame drawn
+   (#2936). It goes 30 seconds after the last view, the one timer here: NSH sees that a view went, not whether another
+   follows, and a new device makes every pipeline again. What the stage held goes at once.
    The project's files and state are in the serve and on disk, not in the app, so nothing is lost.
 6. **A state changes, the class changes at once.** Losing the focus, being minimised or closed re-ranks what the
-   stage holds in that step; nothing waits for a timer.
+   stage holds in that step; nothing of the stage's waits for a timer.
 
 **Two levels.** Inside the app the ledger divides among stages by the table, with no message to anyone. To the
 rest of the device the app asks the broker ([§2.3a](#broker)) for the sum by class, as any process does; an export
