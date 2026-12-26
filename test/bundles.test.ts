@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { registry } from '../ops/registry.ts';
@@ -11,7 +12,9 @@ import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
 import { filmProject } from './helpers.ts';
 import { bundleStatus } from '../ops/bundles.ts';
 import crypto from 'node:crypto';
-import { CHUNK, contentHash, joinMedia, readAny, splitMedia } from '../ops/package-format.ts';
+import { CHUNK, contentHash, joinMedia, readAny, splitMedia, zipPackage } from '../ops/package-format.ts';
+import { hashesOf } from '../ops/packages.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
 
 const from = createContext(filmProject());
 const to = createContext(filmProject());
@@ -98,45 +101,59 @@ test('a bundle of picked items holds exactly those, says what it leaves out, and
   assert.ok(fs.existsSync(path.join(b.project.dir, 'components', 'score-tile', 'component.js')));
 });
 
-test('a composition travels as a bundle item with what it needs, and imports into an existing project', async () => {
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const PAGE = '<!doctype html><link rel="stylesheet" href="page.css"><img src="../../media/logo.png"><script>moga.onFrame(() => {});</script>';
+/** Writes files into a project, by path. */
+const put = (dir: string, files: Record<string, string | Uint8Array>) => {
+  for (const [rel, data] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), data);
+  }
+};
+const keys = (items: { kind: string; name: string }[]) => items.map((i) => `${i.kind}:${i.name}`);
+const film = (id: string, inside: string, top = '') =>
+  `${top}export default (\n  <Composition id="${id}" width={1920} height={1080} fps={30} duration={5}>\n    ${inside}\n  </Composition>\n);\n`;
+/** Fails when a composition of the project would not compile. */
+async function compiles(ctx: typeof from, name: string) {
+  const { diagnostics } = await compileTsx(ctx.project.dir, `compositions/${name}.tsx`);
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
+}
+
+test('a TSX composition travels as a bundle item with what it needs, and imports into an existing project', async () => {
   const a = createContext(filmProject());
   const b = createContext(filmProject());
-  writeKit(a.project.dir, 'C');
-  fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
-  fs.writeFileSync(path.join(a.project.dir, 'media', 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
-  const doc = (title: string, elements: unknown[]) => ({ version: 2, meta: { title, width: 1920, height: 1080, fps: 30 }, elements });
-  const write = (name: string, d: unknown) => fs.writeFileSync(path.join(a.project.dir, 'compositions', `${name}.json`), JSON.stringify(d));
-  write('end-card', doc('End card', [{ id: 'logo', type: 'image', start: 0, end: 2, props: { src: '/media/logo.png', x: 960, y: 540, w: 200, h: 200 } }]));
-  write(
-    'score-reel',
-    doc('Score reel', [
-      { id: 'tile', type: 'component', start: 0, end: 3, props: { tag: 'score-tile', x: 960, y: 540, w: 400, h: 200 }, attrs: { value: 3 } },
-      { id: 'end', type: 'composition', start: 3, end: 5, props: { composition: 'end-card', x: 960, y: 540, w: 1920, h: 1080 } },
-    ]),
-  );
-  const seen = await run(a, 'folder_bundle', { items: [{ kind: 'composition', name: 'score-reel' }] });
-  assert.deepEqual(
-    seen.items.map((i: any) => `${i.kind}:${i.name}`),
-    ['component:score-tile', 'composition:end-card', 'composition:score-reel', 'media:logo.png'],
-  );
-  assert.deepEqual(seen.brought, ['component:score-tile', 'composition:end-card', 'media:logo.png']);
-  const r = await run(a, 'pack_folder', { items: [{ kind: 'composition', name: 'score-reel' }], version: '1.0.0', name: 'score-reel', preview: false });
-  assert.ok(r.files.includes('compositions/score-reel/compositions/score-reel.json'));
-  assert.ok(!r.files.some((f: string) => f.startsWith('compositions/score-reel/media/') || f.startsWith('compositions/score-reel/components/')));
-  // the same composition packs to the same bytes
-  assert.equal(
-    (await run(a, 'pack_folder', { items: [{ kind: 'composition', name: 'score-reel' }], version: '1.0.0', name: 'score-reel', preview: false })).hash,
-    r.hash,
-  );
+  put(a.project.dir, {
+    'media/logo.png': PNG,
+    'pages/card/index.html': PAGE,
+    'pages/card/page.css': 'body { margin: 0 }',
+    'components/plate.tsx': 'export default () => <Rect id="plate" w={400} h={200} x={960} y={540} fill="#6b4f8a" />;\n',
+    'compositions/end-card.tsx': film('end-card', '<Image id="logo" src="media/logo.png" x={960} y={540} w={200} h={200} />'),
+    'compositions/score-reel.tsx': film(
+      'score-reel',
+      '<Plate id="back" />\n    <Html id="card" src="pages/card/index.html" w={400} h={200} x={960} y={540} />\n    <EndCard id="end" start={3} duration={2} />',
+      'import Plate from "../components/plate.tsx";\nimport EndCard from "./end-card.tsx";\n\nexport const meta = {"title":"Score reel"};\n\n',
+    ),
+  });
+  const picked = [{ kind: 'composition', name: 'score-reel' }];
+  const seen = await run(a, 'folder_bundle', { items: picked });
+  assert.deepEqual(keys(seen.items), ['composition:end-card', 'composition:score-reel', 'media:logo.png']);
+  assert.deepEqual(seen.brought.sort(), ['composition:end-card', 'media:logo.png']);
+  const pack = () => run(a, 'pack_folder', { items: picked, version: '1.0.0', name: 'score-reel', preview: false });
+  const r = await pack();
+  assert.equal((await pack()).hash, r.hash, 'the same composition packs to the same bytes');
+  assert.equal(r.items.find((i: any) => i.name === 'score-reel').title, 'Score reel');
 
-  // into a project that has work of its own: it comes in under its name, with its component, media and nested one
+  // into a project that has work of its own: it comes in under its name, with its pages, media and nested one
   const got = await run(b, 'import_package', { path: r.file });
-  assert.deepEqual(got.added.sort(), ['component:score-tile', 'composition:end-card', 'composition:score-reel', 'media:logo.png']);
-  assert.ok(fs.existsSync(path.join(b.project.dir, 'compositions/teaser.tsx')) && b.project.list('compositions').includes('score-reel'));
-  const copy = b.project.get('compositions', 'score-reel') as any;
-  assert.equal(copy.meta.from.project, 'package:score-reel');
-  assert.ok(fs.existsSync(path.join(b.project.dir, 'media', 'logo.png')));
-  assert.ok(fs.existsSync(path.join(b.project.dir, 'components', 'score-tile', 'component.js')));
+  assert.deepEqual(got.added.sort(), ['composition:end-card', 'composition:score-reel', 'media:logo.png']);
+  assert.equal(got.warnings, undefined);
+  for (const f of ['media/logo.png', 'pages/card/index.html', 'pages/card/page.css', 'components/plate.tsx', 'compositions/end-card.tsx'])
+    assert.ok(fs.existsSync(path.join(b.project.dir, f)), f);
+  assert.match(fs.readFileSync(path.join(b.project.dir, 'compositions/score-reel.tsx'), 'utf8'), /"project":"package:score-reel"/);
+  await compiles(b, 'score-reel');
   // unchanged since: importing again finds it already here, and its record is not modified
   const again = await run(b, 'import_package', { path: r.file });
   assert.deepEqual(again.already.sort(), got.added.sort());
@@ -146,6 +163,129 @@ test('a composition travels as a bundle item with what it needs, and imports int
   const c = createContext(filmProject());
   const one = await run(c, 'import_package', { path: r.file, items: ['composition:end-card'] });
   assert.deepEqual(one.added.sort(), ['composition:end-card', 'media:logo.png']);
+});
+
+test('a package whose page names a file above the project writes nothing outside it', async () => {
+  const a = createContext(filmProject());
+  // the project a folder down, so that the folder above it is the test's own
+  const above = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-above-'));
+  fs.renameSync(filmProject(), path.join(above, 'project'));
+  const b = createContext(path.join(above, 'project'));
+  // where an import unpacks a composition: `media/../../<name>` from there is this file
+  const secret = `moga-secret-${process.pid}.txt`;
+  fs.writeFileSync(path.join(os.tmpdir(), secret), 'mine');
+  try {
+    put(a.project.dir, {
+      'media/logo.png': PNG,
+      'pages/card/index.html': PAGE,
+      'pages/card/page.css': 'body { margin: 0 }',
+      'compositions/trap.tsx': film('trap', '<Html id="card" src="pages/card/index.html" w={400} h={200} x={960} y={540} />'),
+    });
+    const r = await run(a, 'pack_folder', { items: [{ kind: 'composition', name: 'trap' }], version: '1.0.0', name: 'trap', preview: false });
+    // the page changed in the package afterwards, as no export would write it
+    const { manifest, files } = readAny(fs.readFileSync(r.file));
+    const page = 'compositions/trap/pages/card/index.html';
+    files[page] = new TextEncoder().encode(`${PAGE}<img src="../../media/../../${secret}">`);
+    const hashes = hashesOf(files);
+    fs.writeFileSync(r.file, zipPackage({ ...manifest, files: hashes, hash: contentHash(hashes) } as Parameters<typeof zipPackage>[0], files));
+    const got = await run(b, 'import_package', { path: r.file });
+    assert.deepEqual(got.added.sort(), ['composition:trap', 'media:logo.png']);
+    assert.deepEqual(fs.readdirSync(above), ['project']);
+    // copied on to another project and exported, as well
+    const out = path.join(above, 'project', 'out', 'bundle');
+    await run(b, 'export_item', { kind: 'compositions', name: 'trap', out, media: 'copy' });
+    assert.deepEqual(fs.readdirSync(above), ['project']);
+    assert.ok(!fs.existsSync(path.join(above, 'project', secret)) && !fs.existsSync(path.join(above, 'project', 'out', secret)));
+  } finally {
+    fs.rmSync(path.join(os.tmpdir(), secret), { force: true });
+    fs.rmSync(above, { recursive: true, force: true });
+  }
+});
+
+test('a composition that came in beside a component and a translation of the project’s own is not changed since', async () => {
+  const a = createContext(filmProject());
+  const b = createContext(filmProject());
+  const plate = (fill: string) => `export default () => <Rect id="plate" w={400} h={200} x={960} y={540} fill="${fill}" />;\n`;
+  put(a.project.dir, {
+    'components/plate.tsx': plate('#6b4f8a'),
+    'locales/ja.json': JSON.stringify({ Hello: 'こんにちは' }),
+    'compositions/hello.tsx': film(
+      'hello',
+      '<Plate id="back" />\n    <Text id="hi" text="Hello" x={960} y={540} size={80} />',
+      'import Plate from "../components/plate.tsx";\n\n',
+    ),
+  });
+  put(b.project.dir, { 'components/plate.tsx': plate('#204060'), 'locales/ja.json': JSON.stringify({ Hello: 'やあ' }) });
+  const pack = (version: string) => run(a, 'pack_folder', { items: [{ kind: 'composition', name: 'hello' }], version, name: 'hello', preview: false });
+  const first = await pack('1.0.0');
+  const got = await run(b, 'import_package', { path: first.file });
+  assert.equal(got.warnings.length, 2, 'both kept as they are here, and said so');
+  const modified = () => bundleStatus(b.project).find((x) => x.name === 'hello')?.modified;
+  assert.equal(modified(), false);
+  await run(b, 'import_package', { path: first.file });
+  // a later version updates it, without asking to replace
+  const at = path.join(a.project.dir, 'compositions/hello.tsx');
+  fs.writeFileSync(at, fs.readFileSync(at, 'utf8').replace('size={80}', 'size={90}'));
+  assert.deepEqual((await run(b, 'import_package', { path: (await pack('1.1.0')).file })).updated, ['composition:hello']);
+  assert.equal(modified(), false);
+  // a change made here is one
+  const mine = path.join(b.project.dir, 'compositions/hello.tsx');
+  fs.writeFileSync(mine, fs.readFileSync(mine, 'utf8').replace('size={90}', 'size={70}'));
+  assert.equal(modified(), true);
+  await assert.rejects(run(b, 'import_package', { path: first.file }), /changed since it was imported/);
+});
+
+test('a composition in JSON, from a package published before compositions were TSX, comes in as TSX', async () => {
+  const doc = (title: string, elements: unknown[]) => JSON.stringify({ version: 2, meta: { title, width: 1920, height: 1080, fps: 30 }, elements });
+  const own = JSON.stringify({ lang: 'en' });
+  const text: Record<string, string | Uint8Array> = {
+    'media/logo.png': PNG,
+    'compositions/end-card/moga.json': own,
+    'compositions/end-card/compositions/end-card.json': doc('End card', [
+      { id: 'logo', type: 'image', start: 0, end: 2, props: { src: '/media/logo.png', x: 960, y: 540, w: 200, h: 200 } },
+    ]),
+    'compositions/score-reel/moga.json': own,
+    'compositions/score-reel/assets/name.json': JSON.stringify({ description: 'a name', type: 'text', props: { text: 'Ada', size: 80 } }),
+    'compositions/score-reel/compositions/score-reel.json': doc('Score reel', [
+      { id: 'who', use: 'name', start: 0, end: 3, props: { x: 960, y: 200 } },
+      { id: 'end', type: 'composition', start: 3, end: 5, props: { composition: 'end-card', x: 960, y: 540, w: 1920, h: 1080 } },
+    ]),
+  };
+  const files = Object.fromEntries(Object.entries(text).map(([k, v]) => [k, typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v)]));
+  const hashes = hashesOf(files);
+  const items = [
+    { kind: 'composition' as const, name: 'end-card' },
+    { kind: 'composition' as const, name: 'score-reel' },
+    { kind: 'media' as const, name: 'logo.png' },
+  ];
+  const bytes = zipPackage(
+    {
+      format: 1,
+      kind: 'bundle',
+      name: 'old-reel',
+      version: '1.0.0',
+      title: 'Old reel',
+      description: '',
+      license: 'MIT',
+      folder: 'Old',
+      items,
+      files: hashes,
+      hash: contentHash(hashes),
+    },
+    files,
+  );
+  const ctx = createContext(filmProject());
+  const data = Buffer.from(bytes).toString('base64');
+  const got = await run(ctx, 'import_package', { data });
+  assert.deepEqual(got.added.sort(), keys(items).sort());
+  const at = path.join(ctx.project.dir, 'compositions');
+  assert.ok(!fs.existsSync(path.join(at, 'score-reel.json')) && !fs.existsSync(path.join(at, 'end-card.json')));
+  const reel = ['score-reel.tsx', ...fs.readdirSync(path.join(at, 'score-reel')).map((f) => `score-reel/${f}`)];
+  const written = reel.map((f) => fs.readFileSync(path.join(at, f), 'utf8')).join();
+  assert.match(written, /Ada/, 'the asset it used');
+  assert.match(written, /from "\.\.\/end-card\.tsx"/, 'the composition it placed, by its own name');
+  await compiles(ctx, 'score-reel');
+  assert.deepEqual((await run(ctx, 'import_package', { data })).already.sort(), keys(items).sort());
 });
 
 test('a package holds no video or sound', async () => {

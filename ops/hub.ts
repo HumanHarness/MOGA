@@ -12,6 +12,7 @@ import { Project } from './project.ts';
 import { type ProjectEntry } from './projects.ts';
 import { addPrebuilt, BUILT, canBundle, contentKey, contentKeyOf } from './components.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
+import type { Convert } from './bundle-compositions.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { importSource, sourceRecords, sourceStatus, type SourceImport } from './source-packages.ts';
 import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
@@ -431,11 +432,11 @@ function mediaSize(remote: Remote): number {
 }
 /** What importing a project package gives: a new project, opened from it (the open one is never changed). */
 export type ProjectOpened = ProjectEntry & { later?: number; from: PackageOrigin; opened: true };
-export function importFetched(
+export async function importFetched(
   p: Project,
   { bytes, url, builds }: HubFetch,
-  o: { as?: string; replace?: boolean; items?: string[] } = {},
-): ImportResult | BundleImport | ProjectOpened | SourceImport {
+  o: { as?: string; replace?: boolean; items?: string[]; convert?: Convert } = {},
+): Promise<ImportResult | BundleImport | ProjectOpened | SourceImport> {
   const kind = readAny(bytes).manifest.kind;
   if (kind === 'project') {
     if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
@@ -448,7 +449,7 @@ export function importFetched(
   // where esbuild is not (the web version), its components import and draw with the Hub's builds of them
   const built = prebuild(bytes, builds);
   if (kind === 'bundle' || kind === 'media') {
-    const r = importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+    const r = await importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items, convert: o.convert });
     keepBuilds(p.dir, built);
     return r;
   }
@@ -460,7 +461,7 @@ export function importFetched(
 export async function importFromHub(
   p: Project,
   ref: string,
-  o: { as?: string; replace?: boolean; items?: string[] } = {},
+  o: { as?: string; replace?: boolean; items?: string[]; convert?: Convert } = {},
 ): Promise<ImportResult | BundleImport | ProjectOpened | SourceImport> {
   return importFetched(p, await fetchFromHub(p, ref), o);
 }

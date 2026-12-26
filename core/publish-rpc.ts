@@ -138,6 +138,8 @@ export type BundleImport = {
   renamed?: Record<string, string>;
   required?: string[];
   related?: string[];
+  /** What may not look as it did where it was packed: a file it uses that this project has another version of. */
+  warnings?: string[];
   license: string;
 };
 /** ops/project-package.ts's PackageOrigin: the project package a project was opened from. */

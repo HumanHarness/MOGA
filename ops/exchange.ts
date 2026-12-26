@@ -26,6 +26,7 @@ import { mergeTaste, readTaste, type TasteMerge } from './taste.ts';
 import { componentsDir } from './components.ts';
 import { folderHash, records, setRecord } from './packages.ts';
 import { collectText } from '../core/i18n.ts';
+import { mediaPath } from '../core/media-names.ts';
 import { resolveMedia } from './media-ids.ts';
 import type { Asset, Doc, Layer, MotionPreset, Origin } from '../core/types.ts';
 
@@ -58,10 +59,18 @@ export type TsxExchange = {
   origin: (p: Project, name: string) => Origin | undefined;
   follow: (p: Project, name: string, v: string | undefined) => void;
   pushBack: (here: Project, origin: Project, name: string) => { project: string; name: string };
+  /** One composition on its own, as a Hub package carries it: its files by path, the media it names, the compositions it places,
+   * and the title and description it gives itself. */
+  own: (p: Project, name: string) => { files: Record<string, Uint8Array>; media: string[]; nested: string[]; said: { title?: string; description?: string } };
 };
 let tsx: TsxExchange | null = null;
 export const useTsxExchange = (x: TsxExchange) => {
   tsx = x;
+};
+/** How TSX compositions are copied, for ops/bundle-compositions.ts. */
+export const tsxExchange = (): TsxExchange => {
+  if (!tsx) throw new Error('TSX compositions cannot be copied before the operation registry is loaded');
+  return tsx;
 };
 const tsxIn = (kind: Kind, dir: string, name: string) => (kind === 'compositions' && tsx?.is(dir, name) ? tsx : null);
 
@@ -104,8 +113,8 @@ function copyComponent(src: Project, dst: Project, tag: string): 'copied' | 'sam
 /** Paths under media/ that any string in a document points at (`/media/x.webp` as layers write it, or `media/x.webp`). */
 export function mediaIn(v: unknown, out = new Set<string>()): Set<string> {
   if (typeof v === 'string') {
-    const m = v.replace(/^\//, '');
-    if (m.startsWith('media/') && !m.includes('..')) out.add(m);
+    const m = mediaPath(v);
+    if (m) out.add(m);
   } else if (Array.isArray(v)) v.forEach((x) => mediaIn(x, out));
   else if (v && typeof v === 'object') Object.values(v).forEach((x) => mediaIn(x, out));
   return out;
