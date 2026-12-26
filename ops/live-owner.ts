@@ -39,14 +39,47 @@ export class DamagedCopy extends Error {
   }
 }
 export const blockedCopies = new Map<string, string>();
-export function saveAgreement(room: string, text: string, keep?: (file: string, text: string) => Promise<void>) {
+/** Whether it is on the disk. */
+async function saveAgreement(room: string, text: string, keep?: (file: string, text: string) => Promise<void>): Promise<boolean> {
   const file = agreedFile(room);
   try {
     fs.mkdirSync(syncDir(), { recursive: true });
-    if (keep) void keep(file, text).catch((e) => logError('sync.agreement', e));
+    if (keep) await keep(file, text);
     else fs.writeFileSync(file, text);
+    return true;
   } catch (e) {
     logError('sync.agreement', e);
+    return false;
+  }
+}
+
+/** What a copy last agreed on with its room, kept half a second after it changed; the first at once. Until that one is
+ * kept, a start measures from the files as taken from the cloud (live-taken.ts), and what the room had just written here
+ * would go back to it as this copy's edits. joined: the first is kept, so nothing is measured from those files now. */
+export class Agreement {
+  last: Agreed | null = null;
+  private first = true;
+  private saving: ReturnType<typeof setTimeout> | null = null;
+  private save: () => Promise<boolean>;
+  private joined: () => void;
+  constructor(room: string, through: () => string | null, joined: () => void, keep?: (file: string, text: string) => Promise<void>) {
+    this.joined = joined;
+    this.save = () => {
+      this.saving = null;
+      return saveAgreement(room, JSON.stringify({ ...this.last, through: through() }), keep);
+    };
+  }
+  note(a: Agreed) {
+    this.last = a;
+    if (this.first && a.rev) {
+      this.first = false;
+      this.stop();
+      void this.save().then((kept) => kept && this.joined());
+    } else this.saving ??= setTimeout(() => void this.save(), 500);
+  }
+  stop() {
+    if (this.saving) clearTimeout(this.saving);
+    this.saving = null;
   }
 }
 

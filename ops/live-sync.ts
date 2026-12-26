@@ -44,7 +44,7 @@ import { checkedPath } from './branch-migrate.ts';
 import { writes } from './write-signal.ts';
 import type { SharedLooks } from './live-stamps.ts';
 import { putBackKept, restorable } from './live-over.ts';
-import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import { LiveSync, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { askOffline, GATE_WORDS, unknownOutcome } from './ask-words.ts';
 import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
@@ -361,9 +361,6 @@ function begin(dir: string, room: string): LiveSync {
 function openCopy(dir: string, room: string, release: () => void): LiveSync {
   let closed = false;
   const isClosed = () => closed;
-  let saving: ReturnType<typeof setTimeout> | null = null;
-  let last: Agreed | null = null;
-  let agreedOnce = false;
   let offlineSince: number | null = null;
   const project = new Project(dir);
   const held = holdChats(dir);
@@ -375,6 +372,12 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   const looks = host.watch?.(dir);
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
+  const agreement = new owner.Agreement(
+    room,
+    () => sent,
+    () => forgetTaken(dir),
+    keep,
+  );
   const told = new Set<string>();
   /** Writes why a file is only here on its entry, as an operation would (under the project's lock), and sends it. */
   const say = async (rel: string, upload: MediaUpload | null) => {
@@ -417,16 +420,9 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
       sent = history.head(project)!.id;
     },
     agreed: kept,
-    ...(keep ? owner.copyRecord(room, keep, isClosed, () => last, kept) : {}),
+    ...(keep ? owner.copyRecord(room, keep, isClosed, () => agreement.last, kept) : {}),
     onAgreed: (a) => {
-      if (view || closed) return;
-      last = a;
-      saving ??= setTimeout(() => {
-        saving = null;
-        owner.saveAgreement(room, JSON.stringify({ ...last, through: sent }), keep);
-        if (last?.rev && !agreedOnce) forgetTaken(dir);
-        agreedOnce ||= !!last?.rev;
-      }, 500);
+      if (!view && !closed) agreement.note(a);
     },
     onRemote: (files) => reportRemote(dir, files),
     onState: (s) => {
@@ -448,7 +444,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
     looks?.leave();
     present?.stop();
     closed = true;
-    if (saving) clearTimeout(saving);
+    agreement.stop();
     release();
   };
   running.set(dir, { sync, unwatch, at: Date.now(), account: view ? undefined : session()?.user.id });
