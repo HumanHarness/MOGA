@@ -662,7 +662,7 @@ impl Painter {
         }
     }
 
-    /// The host's stamp for the project's files (as a frame cache's content key takes it): a cached layer drawn under
+    /// The host's stamp for the project's files (as [`protocol::frame_key`] takes it): a cached layer drawn under
     /// another stamp is not laid down again, as a picture it shows may have changed.
     pub fn set_stamp(&mut self, stamp: &str) {
         self.stamp = xxhash_rust::xxh3::xxh3_128(stamp.as_bytes());
@@ -729,7 +729,7 @@ impl Painter {
 
     /// The faces the words of `frame` can be drawn with, as one number: the same whatever other faces were given and
     /// in whatever order, another once one that draws a character of them is. A frame names its fonts but does not
-    /// hold them, so the names frames are kept under take this in (`frame_cache::content_key`).
+    /// hold them, so the names frames are kept under take this in ([`protocol::frame_key`]).
     pub(crate) fn faces_of(&mut self, frame: &Frame) -> u128 {
         let mut all = xxhash_rust::xxh3::Xxh3Default::new();
         for item in frame.flat_items() {
@@ -4060,10 +4060,10 @@ mod faces_of_tests {
         p.add_font(EMOJI, face).unwrap();
     }
 
-    fn named(p: &mut Painter, source: &str) -> u128 {
+    fn named(p: &mut Painter, source: &str) -> String {
         let comp = crate::format::compile(source).comp.unwrap();
         let frame = comp.frame_lay(0.0, p);
-        frame_cache::content_key(&frame, "", p).unwrap()
+        protocol::frame_key(&frame, "", p, &Default::default()).unwrap()
     }
 
     /// Steady words, in a steady element's own layer.

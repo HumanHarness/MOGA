@@ -180,7 +180,7 @@ impl Film {
             }
             let stage = &self.rig.stage;
             let sizes = Sizes::whole((64, 64));
-            let place = |f| place_of(f, sizes, stage.placed, stage.seen_n);
+            let place = |f| place_of(f, sizes, stage.placed, stage.seen_from);
             let shelf = open(&stage.shelf);
             let held = shelf.frames.as_ref().map_or(0, |cache| {
                 (0..30).filter(|&f| cache.holds_place(place(f))).count()
