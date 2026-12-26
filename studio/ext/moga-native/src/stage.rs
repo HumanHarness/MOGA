@@ -3689,22 +3689,31 @@ mod tests {
             }
         }
 
-        /// One draw, at `clock` on the display's; the events it sent.
+        /// One draw, at `clock` on the display's; the events it sent. It is shown once drawn, so a play runs in real
+        /// time from the first one, whatever `clock` is after it.
         fn draw(&mut self, clock: Duration) -> Vec<String> {
+            self.draw_shown(clock, None)
+        }
+
+        /// The same, shown `at` where the display told: a play runs by that alone.
+        fn draw_shown(&mut self, clock: Duration, at: Option<Instant>) -> Vec<String> {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             let mut events = vec![];
-            self.stage
-                .render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
-                    &self.device,
-                    &self.queue,
-                    &self.view,
-                    Self::FORMAT,
-                    self.size,
-                    1.,
-                    clock,
-                    &mut encoder,
-                    &mut events,
-                )));
+            let mut parts = nsh_gpu::GpuFrameParts::new(
+                &self.device,
+                &self.queue,
+                &self.view,
+                Self::FORMAT,
+                self.size,
+                1.,
+                clock,
+                &mut encoder,
+                &mut events,
+            );
+            if let Some(at) = at {
+                parts = parts.shown_at(at);
+            }
+            self.stage.render(&mut GpuFrame::new(parts));
             self.queue.submit([encoder.finish()]);
             let names: Vec<_> = events.iter().map(|e| e.name.to_string()).collect();
             assert!(!names.iter().any(|n| n == "error"));
@@ -4129,12 +4138,14 @@ mod tests {
             let mut view = Woken::new((64, 32), ledger);
             view.stage.real_time = Some(false);
             view.stage.set_prop("playing", Some(&json!(true)));
-            let (mut clock, mut held_up) = (Duration::ZERO, 0);
+            // by the display's clock and not the machine's: how fast it draws changes nothing
+            let (began, mut clock, mut held_up) = (Instant::now(), Duration::ZERO, 0);
             loop {
                 for _ in 0..20 {
                     view.stage.costs.observe(false, cost, 30.0);
                 }
-                if view.draw(clock).iter().any(|e| e == "ended") {
+                let events = view.draw_shown(clock, Some(began + clock));
+                if events.iter().any(|e| e == "ended") {
                     break;
                 }
                 held_up += usize::from(view.stage.behind);
