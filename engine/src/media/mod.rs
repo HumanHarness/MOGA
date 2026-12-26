@@ -3212,6 +3212,26 @@ mod tests {
         assert_eq!(ledger.used(), 0);
     }
 
+    /// A clip opened for a coming cut reads the cut's frames with nothing free: they have the room it set aside, as it
+    /// shows none yet. Read one by one as room came, the cut's first frame was late (BEAR-PC, #2995).
+    #[test]
+    fn a_coming_cut_is_read_whatever_else_is_held() {
+        let (m, decoded) = counted(400, 1, Pace::Live);
+        let ledger = Arc::new(crate::memory::Ledger::new(20));
+        let _others = ledger.charge(crate::memory::Class::Ahead, 20);
+        let mut m = m.with_ledger(ledger.clone());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while decoded.lock().unwrap().len() < 4 {
+            let read = decoded.lock().unwrap().clone();
+            assert!(std::time::Instant::now() < until, "read {read:?}");
+            m.next_frame();
+            m.look_ahead(true, false);
+            m.preroll("c.mp4", 40, 30.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(ledger.peak() <= 20 + 4 * 4, "peak {}", ledger.peak());
+    }
+
     /// Clips whose decoders cannot keep up, all asking at once: the room each asks for is held as it asks, so they
     /// never each count on the same room; the one frame each waits on fits in the room it set aside.
     #[test]
