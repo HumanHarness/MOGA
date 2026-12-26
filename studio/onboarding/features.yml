@@ -287,9 +287,14 @@ features:
     controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout, pick-look, graph-look-end, preview-look]
   - id: graph-presets
     panel: graph
-    en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
-    zh: { title: '预设', what: '把一个图层的节点存成预设，或套用一个预设。' }
-    controls: [graph-presets-*, graph-preset-save, graph-preset-apply-**]
+    en:
+      {
+        title: 'Presets',
+        what: "Save a layer's nodes as a preset, apply one, or export one as a file for another project. A layer's right-click menu saves and exports one too.",
+      }
+    zh: { title: '预设', what: '把一个图层的节点存成预设，套用一个预设，或导出成文件给别的工程用。右键图层也能存和导出。' }
+    controls: [graph-presets-*, graph-preset-save, graph-preset-apply-**, graph-preset-export-*, preset-name, preset-cancel]
+    keywords: [导出预设, 存成预设, export preset, mogapkg]
   - id: graph-controls
     panel: graph
     en: { title: 'Controls and mapping', what: 'Map a control to a value with a range or an expression, and trace what drives what.' }

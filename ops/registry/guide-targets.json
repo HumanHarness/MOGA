@@ -606,13 +606,14 @@
       "panel": "graph",
       "en": {
         "title": "Presets",
-        "what": "Save a layer's nodes as a preset, or apply one."
+        "what": "Save a layer's nodes as a preset, apply one, or export one as a file for another project. A layer's right-click menu saves and exports one too."
       },
       "zh": {
         "title": "预设",
-        "what": "把一个图层的节点存成预设，或套用一个预设。"
+        "what": "把一个图层的节点存成预设，套用一个预设，或导出成文件给别的工程用。右键图层也能存和导出。"
       },
-      "controls": ["graph-presets-*", "graph-preset-save", "graph-preset-apply-**"]
+      "controls": ["graph-presets-*", "graph-preset-save", "graph-preset-apply-**", "graph-preset-export-*", "preset-name", "preset-cancel"],
+      "keywords": ["导出预设", "存成预设", "export preset", "mogapkg"]
     },
     {
       "id": "graph-controls",
@@ -9120,11 +9121,63 @@
       "file": "studio/features/setup.tsx"
     },
     {
+      "id": "preset-cancel",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Cancel",
+        "zh": "取消"
+      },
+      "file": "studio/features/save-preset.tsx",
+      "features": ["graph-presets"]
+    },
+    {
+      "id": "preset-dialog",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Dialog",
+      "file": "studio/features/save-preset.tsx"
+    },
+    {
+      "id": "preset-done",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Button",
+      "file": "studio/features/save-preset.tsx"
+    },
+    {
+      "id": "preset-error",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/save-preset.tsx"
+    },
+    {
+      "id": "preset-name",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Preset name: letters, digits, - or _",
+        "zh": "预设名称：英文字母、数字、- 或 _"
+      },
+      "file": "studio/features/save-preset.tsx",
+      "features": ["graph-presets"]
+    },
+    {
       "id": "preset-shot-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/setup.tsx"
+    },
+    {
+      "id": "preset-takes",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/save-preset.tsx"
     },
     {
       "id": "preview-hand",
@@ -14067,6 +14120,17 @@
         "zh": "只存特效"
       },
       "file": "studio/features/graph-presets.tsx"
+    },
+    {
+      "id": "graph-preset-export-*",
+      "panel": "graph",
+      "kind": "IconButton",
+      "label": {
+        "en": "Export preset…",
+        "zh": "导出预设…"
+      },
+      "file": "studio/features/graph-presets.tsx",
+      "features": ["graph-presets"]
     },
     {
       "id": "graph-preset-name",

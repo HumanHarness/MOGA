@@ -316,7 +316,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'apply_preset',
     fr: 'FR4',
     description:
-      "Apply a preset to a layer of a TSX composition, one write: its nodes after the layer's, its Draw's list on top of the layer's, its effects after the layer's (taking the picture the layer showed), its notes and frames along; an id the layer has is written free (id-2). bind names, for each port the preset takes, the node of the layer it takes (a Pixel port takes the layer's picture, unbound). Refused with why, and nothing written, when the preset is not sound, a port is unbound or bound to a node not of its type, or the layer would break. Answers the file's new tree and text and the ids written anew (renamed).",
+      "Apply a preset to a layer of a TSX composition, one write: its nodes after the layer's, its Draw's list on top of the layer's, its effects after the layer's (taking the picture the layer showed), its notes and frames along; an id the layer has is written free (id-2), and the shader files and components it uses are imported. bind names, for each port the preset takes, the node of the layer it takes (a Pixel port takes the layer's picture, unbound). Refused with why, and nothing written, when the preset is not sound, a port is unbound or bound to a node not of its type, or the layer would break. Answers the file's new tree and text and the ids written anew (renamed).",
     mutates: true,
     input: {
       type: 'object',
@@ -324,7 +324,7 @@ export const TSX_OPERATIONS: Operation[] = [
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         layer: { type: 'string', description: 'The id of the <Layer> it is applied to' },
-        preset: { type: 'string', description: 'presets/<name>.layer.tsx' },
+        preset: { type: 'string', description: "presets/<name>.layer.tsx, or an imported package's, as list_presets names it" },
         bind: { type: 'object', additionalProperties: { type: 'string' }, description: 'For each port, the node of the layer it takes' },
       },
     },
