@@ -35,8 +35,8 @@ export type Item = {
 /** Who said a note, for its colour: the account, else the agent's program, else the name. */
 const whoOf = (n: Note) => n.by?.user?.id ?? (n.by?.kind === 'agent' ? `agent:${n.by.client ?? ''}` : n.author);
 const nameOf = (n: Note) => n.by?.user?.name ?? (n.by?.kind === 'agent' || n.author === 'agent' ? (n.by?.client ?? 'Agent') : tr('chat.me'));
-/** A comment on a picture or a text: the item whole, with no clock (a video, an asset and a sound have one). */
-const untimed = (n: Note) => !!n.on && !/^(reference|asset):/.test(n.on) && !isSound(n.on);
+/** A comment on a picture or a text: the item whole, with no clock (a video and a sound have one). */
+const untimed = (n: Note) => !!n.on && !n.on.startsWith('reference:') && !isSound(n.on);
 const whereOf = (x: { scene?: string; layer?: string; layers?: string[]; track?: string; scope?: string }) =>
   x.layers && x.layers.length > 1
     ? tr('comments.at_layer', { name: x.layers.map(layerName).join(tr('common.list_sep')) })

@@ -39,7 +39,7 @@ export const REPO = path.resolve(import.meta.dirname, '..');
 export const CLI = import.meta.url.endsWith('.ts') ? 'cli/moga.ts' : 'dist/moga.js';
 
 export type Kind = 'assets' | 'compositions';
-export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
+export type Target = { composition: string; lang?: string };
 type Config = {
   compositionFiles?: boolean;
   openingComposition?: string;
@@ -447,10 +447,6 @@ export class Project {
     const fonts = [...(own ? [own] : []), ...sitesFonts(this.dir)];
     return fonts.length ? { ...meta, fonts } : meta;
   }
-  // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
-  assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withStage(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
-  }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
    * language, in one map on the doc (doc.precomps). A composition that nests itself, directly or through others, is
@@ -471,30 +467,11 @@ export class Project {
     visit(doc, self ? [self] : []);
     return Object.keys(precomps).length ? { ...doc, precomps } : doc;
   }
-  assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
-    const tokens = MG.flattenTokens(this.tokens());
-    const c = MG.compile(this.withTaste({ meta: { duration: 1 }, elements: [{ id: name, use: name }], assets: { [name]: a } }), this.tokens());
-    let settle = 0;
-    for (const seg of c.groups[0].layers[0].anim) {
-      const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
-      const t = tokens[String(ref).slice(1, -1)];
-      settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
-    }
-    const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
-    const preview = a.preview || {};
-    return this.withTaste({
-      version: MG.DOC_VERSION,
-      meta: { title: name, width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
-      assets: { [name]: a },
-      elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
-    });
-  }
-  /** A composition or an asset compiled, kept until a file it can be made from changes (shared: never change it). */
+  /** A composition compiled, kept until a file it can be made from changes (shared: never change it). */
   compiled(target: Target): Compiled {
-    const key = `compiled:${this.dir}:${target.asset !== undefined ? 'asset:' + target.asset : 'composition:' + target.composition}:${target.lang ?? ''}`;
+    const key = `compiled:${this.dir}:composition:${target.composition}:${target.lang ?? ''}`;
     const make = () => {
-      const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
-      return MG.compile(doc, this.tokensFor(target.composition));
+      return MG.compile(this.stageDoc(target.composition, target.lang), this.tokensFor(target.composition));
     };
     // a pin is this Project's own, frozen as it was
     return this.isPinned(target.composition) ? make() : memo(key, () => this.inputs(), make);

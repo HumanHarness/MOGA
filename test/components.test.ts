@@ -154,8 +154,12 @@ test('a component in TSX with its own imports is bundled into one module for the
   seedComponent(ctx.project.dir, { tag: 'tsx-gauge', file: 'component.tsx', code: TSX, schema: RING_SCHEMA });
   const put = await run('read_item', { kind: 'component', name: 'tsx-gauge' });
   assert.deepEqual(put.files, ['components/tsx-gauge/component.tsx', 'components/tsx-gauge/schema.json']);
-  await run('put_asset', { name: 'gauge', asset: { description: 'g', type: 'component', props: { tag: 'tsx-gauge', w: 300, h: 300 } } });
-  const mod = ctx.project.assetDoc('gauge').components!['tsx-gauge'].code;
+  ctx.project.put('compositions', 'gauge', {
+    version: 2,
+    meta: { title: 'gauge', width: 300, height: 300, fps: 30, duration: 1 },
+    elements: [{ id: 'gauge', type: 'component', props: { tag: 'tsx-gauge', w: 300, h: 300 } }],
+  } as never);
+  const mod = ctx.project.stageDoc('gauge').components!['tsx-gauge'].code;
   assert.doesNotMatch(mod, /^import /m, 'imports are bundled in');
   assert.match(mod, /__mogaH\("svg"/, 'JSX makes DOM elements');
   assert.doesNotMatch(mod, /: number/, 'types are stripped');

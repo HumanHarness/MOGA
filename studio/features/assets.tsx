@@ -53,7 +53,7 @@ import {
   onHub,
   sort,
   order,
-  type Kind,
+  type Chip as Shown,
   type Row,
   type Listing,
   view,
@@ -189,7 +189,7 @@ function ItemRow(props: { r: Row }) {
         <If when={r.bad}>
           <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
         </If>
-        <If when={picked().length === 1 && picked().includes(keyOf(r)) && !r.project && !r.inline}>
+        <If when={picked().length === 1 && picked().includes(keyOf(r)) && !r.project}>
           <Picker
             icon="folder-input"
             label={tr('library.move_one', { title: r.title })}
@@ -490,16 +490,14 @@ function Picked(props: { onHeight: (height: number) => void }) {
             {tr('library.picked', { n: rows().length })}
           </Text>
           <IconButton icon="at-sign" label={tr('library.cite_n', { n: rows().length })} size="sm" onPress={() => citeAll(rows())} testID="picked-cite" />
-          <If when={rows().every((r) => !r.inline)}>
-            <Picker
-              icon="folder-input"
-              label={tr('library.move_n', { n: rows().length })}
-              value={null}
-              items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
-              onChange={(to) => void moveRows(rows(), to)}
-              testID="picked-move"
-            />
-          </If>
+          <Picker
+            icon="folder-input"
+            label={tr('library.move_n', { n: rows().length })}
+            value={null}
+            items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
+            onChange={(to) => void moveRows(rows(), to)}
+            testID="picked-move"
+          />
           <If when={rows().every(taggable)}>
             <TagButton rows={rows()} id="picked" label={tr('library.tags.edit_n', { n: rows().length })} />
           </If>
@@ -571,7 +569,7 @@ export function AssetsPane() {
     for (const r of demo()) out[r.kind] = (out[r.kind] ?? 0) + 1;
     return out;
   });
-  const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
+  const toggle = (k: Shown) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   const over = signal(false);
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
   const folders = () => (onHub() ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming())));

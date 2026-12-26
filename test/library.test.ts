@@ -1,42 +1,36 @@
-// The library: judged examples (good and bad) and templates. Fast: no browser (still=false).
+// The library: judged examples (good and bad), folders and search. Fast: no browser (still=false).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
-import { inlineCompositions } from '../core/labels.ts';
+import { filmProject, tmpProject } from './helpers.ts';
 
-const ctx = createContext(jsonProject());
+const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('every scope can be judged, and the snapshot keeps exactly what was judged', async () => {
   const base = { composition: 'teaser', still: false };
-  for (const [scope, extra] of [
-    ['composition', {}],
-    ['range', { from: 2, to: 6 }],
-    ['frame', { t: 6, region: { x: 700, y: 400, w: 500, h: 300 }, elements: ['cta'] }],
-    ['element', { element: 'team' }],
-    ['track', { track: 'botCard' }],
-    ['element', { element: 'headline' }],
+  for (const [scope, extra, kept] of [
+    ['composition', {}, {}],
+    ['range', { from: 2, to: 6 }, { from: 2, to: 6 }],
+    ['frame', { t: 6, region: { x: 700, y: 400, w: 500, h: 300 }, elements: ['action'] }, { from: 6, to: 6 }],
+    ['element', { element: 'team' }, { element: 'team' }],
+    ['track', { track: 'team' }, { element: 'team' }],
+    ['element', { element: 'intro/intro-look/intro-frame/intro-world/headline' }, { element: 'intro/intro-look/intro-frame/intro-world/headline' }],
     // the names it took before: a scene, and a layer named with its scene
-    ['scene', { scene: 'team' }],
-    ['layer', { scene: 'intro', layer: 'headline' }],
+    ['scene', { scene: 'team' }, { element: 'team' }],
+    ['layer', { scene: 'intro', layer: 'intro/intro-look/intro-frame/intro-world/headline' }, { element: 'intro/intro-look/intro-frame/intro-world/headline' }],
   ] as const) {
     const e = await run('mark_example', { ...base, ...extra, verdict: 'good', scope, note: scope });
     // an element is kept as a layer of the composition
     assert.equal(e.scope, ['element', 'scene'].includes(scope) ? 'layer' : scope);
-    const full = await run('get_example', { id: e.id });
-    assert.ok(full.snapshot, scope);
+    const { files, file, ...where } = (await run('get_example', { id: e.id })).snapshot;
+    assert.equal(file, 'compositions/teaser.tsx');
+    assert.ok(files[file].includes('id="teaser"'), scope);
+    assert.deepEqual(where, kept, scope);
   }
-  const range = (await run('list_examples', { composition: 'teaser' })).find((e: any) => e.scope === 'range');
-  assert.deepEqual(
-    (await run('get_example', { id: range.id })).snapshot.scenes.map((s: any) => s.id),
-    ['intro', 'team', 'action'],
-  );
-  const asset = await run('mark_example', { scope: 'asset', asset: 'ctaButton', verdict: 'good', note: 'the CTA', still: false });
-  assert.equal(asset.asset, 'ctaButton');
   await assert.rejects(
     run('mark_example', { ...base, scope: 'scene', scene: 'team', verdict: 'bad', note: 'x', region: { x: 0, y: 0, w: 1, h: 1 } }),
     /region/,
@@ -75,45 +69,41 @@ test('a mark needs a note', async () => {
 });
 
 test('everything can be filed in folders, like a project panel; browse shows a folder or searches below it', async () => {
+  const local = createContext(filmProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, local);
+  for (const name of ['end-slate', 'card-bot', 'card-label']) await run('new_composition', { name });
   await run('make_folder', { folder: '片头/卡片' });
   await run('move_to_folder', { folder: '片头', items: [{ kind: 'composition', name: 'teaser' }] });
-  await run('move_to_folder', {
-    folder: '片头/卡片',
-    items: [
-      { kind: 'asset', name: 'botCard' },
-      { kind: 'asset', name: 'cardLabel' },
-    ],
-  });
+  await run('move_to_folder', { folder: '片头/卡片', items: ['card-bot', 'card-label'].map((name) => ({ kind: 'composition', name })) });
 
   const top = await run('browse', {});
-  const doc = ctx.project.get('compositions', 'teaser');
-  const definitions = inlineCompositions(doc);
-  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 + definitions.length }]);
+  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 }]);
   assert.ok(!top.items.some((r: any) => r.name === 'teaser'));
-  assert.ok(top.items.some((r: any) => r.kind === 'composition' && r.name === 'teaser-slash'));
+  assert.ok(top.items.some((r: any) => r.kind === 'composition' && r.name === 'end-slate'));
 
   const inside = await run('browse', { folder: '片头' });
   assert.deepEqual(inside.folders, [{ path: '片头/卡片', name: '卡片', items: 2 }]);
   assert.deepEqual(
     inside.items.map((r: any) => r.name),
-    ['teaser', ...definitions.map((el) => `teaser#${el.id}`)],
+    ['teaser'],
   );
 
   // a search looks in every folder below; kind narrows it
-  const found = await run('browse', { q: 'card', kind: ['asset'], folder: '片头' });
+  const found = await run('browse', { q: 'card', kind: ['composition'], folder: '片头' });
   assert.deepEqual(found.items.map((r: any) => [r.name, r.folder]).sort(), [
-    ['botCard', '片头/卡片'],
-    ['cardLabel', '片头/卡片'],
+    ['card-bot', '片头/卡片'],
+    ['card-label', '片头/卡片'],
   ]);
 
   // renaming carries what is inside; removing a folder files its items one level up and deletes nothing
+  const at = async () => (await run('browse', { q: 'card-bot' })).items[0].folder;
   await run('rename_folder', { folder: '片头', to: '开场' });
-  assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '开场/卡片');
+  assert.equal(await at(), '开场/卡片');
   await run('remove_folder', { folder: '开场/卡片' });
-  assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '开场');
+  assert.equal(await at(), '开场');
   await assert.rejects(run('make_folder', { folder: '../x' }), /invalid folder name/);
   await run('remove_folder', { folder: '开场' });
-  assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '');
+  assert.equal(await at(), '');
 });
 
 test('show_in_studio points the Studio at a moment without changing the project', async () => {
@@ -130,7 +120,7 @@ test('show_in_studio points the Studio at a moment without changing the project'
 });
 
 test('show_in_studio pins an ordered comparison without writing history, even with TSX alongside JSON', async () => {
-  const local = createContext(jsonProject());
+  const local = createContext(tmpProject());
   const show = (compare: unknown, other = {}) => registry.run('show_in_studio', { compare, ...other }, local);
   const history = () => registry.run('history', {}, local) as Promise<{ id: string }[]>;
   const notice = () => JSON.parse(fs.readFileSync(path.join(local.project.dir, 'out/show.json'), 'utf8'));
@@ -202,23 +192,28 @@ test('show_in_studio plays a tour an agent writes, pointing only at controls the
 });
 
 test('search finds Chinese names by pinyin, media files, and keeps a list of kinds (the Studio palette)', async () => {
-  await run('put_asset', { name: 'heroCard', asset: { description: '首页卡片', type: 'text', props: { text: '你好' } } });
-  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
-  fs.writeFileSync(path.join(ctx.project.dir, 'media', '背景音乐.mp3'), Buffer.alloc(16));
+  const local = createContext(filmProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, local);
+  const titled = (name: string, title: string) =>
+    fs.writeFileSync(
+      path.join(local.project.dir, 'compositions', `${name}.tsx`),
+      `export const meta = {"title":"${title}"};\nexport default (<Composition id="${name}" width={640} height={360} fps={30} duration={1} />);\n`,
+    );
+  titled('heroCard', '首页卡片');
+  fs.mkdirSync(path.join(local.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(local.project.dir, 'media', '背景音乐.mp3'), Buffer.alloc(16));
   const ids = async (q: string, kind?: unknown) => (await run('search', { q, ...(kind ? { kind } : {}) })).map((h: any) => `${h.kind}:${h.id}`);
-  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index). Asked among
-  // assets: earlier tests leave feedback and history whose ids are the time in base 36, and a two-letter word is inside
-  // them for minutes at a time ("kp" from 17:32 to 18:00 UTC on 12 Dec 2026), enough to push heroCard off the page
-  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q, 'asset')).includes('asset:heroCard'), q);
+  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index)
+  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q, 'composition')).includes('composition:heroCard'), q);
   assert.ok((await ids('beijing')).includes('media:media/背景音乐.mp3'));
   assert.ok((await ids('bjyy', 'media')).includes('media:media/背景音乐.mp3'));
-  const mixed = await ids('teaser', ['composition', 'asset']);
+  const mixed = await ids('teaser', ['composition', 'media']);
   assert.ok(mixed.includes('composition:teaser'));
-  assert.ok(mixed.every((x: string) => /^(composition|asset):/.test(x)));
+  assert.ok(mixed.every((x: string) => /^(composition|media):/.test(x)));
   assert.deepEqual(await ids('zzzzqq'), []);
   // a change to the project is in the next search (the index is built again)
-  await run('put_asset', { name: 'endTitle', asset: { description: '片尾标题', type: 'text', props: { text: 'bye' } } });
-  assert.ok((await ids('pianwei')).includes('asset:endTitle'));
+  titled('endTitle', '片尾标题');
+  assert.ok((await ids('pianwei')).includes('composition:endTitle'));
 });
 
 test('folder makes, fills and renames a folder in one tool', async () => {
@@ -230,7 +225,7 @@ test('folder makes, fills and renames a folder in one tool', async () => {
 });
 
 test('the library lists a composition written in TSX beside the project documents', async () => {
-  const local = createContext(jsonProject());
+  const local = createContext(tmpProject());
   fs.writeFileSync(
     path.join(local.project.dir, 'compositions', 'film.tsx'),
     'export default (<Composition id="film" width={640} height={360} fps={30} duration={1} />);\n',

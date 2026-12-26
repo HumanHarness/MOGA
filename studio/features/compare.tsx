@@ -1,4 +1,4 @@
-// The two versions of a composition or asset share a playhead. A narrow preview can stack the frames.
+// The two versions of a composition share a playhead. A narrow preview can stack the frames.
 // In chat or on a phone the same pair can play inline, with a play bar of its own.
 import { previewFormat } from './preview-format';
 import { ARROW } from '../ui/cursors';
@@ -54,7 +54,7 @@ scopeEffect(() => {
   const t = target();
   // the whole step: side by side, at the same clock time, once per step looked at
   if (whole()) {
-    const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
+    const key = t ? `${t.from}..${t.to}:${t.composition ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
     align.set('clock');

@@ -6,7 +6,7 @@ async function timelineQueries() {
   overview.tracks.flatMap((track) => track.parts.map((part) => part.element));
   // @ts-expect-error scenes are added by the Studio adapter
   void overview.scenes;
-  const frame = await rpc('timeline', { asset: 'card', t: 0 });
+  const frame = await rpc('timeline', { composition: 'card', t: 0 });
   void frame.elements[0]?.center;
   // @ts-expect-error width on an inspected frame is under size
   void frame.width;

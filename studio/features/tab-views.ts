@@ -6,7 +6,7 @@ export type Tab = {
   /** Known identity failure. Follow only moves after this history version. Null until known. */
   unverifiedSince?: string | null;
   /** tsx: a composition written in TSX, by its file (compositions/<name>.tsx), read and edited by its layers' nodes. */
-  kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
+  kind: 'composition' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
   /** A tsx tab's: the one element of the file it shows alone (features/alone.ts), by its id. */

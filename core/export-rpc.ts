@@ -9,8 +9,8 @@ export const exportInputs = {
     type: 'object',
     required: ['kind'],
     properties: {
-      kind: { enum: ['composition', 'asset', 'taste'] },
-      name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
+      kind: { enum: ['composition', 'taste'] },
+      name: { type: 'string', description: "The composition (for taste: the bundle's name, default taste)" },
       to: { type: 'string', description: 'The folder to write the bundle in (default out/exports, where an earlier bundle of the same name is replaced)' },
       zip: {
         type: 'boolean',
@@ -47,14 +47,13 @@ export const exportInputs = {
   pack_project: { type: 'object', properties: { to: { type: 'string', minLength: 1, description: 'Destination folder (default: out/)' } } },
 } as const;
 
-/** A composition or an asset written as a .moga bundle (ops/exchange.ts exportBundle); zipped, with its size. */
+/** A composition written as a .moga bundle (ops/tsx-exchange.ts tsxExportBundle); zipped, with its size. */
 export type ExportedBundle = {
   bundle: string;
   files: number;
   components: string[];
   media: string[];
   languages: string[];
-  presets: string[];
   tokens: string[];
   /** Media it points at that are not on disk. */
   missing?: string[];

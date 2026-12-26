@@ -30,7 +30,6 @@ let seq = Math.floor(Math.random() * 2 ** 48);
 export function askVia(to: typeof send) {
   send = to;
 }
-export const canAsk = () => !!send;
 
 /** `url` (relative to the stage page, as ../baked/…) fetched by the app; a range header is passed on. */
 export function askApp(url: string, init?: { headers?: Record<string, string> }): Promise<Response> {

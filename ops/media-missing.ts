@@ -96,9 +96,9 @@ export function missingMedia(p: Project): MissingFile[] {
     return m;
   };
   const useOf = (m: MissingFile, use: MissingUse) => {
-    const same = m.uses.find((u) => 'composition' in u && 'composition' in use && u.composition === use.composition);
-    if (same && 'composition' in same && 'composition' in use) same.elements.push(...use.elements.filter((x) => !same.elements.includes(x)));
-    else if (!m.uses.some((u) => 'asset' in u && 'asset' in use && u.asset === use.asset)) m.uses.push(use);
+    const same = m.uses.find((u) => u.composition === use.composition);
+    if (same) same.elements.push(...use.elements.filter((x) => !same.elements.includes(x)));
+    else m.uses.push(use);
   };
   for (const n of p.list('compositions')) {
     let d: Doc;
@@ -143,11 +143,6 @@ export function missingMedia(p: Project): MissingFile[] {
       if (m) useOf(m, { composition, elements: element ? [element] : [] });
     }
   }
-  for (const [n, a] of Object.entries(p.assets()))
-    for (const s of named(a.props)) {
-      const m = check(s);
-      if (m) useOf(m, { asset: n });
-    }
   // one file named both by its id and by an old path is listed once, by its id
   const out = [...found.values()].filter((m) => m.uses.length);
   return out.filter((m) => m.id || !out.some((x) => x.id && x.path === m.path)).sort((a, b) => a.path.localeCompare(b.path));

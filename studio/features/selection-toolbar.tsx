@@ -82,7 +82,7 @@ const say = (m: SayMode, mentions: string[]) => submit(m, mentions);
 /** The levels that are only time: the range bar shows them. */
 const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
 
-/** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), an asset, a reference video or
+/** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), a reference video or
  * a composition as the library draws it. */
 function levelLook(l: { key: string; label: string; element?: string; on?: string; node?: string }): { icon: IconName; look?: Label } {
   if (l.key === 'layers') return { icon: 'layers' };
@@ -103,7 +103,6 @@ function levelLook(l: { key: string; label: string; element?: string; on?: strin
     return { icon: e.icon, look: e.label };
   }
   const tl = timeline();
-  if (tl?.asset) return { icon: KIND_ICON.asset };
   if (tl?.reference) return { icon: KIND_ICON.reference, look: 'clay' };
   return { icon: compositionIcon(l.label), look: compositionLabel(l.label) };
 }
@@ -347,7 +346,7 @@ export function SelectionToolbar() {
                     onPress={() => void say('note', m.mentions())}
                     testID="toolbar-send"
                   />
-                  {/* good and bad keep a frame of what they judge: a composition, an asset or a video, not a picture, a sound or a text */}
+                  {/* good and bad keep a frame of what they judge: a composition or a video, not a picture, a sound or a text */}
                   <If when={markable()}>
                     <VerdictSplit
                       value={verdict()}

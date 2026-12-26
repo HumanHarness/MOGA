@@ -33,12 +33,9 @@ test('a file comes in as what it is, and shows in the library', async () => {
   await assert.rejects(run('import_file', { name: 'logo.png', data: b64('x') }), /exists already/);
   await run('import_file', { name: 'logo.png', data: b64('x'), replace: true });
 
-  const asset = await run('import_file', {
-    name: 'badge.json',
-    data: b64(JSON.stringify({ description: 'A small badge', type: 'rect', props: { w: 120, h: 40, fill: '#333' } })),
-  });
-  assert.deepEqual(asset, { kind: 'asset', name: 'badge', path: 'assets/badge.json' });
-  await assert.rejects(run('import_file', { name: 'broken.json', data: b64('not json') }));
+  // data is kept as it is, whatever it holds
+  const data = await run('import_file', { name: 'badge.json', data: b64(JSON.stringify({ type: 'rect', props: { w: 120 } })) });
+  assert.deepEqual([data.kind, data.path], ['file', 'media/badge.json']);
 
   const skill = await run('import_file', {
     name: 'SKILL.md',
@@ -71,7 +68,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
   const names = lib.items.map((r: { kind: string; name: string; media?: string }) => `${r.kind}:${r.name}:${r.media ?? ''}`);
   assert.ok(names.includes('media:media/logo.png:image'), names.join(' '));
   assert.ok(names.includes('media:media/字幕.srt:subtitle'));
-  assert.ok(names.includes('asset:badge:motion'));
+  assert.ok(names.includes('media:media/badge.json:file'));
   assert.ok(names.some((n: string) => n.startsWith('skill:slow-down')));
 });
 
@@ -216,17 +213,17 @@ test('project-scoped HTTP parts assemble in order and only the completed import 
   const retry = await (await requestOperation(base, 'import_file', input)).json();
   assert.ok(!retry.ok && retry.ref && retry.error.includes('no upload'));
   assert.equal(head(target.project)?.id, commit.id);
-  const asset = {
-    name: 'imported.json',
-    data: b64(JSON.stringify({ description: 'Badge', type: 'shape', props: { w: 20, h: 20 } })),
-    message: 'Import the badge',
+  const skill = {
+    name: 'SKILL.md',
+    data: b64('---\nname: imported\ndescription: Make every motion calmer\n---\nHalve the speeds.\n'),
+    message: 'Import the skill',
   };
-  assert.deepEqual(await (await requestOperation(base, 'import_file', asset)).json(), {
+  assert.deepEqual(await (await requestOperation(base, 'import_file', skill)).json(), {
     ok: true,
-    result: { kind: 'asset', name: 'imported', path: 'assets/imported.json' },
+    result: { kind: 'skill', name: 'imported', path: 'skills/imported/SKILL.md' },
   });
   assert.equal(head(target.project)?.parent, before);
-  assert.equal(head(target.project)?.message, asset.message);
+  assert.equal(head(target.project)?.message, skill.message);
 });
 
 test('import_file with folder files what is new in that library folder, and leaves what the library had where it was', async () => {

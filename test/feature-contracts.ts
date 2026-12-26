@@ -258,8 +258,8 @@ export const reviewed = {
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',
-      'guard_example promote_example ci layer_dependencies pack_layer rename_project project_settings page_domains page_domains_seen',
-      'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
+      'guard_example ci layer_dependencies pack_layer rename_project project_settings page_domains page_domains_seen',
+      'set_cover e2ee_project unlink_codebase delete_token add_code convert_project',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
       'delete_document',
     ].join(' '),
@@ -283,12 +283,12 @@ export const reviewed = {
   structure: {
     both: 'nest_elements look_at slip_elements separate_audio bake_control cut add_captions',
     person: [
-      'edit_elements apply_look set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
+      'edit_elements apply_look set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group',
       'add_elements delete_composition apply_preset apply_tool_console',
-      'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
+      'apply_tool_gesture place_nodes bake_expression expression_bake_target',
       'normalize_loudness measure_loudness add_sound_effect add_voice_preset list_sound_effects duck_music',
     ].join(' '),
   },
@@ -367,9 +367,9 @@ export const prior = {
     'cloud_projects cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info',
     'hub_outdated diff changes show list_notes list_features recall_feedback list_examples get_example',
     'check_examples list_references list_media find_media missing_references list_codebases',
-    'reference_frame list_assets get_asset list_compositions get_composition list_tokens folder_bundle',
+    'reference_frame list_compositions get_composition list_tokens folder_bundle',
     'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',
-    'performance_keys tool_console_target tool_gesture_target browse list_templates get_template elements_at',
+    'performance_keys tool_console_target tool_gesture_target browse elements_at',
     'still sheet preview inspect_colour_config convert_colour project_colour colour_views set_monitor_view media_look',
   ].join(' '),
   both: [

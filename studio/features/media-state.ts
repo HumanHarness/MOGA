@@ -1,14 +1,14 @@
 // Where the project's media stand, in one place (ops/media-state.ts, media_state): each file in, still to come, on its
 // way or failed, and whether the preview shows it now. A project opened from the web opens before its large media are
 // in (ops/media-later.ts): this module brings them in (each a job with its bar in the library, imports.tsx), follows
-// their downloads, tells the preview what the composition or asset it shows waits on (its chip in the preview's header), and
+// their downloads, tells the preview what the composition it shows waits on (its chip in the preview's header), and
 // draws the stage again when one of those arrives. Everything else asks here instead of reading fetch_media,
 // downloads or the library on its own.
 import { signal, untracked } from 'nsh';
 import type { Download, MediaPhase, MediaState, PendingMedia } from '../../core/library.ts';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { base, rpc } from '../api';
-import { asset, shownComposition, info, reference, mediaFile, revision, reviseProject } from '../store';
+import { shownComposition, info, reference, mediaFile, revision, reviseProject } from '../store';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { importLater, jobs } from './imports';
 
@@ -42,7 +42,7 @@ async function read(input: RpcInput<'media_state'>, w = here()) {
   return all.map((s) => project.known()[s.path]!);
 }
 
-/** The media the composition or asset on the stage uses, by path. */
+/** The media the composition on the stage uses, by path. */
 const used = scoped<string[]>([]);
 /** The media the native stage's composition names as compiled (stage.rs `loaded`), imports, constants and component
  * inputs followed, which `media_state` reads from the source alone; null when the stage cannot tell them all. */
@@ -71,7 +71,7 @@ export function mediaState(p: string): MediaState | undefined {
 /** Whether the preview can show the file now: in and a format MOGA reads (a file never asked about is taken as in). */
 export const playsNow = (p: string) => (mediaState(p)?.preview ?? 'plays') === 'plays';
 
-/** What the preview's composition or asset waits on: its media not in yet, how far they have got, those only on
+/** What the preview's composition waits on: its media not in yet, how far they have got, those only on
  * another device, and those that did not come (with a retry). */
 export const waiting = scopedComputed(() => {
   const open = used()
@@ -86,15 +86,14 @@ export const waiting = scopedComputed(() => {
   };
 });
 
-// the composition or asset on the stage: what it uses, asked again when it changes
+// the composition on the stage: what it uses, asked again when it changes
 scopeEffect(() => {
-  const c = shownComposition(),
-    a = asset();
+  const c = shownComposition();
   revision();
-  if (!c && !a) return used.set([]);
+  if (!c) return used.set([]);
   const w = here();
   let current = true;
-  void read(c ? { composition: c } : { asset: a }, w).then(
+  void read({ composition: c }, w).then(
     (all) => {
       if (all && current) used.of(w).set(all.map((s) => s.path));
     },

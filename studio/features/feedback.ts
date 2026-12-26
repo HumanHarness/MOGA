@@ -12,7 +12,6 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { rpc, type Ref, type Region, type Timeline } from '../api';
 import {
   active,
-  asset,
   composition,
   duration,
   extras,
@@ -213,7 +212,7 @@ export function pickComposition() {
     scope: 'composition',
     from: 0,
     to: clockEnd(),
-    label: noteComposition() ? tr('pick.composition', { name: noteComposition() }) : tr('pick.track', { name: asset() }),
+    label: tr('pick.composition', { name: noteComposition() }),
   });
 }
 
@@ -257,7 +256,6 @@ export function previewed(): Subject | null {
 }
 /** What kind of thing an item is, in the words the library uses for it. */
 function detailOf(kind: string, name: string): string {
-  if (kind === 'asset') return tr('scope.asset');
   if (kind === 'reference') return tr('scope.reference');
   if (kind === 'media') return isSound(name) ? tr('library.media.audio') : tr('library.media.image');
   if (kind === 'rule') return tr('library.kind.rule');
@@ -270,7 +268,7 @@ function itemNamed(on: string) {
   const name = on.slice(kind.length + 1);
   return { label: name.split('/').pop() ?? name, detail: detailOf(kind, name) };
 }
-/** What a comment in a tab that is not a composition's is on: the item, at the playhead where it plays (an asset, a
+/** What a comment in a tab that is not a composition's is on: the item, at the playhead where it plays (a
  * reference video, a sound), else whole (a picture, a text). */
 function itemPreviewed(): Subject | null {
   const on = untracked(noteOn);
@@ -279,9 +277,9 @@ function itemPreviewed(): Subject | null {
   if (untracked(timeline)) return { t: +untracked(playhead).toFixed(3), label, detail, on };
   return { t: 0, label, detail, on, untimed: !untracked(soundTab) };
 }
-/** Whether a good or bad mark can be made in the tab in front: a composition, an asset or a reference video (a mark keeps
+/** Whether a good or bad mark can be made in the tab in front: a composition or a reference video (a mark keeps
  * a frame of what it judged); a picture, a sound or a text takes comments only. */
-export const markable = () => !!(noteComposition() || asset() || reference());
+export const markable = () => !!(noteComposition() || reference());
 /** 批注 (C): the toolbar about what the preview shows, whole, at the playhead; playing stops, the pick is untouched. */
 export function commentOnPreviewed() {
   const p = previewed();
@@ -304,7 +302,7 @@ export function quotePreviewed() {
   quote({ kind: 'moment', composition: noteComposition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
 }
 /** The items that go into the composer as a mention of themselves (a skill is called with /, not mentioned). */
-const MENTIONED = new Set(['asset', 'reference', 'media', 'rule', 'code']);
+const MENTIONED = new Set(['reference', 'media', 'rule', 'code']);
 /** The subject as a Selection, for a good / bad mark: the frame (or a stretch) of the composition, or the element. */
 function markedOf(p: Subject): Selection {
   const to = p.to !== undefined && p.to > p.t ? p.to : undefined;
@@ -400,8 +398,8 @@ export const levels = scopedComputed((): Level[] => {
     out.push({ key: 'scene', label: s.scene, detail: tr('scope.scene'), active: s.scope === 'scene', go: () => pickScene(s.scene!) });
   out.push({
     key: 'composition',
-    label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
-    detail: tl.asset ? tr('scope.asset') : tl.reference ? tr('scope.reference') : tr('scope.composition'),
+    label: tl.composition ?? tl.reference?.split('/').pop() ?? '',
+    detail: tl.reference ? tr('scope.reference') : tr('scope.composition'),
     active: s.scope === 'composition',
     go: pickComposition,
   });
@@ -558,7 +556,6 @@ function markInput(sel: Selection, verdict: 'good' | 'bad', note: string, rating
   const film = noteComposition();
   const element = sel.layer ?? sel.scene;
   const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.layers, track: sel.track };
-  if (!film && (sel.scope === 'composition' || sel.scope === 'frame')) return { ...said, ...where, scope: 'asset', asset: asset() };
   if (sel.scope === 'layer' || sel.scope === 'scene') {
     // A whole element needs no stretch. For part of it the library also records its local seconds.
     if (sel.scope === 'layer' && where.from !== undefined) {

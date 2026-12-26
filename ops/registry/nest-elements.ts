@@ -1,8 +1,8 @@
 // nest_elements: elements of a composition moved into a new composition of their own, with a composition element in their
 // place that shows it (After Effects' Pre-compose). Their keyframes go with them, since they count from each element's
 // start, and their times shift so the new composition starts at the first of them. Nested wherever else it is wanted
-// (nest_composition), one animation is made once and shown in many places, and changing it there changes every place.
-// Part of the operation registry (DP6): compositions.ts lists it after nest_composition.
+// (its file imported), one animation is made once and shown in many places, and changing it there changes every place.
+// Part of the operation registry (DP6): compositions.ts lists it.
 import { rpcOperation, type Operation } from '../operation.ts';
 import { editTsx } from './tsx-run.ts';
 import { tsxNestElements } from './tsx-nest.ts';

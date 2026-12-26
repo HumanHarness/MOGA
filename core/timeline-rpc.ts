@@ -16,7 +16,6 @@ export const timeFields = {
     max: { type: 'integer', minimum: 1, maximum: 50, description: 'With near: how many at most (default 8)' },
   },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
-  asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   time: {
@@ -32,7 +31,6 @@ export const elementsAtInput = {
   required: ['t'],
   properties: {
     composition: timeFields.composition,
-    asset: timeFields.asset,
     t: { anyOf: [timeFields.time, { type: 'array', items: timeFields.time, minItems: 1, maxItems: 20 }] },
     to: { ...timeFields.time, description: 'End of a stretch from t (seconds, "80f" or "4b"): what is on screen at any time in it' },
     region: {
@@ -79,7 +77,6 @@ export const timelineInput = {
   type: 'object',
   properties: {
     composition: timeFields.composition,
-    asset: timeFields.asset,
     reference: timeFields.reference,
     media: { type: 'string', description: 'A sound under media/ (media/beat.mp3): its length and the comments on it' },
     t: { ...elementsAtInput.properties.t, description: 'A time, or a list of times: what is on screen then' },

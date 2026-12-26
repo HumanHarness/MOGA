@@ -146,7 +146,7 @@ export function refetch(m: MissingFile) {
   });
 }
 
-const whereOf = (m: MissingFile) => m.uses.map((u) => ('composition' in u ? u.composition : u.asset)).join('、');
+const whereOf = (m: MissingFile) => m.uses.map((u) => u.composition).join('、');
 
 function MissingRow(props: { m: MissingFile; first: boolean }) {
   const m = props.m;

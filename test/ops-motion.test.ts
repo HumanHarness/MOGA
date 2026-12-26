@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { filmProject, jsonProject } from './helpers.ts';
 import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
 
 const ctx = createContext(jsonProject());
@@ -172,6 +172,8 @@ test('a refining note names what it refines', async () => {
 });
 
 test('marks in the library count as taste cases next to review notes', async () => {
+  const film = createContext(filmProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, film);
   const e = await run('mark_example', {
     verdict: 'bad',
     scope: 'layer',

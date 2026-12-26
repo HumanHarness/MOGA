@@ -9,17 +9,17 @@ const editor = newScope('editor');
 const other = newScope('other');
 for (const w of [editor, other]) {
   projectId.of(w).set(w.win);
-  info.of(w).set({ id: w.win, dir: w.win, name: w.win, compositions: [], assets: [], langs: [], tokens: 0 });
+  info.of(w).set({ id: w.win, dir: w.win, name: w.win, compositions: [], langs: [], tokens: 0 });
 }
 keymap.bind(
   {
-    // a component, an asset and the project, asked for in the editor while the focus moves to the other window
+    // a component, a composition and the project, asked for in the editor while the focus moves to the other window
     f5: () => {
       editor.run(
         () =>
           void exportFiles([
             { kind: 'component', name: 'price-ticker' },
-            { kind: 'asset', name: 'title' },
+            { kind: 'composition', name: 'title' },
             { kind: 'project', name: '' },
           ]),
       );

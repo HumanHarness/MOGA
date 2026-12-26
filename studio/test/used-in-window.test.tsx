@@ -2,9 +2,7 @@ import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/p/preview/api/ops/';
 const ok = (result: unknown) => ({ body: { ok: true, result } });
-const lists = Object.fromEntries(
-  ['list_templates', 'list_examples', 'list_media', 'list_references', 'history', 'lint'].map((op) => ['POST ' + base + op, ok([])]),
-);
+const lists = Object.fromEntries(['list_examples', 'list_media', 'list_references', 'history', 'lint'].map((op) => ['POST ' + base + op, ok([])]));
 const timeline = ok({ composition: 'parent', duration: 6, fps: 30, compositions: [], tracks: [] });
 
 for (const mapped of [true, false])

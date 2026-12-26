@@ -1,5 +1,5 @@
 // What @ in the composer can point at, and how a query ranks it: open tabs, feedback already given, assets, the
-// parts of what is on screen, templates, skills, and the product's codebases, documents and lint rules. Split from chat.tsx.
+// parts of what is on screen, skills, and the product's codebases, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
 import { fileUrl, type Codebase, type Example, type Ref } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote, shownComposition, shownNotes } from '../store';
@@ -12,7 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
 // What @ can point at, in the order a person reaches for it: the tabs they have open, the feedback already given
-// (comments, good and bad examples), every asset in the project, then the parts of what is on screen and templates.
+// (comments, good and bad examples), every library item in the project, then the parts of what is on screen.
 export type Option = {
   key: string;
   label: string;
@@ -222,9 +222,6 @@ export function mentionOptions(query: string): Option[] {
       ref,
     });
   }
-  for (const a of info()?.assets ?? [])
-    if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
-      out.push({ key: 'asset:' + a, label: a, detail: tr('chat.asset'), group: tr('chat.g.assets'), icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
   for (const s of tl?.scenes ?? [])
     out.push({
       key: 'scene:' + s.id,

@@ -4,7 +4,6 @@
 //                                them: a comment can carry a verdict, a mark can carry a thread and a status.
 //                                A mark keeps a snapshot of what it judged; a comment does not (it is placed by anchor).
 //   library/examples/<id>.png    the frame it was judged on, when one was rendered
-//   library/templates/<name>.json  a reusable clip, track or whole composition, promoted from a good example
 // An example keeps a snapshot of exactly what was judged, so it still means something after the work is changed.
 // Bad examples are the visual equivalent of failing test cases: verification checks new work against them.
 import crypto from 'node:crypto';
@@ -13,8 +12,8 @@ import path from 'node:path';
 import { noteAddress, noteAddresses } from './composition-note-addresses.ts';
 import * as MG from '../core/core.ts';
 import type { Asset, Doc, DocV1, Layer, Scene } from '../core/types.ts';
-import { isTsxSnapshot, type Example, type JudgedExample, type ListedExample, type TemplateKind, type TemplateSummary, type Verdict } from '../core/library.ts';
-export type { Example, Region, Scope, TemplateKind, Verdict } from '../core/library.ts';
+import { type Example, type JudgedExample, type ListedExample, type Verdict } from '../core/library.ts';
+export type { Example, Region, Scope, Verdict } from '../core/library.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
@@ -30,12 +29,6 @@ const filesOf = (e: Example): string[] => [e.still, e.stillEnd, e.clip, e.strip,
 
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
 export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;
-/** A reusable piece of a timeline. Scene times start at 0. */
-export type Template = TemplateSummary & {
-  scenes: Scene[];
-  assets: Record<string, Asset>;
-};
-
 const readJSON = <T>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
 
 /**
@@ -58,8 +51,6 @@ const writeJSON = (p: string, v: unknown) => {
 };
 // x…: made here; n… and j…: a person's comment and a model's finding, from when they lived in the composition
 const ID = /^[a-z][a-z0-9]{4,24}$/;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
 // key order never changes a fingerprint
 const stable = (v: unknown): string =>
   Array.isArray(v)
@@ -126,41 +117,6 @@ const trackScenes = (parts: Part[]): Scene[] => {
   return out;
 };
 
-/**
- * The shots of a document as the library keeps them (a snapshot's or a template's pieces): each nested composition,
- * and the composition itself when it shows elements of its own, with its window and the elements it holds directly
- * (the compositions nested in it are shots of their own). A nested composition comes back as one with migrate().
- */
-export function shotScenes(doc: Doc, c: MG.Compiled): Scene[] {
-  return MG.shots(c).map((g) => shotScene(doc, c, g));
-}
-export function shotScene(doc: Doc, c: MG.Compiled, g: MG.CompiledGroup): Scene {
-  const raw = g.id ? (MG.findElement(doc, g.id)?.el ?? { id: g.id }) : undefined;
-  const own = (raw ? raw.elements : doc.elements) || [];
-  return {
-    id: g.id || 'main',
-    start: +g.start.toFixed(4),
-    end: +g.end.toFixed(4),
-    ...(raw?.transition ? { transition: raw.transition } : {}),
-    ...(raw
-      ? raw.background !== undefined
-        ? { background: raw.background }
-        : {}
-      : doc.meta?.background !== undefined
-        ? { background: doc.meta.background }
-        : {}),
-    ...((raw ? raw.camera : doc.camera) ? { camera: raw ? raw.camera : doc.camera } : {}),
-    layers: own.filter((l) => !MG.isGroup(l)),
-  };
-}
-/** A drawn element, or a sound under a composition (heard, not drawn: no layer). */
-const elementOf = (c: MG.Compiled, id: string) => MG.layerOf(c, id) ?? c.audioLayers?.find((l) => l.id === id);
-/** The shot an element is in. */
-const shotOf = (c: MG.Compiled, id: string): MG.CompiledGroup | undefined => {
-  const l = elementOf(c, id);
-  return l ? MG.groupOf(c, l.group) : undefined;
-};
-
 /** What a person says of a part of the work, before the rest of the example is filled in. */
 export type Judgement = Omit<JudgedExample, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string };
 
@@ -169,18 +125,13 @@ export class Library {
   constructor(project: Project) {
     this.project = project;
   }
-  private dir(kind: 'examples' | 'templates') {
+  private dir(kind: 'examples') {
     return path.join(this.project.dir, 'library', kind);
   }
   private exampleFile(id: string) {
     if (!ID.test(id)) throw new Error(`invalid example id "${id}"`);
     return path.join(this.dir('examples'), id + '.json');
   }
-  private templateFile(name: string) {
-    if (!NAME.test(name)) throw new Error(`invalid template name "${name}" (letters, digits, _ and -)`);
-    return path.join(this.dir('templates'), name + '.json');
-  }
-
   examples(
     f: {
       verdict?: Verdict;
@@ -228,8 +179,8 @@ export class Library {
     if (e.reference) return !fs.existsSync(path.resolve(this.project.dir, e.reference));
     if (e.on) return !onExists(this.project, e.on);
     if (e.composition) return ![...this.project.list('compositions'), ...tsxNames(this.project)].includes(e.composition);
-    if (e.asset) return !this.project.list('assets').includes(e.asset);
-    return false;
+    // an asset, which only a project in JSON had
+    return !!e.asset;
   }
   /** Deletes an example and everything kept with it: its frame, clip and strip. */
   remove(id: string) {
@@ -270,11 +221,10 @@ export class Library {
   }
 
   /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. judgeTsx: what is
-   * kept of a composition in TSX (ops/registry/tsx-judge.ts), undefined for one in JSON. */
-  make(input: Judgement, judgeTsx?: (i: Judgement) => (Partial<JudgedExample> & { snapshot: unknown }) | undefined): JudgedExample {
+   * kept of a composition (ops/registry/tsx-judge.ts), undefined when there is none of that name. */
+  make(input: Judgement, judgeTsx: (i: Judgement) => (Partial<JudgedExample> & { snapshot: unknown }) | undefined): JudgedExample {
     // scope scene and a scene field are the old way to name a nested composition
     const i = asExample(input as Example) as typeof input;
-    const assets = this.project.assets();
     const id = 'x' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
     const mentions = [...new Set([...(i.mentions ?? []), ...[...i.note.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((m) => m[1])])];
     const base = {
@@ -296,233 +246,11 @@ export class Library {
         throw new Error(`region is outside the ${r.width}×${r.height} frame of ${r.path}`);
       return { ...base, reference: r.path, snapshot: r, hash: fingerprint({ path: r.path, bytes: r.bytes, duration: r.duration }) };
     }
-    if (i.scope === 'asset') {
-      if (!i.asset) throw new Error('scope asset needs asset');
-      const a = this.project.get('assets', i.asset);
-      return { ...base, snapshot: a, hash: fingerprint(a) };
-    }
     if (!i.composition) throw new Error(`scope ${i.scope} needs composition`);
-    const tsx = judgeTsx?.(i);
-    if (tsx) return { ...base, ...tsx };
-    const doc = this.project.get('compositions', i.composition);
-    const c = MG.compile({ ...doc, assets: { ...assets, ...doc.assets } }, this.project.tokens());
-    const scene = (g: MG.CompiledGroup) => shotScene(doc, c, g);
-    const groupById = (id?: string) => {
-      const g = id === undefined ? undefined : MG.groupOf(c, id === 'main' ? '' : id);
-      if (!g) throw new Error(`composition "${id}" is not nested in ${i.composition}`);
-      return g;
-    };
-    const used = (ls: Layer[]) => Object.fromEntries(ls.filter((l) => l.use && assets[l.use]).map((l) => [l.use!, assets[l.use!]]));
-    const all = MG.docLayers(doc).map((x) => x.layer);
-    switch (i.scope) {
-      case 'composition': {
-        const { notes: _n, ...rest } = doc;
-        return { ...base, snapshot: { ...rest, assets: used(all) } };
-      }
-      case 'layer': {
-        if (!(i.layer && (i.layer === 'main' || (i.layer !== '' && !!MG.groupOf(c, i.layer))))) return judgeElement();
-        // a nested composition judged whole: the shot as it was
-        const g = groupById(i.layer);
-        const sc = scene(g);
-        return {
-          ...base,
-          snapshot: { meta: doc.meta, scene: sc, assets: used(sc.layers || []) },
-          hash: fingerprint((sc.layers || []).map((l) => layerLook(l, assets))),
-        };
-      }
-      case 'range':
-      case 'frame': {
-        const from = i.scope === 'frame' ? (i.t ?? 0) : (i.from ?? 0);
-        const to = i.scope === 'frame' ? from : (i.to ?? MG.duration(c));
-        if (to < from) throw new Error('to must not be before from');
-        const live = MG.shots(c).filter((s) => s.end > from && s.start <= to);
-        const scs = live.map((g) => shotScene(doc, c, g));
-        return {
-          ...base,
-          snapshot: { meta: doc.meta, from, to, scenes: scs, assets: used(scs.flatMap((s) => s.layers || [])) },
-        };
-      }
-      case 'track':
-        return judgeTrack();
-    }
-    function judgeElement(): JudgedExample {
-      const kl = i.layer ? elementOf(c, i.layer) : undefined;
-      const l = kl && all.find((x) => x.id === kl.id);
-      if (!kl || !l) throw coded('element/missing', { id: i.layer }, `element "${i.layer}" not found in ${i.composition}`);
-      const g = shotOf(c, kl.id)!;
-      const sc = scene(g);
-      // part of the element's time: keep it on the film's clock and on the element's own
-      let local: { from: number; to: number } | undefined;
-      if (i.from !== undefined) {
-        const first = kl.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
-        const start = kl.start + Math.min(first, 0);
-        const to = i.to ?? i.from;
-        if (i.from < start - 1e-3 || to > kl.end + 1e-3 || to < i.from)
-          throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+kl.end.toFixed(3)} s)`);
-        local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
-      }
-      return {
-        ...base,
-        ...(local ? { local } : {}),
-        track: trackOf(l),
-        snapshot: { meta: doc.meta, scene: sc.id, layer: l, context: sc, assets: used(sc.layers || []) },
-        hash: fingerprint(layerLook(l, assets)),
-      };
-    }
-    function judgeTrack(): JudgedExample {
-      if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
-      const parts = MG.layersOf(c)
-        .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)
-        .map((k) => ({ scene: scene(shotOf(c, k.id)!), layer: all.find((x) => x.id === k.id)! }));
-      if (!parts.length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
-      const ls = parts.map((p) => p.layer);
-      return {
-        ...base,
-        snapshot: {
-          meta: doc.meta,
-          track: i.track,
-          parts: parts.map((p) => ({ scene: p.scene.id, start: p.scene.start, end: p.scene.end, layer: p.layer })),
-          assets: used(ls),
-        },
-        hash: fingerprint(ls.map((l) => layerLook(l, assets))),
-      };
-    }
+    const judged = judgeTsx(i);
+    if (!judged) throw coded('composition/missing', { name: i.composition }, `no composition "${i.composition}"`);
+    return { ...base, ...judged };
   }
-
-  // ---- templates: good work made reusable
-  templates(): Template[] {
-    const d = this.dir('templates');
-    return fs.existsSync(d)
-      ? fs
-          .readdirSync(d)
-          .filter((n) => n.endsWith('.json'))
-          .map((n) => readJSON<Template>(path.join(d, n)))
-          .sort((a, b) => a.name.localeCompare(b.name))
-      : [];
-  }
-  template(name: string): Template {
-    const f = this.templateFile(name);
-    if (!fs.existsSync(f)) throw new Error(`template "${name}" not found`);
-    return readJSON(f);
-  }
-  putTemplate(t: Template): Template {
-    writeJSON(this.templateFile(t.name), t);
-    return t;
-  }
-
-  /** What a good example becomes: a layer → an asset (component level), anything on the timeline → a template. */
-  promote(e: Example, name: string, description?: string): { asset?: string; template?: string; value: Asset | Template } {
-    if (e.verdict !== 'good') throw new Error(`example ${e.id} is a bad example; only good ones are reused`);
-    const desc = description || e.note;
-    const s = e.snapshot as any;
-    if (isTsxSnapshot(s))
-      throw new Error(`example ${e.id} is of a TSX composition, and templates are of JSON ones: write what is good about it as a component in components/`);
-    if (e.scope === 'asset') throw new Error(`example ${e.id} is already the asset "${e.asset}"`);
-    if (e.scope === 'layer' && !wholeShot(e)) {
-      const l: Layer = s.layer;
-      const from = l.use ? (s.assets[l.use] as Asset) : undefined;
-      const type = l.type ?? from?.type;
-      if (!type) throw new Error('the layer has no type');
-      const { x: _x, y: _y, ...props } = { ...from?.props, ...l.props } as Record<string, unknown>;
-      const asset: Asset = {
-        description: desc,
-        type,
-        ...(Object.keys(props).length ? { props: props as Asset['props'] } : {}),
-        ...((l.motion ?? from?.motion) ? { motion: l.motion ?? from?.motion } : {}),
-        ...((l.anim ?? from?.anim) ? { anim: l.anim ?? from?.anim } : {}),
-        ...((l.allow ?? from?.allow) ? { allow: l.allow ?? from?.allow } : {}),
-      };
-      if (this.project.list('assets').includes(name)) throw new Error(`asset "${name}" already exists`);
-      this.project.put('assets', name, asset);
-      return { asset: name, value: asset };
-    }
-    if (this.templates().some((t) => t.name === name)) throw new Error(`template "${name}" already exists`);
-    const shift = (sc: Scene, by: number): Scene => ({ ...sc, start: +((sc.start as number) - by).toFixed(4), end: +((sc.end as number) - by).toFixed(4) });
-    let kind: TemplateKind;
-    let scenes: Scene[];
-    if (e.scope === 'composition') {
-      kind = 'composition';
-      const doc = MG.migrate(s as Doc);
-      scenes = shotScenes(doc, MG.compile(doc, this.project.tokens()));
-    } else if (wholeShot(e)) {
-      kind = 'clip';
-      scenes = [shift(s.scene, s.scene.start)];
-    } else if (e.scope === 'range' || e.scope === 'frame') {
-      kind = 'clip';
-      const at = (s.scenes as Scene[])[0]?.start as number;
-      scenes = (s.scenes as Scene[]).map((x) => shift(x, at));
-    } else {
-      kind = 'track';
-      scenes = trackScenes(s.parts);
-    }
-    scenes = scenes.map((x, k) => (k === 0 && x.transition ? (({ transition: _t, ...r }) => r)(x) : x));
-    const t: Template = {
-      name,
-      kind,
-      description: desc,
-      from: e.id,
-      duration: Math.max(...scenes.map((x) => x.end as number)),
-      scenes,
-      assets: s.assets || {},
-    };
-    this.putTemplate(t);
-    return { template: name, value: t };
-  }
-}
-
-/** Put a template into a document at a time. A clip or composition comes in as compositions nested from that time,
- *  and the elements and compositions that started at or after it move back by its length; a track lays its elements
- *  into the composition on screen there. Returns the new document. */
-export function applyTemplate(doc: Doc, t: Template, at: number, fps: number): Doc {
-  const d = MG.migrate(structuredClone(doc));
-  d.elements ??= [];
-  const ids = new Set(MG.elementIds(d));
-  const fresh = (id: string) => {
-    let n = id,
-      k = 2;
-    while (ids.has(n)) n = `${id}-${k++}`;
-    ids.add(n);
-    return n;
-  };
-  const sec = (v: Scene['start']) => MG.toFrames(v, fps, d.meta?.bpm) / fps;
-  // written in whole frames, so nothing lands between frames
-  const f = (x: number) => `${Math.round(x * fps)}f`;
-  // a template's own elements may share ids with this document's: renamed, with the elements that name them
-  const take = (ls: Layer[]): Layer[] => {
-    const names = new Map(ls.map((l) => [l.id, fresh(l.id)]));
-    return ls.map((l) => ({
-      ...structuredClone(l),
-      id: names.get(l.id)!,
-      ...(l.clicks ? { clicks: names.get(l.clicks) ?? l.clicks } : {}),
-      ...(l.on ? { on: names.get(l.on) ?? l.on } : {}),
-    }));
-  };
-  const c = MG.compile(d, {});
-  if (t.kind === 'track') {
-    for (const part of t.scenes) {
-      const when = at + (part.start as number);
-      const host = MG.groupAtTime(c, when);
-      const list = host.id ? MG.findElement(d, host.id)!.el.elements! : d.elements;
-      const from = when - host.start;
-      list.push(...take(part.layers || []).map((l) => ({ ...l, start: f(from), end: f(from + (part.end as number) - (part.start as number)) })));
-    }
-    return d;
-  }
-  // what starts at or after the insertion point moves back by the template's length
-  for (const l of d.elements)
-    if (l.start !== undefined && sec(l.start) >= at - 1e-6) {
-      l.start = f(sec(l.start) + t.duration);
-      if (l.end !== undefined) l.end = f(sec(l.end) + t.duration);
-    }
-  const added = t.scenes.map((s): Layer => {
-    const { id, start, end, layers, ...rest } = structuredClone(s);
-    return { id: fresh(id), type: 'composition', ...rest, start: f(at + (start as number)), end: f(at + (end as number)), elements: take(layers || []) };
-  });
-  // in place in the timeline: before the first that starts after it, on top of what starts earlier
-  const k = d.elements.findIndex((l) => l.start !== undefined && sec(l.start) >= at + t.duration - 1e-6);
-  d.elements.splice(k < 0 ? d.elements.length : k, 0, ...added);
-  d.meta = { ...d.meta, duration: f(Math.max(MG.duration(c), at) + t.duration) };
-  return d;
 }
 
 /** Where a bad example's element shows up again in a document: same fingerprint, unchanged. */

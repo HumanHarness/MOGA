@@ -17,7 +17,7 @@ export const COVER_WIDTH = {
   description: 'With cover: the cover shrunk to this many pixels wide, as a WebP (a card shows it); without, the whole frame as a PNG',
 } as const;
 
-const { composition, asset, reference, t, time } = timeFields;
+const { composition, reference, t, time } = timeFields;
 
 export const componentFields = {
   component: {
@@ -40,7 +40,6 @@ export const frameInputs = {
     required: ['t'],
     properties: {
       composition,
-      asset,
       ...componentFields,
       t: { type: 'array', items: time, minItems: 1 },
       theme: renderFields.theme,
@@ -131,7 +130,7 @@ export const frameInputs = {
       ref: {
         anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
         description:
-          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, codebase:<name>',
+          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, composition:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, codebase:<name>',
       },
     },
   },

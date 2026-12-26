@@ -1,5 +1,5 @@
-// get_composition, new_composition, put_composition, separate_compositions, set_format, import_item, delete_composition,
-// delete_asset and delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library, the
+// get_composition, new_composition, put_composition, set_format, import_item, delete_composition
+// and delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library, the
 // project's opening and the Studio's window tests make: each reads or writes the project of the request URL, answers what
 // it made, copied or deleted, and keeps its refusals' words.
 import { test } from 'node:test';
@@ -74,7 +74,7 @@ test('the format dialog and the library make, read, resize, copy in and delete t
 
     // a composition of the first project is copied into the second, which the URL names; it needs project or bundle
     const copied = await (await requestOperation(scoped, 'import_item', { project: mine.id, kind: 'composition', name: 'teaser', as: 'copy' })).json();
-    assert.ok(copied.ok && 'kind' in copied.result, JSON.stringify(copied));
+    assert.ok(copied.ok && 'media' in copied.result, JSON.stringify(copied));
     assert.ok(there(other, 'copy') && !there(ctx, 'copy'));
     const neither = await (await requestOperation(scoped, 'import_item', {})).json();
     assert.deepEqual(neither.ok ? null : neither.error, 'give project (an id from search kind project) or bundle (a .moga folder), one of them');

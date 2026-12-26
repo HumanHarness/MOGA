@@ -1,5 +1,5 @@
 // What a thing shows, said in words (DP1): a description an agent writes once it has looked at a picture, a video,
-// a sound, a component, a motion preset, an asset or a composition, with spans for what happens when ("0–3 s: a hand
+// a sound, a component, a motion preset or a composition, with spans for what happens when ("0–3 s: a hand
 // pours coffee"), so the next search finds it by those words and the next turn reads them instead of looking again.
 // Kept beside the project's documents in descriptions.json, keyed by ref, each with a fingerprint of what it described:
 // a file or component that changed since says so (stale), and a composition, which changes all the time, is found by
@@ -17,7 +17,7 @@ import { jsonText } from '../core/json-tables.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 export type { Description, Span } from '../core/library.ts';
-export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'asset', 'composition'] as const;
+export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'composition'] as const;
 export type DescribedKind = (typeof DESCRIBED_KINDS)[number];
 
 const file = (p: Project) => path.join(p.dir, 'descriptions.json');
@@ -47,7 +47,7 @@ export function readDescriptions(p: Project): Record<string, Description> {
 /**
  * The ref a description is kept under: media:<id> for a file of the project (named by its id, as an element's src
  * names it; given its path, /media/<file> or media/<file>, a reference video included, it is found by that when dir
- * is given), component:<tag>, preset:<name>, asset:<name>, composition:<name>.
+ * is given), component:<tag>, preset:<name>, composition:<name>.
  */
 export function describedRef(ref: string, dir?: string): { kind: DescribedKind; id: string; ref: string } {
   let r = ref.trim();
@@ -60,7 +60,7 @@ export function describedRef(ref: string, dir?: string): { kind: DescribedKind; 
     if (dir && !MEDIA_ID.test(id)) id = idOf(dir, path.isAbsolute(id) ? id : '/' + id) ?? id;
   }
   if (!(DESCRIBED_KINDS as readonly string[]).includes(kind) || !id)
-    throw new Error(`describe takes media:<id or path>, component:<tag>, preset:<name>, asset:<name> or composition:<name>, not "${ref}"`);
+    throw new Error(`describe takes media:<id or path>, component:<tag>, preset:<name> or composition:<name>, not "${ref}"`);
   return { kind: kind as DescribedKind, id, ref: `${kind}:${id}` };
 }
 
@@ -114,11 +114,6 @@ export function fingerprint(p: Project, ref: string): string {
       const m = p.taste().motion[id];
       if (!m) throw new Error(`no motion preset "${id}"`);
       return sha(JSON.stringify(m));
-    }
-    case 'asset': {
-      const a = p.assets()[id];
-      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
-      return sha(JSON.stringify(a));
     }
     case 'composition': {
       const f = path.join(p.dir, 'compositions', id + '.tsx');

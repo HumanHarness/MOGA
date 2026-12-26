@@ -152,15 +152,6 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       const d = p.get('compositions', id);
       return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${elementIds(d).length} elements` });
     }
-    case 'asset': {
-      const a = p.assets()[id];
-      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
-      return one({ title: id, summary: brief(`${a.type} · ${a.description ?? ''}`) });
-    }
-    case 'template': {
-      const t = new Library(p).template(id);
-      return one({ title: id, summary: brief(`${t.kind} · ${t.description}`) });
-    }
     case 'reference': {
       const r = listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, id));
       if (!r) throw new Error(`no reference "${id}"`);
@@ -342,12 +333,6 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
           })),
           read: `get_composition ${b.id}`,
         };
-      }
-      case 'asset':
-        return p.assets()[b.id];
-      case 'template': {
-        const t = new Library(p).template(b.id);
-        return { kind: t.kind, description: t.description, duration: t.duration, scenes: t.scenes.map((s) => s.id), assets: Object.keys(t.assets) };
       }
       case 'reference':
         return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));

@@ -9,7 +9,7 @@
 //   distill()   bad cases against good cases, feature by feature: a feature on which every bad case lies beyond every
 //               good one becomes a proposed rule (a max or min halfway between, or the bad names to avoid), with the
 //               cases it came from, so it can be checked against them for as long as it lives.
-import { resolve, groupOf, layerOf, groupAtTime, prevGroup, nextGroup, inGroupTime } from './core.ts';
+import { resolve, prevGroup, nextGroup, inGroupTime } from './core.ts';
 import { layerDesign, compositionDesign } from './design-features.ts';
 import { layerMoves, unitTail } from './lint.ts';
 import type { Compiled, CompiledLayer, CompiledGroup, Issue, Note, TasteRule } from './types.ts';
@@ -146,21 +146,13 @@ export function checkRules(c: Compiled, rules: TasteRule[]): Issue[] {
 /** A good or bad note, measured. */
 export type Case = { id: string; verdict: 'good' | 'bad'; text: string; layerType?: string; features: Features };
 
-/** The cases in a compiled composition: its notes with a verdict, measured at their element (or, said about a whole composition, at it). */
-export function casesOf(c: Compiled, composition: string, notes: Note[] = c.doc.notes || []): Case[] {
+/** The cases in a composition: its notes with a verdict, each with what its element is. */
+export function casesOf(composition: string, notes: Note[], now: { element(id: string): { kind?: string } | undefined }): Case[] {
   return notes.flatMap((n): Case[] => {
     if (!n.verdict) return [];
-    // said about an element, a group, or a moment (then the group on screen)
-    const l = n.layer ? layerOf(c, n.layer) : undefined;
-    const s = (l && groupOf(c, l.group)) || (n.layer && groupOf(c, n.layer)) || groupAtTime(c, n.t);
+    const kind = n.layer ? now.element(n.layer)?.kind : undefined;
     return [
-      {
-        id: `${composition}#${n.id}`,
-        verdict: n.verdict,
-        text: n.text,
-        ...(l ? { layerType: l.type } : {}),
-        features: l ? features(c, s, l) : compositionFeatures(c, s),
-      },
+      { id: `${composition}#${n.id}`, verdict: n.verdict, text: n.text, ...(kind ? { layerType: kind } : {}), features: kind ? { 'layer.type': kind } : {} },
     ];
   });
 }

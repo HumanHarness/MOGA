@@ -5,7 +5,6 @@ import * as projects from '../projects.ts';
 import { labelsOf } from '../labels.ts';
 import { pageDomains } from '../page-domains.ts';
 import { mediaLater } from '../media-later.ts';
-import { readOnlyWhy } from '../live-sync.ts';
 import { isTrackComposition } from '../../core/tracks.ts';
 import { tsxNames, tsxSummary } from '../tsx-list.ts';
 import * as history from '../history.ts';
@@ -23,7 +22,6 @@ export const projectInfo = rpcOperation('info', {
       historyHead: history.head(ctx.project)?.id ?? null,
       tsxOrigins: tsxOrigins(ctx.project),
       ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
-      ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
@@ -46,7 +44,6 @@ export const projectInfo = rpcOperation('info', {
           };
         })
         .concat(names.map((n) => tsxSummary(ctx.project, n, open))),
-      assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
       ...(reads.domains.length ? { pageDomains: reads } : {}),

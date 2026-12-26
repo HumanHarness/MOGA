@@ -79,7 +79,7 @@ test('an element named by its name is the element of that name', () => {
   assert.deepEqual(got, [[{ composition: 'teaser', id: 'headline', kind: 'edited' }]]);
 });
 
-test('a call names the compositions, moments, assets, references, skills and rules it worked on', () => {
+test('a call names the compositions, moments, references, skills and rules it worked on', () => {
   const got = itemsOf([
     call('look', { composition: 'teaser', t: [1, '2.5'], element: 'cta' }),
     call('look', { composition: 'teaser', t: '[3]' }),
@@ -88,7 +88,6 @@ test('a call names the compositions, moments, assets, references, skills and rul
     call('lint', { composition: 'teaser' }),
     call('look', { reference: 'refs/ad.mp4', t: 4 }),
     call('lookup', { ref: ['skill:brief', 'rule:layout/collision', 'feedback:x'] }),
-    call('get_asset', { name: 'card' }),
     call('delete_composition', { name: 'old' }),
   ]);
   assert.deepEqual(got, [
@@ -105,7 +104,6 @@ test('a call names the compositions, moments, assets, references, skills and rul
       { kind: 'skill', name: 'brief', change: 'read' },
       { kind: 'rule', name: 'layout/collision', change: 'read' },
     ],
-    [{ kind: 'asset', name: 'card', change: 'read' }],
     [{ kind: 'composition', name: 'old', change: 'removed' }],
   ]);
 });

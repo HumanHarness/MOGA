@@ -18,7 +18,7 @@ const requests = perScope(() => ({ latest: 0 }));
 
 /** Only the latest timeline in this window can supply its rows. Tag the values with the version requested so an
  * earlier read cannot answer an edit, including one made while the server was sending the timeline. */
-export function readTimeline(target: { composition: string } | { asset: string } | { media: string } | { reference: string } | null, tab: string) {
+export function readTimeline(target: { composition: string } | { media: string } | { reference: string } | null, tab: string) {
   const own = requests();
   const request = ++own.latest;
   const project = base();

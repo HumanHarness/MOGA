@@ -13,7 +13,7 @@ const calls = signal<string[]>([]);
 const pending: ((ok: boolean) => void)[] = [];
 function project(id: string) {
   clearProject(id);
-  info.set({ id, dir: id, name: id, compositions: [], assets: [], langs: [], tokens: 0 });
+  info.set({ id, dir: id, name: id, compositions: [], langs: [], tokens: 0 });
 }
 for (const w of [editor, other]) w.run(() => project(w.win));
 focusScope(editor);

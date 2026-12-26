@@ -17,14 +17,14 @@ test('files exported from one window are written in its project and listed there
   });
   await app.keyboard.press('f5');
   await app.waitFor('text:saved//p/out/editor.moga', { timeout: 10000 });
-  expect(app.texts()).toContain('editor/component:done:price-ticker-1.2.4.mogapkg:2048,asset:done:title.moga:,project:done:editor.moga:4096');
+  expect(app.texts()).toContain('editor/component:done:price-ticker-1.2.4.mogapkg:2048,composition:done:title.moga:,project:done:editor.moga:4096');
   expect(app.texts()).toContain('other/');
   expect(app.texts()).toContain('other saved/');
   const calls = app.requests().filter((r) => r.url.includes('/api/ops/'));
   expect(calls.every((r) => r.url.startsWith(base))).toBe(true);
   expect(calls.map((r) => [r.url.slice(base.length), JSON.parse(r.body!)])).toEqual([
     ['pack_component', { tag: 'price-ticker' }],
-    ['export_item', { kind: 'asset', name: 'title' }],
+    ['export_item', { kind: 'composition', name: 'title' }],
     ['pack_project', {}],
   ]);
 });
@@ -33,14 +33,14 @@ test('a refused export marks its own row failed with the reason, in the window t
   const app = await open('./export-files-entry.tsx', {
     network: {
       ['POST ' + base + 'pack_component']: { delay: 300, body: { ok: false, error: 'unknown component "price-ticker"', ref: 'E-1234' } },
-      ['POST ' + base + 'export_item']: { delay: 300, body: { ok: false, error: 'asset "title" not found' } },
+      ['POST ' + base + 'export_item']: { delay: 300, body: { ok: false, error: 'composition "title" not found' } },
       ['POST ' + base + 'pack_project']: ok({ file: '/p/out/editor.moga', bytes: 4096 }),
     },
   });
   await app.keyboard.press('f5');
   await app.waitFor('text:saved//p/out/editor.moga', { timeout: 10000 });
   expect(app.texts()).toContain(
-    'editor/component:failed:price-ticker.mogapkg::unknown component "price-ticker",asset:failed:title.moga::asset "title" not found,project:done:editor.moga:4096',
+    'editor/component:failed:price-ticker.mogapkg::unknown component "price-ticker",composition:failed:title.moga::composition "title" not found,project:done:editor.moga:4096',
   );
   expect(app.texts()).toContain('other/');
   expect(app.requests().filter((r) => r.url.endsWith('/pack_component')).length).toBe(1);

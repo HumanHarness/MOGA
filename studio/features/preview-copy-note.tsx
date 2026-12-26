@@ -4,12 +4,12 @@ import { computed, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { asset, composition, refresh, timeline } from '../store';
+import { composition, refresh, timeline } from '../store';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 
 const state = scoped<{ of: string; confirming: boolean; wrote: string }>({ of: '', confirming: false, wrote: '' });
-const key = () => `${composition()}|${asset()}`;
+const key = composition;
 
 export function CopyNote() {
   const from = computed(() => timeline()?.from ?? null);
@@ -21,8 +21,7 @@ export function CopyNote() {
   const write = async () => {
     const w = here();
     const of = key();
-    const kind = composition() ? 'composition' : 'asset';
-    await rpc('update_original', { kind, name: composition() || asset() }, w);
+    await rpc('update_original', { kind: 'composition', name: composition() }, w);
     await w.run(() => {
       state.set({ of, confirming: false, wrote: tr('preview.wrote_back', { where: where() }) });
       return refresh();

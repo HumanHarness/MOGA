@@ -120,7 +120,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/thumb-file.ts`
   - `ops/webp.ts`
   - `ops/jpeg.ts`
-  - `ops/library-compositions.ts`
   - `ops/library-sort.ts`
   - `core/history.ts`
   - `ops/history.ts`
@@ -327,7 +326,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/component-ctx.ts`
   - `runtime/three.ts`
   - `runtime/component-host.ts`
-  - `runtime/own-components.ts`
   - `runtime/sound.ts`
   - `runtime/compare-sound.ts`
   - `runtime/sound-stream.ts`

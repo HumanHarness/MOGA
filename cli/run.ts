@@ -70,7 +70,7 @@ async function help(name?: string) {
 }
 
 function printLint(r: CheckResult, composition: unknown) {
-  if (!r.issues.length) return console.log(`✓ ${r.target?.asset ? 'asset ' + r.target.asset : (r.target?.composition ?? composition)}: no lint issues`);
+  if (!r.issues.length) return console.log(`✓ ${r.target?.composition ?? composition}: no lint issues`);
   for (const i of r.issues)
     console.log(
       `${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${[i.scene, i.layer].filter(Boolean).join('/')}${i.t != null ? ' @' + i.t + 's' : ''}${i.theme ? ' [' + i.theme + ']' : ''}  ${i.message}\n      fix: ${i.fix}`,

@@ -116,14 +116,13 @@ export const PRESENCE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element. With compare, opens 2–4 compositions or versions on one playhead in the given order and returns their resolved versions. With guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). With tour, plays a tour you write now for what the person asked (find the controls with studio_map). Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition in a tab, goes to second t, and picks the element. With compare, opens 2–4 compositions or versions on one playhead in the given order and returns their resolved versions. With guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). With tour, plays a tour you write now for what the person asked (find the controls with studio_map). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {
         composition: S.composition,
         compare: comparisonSchema,
         attr: attributeSchema,
-        asset: { type: 'string', description: 'Asset name, instead of composition' },
         t: { type: 'number', minimum: 0, description: 'Second to go to' },
         element: { type: 'string', description: 'An element to pick (an element id is the same in every composition nested in it)' },
         guide: {
@@ -175,12 +174,11 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       if (i.compare) {
         if (Object.keys(i).some((key) => key !== 'compare' && key !== 't')) throw new Error('give compare with only an optional t');
         i.compare = comparison(ctx.project, i.compare);
-      } else if (!i.composition && !i.asset && !i.guide && !i.tour) throw new Error('say what to show: composition, asset, guide, tour or compare');
+      } else if (!i.composition && !i.guide && !i.tour) throw new Error('say what to show: composition, guide, tour or compare');
       // a tour points only at controls the Studio has, each with its panel filled in
       if (i.tour) i = { ...i, tour: checkTour(i.tour as Tour) };
       if (i.composition && !compositionNames(ctx.project).includes(i.composition))
         throw coded('composition/missing', { name: i.composition }, `no composition "${i.composition}"`);
-      if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw coded('asset/missing', { name: i.asset }, `no asset "${i.asset}"`);
       // the Studio hears this file change on its event stream; out/ is never versioned
       const show = { ...i, at: new Date().toISOString() };
       fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });

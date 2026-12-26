@@ -70,18 +70,18 @@ const CLOUD_ONLY = new Set(
   (
     'accept_rule add_adjustment add_camera add_elements add_note add_null add_sound add_track apply_preset ' +
     'apply_take apply_tool_console apply_tool_gesture browse changes cloud_render cloud_render_delete ' +
-    'cloud_render_link cloud_renders convert_project create_proxy delete_asset delete_composition delete_document ' +
+    'cloud_render_link cloud_renders convert_project create_proxy delete_composition delete_document ' +
     'delete_elements delete_keyframes delete_lint_rule delete_reference delete_token delete_track ' +
-    'diff ease_keyframes elements_at find_media folder freeze_frame get_asset get_example get_template ' +
-    'group_elements hub_outdated hub_search link_value list_assets list_codebases list_compositions list_examples ' +
+    'diff ease_keyframes elements_at find_media folder freeze_frame get_example ' +
+    'group_elements hub_outdated hub_search link_value list_codebases list_compositions list_examples ' +
     'list_features list_media list_motion list_notes list_packages list_presets list_references ' +
-    'list_styles list_templates list_tokens make_folder mark_example mark_read missing_references move_elements ' +
-    'move_keyframes move_media move_to_folder move_track nest_composition package_tags paste_elements paste_keyframes ' +
-    'performance_keys place_nodes presence promote_example proxy_settings put_asset put_token read_item read_tsx ' +
+    'list_styles list_tokens make_folder mark_example mark_read missing_references move_elements ' +
+    'move_keyframes move_media move_to_folder move_track package_tags paste_elements paste_keyframes ' +
+    'performance_keys place_nodes presence proxy_settings put_token read_item read_tsx ' +
     'recall_feedback remove remove_example remove_folder rename_folder reply_note resolve_note ' +
-    'separate_compositions set_branch_attr set_format set_group set_label set_layers set_parent set_speed ' +
+    'set_branch_attr set_format set_group set_label set_layers set_parent set_speed ' +
     'set_track show tag tool_console_target tool_gesture_target transform_elements trim_elements ungroup_elements ' +
-    'unlink_codebase use_template used_in '
+    'unlink_codebase used_in '
   )
     .trim()
     .split(' '),

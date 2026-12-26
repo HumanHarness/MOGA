@@ -721,16 +721,6 @@ export.file_composition:
   de: 'Kompositionsdatei (.moga)'
   fr: 'Fichier de composition (.moga)'
   pt: 'Arquivo de composição (.moga)'
-export.file_asset:
-  en: 'The picked element (.moga)'
-  zh: '导出选中的元素（.moga）'
-  zh-Hant: '匯出選取的元素（.moga）'
-  ja: '選択した要素（.moga）'
-  ko: '선택한 요소(.moga)'
-  es: 'El elemento elegido (.moga)'
-  de: 'Das gewählte Element (.moga)'
-  fr: "L'élément choisi (.moga)"
-  pt: 'O elemento escolhido (.moga)'
 export.file_component:
   en: 'Package the code layer (.mogapkg)'
   zh: '打包代码层（.mogapkg）'
@@ -791,26 +781,6 @@ export.offer_component_body:
   de: '%{tag} als .mogapkg, das ein anderes Projekt in dieser Version importiert'
   fr: "%{tag} en .mogapkg qu'un autre projet importe à cette version"
   pt: '%{tag} como .mogapkg que outro projeto importa fixado nesta versão'
-export.offer_asset:
-  en: 'Export this element'
-  zh: '导出这个元素'
-  zh-Hant: '匯出這個元素'
-  ja: 'この要素を書き出す'
-  ko: '이 요소 내보내기'
-  es: 'Exportar este elemento'
-  de: 'Dieses Element exportieren'
-  fr: 'Exporter cet élément'
-  pt: 'Exportar este elemento'
-export.offer_asset_body:
-  en: 'The asset %{name} with its motion, as a .moga folder'
-  zh: '素材 %{name}，带动效，导出成 .moga 文件夹'
-  zh-Hant: '素材 %{name}，帶動效，匯出成 .moga 資料夾'
-  ja: 'アセット %{name} を動きごと .moga フォルダに'
-  ko: '에셋 %{name}을 모션과 함께 .moga 폴더로'
-  es: 'El recurso %{name} con su movimiento, como carpeta .moga'
-  de: 'Das Asset %{name} mit seiner Bewegung als .moga-Ordner'
-  fr: 'La ressource %{name} avec son mouvement, en dossier .moga'
-  pt: 'O recurso %{name} com seu movimento, como pasta .moga'
 export.writing:
   en: 'Writing'
   zh: '写入中'
@@ -831,16 +801,6 @@ export.kind_composition:
   de: 'Komposition'
   fr: 'Composition'
   pt: 'Composição'
-export.kind_asset:
-  en: 'Asset'
-  zh: '素材'
-  zh-Hant: '素材'
-  ja: 'アセット'
-  ko: '에셋'
-  es: 'Recurso'
-  de: 'Asset'
-  fr: 'Ressource'
-  pt: 'Recurso'
 export.kind_component:
   en: 'Component'
   zh: '组件'

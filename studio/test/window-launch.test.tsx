@@ -20,7 +20,7 @@ test('closing the launch window during the splash finishes the launch for the su
 
 test('closing the original project after launch keeps the other project on its composition and frame', async () => {
   const ok = (result: unknown) => ({ body: { ok: true, result } });
-  const a = { id: 'a', dir: '/a', name: 'Project A', compositions: [], assets: [], langs: [] };
+  const a = { id: 'a', dir: '/a', name: 'Project A', compositions: [], langs: [] };
   const b = { ...a, id: 'p000000000b', dir: '/b', name: 'Project B', compositions: [{ name: 'film', title: 'Film B', duration: 10 }] };
   const app = await open('../App.tsx', {
     platform: 'windows',

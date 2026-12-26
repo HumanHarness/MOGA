@@ -43,11 +43,11 @@ const EDITS = new Set([
   'freeze_frame',
 ]);
 /** Operations that add the element their id names. */
-const ADDS = new Set(['add_code', 'add_sound', 'add_adjustment', 'nest_composition', 'add_camera', 'add_null']);
+const ADDS = new Set(['add_code', 'add_sound', 'add_adjustment', 'add_camera', 'add_null']);
 /** Operations that may change elements they do not name (a whole composition written, a script run, an element added
  * without an id given): what changed in their composition that no other call of the reply names is theirs. */
 const WHOLE = new Set(
-  'put_composition patch_composition edit_elements new_composition add_code add_sound add_captions add_adjustment nest_composition paste_elements add_camera add_null move_camera look_at'.split(
+  'put_composition patch_composition edit_elements new_composition add_code add_sound add_captions add_adjustment paste_elements add_camera add_null move_camera look_at'.split(
     ' ',
   ),
 );
@@ -74,8 +74,7 @@ export function placesOf(tools: ToolCall[]) {
       element = str(i.element),
       attr = str(i.attr),
       t = i.t;
-    if (!composition || i.compare || i.guide || i.reference || i.asset || (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)))
-      continue;
+    if (!composition || i.compare || i.guide || i.reference || (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0))) continue;
     const pair = str(i.diff).split('..');
     if (i.diff && (pair.length > 2 || !pair.every((p) => /^[\w-]{1,64}$/.test(p)))) continue;
     if (!element && !i.diff && name !== 'link') continue;
@@ -100,7 +99,7 @@ export function comparisonsOf(tools: ToolCall[]) {
     const { t } = input;
     const answered = rec(c.result).compare;
     const compare = Array.isArray(answered) ? answered : input.compare;
-    if (['composition', 'asset', 'guide', 'element', 'task', 'auto'].some((key) => key in input)) continue;
+    if (['composition', 'guide', 'element', 'task', 'auto'].some((key) => key in input)) continue;
     if (!Array.isArray(compare) || compare.length < 2 || compare.length > 4) continue;
     if (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)) continue;
     const sources: ComparisonSource[] = [];
@@ -220,16 +219,16 @@ export function touchesOf(calls: ToolCall[], units: Unit[] = [], nameOf: (compos
   return sure;
 }
 
-// ---- what else a call names that has a place of its own: a composition (at a moment, for a look), an asset, a reference
+// ---- what else a call names that has a place of its own: a composition (at a moment, for a look), a reference
 // video, a skill or a rule. Pressed, each opens where the library opens it.
-export type ItemKind = 'composition' | 'asset' | 'reference' | 'skill' | 'rule';
+export type ItemKind = 'composition' | 'reference' | 'skill' | 'rule';
 export type Item = { kind: ItemKind; name: string; change: TouchKind; t?: number };
 
 /** Operations that make, take away or change a composition (any other that names one reads it). */
 const MAKES = new Set(['new_composition']);
 const DROPS = new Set(['delete_composition']);
 const CHANGES = new Set(
-  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_captions add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame'.split(
+  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format add_code add_sound add_captions add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame'.split(
     ' ',
   ),
 );
@@ -253,7 +252,7 @@ function momentsOf(i: In): number[] {
   return from === undefined ? [] : [from];
 }
 /** A ref as lookup and read_item name one: "skill:brief", { kind, id }. */
-const REF_KINDS: Record<string, ItemKind> = { composition: 'composition', asset: 'asset', reference: 'reference', skill: 'skill', rule: 'rule' };
+const REF_KINDS: Record<string, ItemKind> = { composition: 'composition', reference: 'reference', skill: 'skill', rule: 'rule' };
 function refItem(r: unknown): Item | undefined {
   const [kind, ...rest] = typeof r === 'string' ? r.split(':') : [str(rec(r).kind), str(rec(r).id)];
   const name = rest.join(':');
@@ -280,9 +279,6 @@ function itemsNamed(c: ToolCall): Item[] {
     for (const t of ts.length ? ts : [undefined])
       add(str(i.reference) ? { kind: 'reference', name: str(i.reference), change: 'read', ...(t === undefined ? {} : { t }) } : undefined);
   }
-  if (!comp && str(i.asset)) add({ kind: 'asset', name: str(i.asset), change: name === 'delete_asset' ? 'removed' : name === 'put_asset' ? 'edited' : 'read' });
-  if (name === 'get_asset' || name === 'put_asset' || name === 'delete_asset')
-    add({ kind: 'asset', name: str(i.name), change: name === 'delete_asset' ? 'removed' : name === 'put_asset' ? 'edited' : 'read' });
   if (name === 'lookup') for (const r of [i.ref].flat()) add(refItem(r));
   if (name === 'read_item' && REF_KINDS[str(i.kind)] && str(i.kind) !== 'composition')
     add({ kind: REF_KINDS[str(i.kind)]!, name: str(i.name), change: 'read' });

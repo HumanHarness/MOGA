@@ -287,7 +287,7 @@ export function contrast(a: string, b: string): number {
 // ---------------------------------------------------------------- document
 const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0, z: 0, blur: 0 };
 /** Resting values of the props a preset may move without the layer setting them: a split text's per-unit props and tracking. */
-export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
+const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
 export const CAMERA_ID = '@camera';
 const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 }); // at rest: centred, flat, all sharp
 

@@ -55,10 +55,10 @@ function publishTab(t: Tab | undefined): MenuEntries {
     : [];
 }
 
-/** What a tab of a composition, an asset or a reference can do as the library's row does: go into the message, have its
+/** What a tab of a composition or a reference can do as the library's row does: go into the message, have its
  * name copied, become a video, take another name. */
 export const tabItems = (t: Tab | undefined): MenuEntries => {
-  if (!t || !(t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference')) return [];
+  if (!t || !(t.kind === 'composition' || t.kind === 'reference')) return [];
   const kind = t.kind;
   const title = tabTitle(t);
   return [
@@ -165,7 +165,6 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
       title: `${tr('preview.kind.composition')} · ${c.title}`,
       icon: iconOfComposition(c.icon),
     })),
-    ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `${tr('preview.kind.asset')} · ${a}` })),
     ...references().map((r) => ({ value: `reference:${r.path}`, title: `${tr('preview.reference')} · ${r.name}` })),
   ]);
   const title = tabTitle;

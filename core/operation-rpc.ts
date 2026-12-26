@@ -22,18 +22,7 @@ import type { Commit, ListedCommit } from './history.ts';
 import { changeInputs, historyInputs, type ChangeRange, type RestoreTarget, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
-import type {
-  Download,
-  FetchedMedia,
-  PendingMedia,
-  CodebaseSummary,
-  ExampleSummary,
-  JudgedExample,
-  Media,
-  MediaState,
-  Reference,
-  TemplateSummary,
-} from './library.ts';
+import type { Download, FetchedMedia, PendingMedia, CodebaseSummary, ExampleSummary, JudgedExample, Media, MediaState, Reference } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -219,7 +208,6 @@ export const rpcInputs = {
     properties: {
       verdict: { enum: ['good', 'bad'], description: 'Only good or only bad ones' },
       composition: timeFields.composition,
-      asset: timeFields.asset,
       reference: timeFields.reference,
       open: { type: 'boolean', description: 'Only open lessons' },
     },
@@ -277,7 +265,6 @@ export const rpcInputs = {
       conflicts: { enum: ['replace', 'copy'] },
     },
   },
-  list_templates: empty,
   link_codebase: {
     type: 'object',
     properties: {
@@ -311,7 +298,6 @@ export const rpcInputs = {
     type: 'object',
     properties: {
       composition: { type: 'string', description: 'The media this composition uses' },
-      asset: { type: 'string', description: 'The media this asset uses' },
       path: { type: 'string', description: 'One file (media/…)' },
     },
   },
@@ -523,7 +509,6 @@ export type RpcResults = CurvePresetResults &
       settle?: number;
       feel?: { bounce: number; dur: number };
     }[];
-    list_templates: TemplateSummary[];
     link_codebase: CodebaseSummary;
     list_codebases: CodebaseSummary[];
     list_media: Media[];
@@ -559,12 +544,11 @@ type Inputs = {
           ? { message?: string; feedback?: string[]; basis?: string[] }
           : unknown);
 };
-type ElementTarget = { composition: string; asset?: never } | { asset: string; composition?: never };
+type ElementTarget = { composition: string };
 type TimelineTarget =
   | (ElementTarget & { reference?: never; media?: never })
   | (({ reference: string; media?: never } | { media: string; reference?: never }) & {
       composition?: never;
-      asset?: never;
       element?: never;
       t?: never;
       to?: never;

@@ -21,16 +21,16 @@ export const clock = () => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-/** What goes out as a file rather than a video: a frame as a picture (`export_frame`), a composition or an asset as a .moga folder another project imports
+/** What goes out as a file rather than a video: a frame as a picture (`export_frame`), a composition as a .moga folder another project imports
  * (`export_item`; on the web a .moga.zip file, since a page can only download files), a project component as a .mogapkg (`pack_component`), or the whole project as one .moga file
  * (`pack_project`). Each is written at once, so the list shows it done (or failed) beside the videos. */
-type FileKind = 'composition' | 'asset' | 'component' | 'project' | 'frame';
+type FileKind = 'composition' | 'component' | 'project' | 'frame';
 export type FileEntry = {
   key: number;
   kind: FileKind;
-  /** What `exportFile` was given: the composition, the asset or the component tag ('' for the project). */
+  /** What `exportFile` was given: the composition or the component tag ('' for the project). */
   name: string;
-  /** What was exported: the composition's title, the asset's or the component's name, the project's. */
+  /** What was exported: the composition's title, the component's name, the project's. */
   title: string;
   /** The file's name, as the row shows it. */
   file: string;
@@ -46,7 +46,6 @@ export const files = scoped<FileEntry[]>([]);
 const patchFile = (key: number, p: Partial<FileEntry>) => files.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
 export const KIND: Record<FileKind, () => string> = {
   composition: () => tr('export.kind_composition'),
-  asset: () => tr('export.kind_asset'),
   component: () => tr('export.kind_component'),
   project: () => tr('export.kind_project'),
   frame: () => tr('export.kind_image'),
@@ -85,8 +84,7 @@ async function writeFileExport(kind: Exclude<FileKind, 'frame'>, name: string, d
   try {
     let out: string;
     let bytes: number | undefined;
-    if (kind === 'composition' || kind === 'asset')
-      ({ bundle: out, bytes } = await rpc('export_item', { kind, name, ...dest, ...(WEB ? { zip: true } : {}) }, w));
+    if (kind === 'composition') ({ bundle: out, bytes } = await rpc('export_item', { kind, name, ...dest, ...(WEB ? { zip: true } : {}) }, w));
     else if (kind === 'component') {
       ({ file: out, bytes } = await rpc('pack_component', { tag: name, ...dest }, w));
     } else ({ file: out, bytes } = await rpc('pack_project', dest, w));

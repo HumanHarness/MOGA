@@ -25,7 +25,21 @@ import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed } from '../scope';
 import { Segmented } from '../ui/tabs';
 import { GuideLayer } from './guide';
-import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, refOf, type Kind, type Listing, type Media, type Row } from './assets-library';
+import {
+  KIND_ICON,
+  KIND_TITLE,
+  MEDIA_FILTERS,
+  SHOWN,
+  MATERIAL,
+  keyOf,
+  kindsOf,
+  localDetail,
+  refOf,
+  type Kind,
+  type Listing,
+  type Media,
+  type Row,
+} from './assets-library';
 import { menuOf, open as openRow, opens } from './assets-actions';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
@@ -129,8 +143,7 @@ const PALETTE_TOP = 96;
 const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
 /** Every kind the library lists: 素材 covers the components, videos, media, codebases and documents. */
-const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'document'];
-const LISTED = SHOWN.flatMap((k) => (k === 'asset' ? ASSET_KINDS : [k]));
+const LISTED = kindsOf(SHOWN);
 
 // ---- matching: as written, or a Chinese title by its pinyin (面板: "mianban" or "mb")
 const HAN = /\p{Script=Han}/u;
@@ -194,7 +207,7 @@ const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
 const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;
 const ofRow = (r: Row): Entry => ({
   key: keyOf(r),
-  chip: ASSET_KINDS.includes(r.kind) ? 'asset' : r.kind,
+  chip: MATERIAL.includes(r.kind) ? 'asset' : r.kind,
   title: r.title,
   detail: localDetail(r.detail),
   fields: [r.title, r.name, r.detail, ...r.tags],
@@ -381,7 +394,7 @@ function cite(e: Entry) {
   tell(tr('palette.cited', { title: e.title }));
 }
 /** Takes the highlighted row: opens it as the library does, or with Shift puts it into the message (what cannot go
- * there opens; what has no tab, a subtitle or a template, goes into the message). */
+ * there opens; what has no tab, a subtitle, goes into the message). */
 function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;

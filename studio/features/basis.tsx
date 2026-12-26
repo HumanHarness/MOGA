@@ -18,8 +18,6 @@ export const BASIS_ICON: Record<Basis['kind'], IconName> = {
   feedback: 'feedback-pin',
   commit: 'rotate-ccw-clock',
   composition: DEFAULT_ICON,
-  asset: 'shapes',
-  template: 'layout-template',
   reference: 'video',
   media: 'image',
   skill: 'slash',

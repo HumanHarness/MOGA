@@ -369,7 +369,7 @@ test('share_open opens what a link shows, view-only; copy_shared copies it into 
   const cfg = JSON.parse(fs.readFileSync(path.join(opened.dir, 'moga.json'), 'utf8'));
   assert.equal(cfg.codebases, undefined);
   assert.equal(cfg.view.project, id);
-  await assert.rejects(run('put_asset', { name: 'a', asset: { type: 'text', props: {} } }, opened.dir), /view of a public link/);
+  await assert.rejects(run('new_composition', { name: 'a' }, opened.dir), /view of a public link/);
   await assert.rejects(run('copy_shared', { link }), /sign/i);
   await save(ana, id, { 'moga.json': '{"name":"Launch film"}', 'compositions/main.json': '{"elements":[1]}' });
   const again = await run('share_open', { link: link + '?c=main' });

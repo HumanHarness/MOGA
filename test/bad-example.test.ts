@@ -127,12 +127,6 @@ test('a project rule guards an example only while it finds it in what was judged
   );
 });
 
-test('a good example of a TSX film is not made into a JSON template', async () => {
-  const { run, mark } = film();
-  const e = await mark({ scope: 'element', element: 'team', verdict: 'good' });
-  await assert.rejects(run('promote_example', { id: e.id, name: 'trio' }), /component/);
-});
-
 test('the colour picker lists the tokens in the scheme the TSX film draws them in', async () => {
   const { dir, run } = film();
   const primary = async () => (await run('list_tokens', { composition: 'teaser' })).find((t: any) => t.ref === '{md.sys.color.primary}')?.value;

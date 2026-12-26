@@ -6,8 +6,6 @@ export const REF_KINDS = [
   'feedback',
   'commit',
   'composition',
-  'asset',
-  'template',
   'reference',
   'media',
   'skill',

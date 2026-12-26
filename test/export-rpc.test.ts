@@ -9,16 +9,16 @@ import path from 'node:path';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
+import { tmpProject } from './helpers.ts';
 
 test('the export menu writes bundles, packages, projects and decks through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(jsonProject());
+  const ctx = createContext(tmpProject());
   // the second project is named apart and has a composition of its own, so each answer says which project wrote it
-  const dir = jsonProject();
+  const dir = tmpProject();
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...meta, name: 'Elsewhere' }));
-  fs.copyFileSync(path.join(dir, 'compositions', 'teaser.json'), path.join(dir, 'compositions', 'only-here.json'));
+  fs.copyFileSync(path.join(dir, 'compositions', 'teaser.tsx'), path.join(dir, 'compositions', 'only-here.tsx'));
   const other = createContext(dir);
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(
@@ -32,21 +32,22 @@ test('the export menu writes bundles, packages, projects and decks through HTTP 
   const plain = (at: string, op: string, body?: object) => fetch(`${at}/api/ops/${op}`, { method: 'POST', body: JSON.stringify(body) });
   const to = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-export-rpc-'));
   try {
-    // a composition and an asset go out as bundles from the project the URL names: a folder, or one .zip with its size
+    // a composition goes out as a bundle from the project the URL names: a folder, or one .zip with its size
     const bundle = await (await requestOperation(scoped, 'export_item', { kind: 'composition', name: 'only-here', to })).json();
-    assert.ok(bundle.ok && 'files' in bundle.result);
-    assert.deepEqual([bundle.result.bundle, bundle.result.components], [path.join(to, 'only-here.moga'), ['m3e-button']]);
-    assert.ok(fs.statSync(bundle.result.bundle).isDirectory());
+    assert.ok(bundle.ok, JSON.stringify(bundle));
+    assert.ok('media' in bundle.result);
+    assert.equal(bundle.result.bundle, path.join(to, 'only-here.moga'));
+    assert.ok(fs.existsSync(path.join(bundle.result.bundle, 'compositions/only-here.tsx')));
     const mine = await (await requestOperation(base, 'export_item', { kind: 'composition', name: 'only-here', to })).json();
     assert.equal(mine.ok, false);
-    const zipped = await (await plain(base, 'export_item', { kind: 'asset', name: 'title', to, zip: true })).json();
+    const zipped = await (await plain(base, 'export_item', { kind: 'composition', name: 'teaser', to, zip: true })).json();
     assert.equal(zipped.ok, true);
-    assert.equal(zipped.result.bundle, path.join(to, 'title.moga.zip'));
+    assert.equal(zipped.result.bundle, path.join(to, 'teaser.moga.zip'));
     assert.equal(zipped.result.bytes, fs.statSync(zipped.result.bundle).size);
     const unnamed = await (await requestOperation(base, 'export_item', { kind: 'composition' })).json();
-    assert.deepEqual(unnamed.ok ? null : unnamed.error, 'give name: the composition or asset to export');
+    assert.deepEqual(unnamed.ok ? null : unnamed.error, 'give name: the composition to export');
     const kind = await (await plain(base, 'export_item', { kind: 'film', name: 'teaser' })).json();
-    assert.deepEqual([kind.ok, kind.error], [false, 'invalid input for export_item: kind must be one of "composition", "asset", "taste"']);
+    assert.deepEqual([kind.ok, kind.error], [false, 'invalid input for export_item: kind must be one of "composition", "taste"']);
 
     // the component list, one component in full with the package it came from, and one that is not there
     const listed = await (await plain(base, 'search', { kind: 'component' })).json();

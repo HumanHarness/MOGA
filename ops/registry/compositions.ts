@@ -5,19 +5,15 @@ import { GRADE_OPERATIONS } from './grade.ts';
 import { LOUDNESS_OPERATIONS } from './loudness.ts';
 import { SOUND_EFFECT_OPERATIONS } from './sound-effects.ts';
 import { DUCK_OPERATIONS } from './duck.ts';
-import { listOf, mutateComposition } from './editing.ts';
+import { mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG } from '../project.ts';
-import type { Doc, Layer } from '../../core/types.ts';
 import { ICON, LABEL } from '../../core/composition-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS } from './code-params.ts';
-import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { tsxSetLabel, tsxSetFormat } from './tsx-compositions.ts';
 import { tsxOf } from './tsx-read.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
-import { upgradeCompositions } from '../separate-compositions.ts';
-import { coded } from '../../core/error-code.ts';
 import { tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
 import { checked, editTsx, readTsx } from './tsx-run.ts';
 import { tsxUsedIn } from './tsx-used-in.ts';
@@ -26,34 +22,6 @@ import { tsxMoveElement } from './tsx-arrange.ts';
 import { tsxSetProps } from './tsx-elements.ts';
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
-  rpcOperation('separate_compositions', {
-    fr: 'FR1',
-    description:
-      'Upgrade the project to independent composition files. Each former inline composition becomes a named file. Its parent places an instance by reference. Repeating the operation leaves existing files alone.',
-    mutates: true,
-    idempotent: true,
-    run: (ctx) => upgradeCompositions(ctx.project),
-  }),
-  {
-    name: 'put_asset',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, edit_elements on the element leaves the asset alone.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'asset'],
-      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' }, tags: TAGS_INPUT },
-    },
-    positional: ['name'],
-    run: (ctx, i) => {
-      MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: i.name }], assets: { [i.name]: i.asset } } as Doc, ctx.project.tokens());
-      const put = ctx.project.put('assets', i.name, i.asset);
-      tagMade(ctx.project, 'asset', i.name, i.tags);
-      return put;
-    },
-  },
   rpcOperation('put_composition', {
     idempotent: true,
     fr: 'FR1',
@@ -69,7 +37,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
   rpcOperation('new_composition', {
     fr: 'FR1',
     description:
-      'Start a layer composition or, with `timeline: "tracks"`, a track composition with one empty track. Choose its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration), or whole frames ("1f": a one-frame composition, a picture written out with export_frame), and holds no element yet. Its `background` is "transparent" unless given: nothing is painted behind its elements (an MP4 shows black there; WebM and ProRes keep the transparency), so when it will be exported as an MP4, consider a colour token such as {md.sys.color.surface}. Nest it in another composition with nest_composition. A small part (a 40×40 icon, a looping badge) is a composition of its own size too, made once and nested wherever it shows.',
+      'Start a layer composition or, with `timeline: "tracks"`, a track composition with one empty track. Choose its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration), or whole frames ("1f": a one-frame composition, a picture written out with export_frame), and holds no element yet. Its `background` is "transparent" unless given: nothing is painted behind its elements (an MP4 shows black there; WebM and ProRes keep the transparency), so when it will be exported as an MP4, consider a colour token such as {md.sys.color.surface}. Nest it in another composition by importing its file and placing it. A small part (a 40×40 icon, a looping badge) is a composition of its own size too, made once and nested wherever it shows.',
     mutates: true,
     positional: ['name'],
     run: (ctx, i) => {
@@ -131,74 +99,6 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         out = f.el;
       });
       return { composition: i.composition, ...(i.element ? { element: i.element } : {}), label: out.label ?? null, icon: out.icon ?? null };
-    },
-  },
-  {
-    name: 'nest_composition',
-    fr: 'FR1',
-    description:
-      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame, a 40×40 icon made once and placed in four corners (`loop` for a looping one). The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; it plays for its own length (its duration less `in`, over `rate`, after `start`) and then the element ends, like a clip placed on a timeline; with `loop` or `hold` it lasts as long as what holds it, and edit_elements sets another start or end. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched); `crop` { x, y, w, h } (its own px) shows only that region of it, fitted into the box (default box: the crop\'s size). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'nested'],
-      properties: {
-        composition: S.composition,
-        nested: { type: 'string', description: 'The composition to place inside (search kind composition)' },
-        into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
-        id: { type: 'string', description: "Element id (default: the nested composition's name)" },
-        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
-        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
-        w: { type: 'number', exclusiveMinimum: 0, description: "Box width in px (default: the nested composition's width)" },
-        h: { type: 'number', exclusiveMinimum: 0, description: "Box height in px (default: the nested composition's height)" },
-        scale: { type: 'number', exclusiveMinimum: 0 },
-        fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
-        crop: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: {
-            x: { type: 'number', minimum: 0 },
-            y: { type: 'number', minimum: 0 },
-            w: { type: 'number', exclusiveMinimum: 0 },
-            h: { type: 'number', exclusiveMinimum: 0 },
-          },
-          additionalProperties: false,
-          description: 'The region of it that shows, in its own px (x, y: top left)',
-        },
-        in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the element's start" },
-        start: { type: 'number', minimum: 0, description: 'Seconds into the element it starts playing (held on its first frame before)' },
-        rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
-        loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
-        hold: { type: 'boolean', description: 'Stay on its last frame after its end instead of disappearing (a shot the camera is still leaving)' },
-        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
-      },
-    },
-    positional: ['composition', 'nested'],
-    run: (ctx, i) => {
-      if (!ctx.project.list('compositions').includes(i.nested)) throw new Error(`composition "${i.nested}" does not exist (search kind composition)`);
-      const outer = ctx.project.compiled({ composition: i.composition }).meta;
-      const id = i.id ?? i.nested;
-      const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
-      for (const k of ['w', 'h', 'scale', 'fit', 'crop', 'in', 'start', 'rate', 'loop', 'hold', 'radius']) if (i[k] !== undefined) props[k] = i[k];
-      // it lasts as long as it plays, like a clip on a timeline; looped or held, as long as what holds it
-      const own = MG.duration(ctx.project.compiled({ composition: i.nested }));
-      const plays = (i.start ?? 0) + Math.max(0, own - (i.in ?? 0)) / (i.rate ?? 1);
-      const end = i.loop || i.hold || !(plays > 0) ? {} : { end: +plays.toFixed(3) };
-      mutateComposition(ctx, i.composition, (d) => {
-        if (MG.findElement(d, id)) throw coded('element/taken', { id }, `${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into).push({ id, type: 'composition', ...end, props: props as Layer['props'] });
-      });
-      const c = ctx.project.compiled({ composition: i.composition });
-      const l = MG.layerOf(c, id)!;
-      const n = c.nested![i.nested].meta;
-      return {
-        composition: i.composition,
-        element: id,
-        nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
-        box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
-        start: l.start,
-        end: l.end,
-      };
     },
   },
   NEST_ELEMENTS,

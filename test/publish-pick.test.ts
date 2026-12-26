@@ -17,11 +17,11 @@ test('a TSX definition is previewed without the old tag package actions', () => 
 test('every kind a bundle carries offers publishing; a lone component is its own package', () => {
   assert.equal(publishWay([row('component')]), 'component');
   for (const kind of ['composition', 'skill', 'rule', 'token', 'media']) assert.equal(publishWay([row(kind)]), 'items', kind);
-  for (const kind of ['asset', 'template', 'reference', 'example', 'codebase', 'document']) assert.equal(publishWay([row(kind)]), null, kind);
+  for (const kind of ['reference', 'example', 'codebase', 'document']) assert.equal(publishWay([row(kind)]), null, kind);
   // several picked: a bundle when any of them can go, even two components
   assert.equal(publishWay([row('component', 'a'), row('component', 'b')]), 'items');
   assert.equal(publishWay([row('composition'), row('media', 'media/a.png')]), 'items');
-  assert.equal(publishWay([row('asset'), row('template')]), null);
+  assert.equal(publishWay([row('reference'), row('document')]), null);
   // MOGA's own skills and a style's rules are in every library: nothing to publish
   assert.equal(publishWay([row('skill', 'brief', { detail: '技能 · MOGA 自带 · How to write a brief' })]), null);
   assert.equal(publishWay([row('rule', 'r', { detail: '规则 · 风格 m3-expressive · text.size ≥ 24' })]), null);
@@ -46,8 +46,8 @@ test('what a bundle leaves out is grouped by why', () => {
     leftOutGroups([
       { kind: 'composition', name: '片头', why: 'its name: a package names compositions in Latin letters' },
       { kind: 'skill', name: 'component', why: "MOGA's own skill: every project has it" },
-      { kind: 'asset', name: 'title', why: 'a bundle carries …' },
-      { kind: 'template', name: 'intro', why: 'a bundle carries …' },
+      { kind: 'reference', name: 'title', why: 'a bundle carries …' },
+      { kind: 'document', name: 'intro', why: 'a bundle carries …' },
       { kind: 'media', name: 'media/封面.png', why: 'its file name: a package names media in Latin letters' },
     ]),
     [

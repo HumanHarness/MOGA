@@ -20,14 +20,14 @@ import { errorWords } from './error-words';
 /** Which editor is open ('' none): the id of the button it opens from. */
 export const tagging = scoped('');
 /** What can be tagged: this project's own items, not a file inside a linked codebase. */
-export const taggable = (r: Row) => !r.project && !r.inline && !isSourceComponent(r) && r.kind !== 'code';
+export const taggable = (r: Row) => !r.project && !isSourceComponent(r) && r.kind !== 'code';
 /** A row's tags as one short line: #intro #minimal. */
 export const tagLine = (r: Row) => r.tags.map((t) => '#' + t).join(' ');
 
-/** The ref describe takes for a row, for what can be described (a composition, asset, component, picture, clip or
+/** The ref describe takes for a row, for what can be described (a composition, component, picture, clip or
  * sound); none for the rest. */
 export const describedRef = (r: Row) =>
-  r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component'
+  r.kind === 'composition' || r.kind === 'component'
     ? `${r.kind}:${r.name}`
     : r.kind === 'reference' || (r.kind === 'media' && r.media !== 'lut' && r.media !== 'subtitle')
       ? `media:${r.name}`

@@ -10,7 +10,7 @@ const FILM = { composition: 'film', duration: 10, fps: 30, width: 1920, height: 
 /** A MOGA that answers at once, with one project open. */
 const ANSWERS = {
   'POST */api/ops/beta': ok({ unlocked: true }),
-  'POST */api/ops/info': ok({ id: 'a', dir: '/a', name: 'A', compositions: [{ name: 'film', title: 'Film', duration: 10 }], assets: [], langs: [] }),
+  'POST */api/ops/info': ok({ id: 'a', dir: '/a', name: 'A', compositions: [{ name: 'film', title: 'Film', duration: 10 }], langs: [] }),
   'POST */api/ops/timeline': ok(FILM),
   'POST */api/ops/browse': ok({ folder: '', folders: [], items: [], counts: {} }),
   'POST */api/ops/list_*': ok([]),

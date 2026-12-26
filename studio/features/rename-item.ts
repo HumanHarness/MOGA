@@ -1,4 +1,4 @@
-// Renaming a composition, an asset or a project component from a menu (a library row, a preview tab): asks for the new
+// Renaming a composition or a project component from a menu (a library row, a preview tab): asks for the new
 // name, then `rename` renames it with every use of it (what nests it, shows it or draws it, its folder, its feedback).
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
@@ -10,7 +10,7 @@ import { browse } from './assets-library';
 import { errorWords } from './error-words';
 
 /** What `rename` renames. */
-export const RENAMED = new Set(['composition', 'asset', 'component']);
+export const RENAMED = new Set(['composition', 'component']);
 
 /** Asks for a new name for `name` (shown as `title`) and renames it everywhere it is used. */
 export async function renameItem(kind: string, name: string, title = name) {

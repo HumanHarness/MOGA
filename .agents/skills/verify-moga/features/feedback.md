@@ -52,7 +52,7 @@ Launch the Studio demo from `node scripts/studio-seed.ts` and put two tags on a 
 
 ```bash
 curl -sf -X POST "http://127.0.0.1:$PORT/api/ops/add_note" -H 'content-type: application/json' \
-  -d '{"on":"asset:title","text":"封面","tags":["像在呼吸","稍慢"]}'
+  -d '{"on":"media:media/logo.png","text":"封面","tags":["像在呼吸","稍慢"]}'
 node cli/moga.ts list_feedback_tags --project "$RUN/project" --json
 ```
 

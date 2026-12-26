@@ -53,15 +53,10 @@ export function said(text: string, refs: Ref[], skill = false) {
     run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)),
   });
 }
-/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. As in After
+/** What a row's own button does: open it in a tab, or for what has no tab (a skill) cite it. As in After
  * Effects, a shape, a text or a component is seen in the compositions that use it, never opened on its own. */
 export const opens = (r: Row) =>
-  r.kind !== 'asset' &&
-  r.kind !== 'template' &&
-  r.kind !== 'codebase' &&
-  r.kind !== 'document' &&
-  r.kind !== 'component' &&
-  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+  r.kind !== 'codebase' && r.kind !== 'document' && r.kind !== 'component' && (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 /** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press
  * always lands on what it opened. */
 function openPreview(t: Parameters<typeof openTab>[0]) {
@@ -81,11 +76,6 @@ export function open(r: Row) {
   if (!opens(r)) return cite(r);
   // a composition written in TSX opens as its file, read and edited by its layers' nodes (tsx-open.ts)
   if (r.tsx) return openPreview({ kind: 'tsx', name: r.tsx });
-  if (r.inline) {
-    const { composition, parent, element, start } = r.inline;
-    openPreview({ kind: 'doc', name: `layer:${composition}#${parent}#${element}` });
-    return seek(start);
-  }
   if (r.kind === 'composition' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
@@ -95,11 +85,10 @@ export function open(r: Row) {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openPreview({ kind: 'reference', name: e.reference });
     else if (e?.composition) openPreview(compositionTab(e.composition));
-    else if (e?.asset) openPreview({ kind: 'asset', name: e.asset });
     if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
   }
 }
-/** Copies another project's composition or asset into this one; the copy is this project's own from then on. */
+/** Copies another project's composition into this one; the copy is this project's own from then on. */
 export async function importRow(r: Row) {
   if (!r.project) return;
   if (r.kind === 'token') return importTokens([r]);
@@ -114,7 +103,7 @@ export async function importRow(r: Row) {
           'import_item',
           {
             project: from,
-            kind: r.kind as 'composition' | 'asset',
+            kind: 'composition',
             name: r.name,
           },
           w,
@@ -155,10 +144,10 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     if (lost.from) out.push({ label: tr('missing.refetch'), icon: 'download', onSelect: () => void refetch(lost), testID: `menu-refetch-${r.name}` });
   }
   if (!many && opens(r) && !r.missing) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
-  if (!many && !r.missing && !r.cloud && !r.inline && (r.kind === 'reference' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
+  if (!many && !r.missing && !r.cloud && (r.kind === 'reference' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
     out.push({ label: tr('library.log_menu'), icon: 'palette', testID: 'menu-colour-' + r.name, submenu: colourChoices(r.name) });
   // the project's cover: a composition's frame, or a picture or a video kept with it
-  if (!many && !r.missing && !r.inline && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
+  if (!many && !r.missing && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
     out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));
   out.push(...transcribeEntries(rows, `${r.kind}-${r.name}`));
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
@@ -195,7 +184,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   const publishing = publishEntry(rows);
   if (publishing) out.push(publishing);
   // filing, naming and deleting: what the library's operations already do, from the menu
-  const filed = rows.every((x) => !x.inline && !isSourceComponent(x)) ? rows.filter((x) => FILED.has(x.kind)) : [];
+  const filed = rows.every((x) => !isSourceComponent(x)) ? rows.filter((x) => FILED.has(x.kind)) : [];
   out.push(
     { type: 'separator' },
     filed.length > 0 && {
@@ -208,7 +197,6 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       testID: `menu-move-${r.kind}-${r.name}`,
     },
     !many &&
-      !r.inline &&
       !isSourceComponent(r) &&
       RENAMED.has(r.kind) && {
         label: tr('menu.library.rename'),
@@ -219,7 +207,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
   );
   const w = here();
-  const gone = rows.filter((x) => !x.inline && !isSourceComponent(x) && DELETE[x.kind]);
+  const gone = rows.filter((x) => !isSourceComponent(x) && DELETE[x.kind]);
   if (gone.length && gone.length === rows.length)
     out.push(
       { type: 'separator' },
@@ -242,11 +230,10 @@ export const menuOf = (r: Row) => (): MenuEntries => {
 };
 
 /** What a library folder can hold (move_to_folder's kinds). */
-const FILED = new Set(['composition', 'asset', 'reference', 'template', 'example']);
+const FILED = new Set(['composition', 'reference', 'example']);
 /** How each kind the library can delete is deleted (a commit each, which History brings back). */
 const DELETE: Partial<Record<string, (r: Row, w: Win) => Promise<unknown>>> = {
   composition: (r, w) => rpc('delete_composition', { name: r.name }, w),
-  asset: (r, w) => rpc('delete_asset', { name: r.name }, w),
   reference: (r, w) => rpc('delete_reference', { path: r.name }, w),
   example: (r, w) => rpc('remove_example', { id: r.name }, w),
 };
@@ -257,7 +244,7 @@ async function deleteRows(rows: Row[], w: Win) {
       // Another composition may already have taken the deleted one's name.
       const kind = r.kind;
       if (kind === 'composition') await w.run(dropMissing);
-      else if (kind === 'asset' || kind === 'reference') w.run(() => dropGone([{ kind, name: r.name }]));
+      else if (kind === 'reference') w.run(() => dropGone([{ kind, name: r.name }]));
     }
     w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
   } catch (e) {

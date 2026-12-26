@@ -21,10 +21,10 @@ export const units = () => {
   const t = target();
   return t && !t.grid ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 };
-/** The step's elements on what the tab shows (its composition, or its asset). */
+/** The step's elements on what the tab shows (its composition). */
 export const stepUnits = () => {
   const t = target();
-  return units().filter((u) => (t?.composition ? u.composition === t.composition : !t?.asset || u.asset === t.asset));
+  return units().filter((u) => !t?.composition || u.composition === t.composition);
 };
 
 export type DiffStatus = Unit['status'];
