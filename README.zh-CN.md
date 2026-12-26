@@ -469,7 +469,7 @@ moga help                          # 列出所有操作
 moga lint teaser                   # 编译器拒绝的写法、缺失的文件、你自己的规则
 moga add-note --composition teaser --t 6.4 --element cta --verdict bad --text "按钮按下太快，晚半拍"
 moga cases                         # 列出标过好和不好的地方
-moga still teaser 4.4 --theme dark # 无头渲染一帧
+moga still teaser 4.4              # 无头渲染一帧
 moga render teaser                 # MP4
 moga ci                            # 每个 composition：lint + golden 帧比对 + contact sheet
 ```

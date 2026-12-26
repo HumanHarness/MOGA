@@ -32,7 +32,6 @@ export const S = {
   orientation: formatFields.orientation,
   fps: formatFields.fps,
   name: formatFields.name,
-  theme: renderFields.theme,
   element: renderFields.element,
   lang: renderFields.lang,
   background: renderFields.background,
@@ -95,6 +94,8 @@ export const range = (ctx: Context, i: In): Range => {
   b = Math.max(a + 1, Math.min(b, frames));
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 };
+/** What `theme` is refused with for a composition: `<Composition theme>` says it. */
+export const OWN_THEME = 'theme is for a component; a composition draws in the theme it is written with (<Composition theme>)';
 /** The frame rate a composition counts its frames at. */
 export const fpsOf = (ctx: Context, i: In) => tsxClock(ctx, i).fps;
 /** The size a composition is drawn at. */

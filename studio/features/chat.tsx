@@ -28,7 +28,6 @@ import {
   engines,
   examples,
   mention,
-  mode,
   references,
   send,
   skills,
@@ -650,17 +649,15 @@ function Composer() {
 /** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
 const stills = perScope(() => new Map<string, Signal<string | undefined>>());
 function stillOf(composition: string, t: number): string | undefined {
-  // in the Studio's own light or dark, as the preview shows it
-  const theme = mode();
-  const k = JSON.stringify([base(), composition, t, theme]);
+  const k = JSON.stringify([base(), composition, t]);
   const cache = stills();
   const got = cache.get(k);
   if (got) return got();
   const file = signal<string | undefined>(undefined);
   cache.set(k, file);
-  // perf: once per still (by project, composition, time and theme)
+  // perf: once per still (by project, composition and time)
   // a chip's picture: kept as a cover (ops/covers.ts), at a card's width
-  void rpc('still', { composition, theme, t: [t], cover: true, width: 640 }, here())
+  void rpc('still', { composition, t: [t], cover: true, width: 640 }, here())
     .then(([f]) => file.set(f?.file))
     .catch(() => undefined);
   return file();

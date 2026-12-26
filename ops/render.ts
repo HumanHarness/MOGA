@@ -22,7 +22,6 @@ export type Theme = 'light' | 'dark';
  * ops/colour-views.ts deliveryFor): the config file, the working space it starts in, and the view's fingerprint. */
 export type EngineView = { config: string; from: string; display: string; view: string; fingerprint: string };
 export type StillOptions = {
-  theme?: Theme;
   outDir: string;
   scale?: number;
   width?: number;
@@ -59,7 +58,6 @@ export type PreviewResult = {
 };
 export type VideoOptions = {
   out: string;
-  theme?: Theme;
   range: Range;
   scale?: number;
   fast?: boolean;
@@ -113,7 +111,7 @@ export class Renderer extends JobRunner {
   // A quick look at a range: a small fast-encoded MP4 plus a strip of frames, side by side in outDir.
   previewE(
     target: Target,
-    o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
+    o: { range: Range; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
   ): Effect.Effect<PreviewResult, RenderError> {
     return Effect.gen({ self: this }, function* () {
       const t0 = Date.now();
@@ -121,7 +119,6 @@ export class Renderer extends JobRunner {
       if (o.video) {
         const v = yield* this.videoE(target, {
           out: path.join(o.outDir, o.name + '.mp4'),
-          theme: o.theme,
           range: o.range,
           scale: o.scale,
           fast: true,
@@ -131,7 +128,7 @@ export class Renderer extends JobRunner {
       }
       if (o.strip) {
         const frames = stripFrames(o.range, o.strip);
-        const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
+        const files = yield* this.stillsE(target, frames, { outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
           try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6), signal),
           catch: (e) => new RenderError({ message: String(e) }),

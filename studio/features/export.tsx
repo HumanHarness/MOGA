@@ -16,7 +16,7 @@ import { dialogBox } from '../ui/dialog';
 import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { RenderedVideo } from '../../core/render-rpc.ts';
-import { info, mode, playhead, selection, shownComposition, tabs, tell, tellError } from '../store';
+import { info, playhead, selection, shownComposition, tabs, tell, tellError } from '../store';
 import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -53,7 +53,6 @@ import { errorWords } from './error-words';
 import { Loudness, resetLoudness } from './export-loudness';
 import { resetSound, soundExt, soundInput, soundLine, SoundOptions } from './export-sound';
 
-type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
 export type Entry = CloudFields & {
   key: number;
@@ -63,7 +62,6 @@ export type Entry = CloudFields & {
   composition: string;
   /** The composition's title, as the library shows it. */
   title: string;
-  theme: Theme;
   lang?: string;
   file: string;
   /** What part: the whole composition, a scene, a stretch; with its length. */
@@ -113,7 +111,6 @@ export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 
     project: projectOf(w),
     win: w,
     composition: '',
-    theme: 'light' as const,
     file: '',
     seconds: 8,
     frames: 240,
@@ -142,8 +139,6 @@ const file = scoped('');
 const range = scoped<'whole' | 'selection' | 'element'>('whole');
 /** The element the dialog can render alone: the one picked, as the dialog opens. */
 const alone = scoped('');
-/** Light or dark: the preview's, as the dialog opens. A video has one look; the tokens' light and dark values are not an export choice. */
-const theme = scoped<Theme>('light');
 /** The languages to export, '' for the source language; at least one. */
 const langs = scoped<string[]>(['']);
 const size = scoped<'full' | 'half'>('full');
@@ -183,7 +178,6 @@ function prepare(names?: string[]) {
   const d = list.length === 1 ? formatOf(list[0]) : undefined;
   resetFrame(d ? playheadFrame(d) : 0);
   if (d && framesOf(d) === 1) exportKind.set('image');
-  theme.set(mode());
   advanced.set(false);
   langs.set(['']);
   problem.set('');
@@ -289,7 +283,6 @@ async function enqueue(folder?: string) {
   const ext = listen ? soundExt() : format();
   const ls = listen ? [undefined] : langs().map((l) => l || undefined);
   const k = size() === 'half' ? 0.5 : 1;
-  const chosenTheme = theme();
   const chosenQuality = quality();
   const encoding = listen ? soundLine() : encLine(enc());
   const heard = soundInput();
@@ -313,7 +306,6 @@ async function enqueue(folder?: string) {
         win: w,
         composition: name,
         title: w.run(() => titleOf(name)),
-        theme: chosenTheme,
         lang: l,
         file,
         part,
@@ -328,7 +320,6 @@ async function enqueue(folder?: string) {
         input: {
           composition: name,
           ...(l ? { lang: l } : {}),
-          theme: chosenTheme,
           ...where,
           ...(alpha ? { transparent: true } : {}),
           quality: chosenQuality,
@@ -510,7 +501,6 @@ async function exportImage() {
     format: imageFormat(),
     ...(clearGround() ? { transparent: true } : {}),
     scale: p.scale,
-    theme: theme(),
   };
   choosing.set(true);
   try {

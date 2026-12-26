@@ -2,12 +2,11 @@
 // toolbar's cards cut it (nearby.tsx), at the moment it opens on (half a second into its stretch, or the playhead's
 // time for one on screen now), fitted into the
 // card's picture box with what is around it showing. The frame, the element's box on it and the composition's size are
-// asked for once per element and theme and kept; until they are in, or when the element is not drawn then, the card
+// asked for once per element and kept; until they are in, or when the element is not drawn then, the card
 // shows its kind's icon (or the whole frame when only its box is missing).
 import { signal, View, type JSX, type Signal } from 'nsh';
 import { base, rpc, type Region } from '../api';
 import { outPath } from '../file-url';
-import { mode } from '../store';
 import { here, perScope } from '../scope';
 import { ask, CutPicture } from './library-cover';
 import { PICTURE_RADIUS } from './library-tile';
@@ -38,7 +37,7 @@ export function momentOf(time?: string): number {
 export const whenOf = (e: FoundElement) => e.at ?? momentOf(e.time);
 
 /** The key an element's picture is kept under (wantSoon takes it). */
-export const elementFrameKey = (e: FoundElement) => JSON.stringify(['element', base(), e.composition, e.in, e.id, whenOf(e), mode()]);
+export const elementFrameKey = (e: FoundElement) => JSON.stringify(['element', base(), e.composition, e.in, e.id, whenOf(e)]);
 const shots = perScope(() => new Map<string, Signal<Shot | null | undefined>>());
 
 /** An element's frame and box (asked for the first time this is read; undefined until it is in, null when it has none). */
@@ -51,7 +50,6 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
   cache.set(k, shot);
   const w = here();
   const project = base();
-  const theme = mode();
   const t = whenOf(e);
   ask(k, async () => {
     if (w.closed || base.of(w)() !== project) {
@@ -64,7 +62,7 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
         rpc('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
         // perf: background (ask: the queue, one at a time while the Studio is quiet)
         // kept as a cover (ops/covers.ts), whole: it is cut and enlarged
-        rpc('still', { composition: e.composition, theme, t: [t], cover: true }, w),
+        rpc('still', { composition: e.composition, t: [t], cover: true }, w),
       ]);
       // found by its path in the files; drawn under the end of it, from the last composition nested on the way
       const on = at.elements.filter((x) => `/${e.id}`.endsWith(`/${x.element}`)).sort((x, y) => y.element.length - x.element.length);

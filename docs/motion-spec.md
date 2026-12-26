@@ -355,7 +355,9 @@ player.frame(n); // Remotion's useCurrentFrame(), HyperFrames' seek
 ```
 
 `node scripts/player-check.ts` proves the player draws what MOGA renders: the motion pack's title card, ten frames light
-and dark, pixel for pixel.
+and dark, within 0.1% of the pixels (the edges of the letters: a browser and MOGA's engine each draw their own). The film
+it compares with blends in sRGB (`<Composition blend="srgb">`), as a browser does; a film in linear light, the default,
+shows a half-faded word lighter.
 
 Each host has a few lines of glue beside the player, so the component follows that host's clock:
 

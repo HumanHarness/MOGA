@@ -481,7 +481,7 @@ moga help                          # every operation
 moga lint teaser                   # what the compiler refuses, missing files, and your own rules
 moga add-note --composition teaser --t 6.4 --element cta --verdict bad --text "the button presses too fast"
 moga cases                         # list what was marked good and bad
-moga still teaser 4.4 --theme dark # render one frame
+moga still teaser 4.4 # render one frame
 moga render teaser                 # MP4
 moga ci                            # lint, golden frames and contact sheets for every composition
 ```

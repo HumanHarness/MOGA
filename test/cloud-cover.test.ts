@@ -13,8 +13,8 @@ import { checkGrain, picture, shaderFiles } from './shader-files.ts';
 import { grainPreview } from './shader-preview.ts';
 
 const setCover = (dir: string, grey: number) => {
-  fs.mkdirSync(path.dirname(path.join(dir, COVER_FILE('light'))), { recursive: true });
-  fs.writeFileSync(path.join(dir, COVER_FILE('light')), png(grey));
+  fs.mkdirSync(path.dirname(path.join(dir, COVER_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(dir, COVER_FILE), png(grey));
 };
 
 test("a cloud save sends the project's cover once, and again when it changes", async () => {

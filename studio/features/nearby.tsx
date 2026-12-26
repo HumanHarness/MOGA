@@ -16,7 +16,7 @@ import { clipOf, clipPlays } from './timeline-rows';
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { lang, mode, playing, selection, shownComposition, stamp, timeline } from '../store';
+import { lang, playing, selection, shownComposition, stamp, timeline } from '../store';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
@@ -119,7 +119,7 @@ const madeNow = () => {
 };
 
 /** A frame of what is shown, as a still (its file, '' until it is in): the cards' pictures are cut from it. Asked again
- * when the pick or the theme changes (PickRows). */
+ * when the pick changes (PickRows). */
 function frameStill(onIn: () => void) {
   /** The still's file under out/ ('' until it is in), and a count that changes with each one. */
   const url = signal('');
@@ -129,9 +129,8 @@ function frameStill(onIn: () => void) {
   let wait: ReturnType<typeof setTimeout> | undefined;
   const ask = (t: number, version: number) => {
     const target = untracked(shownComposition) ? { composition: untracked(shownComposition) } : null;
-    const theme = untracked(mode);
     const language = untracked(lang);
-    const k = target ? JSON.stringify([base(), target, t, theme, language, version]) : '';
+    const k = target ? JSON.stringify([base(), target, t, language, version]) : '';
     if (k === key) return;
     key = k;
     const n = ++asked;
@@ -148,7 +147,7 @@ function frameStill(onIn: () => void) {
       if (n !== asked) return;
       if (working()) return void (wait = setTimeout(fire, 200));
       // perf: at rest (not while working(); kept per frame in madeNow)
-      void rpc('still', { ...target, theme, t: [t], cover: true, ...(language ? { lang: language } : {}) }, w)
+      void rpc('still', { ...target, t: [t], cover: true, ...(language ? { lang: language } : {}) }, w)
         .then((r) => w.run(() => n === asked && (r[0]?.file && cache.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
     };
@@ -272,16 +271,15 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     wait = setTimeout(fire, 120);
   };
   // asked again when the pick changes or the note's start or end moves, never as the playhead moves on its own (nor
-  // while the stage plays); the still, of the note's start, only when the pick, the start or the theme changes: the
+  // while the stage plays); the still, of the note's start, only when the pick or the start changes: the
   // cards' pictures say which element each is, and a whole frame drawn again for every frame stepped held an iPad's UI
   // about 1.5 s each time
   effect(() => {
     const k = key();
     const { from, to } = span();
-    const theme = mode();
     if (playing()) return;
     const when = `${from}|${to}`;
-    const source = JSON.stringify([base(), shownComposition(), from, theme, lang()]);
+    const source = JSON.stringify([base(), shownComposition(), from, lang()]);
     const version = drawnRevision();
     if (k === kept.key && when === kept.when && source === kept.source && version === kept.version) return;
     // Boxes and a still can arrive in either order. Retire the old crops as soon as their frame changes,

@@ -34,7 +34,7 @@ test('a cover is drawn once, kept across openings, and drawn again once its fram
       fs.writeFileSync(file, 'png');
       return [{ frame: 30, t: 1, file }];
     };
-    return (await covers(ctx.project, ctx.outDir, { composition }, [30], FPS, 'light', draw))[0]!.file;
+    return (await covers(ctx.project, ctx.outDir, { composition }, [30], FPS, draw))[0]!.file;
   };
   const a = await cover('teaser');
   assert.equal(await cover('teaser'), a);
@@ -58,9 +58,9 @@ test('parallel covers keep their own pixels when both render frame zero', async 
   });
   let draws = 0;
   const cover = (composition: string) =>
-    covers(ctx.project, ctx.outDir, { composition }, [0], FPS, 'light', async (out) => {
+    covers(ctx.project, ctx.outDir, { composition }, [0], FPS, async (out) => {
       fs.mkdirSync(out, { recursive: true });
-      const file = path.join(out, 'f00000-light.png');
+      const file = path.join(out, 'f00000.png');
       fs.writeFileSync(file, composition);
       if (++draws === 2) release();
       await bothDrawn;
@@ -91,7 +91,7 @@ test('duplicate frames and matching cover keys return every time in order and dr
       return { frame, t: frame / fps, file };
     });
   };
-  const read = (frames = requested) => covers(ctx.project, ctx.outDir, target, frames, fps, 'light', (out, missing = frames) => draw(out, missing));
+  const read = (frames = requested) => covers(ctx.project, ctx.outDir, target, frames, fps, (out, missing = frames) => draw(out, missing));
   await read([0]);
   const result = await read();
   assert.deepEqual(
@@ -114,7 +114,7 @@ test('a failed draw drops its partial covers and a retry publishes a complete on
   const target = { composition: 'teaser' };
   let partial = '';
   await assert.rejects(
-    covers(ctx.project, ctx.outDir, target, [0], FPS, 'light', async (out) => {
+    covers(ctx.project, ctx.outDir, target, [0], FPS, async (out) => {
       fs.mkdirSync(out, { recursive: true });
       partial = path.join(out, 'f0.png');
       fs.writeFileSync(partial, 'incomplete');
@@ -123,7 +123,7 @@ test('a failed draw drops its partial covers and a retry publishes a complete on
     /draw failed/,
   );
   assert.equal(fs.existsSync(partial), false);
-  const [cover] = await covers(ctx.project, ctx.outDir, target, [0], FPS, 'light', async (out) => {
+  const [cover] = await covers(ctx.project, ctx.outDir, target, [0], FPS, async (out) => {
     const file = path.join(out, 'f0.png');
     fs.writeFileSync(file, 'complete');
     return [{ frame: 0, t: 0, file }];
@@ -156,7 +156,7 @@ test('a TSX composition has covers, kept until its source or a file it imports c
       fs.writeFileSync(file, 'png');
       return [{ frame, t: frame / 30, file }];
     };
-    return (await covers(ctx.project, ctx.outDir, { composition: 'acceptance' }, [frame], FPS, 'light', draw))[0]!;
+    return (await covers(ctx.project, ctx.outDir, { composition: 'acceptance' }, [frame], FPS, draw))[0]!;
   };
   const a = await cover();
   assert.equal(a.t, 1);
@@ -199,12 +199,14 @@ test("a TSX project's cover is a still of its composition, and the Home counts i
   // no main: the only composition, 40% of its 120 frames
   assert.equal(c.composition, 'acceptance');
   assert.equal(c.t, '48f');
-  assert.deepEqual(asked, [[48], [48]]);
-  assert.deepEqual(c.cover, { light: 'out/cover/light.webp', dark: 'out/cover/dark.webp' });
-  assert.equal(PNG.sync.read(fs.readFileSync(path.join(dir, 'out/cover/light.png'))).width, 1080);
+  assert.deepEqual(asked, [[48]]);
+  assert.deepEqual(c.cover, 'out/cover/cover.webp');
+  assert.equal(PNG.sync.read(fs.readFileSync(path.join(dir, 'out/cover/cover.png'))).width, 1080);
   const listed = (await run('list_projects', {})).find((x: any) => x.id === p.id);
   assert.deepEqual(listed.cover, c.cover);
   assert.equal(listed.compositions, 1);
+  // a theme is what a component is drawn in: for a composition it is refused, not left unread
+  await assert.rejects(run('still', { composition: 'acceptance', t: [0], theme: 'dark' }), /theme is for a component/);
   // picked by hand, by its name
   const s = await run('set_cover', { composition: 'acceptance', t: '10f' });
   assert.deepEqual([s.composition, s.t], ['acceptance', '10f']);
@@ -239,7 +241,7 @@ test('a card gets its cover shrunk to its width as a WebP, kept without the whol
       return { frame, t: frame / 30, file };
     });
   };
-  const ask = (width?: 320 | 640) => covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, 'light', draw, width);
+  const ask = (width?: 320 | 640) => covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, draw, width);
   const [card] = await ask(640);
   assert.match(card!.file, /@640\.webp$/);
   const webp = fs.readFileSync(card!.file);
@@ -289,7 +291,7 @@ test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept a
       return { frame, t: frame / 30, file };
     });
   };
-  const [card] = await covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, 'light', draw, 640);
+  const [card] = await covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, draw, 640);
   assert.deepEqual(asked, [640]);
   assert.equal(webpWidth(fs.readFileSync(card!.file)), 640);
   assert.deepEqual(
@@ -298,7 +300,7 @@ test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept a
     'no whole PNG beside it',
   );
   // asked whole, it is drawn whole
-  const [whole] = await covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, 'light', draw);
+  const [whole] = await covers(ctx.project, ctx.outDir, { composition: 'teaser' }, [30], FPS, draw);
   assert.deepEqual(asked, [640, undefined]);
   assert.equal(PNG.sync.read(fs.readFileSync(whole!.file)).width, 1920);
 });

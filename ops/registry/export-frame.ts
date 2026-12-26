@@ -52,15 +52,11 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
     const frame = toFrame(ctx, i, i.t ?? 0);
     const name = path.basename(i.composition, '.tsx');
     const ext = EXT[format];
-    const out = path.resolve(
-      ctx.project.dir,
-      i.out || path.join(ctx.outDir, 'frames', `${name}-f${frame}${i.lang ? '-' + i.lang : ''}${i.theme ? '-' + i.theme : ''}.${ext}`),
-    );
+    const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, 'frames', `${name}-f${frame}${i.lang ? '-' + i.lang : ''}.${ext}`));
     fs.mkdirSync(path.join(ctx.outDir, 'tmp'), { recursive: true });
     const tmp = fs.mkdtempSync(path.join(ctx.outDir, 'tmp', 'frame-'));
     try {
       const [drawn] = await ctx.renderer.stills(target(i), [frame], {
-        theme: i.theme,
         outDir: tmp,
         // the stage draws at the size asked; the web version's stills are half size unless told
         scale: 1,

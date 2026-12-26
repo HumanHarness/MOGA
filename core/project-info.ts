@@ -28,7 +28,7 @@ export type ProjectEntry = {
   /** Found in this indexed folder, not opened here yet. */ found?: string;
   /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
   /** The indexed folder it is kept in, if any (the Home's folders). */ folder?: string;
-  /** Its cover in each theme, relative to its folder (project_cover makes them). */ cover?: { light?: string; dark?: string };
+  /** Its cover, relative to its folder (project_cover makes it). */ cover?: string;
   /** How many compositions it has. */ compositions?: number;
 };
 

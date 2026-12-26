@@ -7,7 +7,6 @@ import type { DeliveredView } from './project-colour.ts';
 
 /** Input properties every render-like operation shares (ops/registry/inputs.ts S spreads them). */
 export const renderFields = {
-  theme: { type: 'string', enum: ['light', 'dark'] },
   element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
   lang: {
     type: 'string',
@@ -48,7 +47,6 @@ export const renderInputs = {
       element: renderFields.element,
       from: timeFields.time,
       to: timeFields.time,
-      theme: renderFields.theme,
       lang: {
         ...renderFields.lang,
         pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$',

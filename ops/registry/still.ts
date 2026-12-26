@@ -3,7 +3,7 @@ import { componentCards, covers } from '../covers.ts';
 import { rpcOperation } from '../operation.ts';
 import { componentStills } from './component-frames.ts';
 import { EXPORT_FRAME } from './export-frame.ts';
-import { fpsOf, needTarget, stillsDir, rel, target, toFrame } from './inputs.ts';
+import { fpsOf, needTarget, OWN_THEME, stillsDir, rel, target, toFrame } from './inputs.ts';
 import { stillView } from '../colour-views.ts';
 
 export const STILL = rpcOperation('still', {
@@ -21,13 +21,14 @@ export const STILL = rpcOperation('still', {
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     }
     needTarget(i);
+    if (i.theme) throw new Error(OWN_THEME);
     const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
     // a reference picture: through the project's delivery view unless another is asked for, never the monitor's
     const view = await stillView(ctx.project, i.view);
     const draw = (outDir: string, requested = frames, width?: number) =>
-      ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width, ...(view ? { view } : {}) });
+      ctx.renderer.stills(target(i), requested, { outDir, width, ...(view ? { view } : {}) });
     const files = i.cover
-      ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width, view?.fingerprint)
+      ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), draw, i.width, view?.fingerprint)
       : await draw(stillsDir(ctx, i));
     // a character no face has is drawn as a box: said with its frame, so it is seen before a video is made
     return files.map(({ frame, t, file, noGlyph, unsupportedGlyphs, missing }) => ({

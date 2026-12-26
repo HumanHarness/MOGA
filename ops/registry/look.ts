@@ -20,7 +20,7 @@ import { lookSheet, type Still } from '../render.ts';
 import { drawnLang, needComposition } from '../tsx-target.ts';
 import { versionFolder } from '../engine-history.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
-import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
+import { OWN_THEME, S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 import { coded } from '../../core/error-code.ts';
 
 /** A grid's columns x rows: up to five across and four down. */
@@ -168,7 +168,7 @@ export async function look(
       }),
     );
   } else if (i.component) {
-    name = componentKey(JSON.stringify([i.component, i.dur, i.attrs]));
+    name = componentKey(JSON.stringify([i.component, i.theme, i.dur, i.attrs]));
     files = await componentStills(ctx, i.component, { t: i.t, from: i.from, to: i.to, count: n, theme: i.theme, attrs: i.attrs, dur: i.dur });
   } else {
     // a composition, or the one an example judged
@@ -178,6 +178,7 @@ export async function look(
       else if (e.from !== undefined) Object.assign(tg, { from: e.from, to: e.to ?? e.from });
     }
     needTarget(tg);
+    if (i.theme) throw new Error(OWN_THEME);
     const frames = times
       ? [...new Set(times.map((t) => toFrame(ctx, tg, t)))]
       : tg.t !== undefined
@@ -186,7 +187,7 @@ export async function look(
     name = tg.composition + langSuffix(i);
     // a reference picture: through the project's delivery view, as still and covers are
     const view = await stillView(ctx.project);
-    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
+    files = await ctx.renderer.stills(target(tg), frames, { outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
   }
   const span =
     files.length === 1
@@ -198,7 +199,7 @@ export async function look(
             .digest('hex')
             .slice(0, 8)}`
         : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
-  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}.jpg`);
   const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280, signal: ctx.signal });
   return {
     file: rel(ctx, file),
@@ -239,7 +240,6 @@ export const LOOK: Operation = {
         type: 'string',
         description: 'A commit to compare the composition with (history lists them; "<commit>^" the version before it): before, after and diff side by side',
       },
-      theme: S.theme,
       lang: S.lang,
     },
   },
@@ -296,7 +296,7 @@ async function lookAgainst(ctx: Context, i: In) {
   const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
   // both through the delivery view the project has now, so only the composition's change shows
   const view = await stillView(p);
-  const drawn = (side: string) => ({ theme: i.theme, outDir: path.join(dir, side), ...(view ? { view } : {}) });
+  const drawn = (side: string) => ({ outDir: path.join(dir, side), ...(view ? { view } : {}) });
   const tsx = needComposition(p.dir, i.composition);
   if (!history.get(p, version).tree[tsx]) throw new Error(`composition "${i.composition}" is not in version ${version}`);
   const sources = versionFolder(p, version, tsx, path.join(dir, 'source'), drawnLang(p, i.lang));
@@ -320,7 +320,7 @@ async function lookAgainst(ctx: Context, i: In) {
     { ...r.a, file: r.diff, label: 'diff' },
   ]);
   const span = crypto.createHash('sha1').update(frames.join(',')).digest('hex').slice(0, 8);
-  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}-${span}.jpg`);
   const file = await lookSheet(tiles, out, {
     cols: 3,
     rows: rows.length,

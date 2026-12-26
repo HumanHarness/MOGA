@@ -429,7 +429,7 @@ const MAX_COVER = 2 * 1024 * 1024;
 export async function sendCover(dir: string): Promise<boolean> {
   const d = path.resolve(dir);
   const s = loadState(d);
-  const file = path.join(d, COVER_FILE('light'));
+  const file = path.join(d, COVER_FILE);
   if (!s || s.hub !== hubUrl() || !token() || !fs.existsSync(file)) return false;
   const bytes = fs.readFileSync(file);
   const sha = crypto.createHash('sha256').update(bytes).digest('hex');

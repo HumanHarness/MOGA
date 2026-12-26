@@ -51,7 +51,7 @@ npx -y moga-studio help                        # every operation
 npx -y moga-studio doctor                      # what is missing here, and how to install it
 npx -y moga-studio new-project --name teaser   # a project to start from
 npx -y moga-studio lint teaser                 # scene lint: data and render rules, light and dark
-npx -y moga-studio still teaser 4.4 --theme dark
+npx -y moga-studio still teaser 4.4
 npx -y moga-studio render teaser               # MP4
 npx -y moga-studio serve                       # the browser Studio at http://127.0.0.1:8790/
 ```

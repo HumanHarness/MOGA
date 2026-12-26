@@ -13,7 +13,7 @@ sw.addEventListener('message', (e: ExtendableMessageEvent) => {
 });
 
 const STAGE = /^(\/p\/p[0-9a-f]{10})?\/runtime\/engine-stage\.html$/;
-// the same as engine-fetch.ts FORWARD (a service worker is one classic script: it imports nothing)
+// the paths MOGA in the page answers (a service worker is one classic script: it imports nothing)
 const FORWARD = ['/api/', '/media/', '/sites/', '/fonts/', '/baked/', '/files/', '/library/', '/reference', '/footage', '/sound', '/p/', '/project/'];
 
 // Every top-level page of this site runs MOGA (boot.ts); a request from the stage's frame goes to the page around it.
