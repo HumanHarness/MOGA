@@ -165,8 +165,8 @@ gives them.
   call `fits`; macOS has no places logic; the native stage, an export and the page process each open a device and
   none knows of the others. #2104 is undecided.
 - **Closed in part** (#2104): what the preview keeps on the GPU for later stays under the system's figure for the
-  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`). Open: libav's and NVDEC's
-  admission, places on macOS.
+  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`); a clip on NVDEC asks NVML first
+  (`engine/src/media/nvml.rs`). A Mac opened 64 decoders and turned none away, so nothing is asked there.
 - Recommendation: [decision D2](frame-supply.md#decisions).
 
 ### F11. The disk has no total and two pruners
