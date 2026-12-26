@@ -444,11 +444,11 @@ export class Chats {
     return `<${tag} kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
   }
 
-  /** The guides every project has (MOGA's, and the project's own): how to make a kind of film, one line each. */
+  /** The guides, one line each: how MOGA's files are written, and what the project says about making its own films. */
   private guidesNote(): string {
     const guides = this.skills().filter((s) => s.kind === 'guide');
     if (!guides.length) return '';
-    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (search { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
+    return `Guides. Before you write a kind of element, node, effect or page this project does not use yet, or build something one of the project's own guides is about, read the one or two that fit, in one call (search { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
   /** What the agent is told about the product's codebases, when the project links any. */

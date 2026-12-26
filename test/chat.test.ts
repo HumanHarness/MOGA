@@ -92,41 +92,36 @@ test('a running chat sees built-in skill edits, project overrides and removals',
   assert.deepEqual(chats.skills(), []);
 });
 
-test('every project has the guides: the agent is told them on every turn and reads one whole by ref', async () => {
-  const chats = ctxRef.chats;
-  const guides = chats
-    .skills()
-    .filter((s: any) => s.kind === 'guide')
-    .map((s: any) => s.name);
-  for (const n of ['brief', 'three-d', 'explainer', 'promo']) assert.ok(guides.includes(n), n);
-  // a skill that is not a guide is still only /name
-  assert.equal(chats.skills().find((s: any) => s.name === 'mark').kind, undefined);
-  const system = chats.system(chats.create('deepseek'));
-  assert.match(system, /search \{ ref: \["skill:<name>"/);
-  assert.match(system, /^- three-d: Any 3D in a film/m);
-  assert.doesNotMatch(system, /^- mark:/m);
-  const r = await run('search', { ref: 'skill:three-d' });
+test("the agent is told how MOGA's files are written and the project's own guides, never how to make a film", async () => {
+  const own = path.join(ctxRef.project.dir, 'skills', 'our-promos');
+  fs.mkdirSync(own, { recursive: true });
+  fs.writeFileSync(path.join(own, 'SKILL.md'), '---\nname: our-promos\nkind: guide\ndescription: How we make promos.\n---\n\nOpen on the product.\n');
+  try {
+    const chats = ctxRef.chats;
+    const guides = chats
+      .skills()
+      .filter((s: any) => s.kind === 'guide')
+      .map((s: any) => s.name);
+    assert.deepEqual(guides.sort(), ['elements', 'html-page', 'our-promos']);
+    const system = chats.system(chats.create('deepseek'));
+    assert.match(system, /search \{ ref: \["skill:<name>"/);
+    assert.match(system, /^- our-promos: How we make promos\.$/m);
+    // a skill that is not a guide is only /name
+    assert.doesNotMatch(system, /^- (mark|extract-taste):/m);
+  } finally {
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+  const r = await run('search', { ref: 'skill:html-page' });
   const body = (Array.isArray(r) ? r[0] : r).detail.body as string;
-  assert.ok(body.length > 4000 && !body.includes('more characters)'), 'a guide is read whole');
-  assert.match(body, /import \* as THREE from 'three'/);
+  assert.ok(body.includes('window.moga') && !body.includes('more characters)'), 'a guide is read whole');
 });
 
-test('extract-taste is a guide, and {skill_dir} in a skill names its own folder so it runs the scripts beside it', () => {
+test('{skill_dir} in a skill names its own folder, so extract-taste runs the scripts beside it', () => {
   const s = ctxRef.chats.skills().find((x: any) => x.name === 'extract-taste');
-  assert.equal(s.kind, 'guide');
   const dir = path.join(REPO, 'skills', 'extract-taste');
   assert.ok(s.body.includes(`node ${dir}/measure.mjs`) && !s.body.includes('{skill_dir}'));
   assert.ok(fs.existsSync(path.join(dir, 'measure.mjs')) && fs.existsSync(path.join(dir, 'canvas', 'canvas.js')));
   assert.match(s.body, /## 7\. Write into MOGA/);
-});
-
-test('filming-software is a guide; its companions are skills it reads', () => {
-  const all = ctxRef.chats.skills();
-  assert.equal(all.find((x: any) => x.name === 'filming-software').kind, 'guide');
-  for (const n of ['photographing-software', 'device-frames']) {
-    const s = all.find((x: any) => x.name === n);
-    assert.ok(s && s.kind === undefined && s.description.length > 40, n);
-  }
 });
 
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the feedback through MOGA', async () => {
@@ -519,8 +514,8 @@ test('a note that names a skill hands the agent that skill, and its pictures as 
   const n = await run('add_note', {
     composition: 'teaser',
     t: 1,
-    text: '照这张图的感觉 /brief',
-    mentions: ['skill:brief', 'media:media/look.png', 'media:media/hum.mp3'],
+    text: '照这张图的感觉 /rule',
+    mentions: ['skill:rule', 'media:media/look.png', 'media:media/hum.mp3'],
   });
   const said = (skill?: string) =>
     ctxRef.chats.compose(c, {
@@ -532,7 +527,7 @@ test('a note that names a skill hands the agent that skill, and its pictures as 
       quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
     });
   const words = said();
-  assert.match(words, /^<skill name="brief">\n/);
+  assert.match(words, /^<skill name="rule">\n/);
   // a picture is a reference to look at; a sound is not one
   assert.match(words, /Reference pictures the person attached to the notes \(media:media\/look\.png\): look \{ media \}/);
   assert.doesNotMatch(words, /attached to the notes \([^)]*hum\.mp3/);
@@ -542,7 +537,7 @@ test('a note that names a skill hands the agent that skill, and its pictures as 
   assert.match(said(), /\(media:media\/look\.png, media:media\/more\.webp\)/);
   // the message's own skill wins over the note's
   assert.match(said('mark'), /^<skill name="mark">/);
-  assert.doesNotMatch(said('mark'), /<skill name="brief">/);
+  assert.doesNotMatch(said('mark'), /<skill name="rule">/);
 });
 
 test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {

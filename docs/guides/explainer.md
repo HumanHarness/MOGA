@@ -1,8 +1,6 @@
----
-name: explainer
-kind: guide
-description: A film that teaches or explains - science, maths, a process, how a product works, data or history. Read before building, for one idea, one example, values computed not guessed, and labels people can read.
----
+# Make an explainer
+
+For a film that teaches: science, maths, a process, how a product works, data or history.
 
 An explainer works when the viewer could redraw the idea afterwards. It fails by being wrong (a curve drawn by eye, a date from memory) or unreadable (labels that flash by, everything moving at once). 10–15 s holds exactly one idea; 45–90 s holds one question answered in three to six steps.
 
@@ -18,10 +16,10 @@ Order: set up the objects, show the change, name it (a label or formula), hold t
 
 ## 2. Compute, do not draw by eye
 
-- Every position, curve and angle comes from the real relation: sample y = sin θ, Snell's law for a ray, the real data for a chart, shared vertices as the same numbers. Work the few numbers out yourself and write them into keyframes; a curve, ray or field that changes every frame is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`, canvas or SVG drawn in `seek(t)` from the formula, so the page does the maths). Do not write and run scripts to calculate: work it out and write the numbers in.
+- Every position, curve and angle comes from the real relation: sample y = sin θ, Snell's law for a ray, the real data for a chart, shared vertices as the same numbers. Work the few numbers out yourself and write them into keyframes; a curve, ray or field that changes every frame is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`, canvas or SVG drawn in `seek(t)` from the formula, so the page does the maths).
 - The persistent example stays on screen and fills the frame through the whole film; nothing leaves before the next step has arrived.
 - One scale and one origin per diagram; the picture agrees with the numbers it states.
-- Only facts you are sure of, or that the person gave. Leave out a claim you cannot check. Mark schematic sizes "not to scale".
+- Only facts you are sure of, or that you were given. Leave out a claim you cannot check. Mark schematic sizes "not to scale".
 
 ## 3. Identity
 
@@ -33,7 +31,7 @@ Order: set up the objects, show the change, name it (a label or formula), hold t
 ## 4. Text and pace
 
 - The diagram fills at least 60% of the frame's width or height. Side panels and legends are few, large and grouped.
-- Sizes at 1080p: labels ≥ 28 px, captions ≥ 36 px, titles ≥ 64 px. Labels sit beside what they name (never on it) and follow it when it moves; lint catches overlaps and overflow.
+- Sizes at 1080p: labels ≥ 28 px, captions ≥ 36 px, titles ≥ 64 px. Labels sit beside what they name (never on it) and follow it when it moves.
 - Hold a label letters / 15 + 1.5 s after it has arrived (Chinese: characters / 4.5 + 1.5 s). In a short film that means few words: a few labels and one closing line.
 - Formulas: a math font or an SVG of the typeset formula; check minus signs, sub- and superscripts at size.
 - A short hold to set up, an even main action, a longer hold on the conclusion. Do not stop the motion for every label. Give the hard step more time and the easy ones less.
@@ -43,8 +41,8 @@ Order: set up the objects, show the change, name it (a label or formula), hold t
 - Dark maths: near-black blue background, thin light strokes, three or four saturated accents, smooth eases.
 - Clean diagram: white or paper ground, dark lines, one accent colour (physics, economics).
 - Whiteboard: strokes that draw on in reading order (a path's trim keyframed), one accent.
-- Picture book for children: big simple shapes, one recurring character, large rounded labels, warm palette (and the styles guide).
+- Picture book for children: big simple shapes, one recurring character, large rounded labels, warm palette (see [Hold a style](styles.md)).
 
 ## 6. Check
 
-`look` at each moment the idea depends on and compare with the numbers: the point sits on the curve, the counter stops at the stated value, the count is unchanged. Common misses: a label over the object it names, a conclusion shown for under a second, an extra fact nobody asked for, a colour that changes meaning.
+Look at each moment the idea depends on and compare with the numbers: the point sits on the curve, the counter stops at the stated value, the count is unchanged. Common misses: a label over the object it names, a conclusion shown for under a second, an extra fact nobody asked for, a colour that changes meaning.

@@ -1,14 +1,12 @@
----
-name: styles
-kind: guide
-description: The person names a look, medium or artist's manner - ink wash 水墨, watercolour, crayon picture book, paper cut-outs, pixel art, vaporwave, pop art, constructivist poster, woodcut, old photo, anime background. Read to turn the name into rules that hold still from frame to frame.
----
+# Hold a style
+
+For a named look or medium: ink wash, watercolour, pixel art, paper cut-outs, vaporwave, woodcut and more.
 
 A style is rules about material, mark, colour and composition, not a filter. Code-made styles look cheap in two ways: plain vector shapes with a texture laid over them, and textures that crawl because they are drawn anew each frame.
 
 ## 1. Name the rules
 
-Before drawing, write a short style sheet into your plan:
+Before drawing, write a short style sheet :
 
 - **Material:** what the picture is made of (rice paper and ink, gouache on cut paper, crayon on paper, pixels, printed dots).
 - **Mark:** how a shape is made (a loaded brush stroke whose edge is the contour, a scissor cut, crayon strokes with paper showing through, single pixels, halftone dots).
@@ -47,4 +45,4 @@ A style never rescues a subject nobody can name. Draw each named thing (koi, pin
 
 ## 5. Check
 
-`look` at a frame beside the style sheet: material, mark, palette and composition all there? `look` over a short stretch: does texture stay put? The type fits the style and stays readable.
+Look at a frame beside the style sheet: material, mark, palette and composition all there? Play a short stretch: does texture stay put? The type fits the style and stays readable.

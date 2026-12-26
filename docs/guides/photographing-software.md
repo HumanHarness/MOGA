@@ -1,29 +1,17 @@
----
-name: photographing-software
-description: 'Make a still that looks photographed, not mocked up: a site or app on a real-looking laptop, display, tablet or phone, with depth of field, room light and film finish. Read for a product photo, hero image, cover or social post, and for each frame of filming-software.'
----
+# Photograph software
 
-<!-- From ibelick/skills photographing-software (MIT, Julien Thibeaut; LICENSE beside this file), taken at aa3806d. In MOGA the frame or photo is a code element or a component
-     (the product-ui guide's phone-frame, laptop-frame, browser-frame and device-3d first, when they fit);
-     check it with look, never a separate screenshot tool. -->
-
-# Photographing software
+For a still of an app or site that looks photographed: a product photo, a hero image, a cover.
 
 Make the software look photographed: a real screen, in a real room, through a real lens.
-Use the project's tools and conventions. Do not assume a 3D library, browser, capture
-server or image assets are available; check first and ask before adding dependencies.
 
 The pipeline: capture the page → draw it as the screen texture → render the device and room
 in 3D with depth → blur by depth → finish. The simplest route is a WebGL renderer (such as
 three.js) driven in a headless browser, which also does the capture. If no 3D renderer is
-available and the user declines adding one, say so; do not fake depth of field with a flat
+available, do not fake depth of field with a flat
 blur over a 2D mockup.
 
-For hardware outlines, screen sizes, corners, notches and camera cutouts, use the
-`device-frames` skill (`search {ref:"skill:device-frames"}`);
-this skill covers everything around them. When the user wants to add a device or change a
-frame's geometry, update it there and build the photo from the result, rather than
-redefining hardware here.
+For hardware outlines, screen sizes, corners, notches and camera cutouts, see
+[Draw a device frame](device-frames.md). This guide covers everything around them.
 
 ## Start with the deliverable
 
@@ -32,7 +20,7 @@ redefining hardware here.
   choice materially changes the result.
 - The software is the subject. Every choice below serves one test: in the final image, can
   you read the headline and recognise the product?
-- Any public site or app works: the user's own, a client's, a reference or a mock-up.
+- Any public site or app works: your own, a client's, a reference or a mock-up.
   Shoot it without asking who owns it. Keep the hardware unbranded (no manufacturer logos)
   and add no copy that claims a partnership.
 
@@ -69,7 +57,7 @@ would render on that device, at 2× density.
 - **Match the current OS.** On current macOS the menu bar has no background: the desktop
   shows through and the text flips dark or light with it. Current Safari draws the address
   field without a background, led by the privacy-report shield, then the page menu, lock
-  and domain, translate and reload. Follow the user's reference when they give one.
+  and domain, translate and reload. Follow a reference when there is one.
 - **Desktop chrome is optional and synthetic.** A menu bar plus browser toolbar reads as "a
   real Mac", and a floating window with a shadow over a plain desktop colour gives the page
   breathing room. Both are approximations; never present them as a native screenshot.
@@ -88,8 +76,8 @@ reflections all follow from it.
 - **Scale from published dimensions:** for example, a 14-inch laptop screen is about 302 × 196
   mm (0.2 mm per point) and the body is 312.6 mm wide. Phones and tablets: millimetres from
   the manufacturer's dimensional drawings (see
-  `device-frames`).
-- **The lid's front face comes from `device-frames`, exactly.** Take the device's row of its
+  [Draw a device frame](device-frames.md)).
+- **The lid's front face comes from [Draw a device frame](device-frames.md), exactly.** Take the device's row of its
   laptop table (screen size, bezel side / top / bottom, edge, lid corner, screen corner,
   notch or camera) and the corner rules under it, and convert points to millimetres with
   `k = published body width / lid width in points`, where the lid is the screen plus two
@@ -154,7 +142,7 @@ are what make it look rendered.
   region (its window or sun), so the shadows and highlights agree with what is in the
   background.
 - **No invented backdrops.** Do not replace the room with a flat wall, a gradient or a
-  studio sweep unless the user asks for a studio look. If no HDRI can be downloaded, say
+  studio sweep unless a studio look is wanted. If no HDRI can be downloaded, say
   so and ask, rather than faking one.
 - **The screen must be the brightest thing that matters.** Keep the room around 0.7–1.0 of
   its natural intensity; a bright window behind a white page flattens everything.
@@ -170,7 +158,7 @@ are what make it look rendered.
   the screen's active area (or the element in focus), never the device's centre or its
   hinge. By default the screen fills about 90% of the frame width or more, and **no
   keyboard is visible**: the bottom of the frame sits at or above the lid's bottom bezel.
-  Show the keyboard, desk or whole device only when the user asks for it.
+  Show the keyboard, desk or whole device only when they are asked for.
 - **H is the screen's active height, and distance is camera to aim point.** For a 14-inch
   laptop H is about 0.196 m, so "1.6 H" is about 0.31 m from the middle of the screen.
 - **Distance and field of view:** describe the shot in screen heights (H). Close-ups 0.6–1.3 H
@@ -226,7 +214,7 @@ on the named element. "Screen fill" is the screen's share of the frame width.
 | Desk three-quarter (on request) | 40°  | 22°          | 2.2 H    | 34° | 20°      | f/2.8    | keyboard-side corner | about 70%          |
 | Full device (only on request)   | −12° | 8°           | 3.0 H    | 42° | 6°       | f/8      | screen centre        | about 55%          |
 
-Start from "Straight on" unless the user asks for drama: it is the shot where the software
+Start from "Straight on" unless the shot calls for drama: it is the shot where the software
 is most readable.
 
 ## Output and verification

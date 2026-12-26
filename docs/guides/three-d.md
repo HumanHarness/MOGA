@@ -1,10 +1,8 @@
----
-name: three-d
-kind: guide
-description: Any 3D in a film - an object, product, logo or set in 3D, a camera move through space, an exploded view, a 3D data or science scene. Read before writing a three.js code layer.
----
+# Make a 3D shot
 
-3D in MOGA is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`) whose page draws with three.js. `three` and its addons are already there: import them by name, never import_file them. Words, buttons and UI stay ordinary MOGA layers above the code layer (lint reads them; it cannot read pixels in a canvas).
+For an object, product, logo or set in 3D, a camera move, an exploded view or a data scene.
+
+3D in MOGA is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`) whose page draws with three.js. `three` and its addons are already there: import them by name. Words, buttons and UI stay ordinary MOGA layers above the code layer so they stay easy to change.
 
 A 3D shot is judged on three things before materials: the object reads by its silhouette, the camera does what was asked (direction, extent, start and end framing), and nothing pops, slides or clips. Build in that order.
 
@@ -15,7 +13,7 @@ A 3D shot is judged on three things before materials: the object reads by its si
 <script type="module">
   import * as THREE from 'three';
   import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-  const { width, height, colors } = window.MOGA_CODE;
+  const { innerWidth: width, innerHeight: height } = window;
   const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(window.devicePixelRatio || 1);
   renderer.setSize(width, height);
@@ -29,7 +27,7 @@ A 3D shot is judged on three things before materials: the object reads by its si
 
   const hero = new THREE.Mesh(
     new THREE.TorusKnotGeometry(1, 0.32, 256, 48),
-    new THREE.MeshPhysicalMaterial({ color: colors['md.sys.color.primary'], roughness: 0.35, clearcoat: 0.6 }),
+    new THREE.MeshPhysicalMaterial({ color: '#6750a4', roughness: 0.35, clearcoat: 0.6 }),
   );
   scene.add(hero);
   const key = new THREE.DirectionalLight(0xffffff, 2.5);
@@ -47,8 +45,8 @@ A 3D shot is judged on three things before materials: the object reads by its si
 </script>
 ```
 
-- Colours come from `MOGA_CODE.colors` (`md.sys.color.*`, light or dark as the film is), so 3D matches the project's tokens and theme.
-- `seek` may be `async`: load what it needs once (`const ready = load()`) and `await ready` inside, so the first frame is never drawn half-loaded. A model or texture is a file under `media/` (`'/media/x.glb'`, after `import_file`); never fetch from the network.
+- Declare the values the film should set, such as a colour, as the page's parameters and pass them on the element (`param:color="{md.sys.color.primary}"`), so the 3D follows the project's tokens and theme. [Web pages](../decisions/html-pages.md) has the details.
+- `seek` may be `async`: load what it needs once (`const ready = load()`) and `await ready` inside, so the first frame is never drawn half-loaded. A model or texture is a file under `media/` (a path relative to the page); never fetch from the network.
 - Units are metres. `camera.near` as large as the scene allows (0.1–0.5), `far` just past the scene.
 - Give the layer the box it needs (`w`, `h`); a 1600×900 canvas over a 1920×1080 frame is a lot of pixels each frame, so keep it to what is seen.
 
@@ -75,7 +73,7 @@ Build recognisable silhouettes from primitives; detail only where the camera goe
 
 - Parent parts the way they move (car → body, wheels; arm → shoulder → elbow), each group pivoted at its joint.
 - Fit the camera to the subject: `new THREE.Box3().setFromObject(obj).getBoundingSphere(s)`, then distance = s.radius / sin(fov / 2) with a little margin. The subject fills at least a third of the frame height at its key moment.
-- Text in 3D only when it must sit in the scene (`TextGeometry` needs a font file); otherwise a MOGA text layer over the canvas, which stays sharp and is linted.
+- Text in 3D only when it must sit in the scene (`TextGeometry` needs a font file); otherwise a MOGA text layer over the canvas, which stays sharp.
 
 ## 4. Camera
 
@@ -83,7 +81,7 @@ Build recognisable silhouettes from primitives; detail only where the camera goe
 - Do what was asked exactly: orbit direction (counter-clockwise from above = angle grows with t), extent (~90°), crane up, dolly in. A static shot or the wrong direction fails even if it looks good.
 - Fly into or through one hero rather than circling it; one dive is worth ten turns. End on a short hold of the final framing.
 - Keep the horizon level unless a roll was asked for (FPV may bank ≤ 10°). Chase cameras follow a lagged point on the subject's path, never a rigid parent.
-- No clipping: the camera never passes through geometry; check the closest moment with `look`.
+- No clipping: the camera never passes through geometry; look at the closest moment.
 
 ## 5. Light and materials
 
@@ -92,7 +90,7 @@ Build recognisable silhouettes from primitives; detail only where the camera goe
 - Bloom (`UnrealBloomPass`) eats detail: only on the brightest points, and clamp values that can divide by zero (one NaN pixel blacks the frame).
 - A colour that must match a brand: `MeshBasicMaterial` or emissive, since lit colours shift.
 - Metal reflects its surroundings: with no `scene.environment` it renders nearly black. Keep the room environment from the page above.
-- Lint cannot see inside the canvas: keep MOGA text layers clear of where the 3D subject is drawn at every moment (shrink or move the subject before a title lands), and `look` to check.
+- Keep MOGA text layers clear of where the 3D subject is drawn at every moment (shrink or move the subject before a title lands), and look at the frame to check.
 
 ## 6. Motion that reads as physical
 
@@ -102,4 +100,4 @@ Build recognisable silhouettes from primitives; detail only where the camera goe
 
 ## 7. Check
 
-`look` at the start, the key moment and the end: the subject reads in a cold glance, the camera moved the way the brief said, no clipping, nothing floating. Then `look` over the fastest move (from/to) to catch pops. If a frame is slow to draw (software WebGL renders slowly), lower geometry segments, shadow map size and pixel ratio where the camera cannot tell.
+Look at the start, the key moment and the end: the subject reads in a cold glance, the camera moved the way the brief said, no clipping, nothing floating. Then play the fastest move to catch pops. If a frame is slow to draw (software WebGL renders slowly), lower geometry segments, shadow map size and pixel ratio where the camera cannot tell.

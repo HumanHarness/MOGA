@@ -1,6 +1,6 @@
 # MOGA
 
-Agent-first motion graphics. Claude Code, Codex or any MCP client writes a composition as TSX, lints it in light and dark, looks at the frames it rendered and makes an MP4, all headless. One operation registry drives the MCP server, the CLI and the Studio, so an agent can do anything a person can.
+Agent-first motion graphics. Claude Code, Codex or any MCP client writes a composition as TSX, checks it, looks at the frames it rendered and makes an MP4, all headless. One operation registry drives the MCP server, the CLI and the Studio, so an agent can do anything a person can.
 
 Source, the desktop Studio and the full guide: [github.com/humanharness/moga](https://github.com/humanharness/moga) · [中文](https://github.com/humanharness/moga/blob/main/README.zh-CN.md)
 

@@ -1,10 +1,8 @@
----
-name: depth
-kind: guide
-description: Motion graphics in a depth space - cards that fly, turn or flip in on z, a line or element carried across shots, a camera that pushes or pulls. Read before giving a composition a camera lens or keyframing z.
----
+# Move through depth
 
-Depth in a motion graphic is there to join things up, not to show off 3D: one space where the elements of a sequence live together, travel between beats and hand off to each other. It is judged on three things: the frame stays clean and readable, every transition is carried by something already on screen, and the motion feels like one continuous gesture rather than a string of moves. The elements guide has the attributes (`<Camera lens>`, `z`, `rotateX`/`rotateY`, `threeD`, `focusOn`, `parent`, a `<Path>`'s `points`). This is how to use them.
+For cards that fly or turn in depth, a line carried across shots, and a camera that pushes or pulls.
+
+Depth in a motion graphic is there to join things up, not to show off 3D: one space where the elements of a sequence live together, travel between beats and hand off to each other. It is judged on three things: the frame stays clean and readable, every transition is carried by something already on screen, and the motion feels like one continuous gesture rather than a string of moves. In a composition it is written with `<Camera lens>`, `z`, `rotateX`/`rotateY`, `threeD`, `focusOn`, `parent`, a `<Path>`'s `points`. This is how to use them.
 
 ## 1. One space, elements not shots
 
@@ -24,7 +22,7 @@ Depth in a motion graphic is there to join things up, not to show off 3D: one sp
 - Never bring in a ball, a new line or a shape from nowhere to bridge two beats. Pick an element both beats can own: the player's progress bar becomes the next beat's timeline, a stroke becomes the next stroke, a dot becomes the next button, a play head stays a play head.
 - The carrier changes shape on the way (stretches, thins into a line, thickens into a track) and lands exactly on the geometry of its next role, then that role's own motion takes over.
 - A line that travels through the space (loops toward the camera, draws a flower, passes behind one card and out in front of another) is one `<Path>` with `points` (`[x, y, z]` each): a smooth curve drawn in pieces at their own depths. Points behind a card get a z below it, those in front a z above. Grow it with `trimEnd` 0→1, or send a stroke along it by keying `trimStart` and `trimEnd` close together. A flourish (a loop, a flower) earns its place by staying short.
-- A carrier that takes a moving element (a playhead, a dragged knob) leaves the way it was going and turns on an arc; for a whole film of carried cuts, read the `smooth-shape-carried-transitions` guide.
+- A carrier that takes a moving element (a playhead, a dragged knob) leaves the way it was going and turns on an arc; for a whole film of carried cuts, see [Carry every cut with one shape](smooth-shape-carried-transitions.md).
 - A shape carrier changes form without a cut: `<Morph>` turns one of the shapes it holds into the other as its `progress` goes; a `<Rect>` with a large `radius` stretched thin keeps round ends (a bar, a line), and a `stroke` with no `fill` makes a ring that can circle something.
 
 ## 4. Camera

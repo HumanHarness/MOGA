@@ -1,13 +1,6 @@
----
-name: device-frames
-description: 'Exact hardware for a phone, foldable, tablet, watch, laptop, monitor or browser frame around a screenshot, recording or page: outlines, screen sizes, corners and cutouts. Read when drawing or checking a device frame.'
----
+# Draw a device frame
 
-<!-- From ibelick/skills device-frames (MIT, Julien Thibeaut; LICENSE beside this file), taken at aa3806d. In MOGA the frame or photo is a code element or a component
-     (the product-ui guide's phone-frame, laptop-frame, browser-frame and device-3d first, when they fit);
-     check it with look, never a separate screenshot tool. -->
-
-# Device frames
+Outlines, screen sizes, corners and cutouts of phones, tablets, watches, laptops and browsers.
 
 Create the requested image, video, or live component using the project's tools and conventions.
 Do not assume a frame library, scripts, server, or browser is available.

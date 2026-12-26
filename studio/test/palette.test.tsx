@@ -45,7 +45,7 @@ for (const colorScheme of THEMES)
     await first.keyboard.press('enter');
     await first.waitUntil(() => Object.keys(first.storage()).some((k) => k.startsWith('moga.palette-recent.')), { timeout: 3000 });
     const recent = Object.keys(first.storage()).find((k) => k.startsWith('moga.palette-recent.'))!;
-    const app = await open('../App.tsx', { ...options, storage: { ...storage, [recent]: JSON.stringify(['media:media/lime.webp', 'skill:brief']) } });
+    const app = await open('../App.tsx', { ...options, storage: { ...storage, [recent]: JSON.stringify(['media:media/lime.webp', 'skill:component']) } });
     await app.staged({ timeout: 20000 });
 
     // empty: what is open in the preview (teaser), then what was opened lately, then the library, compositions first
@@ -54,7 +54,7 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 5000 });
     expect(app.shows('id:palette-group-open')).toBe(true);
     expect(app.shows('id:palette-group-recent')).toBe(true);
-    expect(before(app, 'composition:teaser', 'media:media/lime.webp', 'skill:brief', 'composition:teaser-slash', 'component:m3e-button')).toBe(true);
+    expect(before(app, 'composition:teaser', 'media:media/lime.webp', 'skill:component', 'composition:teaser-slash', 'component:m3e-button')).toBe(true);
     // only the library: no panels, no Settings pages, no projects
     for (const gone of ['panel:chat', 'settings:keys']) expect(app.shows(`id:palette-row-${gone}`)).toBe(false);
     await app.screenshot(out(`palette-empty-${colorScheme}`));
@@ -77,13 +77,13 @@ for (const colorScheme of THEMES)
     await app.clear('id:palette-input');
     await app.press('id:palette-kind-skill');
     await app.waitUntil(() => !app.shows('id:palette-row-composition:teaser'), { timeout: 3000 });
-    expect(app.shows('id:palette-row-skill:brief')).toBe(true);
+    expect(app.shows('id:palette-row-skill:component')).toBe(true);
     expect(app.shows('id:palette-media-image')).toBe(false);
     await app.press('id:palette-kind-asset');
     await app.press('id:palette-media-image');
     await app.waitUntil(() => !app.shows('id:palette-row-component:m3e-button'), { timeout: 3000 });
     expect(app.shows('id:palette-row-media:media/aurora.webp')).toBe(true);
-    expect(app.shows('id:palette-row-skill:brief')).toBe(true);
+    expect(app.shows('id:palette-row-skill:component')).toBe(true);
     await app.screenshot(out(`palette-filtered-${colorScheme}`));
     // closing lets the kinds go
     await app.keyboard.press('escape');

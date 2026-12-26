@@ -16,6 +16,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md">How taste works</a> ·
+  <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/guides/README.md">Guides to making films</a> ·
   <a href="#community">Community</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/README.zh-CN.md">中文</a>
 </p>

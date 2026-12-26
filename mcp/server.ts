@@ -436,7 +436,7 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Draw any outline with <Path d="…"> relative to x,y. Keyframe d with matching anchors or use <Morph> for different outlines. convert_path turns a static Rect, Ellipse, Star or Polygon into a Path.
-- Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
+- Build in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:html-page"] }. Guides: ${guides}.
 - In TSX use blend="overlay" or blend="softLight" on a layer or Group. On a colour key, colorSpace:"oklab" or "lch" changes the segment into that key, including matching gradient stops. Omit it for premultiplied sRGB. If look reports unsupportedGlyphs for CBDT or OpenType-SVG, choose a COLR or outline font.
 - Unknown keyframe fields fail TSX lint. For a position tangent in pixels write path: { out: [40, 0] } or path: { in: [-40, 0] }. Top-level out and in control timing for a segment ending with ease: "bezier". See search { ref: "skill:elements" } for font and render diagnostics.
 - On TSX Text, use marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]} for separate colours, or mark and markColor for one animated highlight. With path={ref("line")}, pathOffset="50px" stays 50 pixels along it as it changes, pathOffset={0.25} stays a quarter along it, and baselineShift={8} moves across it (down on a rightward line). Keep typed for typing.
@@ -458,7 +458,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
 - When the person asks what MOGA can do or how to do something in it, answer from studio_map { q } (each panel, what a person does there, the controls), briefly, and offer to show them: show_in_studio { tour } plays a guided tour you write in their open Studio (the desktop app, or the page \`moga serve\` serves): a few steps in their language, each pointing at one control from studio_map; press or type only to open what the next step needs, never to delete or send.
-- Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.
+- Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong against the request, not what could be a little nicer.
 - Render the final video once, and change nothing after it. A render that outlasts the call answers with its job: wait with jobs { job, wait: true } (each call waits up to 45 s), never render it again. Its answer says what the file holds (playable, codec, fps, length, sound); look { media: "out/<file>.mp4", t: [...] } shows frames of it, so it needs no ffprobe or ffmpeg.`;
 /** The guides an outside agent can read, by name. */
 function guideNames() {
@@ -469,7 +469,7 @@ function guideNames() {
       .filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')) && /\nkind: guide\n/.test(fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8')))
       .join(', ');
   } catch {
-    return 'brief, elements, explainer, promo, sound';
+    return 'elements, html-page';
   }
 }
 

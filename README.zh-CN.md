@@ -16,6 +16,7 @@
   <a href="#快速开始">快速开始</a> ·
   <a href="#在-claude-code-或-codex-里用">MCP</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md">品味如何变成规则</a> ·
+  <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/guides/README.md">做片指南</a> ·
   <a href="#社区">社区</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/README.md">English</a>
 </p>
