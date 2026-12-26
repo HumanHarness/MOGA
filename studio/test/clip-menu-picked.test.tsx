@@ -48,3 +48,19 @@ test("a clip's menu acts on every picked clip when the clip is one of them", asy
     expect(sent).toEqual({ ...sent, ...entry.sent });
   }
 });
+
+test("a locked layer's own row labels it, whatever is picked with it", async () => {
+  const app = await open('./clip-label-entry.tsx', { platform: 'macos', width: 480, height: 500, locale: 'zh-CN' });
+  await app.keyboard.press('f7');
+  for (const [keys, want] of [
+    ['1', 'locked/d'],
+    ['4', 'locked/d'],
+    ['41', 'locked/d main/a'],
+    ['431', 'locked/d main/a top/c'],
+  ] as const) {
+    await app.keyboard.press('0');
+    for (const k of keys) await app.keyboard.press(k);
+    await app.keyboard.press('f8');
+    await app.waitUntil(() => app.texts().at(-1) === want, { timeout: 2000 });
+  }
+});

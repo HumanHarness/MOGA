@@ -52,14 +52,14 @@ const picksWith = (element: string) => {
   return picks.some((p) => pickedClip(p.layer, row, element)) ? picks : [];
 };
 
-/** The clips a menu opened on `c` sets something on: every picked one that is not locked when `c` is among them, else
- * `c` alone. */
+/** The clips a menu opened on `c` sets something on: every picked one when `c` is among them, else `c` alone. A locked
+ * one is left out, but for `c` itself: a locked layer's own row still sets its label. */
 export function clipsWith(c: RowClip): RowClip[] {
   const picks = picksWith(c.element);
   if (picks.length < 2) return [c];
-  return (untracked(rows)?.rows ?? [])
-    .filter((r) => !r.locked && !r.layer?.locked)
-    .flatMap((r) => r.clips.filter((x) => x.element === c.element || picks.some((p) => pickedClip(p.layer, r.id, x.element))));
+  return (untracked(rows)?.rows ?? []).flatMap((r) =>
+    r.clips.filter((x) => x.element === c.element || (!r.locked && !r.layer?.locked && picks.some((p) => pickedClip(p.layer, r.id, x.element)))),
+  );
 }
 export const idsOf = (clips: RowClip[]) => clips.map((x) => x.element);
 

@@ -10,15 +10,18 @@ import { deliverExport } from './export-delivery';
 import { startPublishLayer } from './publish';
 import { openSavePreset } from './save-preset';
 import { tsxState } from './tsx-open';
+import { shownPhase } from './tsx-phase';
 import { errorWords } from './error-words';
 
 /** An element as a package: exported to a file, or shared. A `<Layer>`'s nodes also go alone, as a preset for other
  * layers: to a file, or into the project. */
 export function layerMenu(layer: TsxEl): MenuEntries {
   const element = layer.id;
-  const { phase, path, flight, queue } = tsxState();
+  const state = tsxState();
+  const { path } = state;
   const composition = /^compositions\/(.+)\.tsx$/.exec(path ?? '')?.[1];
-  if (!composition || phase !== 'ready' || flight || queue.length) return [];
+  // an edit not yet written would be missing from the package; the file being read again keeps nothing back
+  if (!composition || shownPhase(state) !== 'ready') return [];
   const pick = { composition, element };
   const w = here();
   async function prepare(publish: boolean) {

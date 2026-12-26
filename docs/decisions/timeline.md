@@ -1051,7 +1051,8 @@ to the playhead, copy, duplicate, rename, a label, hide or show, open its compos
 sound entries, ripple delete and delete, each acting on that clip as the matching key does. With several clips picked
 and the menu opened on one of them, what does the same to each acts on all of them in one change: copy, duplicate, the
 label, hide or show, its own sound off or on, separate audio, ripple delete and delete (#2998); a locked clip among them
-keeps its label and switches. Search keeps every track
+keeps its label and switches. The label pressed on a layer's own row goes to the picked layers the same way, and to that
+row's layer even when it is locked. Search keeps every track
 and dims the clips it does not find, as it dims hidden clips; a clip's source span shows only while its edge is
 dragged.
 
