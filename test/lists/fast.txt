@@ -88,6 +88,7 @@ test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
 test/colour-config.test.ts
 test/colour-views.test.ts
+test/compare-marks.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
@@ -507,6 +508,7 @@ test/test-temp.test.ts
 test/text-animation-two-copies.test.ts
 test/text-animator.test.ts
 test/text-effects-monkey.test.ts
+test/time-shift.test.ts
 test/time-view.test.ts
 test/timeline-cache.test.ts
 test/timeline-new-track.test.ts
