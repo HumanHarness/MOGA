@@ -15,6 +15,7 @@ import { compareLength, duration, info, lang, mode, playhead, playing, revision,
 import { frameRate } from './frame-rate';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
+import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { IconButton } from '../ui/button';
 import { focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
@@ -505,6 +506,47 @@ export function CompareMarks() {
   return <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />;
 }
 
+/** Up to this many compositions a version changed have a chip each in the bar. More are in one menu: a chip for each
+ * wrapped over the frames and pushed the play bar out of the window. */
+const CHIPS = 3;
+/** Which of the compositions a version changed is looked at. */
+function CompareComposition() {
+  const look = (c: string) => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c });
+  return (
+    <If
+      when={touched().length <= CHIPS}
+      else={
+        <Picker
+          items={touched().map((c) => ({
+            value: c,
+            title: c,
+            short: tr('compare.composition_of', { name: c, n: touched().length }),
+            icon: compositionIcon(c),
+          }))}
+          value={target()?.composition ?? null}
+          onChange={look}
+          label={tr('compare.composition')}
+          outlined
+          wide
+          testID="compare-composition"
+        />
+      }
+    >
+      {touched().map((c) => (
+        <Chip
+          label={c}
+          size="md"
+          icon={compositionIcon(c)}
+          ink={LOOK[compositionLabel(c)].ink}
+          selected={target()?.composition === c}
+          onPress={() => look(c)}
+          testID={`compare-composition-${c}`}
+        />
+      ))}
+    </If>
+  );
+}
+
 /** Controls over the shared play bar. With no preview header, the scope controls live here too. */
 export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   return (
@@ -563,17 +605,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
                 />
               </If>
               <If when={whole() && touched().length > 1}>
-                {touched().map((c) => (
-                  <Chip
-                    label={c}
-                    size="md"
-                    icon={compositionIcon(c)}
-                    ink={LOOK[compositionLabel(c)].ink}
-                    selected={target()?.composition === c}
-                    onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c })}
-                    testID={`compare-composition-${c}`}
-                  />
-                ))}
+                <CompareComposition />
               </If>
               <View class="flex-1" />
               {props.end}

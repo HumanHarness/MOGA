@@ -33,7 +33,8 @@ function editThenExport() {
   for (const w of ['{90}', '{100}']) void editTsx({ layer: 'dot', edit: { edit: 'value', node: 'round', attr: 'w', value: w } });
   const dot = tsxOpen()!.tree.root[0]!.children.find((l) => l.id === 'dot')!;
   const item = layerMenu(dot).find((i) => i && 'testID' in i && i.testID === 'export-layer');
-  if (item && 'onSelect' in item) item.onSelect?.();
+  if (!item || !('onSelect' in item) || !item.onSelect) throw new Error('no 导出图层… in the menu of a layer with an edit on its way');
+  item.onSelect();
 }
 
 function editUnanswered() {

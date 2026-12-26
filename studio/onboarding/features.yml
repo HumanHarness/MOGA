@@ -250,7 +250,7 @@ features:
     panel: preview
     en: { title: 'Compare versions', what: 'Lay two versions side by side and see every change together.' }
     zh: { title: '版本对比', what: '把两个版本并排对比，一起看所有改动。' }
-    controls: [compare-edit-all, align-content]
+    controls: [compare-edit-all, compare-composition, align-content]
   - id: timeline-compare
     panel: timeline
     en:
