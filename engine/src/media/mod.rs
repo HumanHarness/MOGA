@@ -55,6 +55,8 @@ mod inputs;
 ))]
 pub mod libav;
 mod moving;
+#[cfg(all(feature = "libav", target_os = "linux"))]
+mod nvml;
 pub mod places;
 mod proxy;
 mod reading;

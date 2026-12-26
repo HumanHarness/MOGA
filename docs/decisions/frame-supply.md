@@ -550,8 +550,13 @@ rest of the process does not use, an eighth of the figure kept free. Five rules:
   memory plays on whatever the GPU is short of.
 
 Not yet: on a device with its own video memory the kept textures still count in the memory account too, so it says
-more than is held there; the hardware decoder's places ask the adapter only on Windows; Direct3D 12 is not asked
-(MOGA draws with Vulkan there).
+more than is held there; Direct3D 12 is not asked (MOGA draws with Vulkan there).
+
+**The hardware decoder asks too** before it opens a clip: DXGI on Windows, NVML for NVDEC on Linux
+(`engine/src/media/nvml.rs`), where Vulkan's own figure of what is used leaves out what CUDA holds. NVDEC allocates on a
+clip's first picture, so what an opened clip is yet to take is promised to it, and clips opened together do not all
+count on the same room. The same eighth stays free. A clip the memory has no room for decodes in software. VA-API says nothing, and macOS turned
+none of 64 sessions away (32 took 1.9 GiB of 25), so there no clip is refused for memory.
 
 On a device with its own video memory nothing of this reaches the broker: only what the same frames hold in
 system memory does (a copy read back, a decode buffer), as now.
