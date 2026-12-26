@@ -88,12 +88,6 @@ export const renderInputs = {
           'No ground: the video keeps its alpha channel (codec vp9, the default then, or prores). A composition whose background is "transparent" keeps it in vp9 or prores without this; in an MP4 it is black',
       },
       scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
-      workers: {
-        type: 'integer',
-        minimum: 1,
-        maximum: 8,
-        description: 'Pages painting at once; by default 3, fewer where the memory MOGA may use is short (memory)',
-      },
       out: { type: 'string' },
       absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
       background: renderFields.background,

@@ -1,7 +1,7 @@
 // Serves the web build of the engine: this folder, the Wasm package (engine/pkg, also at /engine/pkg/ as the stage
 // server serves it), the engine worker and its client (runtime/engine-*.ts and the core/ files they import, types
-// stripped), the frames
-// engine/frames.ts wrote and the sources in engine/fixture/source.
+// stripped), the display lists
+// in the folder --out names and the sources in engine/fixture/source.
 //   node engine/web/serve.ts [--out engine/out] [--port 5190]
 import fs from 'node:fs';
 import http from 'node:http';

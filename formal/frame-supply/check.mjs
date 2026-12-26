@@ -6,7 +6,7 @@
 //   engine/src/outside/cache.rs, engine/src/frame_cache.rs, engine/src/frame_cache/disk.rs, runtime/engine-serve.ts,
 //   runtime/engine-bake.ts, runtime/engine-stage.ts, runtime/app-fetch.ts, ops/engine-baked.ts and
 //   web/src/serve-baked.ts.
-// - Lending.tla: the device's memory account across processes. It stands for ops/memory-lease.ts, ops/memory-ledger.ts,
+// - Lending.tla: the device's memory account across processes. It stands for ops/memory-pool.ts, ops/memory-ledger.ts,
 //   ops/proxy-jobs.ts and engine/src/memory/device.rs.
 // - Quality.tla: one frame kept at a preview's resolutions and an export's. It stands for engine/src/outside/mod.rs
 //   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
@@ -52,9 +52,9 @@ const FRAMES = {
 const LENDING = {
   // the design
   Lending: 'pass',
-  // read, then take from one's own pool (memory-lease.ts today): two processes that start together both take
+  // read, then take from one's own pool (memory-pool.ts without a broker): two processes that start together both take
   ReadThenTake: 'NoOverLend violated',
-  // a job's first page granted and not counted (leasePages, proxy-jobs.ts admit today)
+  // a job's first holding granted and not counted
   UnsaidFirst: 'Told or NoOverLend violated',
   // a dead process's file dropped by nobody (device.rs never drops another's; no Node process running)
   NoSweep: 'temporal',
