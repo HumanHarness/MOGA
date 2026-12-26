@@ -404,9 +404,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
     further, and any case is reproduced from its seed;
   - **invariants checked on every case**: nothing the old format draws is dropped silently (each feature is written,
     or named in what the step reports it cannot carry: `engine/space-check.ts`, a differential of each element
-    against its copy without one feature, every drop then confirmed by the old renderer drawing it), the output
-    compiles, the same input gives the same bytes, and the old renderer and the new one draw the same frames within
-    the step's tolerance;
+    against its copy without one feature), the output compiles, and the same input gives the same bytes. While the
+    old renderer was there, it confirmed every drop, and both drew the same frames within the step's tolerance;
   - **a ratchet**: what a step still drops is listed (`engine/space-known.json`), a test fails on anything new and on
     anything listed that no longer happens, so the list only shrinks, one dimension at a time (an issue each);
   - **monkey walks**: projects made by random sequences of real operations (test/monkey), each converted and held to
