@@ -213,7 +213,7 @@ Each row of the element list that the change touched has 撤回此改动 under i
 - Only the fields the change touched on that element are written, each set back to its value before the change. The element's other fields stay as they are now.
 - An element the change created is taken out. An element it deleted comes back with its props, at its place.
 - A field a later edit changed again (its value now is not the one the change set) is left as it is by default. Before anything is written, the person sees each such field with its value before the change and now, and chooses 撤回其余字段, 仍然覆盖 or 取消.
-- Afterwards the change reloads and the row says 已撤回.
+- Afterwards the change reloads and the row says 已撤回. The compared change is read again whenever the project's newest version moves on (an undo, another edit), so the row says 撤回此改动 again once the revert is undone.
 
 It is `review_change { decision: 'rollback', units }` (`ops/element-history.ts` rollback), the same operation the CLI and agents over MCP call to take back an element of a change. `force` overwrites the fields changed again. `changes` lists those fields per unit beforehand (`conflicts`), and the rollback answers with the ones it left. `restore` with an element is the other way back, and it is not used here: it puts the whole element back as it was in a version, later edits to it included.
 
@@ -223,7 +223,7 @@ Why: a separate compare tab was a second tab on the same composition, with the s
 
 Costs: the composition's tab cannot be played as it is now while it compares (✕ first); a change to an asset alone is shown on the composition open now, or the asset's tab when none is.
 
-Enforced by: [compare mode](../../studio/test/history-tab.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).
+Enforced by: [compare mode](../../studio/test/compare-mode.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).
 
 ## 13. An element's values are read once per version and worked out at the playhead in the Studio
 

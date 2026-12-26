@@ -20,7 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     for (let n = 1; left.length; n++) {
       const [[name, label]] = left.splice(Math.floor(Math.random() * left.length), 1) as [[string, string]];
       await app.keyboard.press('f7');
-      await app.rightClick('id:clip');
+      await app.rightClick('id:clip-main/a');
       await app.waitUntil(() => app.menu() !== null);
       await app.chooseMenuItem(`标签颜色 > ${name}`);
       await app.waitUntil(() => asked().length === n);

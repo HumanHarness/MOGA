@@ -28,7 +28,7 @@ import { changeRanges } from './change-ranges';
 import { shiftedFrom, shiftedTo } from '../../core/time-shift.ts';
 import { landed, type Under } from '../../core/pick-under.ts';
 import { inContent } from '../ui/zoom';
-import { align, shifts } from './compare-rows';
+import { align, compareLayout, shifts } from './compare-rows';
 import { look, lookedLoop, markNamed, markOf } from './compare-timeline';
 import { drawnId } from './stage-follow';
 import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
@@ -593,7 +593,12 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
 export const changedRanges = () => {
   if (!comparing()) return [];
   const list = whole() ? stepUnits() : unit() ? [unit()!] : [];
-  return changeRanges(list, beforeOn).map((r) => ({ from: r.from, to: r.to, look: DIFF_LOOK[r.status], dashed: r.status === 'removed' }));
+  return changeRanges(list, beforeOn, compareLayout() === 'tracks').map((r) => ({
+    from: r.from,
+    to: r.to,
+    look: DIFF_LOOK[r.status],
+    dashed: r.status === 'removed',
+  }));
 };
 
 /** What the preview shows in compare mode, in the room the stage would have: the frames get all of it. */

@@ -825,12 +825,16 @@ impl Painter {
         };
         // the still a cut to src would show at time 0, so any of its frames name it
         let base = |still: i64, t: f64, fps: f64| still - (t * fps).floor() as i64;
+        let seen = videos(frame);
+        if let Some(m) = &mut self.media {
+            m.seen_together(seen.iter().map(|(src, id, ..)| (&**src, &**id)));
+        }
         let shows = |f: &Frame, src: &str, id: &str, b: i64, t: f64| {
             videos(f)
                 .iter()
                 .any(|(s, e, k, fps)| s == src && e == id && (base(*k, t, *fps) - b).abs() <= 1)
         };
-        for (src, id, still, fps) in videos(frame) {
+        for (src, id, still, fps) in seen {
             let b = base(still, soon, fps);
             let key = (src.clone(), id.clone(), b);
             let known = self.cuts.get(&key).copied();

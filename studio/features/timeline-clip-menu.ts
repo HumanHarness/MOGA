@@ -5,25 +5,27 @@
 // audio clip under it, the video muted (separate_audio), and the frame a video in a TSX composition shows at the
 // playhead held for two seconds (freeze_frame, docs/decisions/media.md#freeze), and an effect or a voice changer put on
 // a TSX clip's sound (sound-menu.ts); in a track composition, the picked clips nested as a track composition
-// (precompose.ts nestClips, issue 2210); a text's look given to more texts (apply-look-menu.ts, issue 2438). One change,
-// one undo each (issue 2168).
+// (precompose.ts nestClips, issue 2210); a text's look given to more texts (apply-look-menu.ts, issue 2438). Opened on
+// one of several picked clips, what does the same to each (copy, duplicate, delete, label colour, hide, mute, separate
+// audio) does it to all of them; opened on a clip that is not picked, to that clip alone. One change, one undo each
+// (issue 2168).
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { playhead, refresh, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { askName } from '../ui/ask';
 import { LABELS } from '../ui/labels';
 import { keysFor } from '../shortcuts';
-import { clipPlays, rows, type RowEdit } from './timeline-rows';
+import { clipPlays, pickedClip, rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
 import { libraryRows } from './assets-library';
 import { transcribeEntries } from './transcribe';
 import { clipCaptions } from './captions';
 import { lookEntries } from './apply-look-menu';
-import { pickLayer } from './feedback';
+import { pickLayer, pickMany, picksOf } from './feedback';
 import { openComposition } from './open-composition';
 import { splitPicked, trimToPlayhead } from './timeline-split';
 import { copyPicked, duplicatePicked } from './timeline-paste';
@@ -42,6 +44,24 @@ function write(...[op, input, w = here()]: RowEdit<'freeze_frame' | 'set_layers'
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
 }
+
+/** The picks an entry acts on for a menu opened on `element`: all that is picked when it is among them, else none. */
+const picksWith = (element: string) => {
+  const picks = picksOf(untracked(selection));
+  const row = untracked(rows)?.rows.find((r) => r.clips.some((c) => c.element === element))?.id ?? '';
+  return picks.some((p) => pickedClip(p.layer, row, element)) ? picks : [];
+};
+
+/** The clips a menu opened on `c` sets something on: every picked one when `c` is among them, else `c` alone. A locked
+ * one is left out, but for `c` itself: a locked layer's own row still sets its label. */
+export function clipsWith(c: RowClip): RowClip[] {
+  const picks = picksWith(c.element);
+  if (picks.length < 2) return [c];
+  return (untracked(rows)?.rows ?? []).flatMap((r) =>
+    r.clips.filter((x) => x.element === c.element || (!r.locked && !r.layer?.locked && picks.some((p) => pickedClip(p.layer, r.id, x.element)))),
+  );
+}
+export const idsOf = (clips: RowClip[]) => clips.map((x) => x.element);
 
 /** The seconds a frame is held for, as Premiere's and FilmCraft's frame hold segments are by default. */
 const HOLD = 2;
@@ -62,6 +82,14 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
     pickLayer('', c.element);
     void run();
   };
+  // the key's own action, on every picked clip when this is one of them
+  const onAll = (run: () => unknown) => () => {
+    const picks = picksWith(c.element);
+    if (picks.length > 1) pickMany(picks);
+    else pickLayer('', c.element);
+    void run();
+  };
+  const clips = clipsWith(c);
   const name = c.name ?? layerName(c.element);
   return [
     {
@@ -89,12 +117,12 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       testID: `menu-clip-trim-tail-${c.element}`,
     },
     { type: 'separator' },
-    { label: tr('timeline.clip_copy'), icon: 'copy', shortcut: keysFor('copy'), onSelect: on(copyPicked), testID: `menu-clip-copy-${c.element}` },
+    { label: tr('timeline.clip_copy'), icon: 'copy', shortcut: keysFor('copy'), onSelect: onAll(copyPicked), testID: `menu-clip-copy-${c.element}` },
     {
       label: tr('timeline.clip_duplicate'),
       icon: 'copy-plus',
       shortcut: keysFor('duplicate'),
-      onSelect: on(() => duplicatePicked(w)),
+      onSelect: onAll(() => duplicatePicked(w)),
       testID: `menu-clip-duplicate-${c.element}`,
     },
     {
@@ -113,16 +141,16 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
         ...LABELS.map((l) => ({
           label: tr(`timeline.label_${l}`),
           icon: { dot: l },
-          checked: !!c.label && labelOfClip(c) === l,
-          onSelect: () => write('set_layers', { elements: [c.element], label: l }, w),
+          checked: clips.every((x) => !!x.label && labelOfClip(x) === l),
+          onSelect: () => write('set_layers', { elements: idsOf(clips), label: l }, w),
           testID: `menu-clip-label-${l}-${c.element}`,
         })),
         { type: 'separator' },
         {
           label: tr('timeline.label_reset'),
           icon: 'rotate-ccw',
-          disabled: !c.label,
-          onSelect: () => write('set_layers', { elements: [c.element], label: null }, w),
+          disabled: clips.every((x) => !x.label),
+          onSelect: () => write('set_layers', { elements: idsOf(clips), label: null }, w),
           testID: `menu-clip-label-reset-${c.element}`,
         },
       ],
@@ -130,15 +158,15 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
     },
     c.off
       ? {
-          label: tr('timeline.clip_show'),
+          label: clips.length > 1 ? tr('timeline.clip_show_many', { n: clips.length }) : tr('timeline.clip_show'),
           icon: 'eye',
-          onSelect: () => write('set_layers', { elements: [c.element], off: false }, w),
+          onSelect: () => write('set_layers', { elements: idsOf(clips), off: false }, w),
           testID: `menu-clip-show-${c.element}`,
         }
       : {
-          label: tr('timeline.clip_hide'),
+          label: clips.length > 1 ? tr('timeline.clip_hide_many', { n: clips.length }) : tr('timeline.clip_hide'),
           icon: 'eye-off',
-          onSelect: () => write('set_layers', { elements: [c.element], off: true }, w),
+          onSelect: () => write('set_layers', { elements: idsOf(clips), off: true }, w),
           testID: `menu-clip-hide-${c.element}`,
         },
     r?.layout === 'tracks' && {
@@ -162,7 +190,13 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       onSelect: () => write('freeze_frame', { element: c.element, at: `${Math.round(at * fps)}f`, duration: HOLD }, w),
       testID: `menu-clip-freeze-${c.element}`,
     },
-    ...(c.sound ? soundEntries(c, w) : []),
+    ...(c.sound
+      ? soundEntries(
+          c,
+          clips.filter((x) => x.sound),
+          w,
+        )
+      : []),
     // its whole file, once, however many clips are cut from it
     ...(c.sound ? transcribeEntries(fileOf(c), c.element) : []),
     ...clipCaptions(c, w),
@@ -175,7 +209,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       icon: 'arrow-left',
       shortcut: keysFor('ripple-delete'),
       disabled: r?.layout !== 'tracks',
-      onSelect: on(() => deletePicked({ ripple: true })),
+      onSelect: onAll(() => deletePicked({ ripple: true })),
       testID: `menu-clip-ripple-delete-${c.element}`,
     },
     {
@@ -183,7 +217,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       icon: 'trash',
       destructive: true,
       shortcut: keysFor('delete'),
-      onSelect: on(() => deletePicked()),
+      onSelect: onAll(() => deletePicked()),
       testID: `menu-clip-delete-${c.element}`,
     },
   ];
@@ -199,26 +233,27 @@ function fileOf(c: RowClip) {
   ];
 }
 
-function soundEntries(c: RowClip, w = here()): MenuEntries {
+/** The sound entries of a menu opened on `c`, for `clips`: those of the picked ones that make sound, `c` among them. */
+function soundEntries(c: RowClip, clips: RowClip[], w = here()): MenuEntries {
   return [
     c.muted
       ? {
           label: tr('timeline.clip_unmute'),
           icon: 'volume-2',
-          onSelect: () => write('set_layers', { elements: [c.element], muted: false }, w),
+          onSelect: () => write('set_layers', { elements: idsOf(clips), muted: false }, w),
           testID: `menu-clip-unmute-${c.element}`,
         }
       : {
           label: tr('timeline.clip_mute'),
           icon: 'volume-x',
-          onSelect: () => write('set_layers', { elements: [c.element], muted: true }, w),
+          onSelect: () => write('set_layers', { elements: idsOf(clips), muted: true }, w),
           testID: `menu-clip-mute-${c.element}`,
         },
     clipPlays(c) === 'video' &&
       !c.muted && {
         label: tr('timeline.clip_separate_audio'),
         icon: 'audio-lines',
-        onSelect: () => write('separate_audio', { elements: [c.element] }, w),
+        onSelect: () => write('separate_audio', { elements: idsOf(clips.filter((x) => clipPlays(x) === 'video' && !x.muted)) }, w),
         testID: `menu-clip-separate-${c.element}`,
       },
   ];

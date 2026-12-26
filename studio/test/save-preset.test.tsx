@@ -64,3 +64,33 @@ test("a layer's nodes are exported as a preset's file from its menu, saving none
   expect(app.texts().some((t) => t.includes('.mogapkg'))).toBe(true);
   expect(sent(app, 'save_preset')).toEqual([]);
 }, 90000);
+
+test('the menu offers them while the file is read again', async () => {
+  const app = await started();
+  await app.keyboard.press('f7');
+  await app.waitFor('text:read true: export-layer export-preset save-preset publish-layer', { timeout: 5000 });
+}, 90000);
+
+test('a layer edited a moment ago has its export in the menu, which takes the file with every edit in it', async () => {
+  const app = await started();
+  await app.keyboard.press('f8');
+  await app.waitFor('id:export-success', { timeout: 15000 });
+  const order = app.requests().flatMap((r) => /\/api\/ops\/(write_tsx_nodes|layer_dependencies)$/.exec(r.url)?.[1] ?? []);
+  expect(order).toEqual(['write_tsx_nodes', 'write_tsx_nodes', 'layer_dependencies']);
+}, 90000);
+
+test('an export and a save waiting for an edit are not sent to the project the window goes to meanwhile', async () => {
+  const app = await started();
+  const asked = () => app.requests().filter((r) => /\/api\/ops\/(layer_dependencies|pack_layer|pack_preset|save_preset)$/.test(r.url));
+  await app.keyboard.press('f9');
+  await app.choose('id:tsx-layer-dot', '导出图层…');
+  await app.choose('id:tsx-layer-dot', '存成预设…');
+  await app.waitFor('id:preset-dialog', { timeout: 5000 });
+  await app.press('id:preset-done');
+  await app.waitUntil(() => app.accessibility('id:preset-done')?.disabled === true, { timeout: 5000 });
+  expect(asked()).toEqual([]);
+  await app.keyboard.press('f10');
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/p/another/api/ops/info')), { timeout: 5000 });
+  await quiet(app);
+  expect(asked()).toEqual([]);
+}, 90000);
