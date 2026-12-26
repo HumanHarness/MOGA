@@ -30,7 +30,7 @@ const CARRIERS = {
   app: {
     // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package; hash-wasm: the frame decoders' worker
     // threads load it from where it is installed (ops/frame-decode.ts)
-    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
+    external: ['@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
     // packages written for CommonJS call require (and read __dirname) inside the ES module
     banner: {
       js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",

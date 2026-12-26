@@ -71,7 +71,6 @@ export function linuxFfmpeg(): { dir: string; env: Record<string, string> } {
 // pngjs: also in the bundle; the PNG worker thread loads it from where it is installed (ops/png-work.ts)
 // onnxruntime-web: its Node build loads its WASM runtime from beside itself (ops/speech/runtime.ts)
 const KEEP = [
-  'playwright',
   '@anthropic-ai/claude-agent-sdk',
   'esbuild',
   '@fontsource/',

@@ -1,6 +1,6 @@
 // A TSX composition (compositions/<name>.tsx) drawn by MOGA's own engine, moga-gpu, for still, look, preview and render
 // (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
-// taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
+// taken by the engine. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
 // in `--summary`), mixed by the engine's mixer (ops/sound-mix.ts mixFilm) and encoded by the same encoder and muxer as
 // the picture. A scale below 1 draws the frames at that size (`--size`): one draw and one encode, with no ffmpeg pass

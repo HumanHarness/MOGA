@@ -6,7 +6,7 @@ import { Chats } from '../agent/chat.ts';
 import { openChats } from './open-chats.ts';
 import type { Lease } from './extension-lease.ts';
 
-// Everything an operation needs. One per process; the renderer starts Chromium lazily.
+// Everything an operation needs. One per process.
 export type Surface = 'cli' | 'mcp' | 'http';
 export type Context = {
   project: Project;
