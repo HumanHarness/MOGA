@@ -361,9 +361,11 @@ impl Stream {
         // a film played round again starts over without a seek
         if !playing || back {
             // what came for the frame it stops at is still to be shown
-            let here = |r: &Delivery| r.demand.idle || r.demand.film == film;
+            let here = |r: &Delivery| !r.demand.idle && r.demand.film == film;
             for answer in came.drain(..).chain(self.ahead.remove(&film)) {
-                if !self.ready.as_ref().is_some_and(here) {
+                // one to fill with waits until the frame shown is kept, so it never keeps that frame's own out
+                let stays = |r: &Delivery| here(r) || r.demand.idle && !here(&answer);
+                if !self.ready.as_ref().is_some_and(stays) {
                     self.ready = Some(answer);
                 }
             }
@@ -2083,7 +2085,8 @@ mod tests {
                     "width": w["width"], "height": w["height"], "offset": px.len(), "len": len,
                 }));
                 // each its own, so that no two film frames are one picture
-                px.resize(px.len() + len, w["frame"].as_i64().unwrap() as u8 + 1);
+                let n = w["frame"].as_i64().unwrap() as u8 + 1;
+                px.extend([n.wrapping_mul(8), n, 0, 255].iter().cycle().take(len));
             }
             framed(json!({ "pages": pages }), &px)
         })
