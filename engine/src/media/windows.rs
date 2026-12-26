@@ -23,6 +23,7 @@
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
 use super::pace::{Lately, Pace, QUEUED};
+use super::places::{NoPlace, Place};
 use super::{
     Backend, Decoder, Error, Layout, Picture, Pool, Timing, Way, YuvMatrix, err, timing_of,
 };
@@ -873,15 +874,14 @@ enum OnGpu {
 }
 
 /// A reader decoding on the GPU, with its place there ([`super::places`]: room in the decoder's throughput and in video
-/// memory for the frames the clip keeps). `extra`: places past the cap a clip read ahead for a coming cut may take.
-fn gpu_reading(path: &Path, interpretation: Option<Source>, extra: usize) -> OnGpu {
-    let places = super::places::places();
+/// memory for the frames the clip keeps). `place`: the one a clip read ahead for a coming cut comes with.
+fn gpu_reading(path: &Path, interpretation: Option<Source>, place: Option<Place>) -> OnGpu {
     let Some(g) = gpu() else {
         return OnGpu::Refused;
     };
     // the place is held before the reader opens, so clips opening together cannot all pass one free place and each
     // build a hardware decoder only to drop it
-    let Some(place) = places.take(extra) else {
+    let Some(place) = place.or_else(|| super::places::places().take(0)) else {
         return OnGpu::NoPlace;
     };
     match super::cpu::raised(|| reading(path, interpretation, Some(g))) {
@@ -911,17 +911,13 @@ fn decoding(
     path: &Path,
     interpretation: Option<Source>,
     on_gpu: bool,
-    overlap: bool,
+    place: Option<Place>,
 ) -> Result<(Reading, bool), Open> {
     let software = || super::cpu::raised(|| reading(path, interpretation, None));
     if !on_gpu {
         return Ok((software()?, false));
     }
-    match gpu_reading(
-        path,
-        interpretation,
-        usize::from(overlap) * super::PREROLL_STEPS,
-    ) {
+    match gpu_reading(path, interpretation, place) {
         OnGpu::Got(r) => Ok((r, false)),
         OnGpu::NoDecoder => Err(Open::NoDecoder),
         OnGpu::NoPlace => Ok((software()?, true)),
@@ -1083,11 +1079,11 @@ impl Backend for MediaFoundation {
     }
 
     fn open_clip(&self, path: &Path, colour: Option<Source>) -> Result<Box<dyn Decoder>, Error> {
-        open_video(path, colour, true, false)
+        open_video(path, colour, true, None)
     }
 
-    fn can_preroll(&self) -> bool {
-        super::places::places().room(super::PREROLL_STEPS)
+    fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
+        super::places::ahead()
     }
 
     fn has_room(&self, clip: u64, software: bool) -> bool {
@@ -1095,8 +1091,13 @@ impl Backend for MediaFoundation {
             || super::places::software().offer(clip)
     }
 
-    fn open_preroll(&self, path: &Path, colour: Option<Source>) -> Result<Box<dyn Decoder>, Error> {
-        open_video(path, colour, true, true)
+    fn open_preroll(
+        &self,
+        path: &Path,
+        colour: Option<Source>,
+        place: Place,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        open_video(path, colour, true, Some(place))
     }
 }
 
@@ -1105,7 +1106,7 @@ fn open_video(
     path: &Path,
     interpretation: Option<Source>,
     on_gpu: bool,
-    overlap: bool,
+    place: Option<Place>,
 ) -> Result<Box<dyn Decoder>, Error> {
     start()?;
     let path = &plain(path);
@@ -1116,7 +1117,7 @@ fn open_video(
             .spawn_scoped(s, || {
                 super::scanned("media-foundation", path, || sample_times(path))
             });
-        let decode = decoding(path, interpretation, on_gpu, overlap);
+        let decode = decoding(path, interpretation, on_gpu, place);
         let samples = match scan {
             Ok(t) => t
                 .join()
@@ -1287,8 +1288,7 @@ impl Clip {
 
     /// Leaves the GPU for a reader decoding in software, from the next frame asked for.
     fn leave_gpu(&mut self) -> Result<(), Error> {
-        let (r, _) =
-            decoding(&self.path, self.interpretation, false, false).map_err(Open::error)?;
+        let (r, _) = decoding(&self.path, self.interpretation, false, None).map_err(Open::error)?;
         let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
         self.size = shown_size(&now, r.out != Out::Rgb32)?;
         self.reader = r.reader;
@@ -1307,7 +1307,7 @@ impl Clip {
     /// Moves a clip decoding in software onto the GPU when it has a place there now, from the next frame asked for
     /// (called at a seek, which starts from a key frame either way). It stays in software when the GPU has none.
     fn enter_gpu(&mut self) -> Result<(), Error> {
-        let r = match gpu_reading(&self.path, self.interpretation, 0) {
+        let r = match gpu_reading(&self.path, self.interpretation, None) {
             OnGpu::Got(r) => r,
             OnGpu::NoPlace => return Ok(()),
             // its software reader goes on
@@ -2032,7 +2032,7 @@ mod tests {
             &["-c:v", "libx264"],
         );
         let frame = |path: &Path, on_gpu: bool| {
-            let mut clip = open_video(path, None, on_gpu, false).unwrap();
+            let mut clip = open_video(path, None, on_gpu, None).unwrap();
             let p = clip.frame(3).unwrap();
             (clip.backend(), p)
         };
@@ -2154,8 +2154,8 @@ mod tests {
     fn a_clip_decodes_on_the_gpus_video_engine_where_it_has_one() {
         let (dir, path) = test_clip("gpu", "1280x720", "2");
         let on_gpu = decodes_h264(1280, 720);
-        let mut hw = open_video(&path, None, true, false).unwrap();
-        let mut sw = open_video(&path, None, false, false).unwrap();
+        let mut hw = open_video(&path, None, true, None).unwrap();
+        let mut sw = open_video(&path, None, false, None).unwrap();
         assert_eq!(sw.backend(), None);
         assert_eq!(hw.backend(), on_gpu.then_some("mediafoundation-hw"));
         for i in [0, 1, 2, 45, 10, 59, 0] {
@@ -2182,8 +2182,8 @@ mod tests {
             return;
         }
         let (dir, path) = test_clip("given-up", "1280x720", "2");
-        let mut hw = open_video(&path, None, true, false).unwrap();
-        let mut sw = open_video(&path, None, false, false).unwrap();
+        let mut hw = open_video(&path, None, true, None).unwrap();
+        let mut sw = open_video(&path, None, false, None).unwrap();
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         hw.cancel_with(stop.clone());
         hw.frame(5).unwrap();
@@ -2210,8 +2210,8 @@ mod tests {
             return;
         }
         let (dir, path) = test_clip("5k", "5120x2880", "0.5");
-        let mut hw = open_video(&path, None, true, false).unwrap();
-        let mut sw = open_video(&path, None, false, false).unwrap();
+        let mut hw = open_video(&path, None, true, None).unwrap();
+        let mut sw = open_video(&path, None, false, None).unwrap();
         for i in [0, 1, 9, 3] {
             let (a, b) = (hw.frame(i).unwrap(), sw.frame(i).unwrap());
             assert_eq!((a.width, a.height), (5120, 2880), "frame {i}");

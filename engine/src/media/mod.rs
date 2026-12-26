@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::{Rate, ticks};
+use places::{NoPlace, Place};
 
 mod ahead;
 pub use ahead::{Turns, Way};
@@ -604,9 +605,10 @@ pub trait Backend: Send + Sync {
         colour: Option<crate::colour::Source>,
     ) -> Result<Box<dyn Decoder>, Error>;
     /// At capacity, an incoming cut waits ([`Waiting`]) for the seat the previous cut
-    /// gives back. Visible clips can always open in software.
-    fn can_preroll(&self) -> bool {
-        true
+    /// gives back. Visible clips can always open in software. None where the backend has
+    /// no places to share out: the clip opens as any other ([`Backend::open_clip`]).
+    fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
+        Ok(None)
     }
     /// Whether a clip coming into view may open a decoder now: a place free on the hardware decoder or among the
     /// software decoders ([`places`]), only among the software ones when `software` (its file decoded in software
@@ -622,7 +624,9 @@ pub trait Backend: Send + Sync {
         &self,
         path: &Path,
         colour: Option<crate::colour::Source>,
+        place: Place,
     ) -> Result<Box<dyn Decoder>, Error> {
+        drop(place);
         self.open_clip(path, colour)
     }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
@@ -1791,9 +1795,9 @@ impl Media {
             .then(|| self.root.clone())
     }
 
-    fn start_open(&mut self, key: Stream, overlap: bool) {
+    fn start_open(&mut self, key: Stream, place: Option<Place>) {
         // No thread available: open on first draw.
-        if let Some(opened) = self.open_beside(&key, overlap) {
+        if let Some(opened) = self.open_beside(&key, place) {
             self.opening.insert(key, opened);
         }
     }
@@ -1802,7 +1806,7 @@ impl Media {
     fn open_beside(
         &mut self,
         key: &Stream,
-        overlap: bool,
+        place: Option<Place>,
     ) -> Option<std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>> {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
@@ -1815,7 +1819,7 @@ impl Media {
                 path,
                 colour,
                 project,
-                overlap,
+                place,
                 arrivals.clone(),
                 ledger,
             );
@@ -1840,7 +1844,7 @@ impl Media {
         let key = self.stream(src, element);
         if !self.opening.contains_key(&key) && !self.clips.contains_key(&key) && self.request(&key)
         {
-            self.start_open(key, false);
+            self.start_open(key, None);
         }
     }
 
@@ -1908,10 +1912,15 @@ impl Media {
             use std::sync::mpsc::TryRecvError;
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 None => {
-                    if self.pace == Pace::Live && !self.backend.can_preroll() {
-                        return false;
-                    }
-                    self.start_open(key.clone(), true);
+                    let place = if self.pace == Pace::Live {
+                        match self.backend.preroll_place() {
+                            Ok(place) => place,
+                            Err(NoPlace) => return false,
+                        }
+                    } else {
+                        None
+                    };
+                    self.start_open(key.clone(), place);
                     // with no thread to open it on, its first draw does
                     return !self.opening.contains_key(&key);
                 }
@@ -2142,7 +2151,7 @@ impl Media {
                         path.clone(),
                         colour,
                         self.proxy_project(&path, key),
-                        false,
+                        None,
                         self.arrivals.clone(),
                         self.ledger.clone(),
                     ),
@@ -2304,7 +2313,7 @@ impl Media {
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 // no thread to open it on: opened here below
                 None => {
-                    self.start_open(key.clone(), false);
+                    self.start_open(key.clone(), None);
                     if self.opening.contains_key(&key) {
                         self.entering.0 += 1;
                         return Err(err(PENDING));
@@ -2816,29 +2825,40 @@ mod tests {
         }
     }
 
-    /// A decoder with a number of places, each held from a clip's opening until its reader is gone.
+    /// A decoder with places of its own; one opened past them is said to be in software.
     struct Seats {
-        free: Arc<std::sync::atomic::AtomicUsize>,
-        opened: Arc<std::sync::Mutex<Vec<PathBuf>>>,
+        places: &'static places::Places,
+        opened: Arc<std::sync::Mutex<Vec<(PathBuf, bool)>>>,
     }
-    struct Seated(Timing, Arc<std::sync::atomic::AtomicUsize>);
+    struct Seated(Timing, #[expect(dead_code, reason = "held")] Option<Place>);
+    impl Seats {
+        fn open(&self, path: &Path, place: Option<Place>) -> Result<Box<dyn Decoder>, Error> {
+            let on_gpu = place.is_some();
+            self.opened.lock().unwrap().push((path.to_owned(), on_gpu));
+            Ok(Box::new(Seated(at(30.0, 100), place)))
+        }
+    }
     impl Backend for Seats {
         fn name(&self) -> &'static str {
             "seats"
         }
-        fn can_preroll(&self) -> bool {
-            self.free.load(Ordering::SeqCst) > 0
+        fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
+            self.places.take(0).map(Some).ok_or(NoPlace)
         }
         fn open_clip(
             &self,
             path: &Path,
             _: Option<crate::colour::Source>,
         ) -> Result<Box<dyn Decoder>, Error> {
-            self.free
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                .map_err(|_| err("no place"))?;
-            self.opened.lock().unwrap().push(path.to_owned());
-            Ok(Box::new(Seated(at(30.0, 100), self.free.clone())))
+            self.open(path, self.places.take(0))
+        }
+        fn open_preroll(
+            &self,
+            path: &Path,
+            _: Option<crate::colour::Source>,
+            place: Place,
+        ) -> Result<Box<dyn Decoder>, Error> {
+            self.open(path, Some(place))
         }
     }
     impl Decoder for Seated {
@@ -2849,20 +2869,16 @@ mod tests {
             Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
         }
     }
-    impl Drop for Seated {
-        fn drop(&mut self) {
-            self.1.fetch_add(1, Ordering::SeqCst);
-        }
-    }
 
     /// #2986: a clip refused a place waited for a later look, though a place was given back in between, and then the clip
-    /// of a farther cut could come first.
+    /// of a farther cut could come first. Nor may both open for the one place, and the later of them in software.
     #[test]
     fn a_place_given_back_goes_to_the_nearest_cut_without_another_look() {
-        let free = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let places: &'static places::Places = Box::leak(Box::new(places::Places::new(1)));
+        let on_screen = places.take(0).unwrap();
         let opened = Arc::new(std::sync::Mutex::new(Vec::new()));
         let backend = Seats {
-            free: free.clone(),
+            places,
             opened: opened.clone(),
         };
         let mut m = Media::new(Box::new(backend), "/").pace(Pace::Live);
@@ -2879,7 +2895,7 @@ mod tests {
             draw(&mut m);
         }
         assert!(opened.lock().unwrap().is_empty(), "no place yet");
-        free.store(1, Ordering::SeqCst);
+        drop(on_screen);
         // the nearest cut's clip has the frames of its cut asked for, and not one look was taken
         let pinned = |m: &Media, src: &str, element: &str| {
             matches!(
@@ -2892,14 +2908,22 @@ mod tests {
             assert!(std::time::Instant::now() < until, "still waiting");
             draw(&mut m);
         }
-        assert_eq!(*opened.lock().unwrap(), [m.path("near.mp4")]);
-        // played from elsewhere: the far cut is not coming, and a free place is not taken for it
-        m.look_ahead(false, true);
-        free.store(1, Ordering::SeqCst);
         for _ in 0..5 {
             draw(&mut m);
         }
-        assert_eq!(opened.lock().unwrap().len(), 1);
+        let near = [(m.path("near.mp4"), true)];
+        assert_eq!(*opened.lock().unwrap(), near, "and no other for its place");
+        // played from elsewhere: the far cut is not coming, and nothing opens for it once the near one's clip is let go
+        m.look_ahead(false, true);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !places.room(0) {
+            assert!(std::time::Instant::now() < until, "the place is kept");
+            draw(&mut m);
+        }
+        for _ in 0..5 {
+            draw(&mut m);
+        }
+        assert_eq!(*opened.lock().unwrap(), near);
     }
 
     /// #1542: a clip of a quarter of a second is seen by one time ahead, and by the next a while later. Slow to open, it
@@ -4187,8 +4211,8 @@ mod tests {
             fn name(&self) -> &'static str {
                 "full"
             }
-            fn can_preroll(&self) -> bool {
-                false
+            fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
+                Err(NoPlace)
             }
             fn open_clip(
                 &self,

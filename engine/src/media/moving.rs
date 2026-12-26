@@ -214,7 +214,7 @@ impl Media {
             self.clips.remove(&key);
             return;
         }
-        if let Some(opening) = self.open_beside(&key, false) {
+        if let Some(opening) = self.open_beside(&key, None) {
             self.moves.now = Some((key, Next::Opening(opening)));
         }
     }

@@ -16,6 +16,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::memory::{Aside, Charge, Class, Ledger};
 
+use super::places::Place;
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
 /// Sequential range of the native readers, in source frames ([`Reader::live`]).
@@ -609,7 +610,7 @@ impl Reader {
         path: PathBuf,
         colour: Option<crate::colour::Source>,
         project: Option<PathBuf>,
-        overlap: bool,
+        place: Option<Place>,
         arrivals: Arc<Arrivals>,
         ledger: Arc<Ledger>,
     ) -> Result<Self, Error> {
@@ -620,11 +621,14 @@ impl Reader {
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             // below the drawing thread, with every thread a decoder starts from here (`cpu`)
             super::cpu::lower();
+            let ahead = place.is_some() && project.is_some();
+            let place = std::cell::Cell::new(place.filter(|_| ahead));
             let open = |file: &std::path::Path| {
-                if overlap && project.is_some() {
-                    backend.open_preroll(file, colour)
-                } else {
-                    backend.open_clip(file, colour)
+                // a proxy that would not open gave its place back: its original asks for one again
+                let again = || backend.preroll_place().ok().flatten();
+                match place.take().or_else(|| ahead.then(again).flatten()) {
+                    Some(place) => backend.open_preroll(file, colour, place),
+                    None => backend.open_clip(file, colour),
                 }
             };
             // something waits on it opening: the drawing, or a cut soon due

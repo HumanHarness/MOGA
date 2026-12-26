@@ -53,6 +53,22 @@ impl Drop for Place {
     }
 }
 
+/// Every place is taken: a clip read ahead for a coming cut waits for one.
+#[derive(Debug)]
+pub struct NoPlace;
+
+/// A place for a clip about to be opened for a coming cut, beside the clips it replaces. Taken before the thread that
+/// opens it starts: of clips opened at once for one free place, any could have come first there, and the others opened
+/// in software (#2986).
+pub fn ahead() -> Result<Option<Place>, NoPlace> {
+    let extra = super::PREROLL_STEPS;
+    // looked at first: a clip that waits asks at every draw, and is no clip turned away each time
+    if !places().room(extra) {
+        return Err(NoPlace);
+    }
+    places().take(extra).map(Some).ok_or(NoPlace)
+}
+
 /// The places of one hardware decoder (the process's: one GPU decodes every clip).
 pub struct Places {
     state: Mutex<State>,
