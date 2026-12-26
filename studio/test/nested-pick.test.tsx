@@ -14,13 +14,25 @@ async function goTo(app: App, t: string) {
   await app.clear('id:clock');
   await app.type('id:clock', t);
   await app.submit('id:clock');
-  await app.wait(600);
+  await app.wait(1500);
 }
-/** A click on the middle of the frame, where both shots are laid. */
-const clickMiddle = (app: App) => app.drag('id:inspector', { x: 0, y: 0 });
-/** The element's row in the list is marked picked, and the selection toolbar is up. */
+/** The element's row in the list is marked picked, and the pick toolbar is up. */
 const isPicked = (app: App, id: string) => app.accessibility(`id:tsx-layer-${id}`)?.selected === true;
-const picked = (app: App, id: string) => app.waitUntil(() => isPicked(app, id) && app.shows('id:selection-toolbar'), { timeout: 5000 });
+const picked = (app: App, id: string) => app.waitUntil(() => isPicked(app, id) && app.shows('id:pick-toolbar'), { timeout: 5000 });
+
+/** A click on the middle of the frame, where both shots are laid, picks `id`. A click while the stage still loads is let
+ * go of, which with a software GPU is for seconds, so it is made again. */
+async function clickPicks(app: App, id: string) {
+  for (let i = 0; i < 4; i++) {
+    await app.drag('id:inspector', { x: 0, y: 0 });
+    const did = await picked(app, id).then(
+      () => true,
+      () => false,
+    );
+    if (did) return;
+  }
+  throw new Error(`a click on the frame did not pick ${id}`);
+}
 
 for (const colorScheme of THEMES)
   test(`a click picks the nested composition shown at the playhead (${colorScheme})`, async () => {
@@ -43,8 +55,7 @@ for (const colorScheme of THEMES)
 
     // 5 s: shot-one has ended, shot-two shows: the click picks shot-two, and its row in the list is marked
     await goTo(app, '5');
-    await clickMiddle(app);
-    await picked(app, 'shot-two');
+    await clickPicks(app, 'shot-two');
     expect(isPicked(app, 'shot-one')).toBe(false);
     await app.wait(500);
     await app.screenshot(out(`nested-pick-five-${colorScheme}`));
@@ -53,8 +64,7 @@ for (const colorScheme of THEMES)
 
     // 1 s: shot-one plays over it and is the one picked
     await goTo(app, '1');
-    await clickMiddle(app);
-    await picked(app, 'shot-one');
+    await clickPicks(app, 'shot-one');
     await app.keyboard.press('escape');
     await app.wait(300);
 
