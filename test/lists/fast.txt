@@ -18,6 +18,7 @@ test/bad-example.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
 test/baked-http.test.ts
+test/base64.test.ts
 test/bench-devices.test.ts
 test/bench-gpu.test.ts
 test/bench-tobs.test.ts
@@ -488,7 +489,6 @@ test/stage-html.test.ts
 test/stage-look.test.ts
 test/stage-tune.test.ts
 test/state-tables.test.ts
-test/studio-base64.test.ts
 test/studio-log.test.ts
 test/switch-sweep.test.ts
 test/sync-collections.test.ts

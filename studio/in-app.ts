@@ -5,6 +5,7 @@
 // page asks the app to send what its web view refuses: a model on the local network at a plain-http address
 // (web/src/app-net.ts), which the app's own fetch reaches.
 import { platform, signal, Storage } from 'nsh';
+import { fromBase64, toBase64 } from '../core/base64.ts';
 import { note } from './log';
 
 /** The address the Studio's server is while MOGA runs in the app: requests to it never reach the network. */
@@ -48,13 +49,6 @@ const post = (m: object) => {
   else waiting.push(s);
 };
 
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-const b64 = (b: Uint8Array) => {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-
 /** A message from the page (the web view's onMessage). */
 export function heard(data: string) {
   let m: {
@@ -85,7 +79,7 @@ export function heard(data: string) {
   const p = m.id === undefined ? undefined : pending.get(m.id);
   if (!p) return;
   if (m.head) p.head(m.head[0], m.head[1]);
-  else if (m.chunk) p.chunk(unb64(m.chunk));
+  else if (m.chunk) p.chunk(fromBase64(m.chunk));
   else if (m.end) {
     pending.delete(m.id!);
     p.end();
@@ -103,11 +97,11 @@ async function sendFor(a: NetAsk) {
   const stop = new AbortController();
   sending.set(a.net, stop);
   try {
-    const r = await fetch(url, { method: a.method ?? 'GET', headers: a.headers, body: a.body ? unb64(a.body) : undefined, signal: stop.signal });
+    const r = await fetch(url, { method: a.method ?? 'GET', headers: a.headers, body: a.body ? fromBase64(a.body) : undefined, signal: stop.signal });
     const headers: Record<string, string> = {};
     r.headers.forEach((v, k) => (headers[k] = v));
     const body = new Uint8Array(await r.arrayBuffer());
-    post({ net: a.net, status: r.status, headers, body: b64(body) });
+    post({ net: a.net, status: r.status, headers, body: toBase64(body) });
   } catch (e) {
     if (stop.signal.aborted) return;
     const error = (e as Error).message || String(e);
@@ -141,10 +135,10 @@ export function inAppFetch(network: typeof fetch): typeof fetch {
       raw == null
         ? undefined
         : typeof raw === 'string'
-          ? b64(new TextEncoder().encode(raw))
+          ? toBase64(new TextEncoder().encode(raw))
           : raw instanceof Uint8Array
-            ? b64(raw)
-            : b64(new Uint8Array(await new Response(raw).arrayBuffer()));
+            ? toBase64(raw)
+            : toBase64(new Uint8Array(await new Response(raw).arrayBuffer()));
     const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
     if (init?.signal?.aborted) throw aborted();
     return new Promise<Response>((resolve, reject) => {
@@ -202,7 +196,7 @@ export function viewable(url: string | undefined): string {
       .then(async (r) => {
         if (!r.ok) return;
         const type = r.headers.get('content-type') ?? 'application/octet-stream';
-        keep.set(`data:${type};base64,${b64(new Uint8Array(await r.arrayBuffer()))}`);
+        keep.set(`data:${type};base64,${toBase64(new Uint8Array(await r.arrayBuffer()))}`);
       })
       .catch(() => pictures.delete(url));
   }

@@ -2,7 +2,7 @@
 // asks for every file it reads in the web version, where it is in a frame of no origin, and in the phone app, whose web
 // views have no service worker.
 import { base } from '../api';
-import { base64 } from './base64';
+import { toBase64 } from '../../core/base64.ts';
 
 /** The headers of an answer a page reading ranges needs: the file's size (content-range) and its type. */
 const kept = (h: Headers) => Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (h.get(k) ? [[k, h.get(k)!]] : [])));
@@ -16,6 +16,6 @@ export function answerAsk(
   if (typeof m.id !== 'number' || typeof m.url !== 'string') return;
   const id = m.id;
   read(`${base()}/${m.url}`, { cache: 'no-store', ...(m.range ? { headers: { range: m.range } } : {}) })
-    .then(async (r) => post({ type: 'fetched', id, status: r.status, headers: kept(r.headers), data: base64(new Uint8Array(await r.arrayBuffer())) }))
+    .then(async (r) => post({ type: 'fetched', id, status: r.status, headers: kept(r.headers), data: toBase64(new Uint8Array(await r.arrayBuffer())) }))
     .catch(() => post({ type: 'fetched', id, status: 502 }));
 }

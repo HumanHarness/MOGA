@@ -7,6 +7,7 @@
 //   page → app { net: id, close: true }                       stopped (the person stopped the turn)
 //   app → page { can: ['net'] }                               once the page said it is ready; an older app says nothing
 // In a worker the engine asks its page (`net.fetch`, `net.close`), which asks the app.
+import { fromBase64, toBase64 } from '../../core/base64.ts';
 import { moving } from './rpc.ts';
 
 export type NetAsk = { method: string; url: string; headers: Record<string, string>; body?: string };
@@ -14,13 +15,6 @@ export type NetAnswer = { status: number; headers: Record<string, string>; body:
 
 /** An address the engine page's web view refuses and the app sends instead: plain http. */
 export const appSends = (url: string) => url.startsWith('http:');
-
-const b64 = (b: Uint8Array) => {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
 
 let seq = 0;
 /** A `fetch` that hands each request to `ask` (keyed by an id of its own) and tells `stop` when its signal aborts. */
@@ -33,7 +27,7 @@ export function fetchVia(ask: (id: number, a: NetAsk) => Promise<NetAnswer>, sto
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
     const raw = init?.body;
-    const body = raw == null ? undefined : b64(new Uint8Array(await new Response(raw).arrayBuffer()));
+    const body = raw == null ? undefined : toBase64(new Uint8Array(await new Response(raw).arrayBuffer()));
     const id = ++seq;
     const answer = ask(id, { method: init?.method ?? 'GET', url, headers, ...(body ? { body } : {}) });
     const r = signal
@@ -69,7 +63,7 @@ export function heardNet(m: { can?: string[]; net?: number; status?: number; hea
   if (!w) return true;
   waiting.delete(m.net);
   if (m.error !== undefined || typeof m.status !== 'number') w.fail(new TypeError(m.error ?? 'the app sent no answer'));
-  else w.ok({ status: m.status, headers: m.headers ?? {}, body: m.body ? unb64(m.body) : new ArrayBuffer(0) });
+  else w.ok({ status: m.status, headers: m.headers ?? {}, body: m.body ? fromBase64(m.body).buffer : new ArrayBuffer(0) });
   return true;
 }
 

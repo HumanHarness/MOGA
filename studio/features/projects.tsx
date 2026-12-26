@@ -6,7 +6,7 @@ import { modulesOf, readBuilds } from '../../core/component-builds.ts';
 import { Picker as Files, Storage, UrlScheme } from 'nsh';
 import { rpc, projectId, WEB } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
-import { base64 } from '../file-url';
+import { toBase64 } from '../../core/base64.ts';
 import { exportFile } from './export-files';
 import { deliverExport, exportSuccess, fileName, writtenBytes } from './export-delivery';
 import { exportDestination } from './folder';
@@ -70,7 +70,7 @@ export async function openPackFile(): Promise<boolean> {
   if (!f) return false;
   if (!f.file) return w.run(() => (tell(tr('projects.pack_too_large', { name: f.name })), false));
   try {
-    const data = base64(new Uint8Array(await f.file.arrayBuffer()));
+    const data = toBase64(new Uint8Array(await f.file.arrayBuffer()));
     const p = await rpc('open_pack', { data }, w);
     const s = await openProject(p.id);
     s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
@@ -229,7 +229,7 @@ export async function openLinked(): Promise<boolean> {
       if (!r.ok) throw new Error(tr('projects.link_failed', { status: r.status }));
       const bytes = await readAll(r, (done, total) => show({ name, phase: 'downloading', done, total }));
       show({ name, phase: 'opening', done: 0, total: 0 });
-      const p = await rpc('open_pack', { data: base64(bytes), url, builds }, w);
+      const p = await rpc('open_pack', { data: toBase64(bytes), url, builds }, w);
       id = p.id;
       await Storage.setItem(key, id).catch(() => {});
     }

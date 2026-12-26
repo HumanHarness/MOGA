@@ -1,5 +1,6 @@
 // The one write a sandboxed Web preview may ask of the Studio: a frame it baked, kept in the project it shows
 // (runtime/app-fetch.ts keepFrame). Reads go through stage-asks.ts.
+import { fromBase64 } from '../../core/base64.ts';
 
 /** The load whose stage may keep frames: its project, its number and the view it runs in. */
 export type FrameHost = { server: string; seq: number; view: unknown };
@@ -31,7 +32,7 @@ export function answerFrame(
   if (writing >= WRITING) return reply(429);
   let bytes: Uint8Array<ArrayBuffer>;
   try {
-    bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+    bytes = fromBase64(m.data);
   } catch {
     return reply(400);
   }
