@@ -242,7 +242,7 @@ fn a_preview_that_gave_back_the_frame_it_rests_on_fills_again_by_itself() {
     rig.host("it never filled", |s| frames(s) >= 20);
     assert!(!rig.stage.filled_up);
     let rests_on = |s: &Stage| {
-        let place = place_of(0, Sizes::whole((64, 64)), s.placed, s.seen_n);
+        let place = place_of(0, Sizes::whole((64, 64)), s.placed, s.seen_from);
         open(&s.shelf).frames.as_ref().unwrap().holds_place(place)
     };
     assert!(rests_on(&rig.stage));

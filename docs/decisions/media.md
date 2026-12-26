@@ -279,7 +279,8 @@ showing the old one, cache or not, until the next edit. A frame is kept
 under its place's key (`place_key`), played, paused or filled alike, and nothing of it is hashed: on 56,320 stars that took 65 ms on BEAR-PC, against 46 ms to draw the whole
 frame. A paused frame used to be kept by its content, and its file was named so too, while a play and the filling at
 rest look for files by place: the frame a preview rested on was written where nothing read it, and a damaged file of it
-stayed damaged however often the frame was drawn again (#2897, `formal/frame-disk/OneName.tla`). A frame found
+stayed damaged however often the frame was drawn again (#2897, `formal/frame-disk/OneName.tla`). A place takes in where the 3D view looks from, and not the Studio's
+number for it, which starts again each time the Studio opens (#2399). A frame found
 is copied into the view, texel for texel; one not found is painted into a texture of the view's size and format,
 copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
 frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are

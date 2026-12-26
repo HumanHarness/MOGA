@@ -116,11 +116,11 @@ impl Sizes {
 }
 
 /// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size,
-/// the pixels drawn and whether still, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
-/// cameras'). What the composition is, the cache's edits count.
-fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen: u64) -> Place {
+/// the pixels drawn and whether still, where the Studio puts the frame in it, and the viewpoint it is drawn from ([`Seen::from`]). What
+/// the composition is, the cache's edits count.
+fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen_from: u64) -> Place {
     let mut h = DefaultHasher::new();
-    (film, sizes, seen).hash(&mut h);
+    (film, sizes, seen_from).hash(&mut h);
     placed
         .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
         .hash(&mut h);
@@ -1235,6 +1235,9 @@ pub struct Stage {
     seen: Option<Seen>,
     /// the number of the last viewpoint taken (0: none yet), said with each answer
     seen_n: u64,
+    /// where that is ([`Seen::from`]), for the names of the frames kept: the Studio counts viewpoints from 1 each time
+    /// it opens, so a number names another one the next time (#2399)
+    seen_from: u64,
     /// the viewpoint last drawn from, told with `viewpoint` once a frame is drawn from a new one
     seen_told: u64,
     /// the `<Html>` pages the frames drawn want, asked of the server's page server (made with the first that has any)
@@ -1250,6 +1253,17 @@ pub struct Stage {
 struct Seen {
     n: u64,
     view: Option<format::Viewpoint>,
+}
+
+impl Seen {
+    /// One number for where the frame is seen from, the same in every session. 0: the composition's cameras.
+    fn from(&self) -> u64 {
+        self.view.map_or(0, |v| {
+            let mut h = DefaultHasher::new();
+            json!(v).to_string().hash(&mut h);
+            h.finish()
+        })
+    }
 }
 
 /// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
@@ -2182,6 +2196,7 @@ impl GpuRenderer for Stage {
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
                 if seen != self.seen {
                     self.seen_n = seen.map_or(0, |s| s.n);
+                    self.seen_from = seen.map_or(0, |s| s.from());
                     self.seen = seen;
                     self.see();
                     self.last = None;
@@ -2451,7 +2466,7 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
-        let (placed, seen) = (self.placed, self.seen_n);
+        let (placed, seen) = (self.placed, self.seen_from);
         if let Some(pages) = &mut self.pages {
             let more = pages.follow(film, self.playback.playing());
             // a frame shown from the cache is whole: nothing takes a late picture there, and it would be drawn again
@@ -2497,7 +2512,7 @@ impl GpuRenderer for Stage {
                         }
                         (None, Some(cache)) => cache.show_place(
                             gpu,
-                            place_of(film, sizes, self.placed, self.seen_n),
+                            place_of(film, sizes, self.placed, self.seen_from),
                             target,
                         ),
                         (_, None) => false,
@@ -2545,7 +2560,7 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
-        let place = place_of(film, sizes, self.placed, self.seen_n);
+        let place = place_of(film, sizes, self.placed, self.seen_from);
         if let Some(waker) = self.waker.clone() {
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             cache.pause_reads(paused, move || waker.wake());
@@ -2703,7 +2718,7 @@ impl GpuRenderer for Stage {
             for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
                     gpu,
-                    place_of(f, sizes, self.placed, self.seen_n),
+                    place_of(f, sizes, self.placed, self.seen_from),
                     (width, height, format),
                 );
             }
@@ -2719,7 +2734,7 @@ impl GpuRenderer for Stage {
                 self.heavy.played(was, fps, cost > 1.0 / fps);
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
-            let (placed, seen) = (self.placed, self.seen_n);
+            let (placed, seen) = (self.placed, self.seen_from);
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
                 .map(|f| {
@@ -2779,7 +2794,7 @@ impl GpuRenderer for Stage {
         {
             let size = (width, height, frame.target().texture().format());
             let placed = self.placed;
-            let seen = self.seen_n;
+            let seen = self.seen_from;
             let held = |c: &FrameCache, f: i64| c.holds_place(place_of(f, sizes, placed, seen));
             let rested = *self.rested.get_or_insert(begun);
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
@@ -2947,7 +2962,7 @@ impl GpuRenderer for Stage {
             let mut memory = Vec::new();
             let mut names = Vec::new();
             for f in window {
-                let p = place_of(f, sizes, self.placed, self.seen_n);
+                let p = place_of(f, sizes, self.placed, self.seen_from);
                 if !self.files.is_empty() && cache.holds_place(p) {
                     memory.push(f);
                 }
@@ -3728,7 +3743,7 @@ mod tests {
             let sizes = Sizes::of(film, self.size, self.stage.placed, self.stage.scale);
             let shelf = open(&self.stage.shelf);
             let cache = shelf.frames.as_ref().unwrap();
-            let place = |f| place_of(f, sizes, self.stage.placed, self.stage.seen_n);
+            let place = |f| place_of(f, sizes, self.stage.placed, self.stage.seen_from);
             (0..30).filter(|&f| cache.holds_place(place(f))).count()
         }
 
@@ -3928,7 +3943,7 @@ mod tests {
                 let cache = shelf.frames.as_ref().unwrap();
                 let sizes = Sizes::of((64., 32.), view.size, view.stage.placed, view.stage.scale);
                 let name = |f| {
-                    let place = place_of(f, sizes, view.stage.placed, view.stage.seen_n);
+                    let place = place_of(f, sizes, view.stage.placed, view.stage.seen_from);
                     let key = cache.place_key(place);
                     moga_gpu::frame_cache::disk::name(key, "film", 64, 32, Woken::FORMAT)
                 };
@@ -4036,6 +4051,26 @@ mod tests {
         view.stage.set_prop("t", Some(&json!(12.5 / 30.)));
         film.rest(&mut view, |files| *files == film.whole);
         assert_eq!(film.wrong(), [0_usize; 0]);
+    }
+
+    /// #2399: the Studio counts its viewpoints from 1 each time it opens. A frame kept from one is found again from that
+    /// one alone, whatever its number is now.
+    #[test]
+    fn a_frame_is_kept_for_its_viewpoint_and_not_for_its_number() {
+        let _account = give_back::account();
+        let film = Shelved::new("viewpoints");
+        let written = |n: u64, x: f64| {
+            let mut view = film.open();
+            let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+            let from =
+                json!({ "n": n, "view": { "eye": [x, 16., 100.], "axes": axes, "lens": 100. } });
+            view.stage.set_prop("viewpoint", Some(&from));
+            film.rest(&mut view, |_| false);
+            view.stats().disk.written
+        };
+        assert_eq!(written(1, 20.), 30);
+        assert_eq!(written(1, 40.), 30, "taken for the view from elsewhere");
+        assert_eq!(written(2, 20.), 0, "drawn again for its new number");
     }
 
     /// Whatever is damaged while the project is closed, and however it is then played, paused and sought, a preview left
