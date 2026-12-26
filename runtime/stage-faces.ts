@@ -77,7 +77,11 @@ export async function addFonts(e: EngineClient, sheets: string[], files: Record<
   if (!stageSheets) {
     const page = new URL('./stage.html', document.baseURI);
     stageSheets = fetch(page)
-      .then((r) => r.text())
+      .then((r) => {
+        // without it every word in a shipped face is missing: said as what stopped the load, never drawn without
+        if (!r.ok) throw new Error(`the list of the shipped faces could not be read (${r.status} ${page.pathname})`);
+        return r.text();
+      })
       .then((html) => stageStyles(html, page));
     stageSheets.catch(() => {
       stageSheets = undefined;

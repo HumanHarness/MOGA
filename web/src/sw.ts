@@ -12,7 +12,9 @@ sw.addEventListener('message', (e: ExtendableMessageEvent) => {
   if (e.data === 'claim') e.waitUntil(sw.clients.claim());
 });
 
-const STAGE = /^(\/p\/p[0-9a-f]{10})?\/runtime\/engine-stage\.html$/;
+// the engine's page, and the page it reads the shipped faces' stylesheets from (runtime/stage-faces.ts), which is asked
+// for beside it
+const STAGE = /^(?:\/p\/p[0-9a-f]{10})?\/runtime\/(stage|engine-stage)\.html$/;
 // the paths MOGA in the page answers (a service worker is one classic script: it imports nothing)
 const FORWARD = ['/api/', '/media/', '/sites/', '/fonts/', '/baked/', '/files/', '/library/', '/reference', '/footage', '/sound', '/p/', '/project/'];
 
@@ -71,6 +73,7 @@ sw.addEventListener('fetch', (e: FetchEvent) => {
   const u = new URL(e.request.url);
   if (u.origin !== sw.location.origin) return;
   // as a new answer: Cloudflare redirects /engine-stage.html to /engine-stage, and a page load refuses a redirected answer
-  if (STAGE.test(u.pathname)) return e.respondWith(fetch('/engine-stage.html').then((r) => (r.redirected ? new Response(r.body, r) : r)));
+  const stage = STAGE.exec(u.pathname);
+  if (stage) return e.respondWith(fetch(`/${stage[1]}.html`).then((r) => (r.redirected ? new Response(r.body, r) : r)));
   if (FORWARD.some((p) => u.pathname.startsWith(p))) e.respondWith(forward(e, u));
 });

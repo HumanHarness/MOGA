@@ -2,6 +2,8 @@
 // own, which a browser lets start no sound, so it hands its sounds to the app to play (runtime/sound.ts hand,
 // studio/features/stage-sound.ts) by an address the app can read: a blob:null/… URL is one it cannot fetch, and every
 // sound in a project once played silent on the web.
+// The same frame asks for the list of the shipped faces beside it (runtime/stage-faces.ts), which the tab's service worker
+// answers (web/src/sw.ts): without it no word in a shipped face was drawn.
 // Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,10 +46,56 @@ const browser = await launchChromium({
 });
 after(() => browser.close());
 
-test("a sound in the preview is handed to the app as a file it can read, not the frame's own blob: URL", { timeout: 120_000 }, async () => {
+type Said = { type: string; voices?: { url: string }[]; drawn?: { element: string; box: { w: number } }[] };
+type StageOf = { openStage(name: string): Promise<{ send(m: object): void; heard(type: string): Promise<Said> }> };
+/** In the page: the engine's page framed as the Studio's web view does, with composition `name` loaded. */
+async function openStage(name: string) {
+  // as the Studio's web view loads the stage: a frame with no origin, which asks for the files it reads (preview-stage.ts)
+  const html = await (await fetch('/runtime/engine-stage.html')).text();
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/engine-stage.html">`);
+  const said: Said[] = [];
+  const heard = (type: string) =>
+    new Promise<(typeof said)[number]>((ok, fail) => {
+      const end = Date.now() + 20_000;
+      const look = () => {
+        const m = said.find((x) => x.type === type);
+        if (m) ok(m);
+        else if (Date.now() > end) fail(new Error(`no ${type}: ${said.map((x) => x.type).join(', ')}`));
+        else setTimeout(look, 50);
+      };
+      look();
+    });
+  const send = (m: object) => frame.contentWindow!.postMessage(JSON.stringify(m), '*');
+  addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
+    const m = JSON.parse(e.data);
+    said.push(m);
+    if (m.type !== 'fetch') return;
+    void fetch('/' + m.url, m.range ? { headers: { range: m.range } } : {}).then(async (r) => {
+      const headers = Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (r.headers.get(k) ? [[k, r.headers.get(k)]] : [])));
+      let bin = '';
+      for (const b of new Uint8Array(await r.arrayBuffer())) bin += String.fromCharCode(b);
+      send({ type: 'fetched', id: m.id, status: r.status, headers, data: btoa(bin) });
+    });
+  });
+  document.body.appendChild(frame);
+  await heard('hello');
+  send({ type: 'load', tsx: `compositions/${name}.tsx`, theme: 'light', seq: 1 });
+  await heard('loaded');
+  return { send, heard };
+}
+const started = async () => {
   const page = await browser.newPage();
   await page.goto(base);
   await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  await page.evaluate(`globalThis.openStage = ${openStage.toString()}`);
+  return page;
+};
+
+test("a sound in the preview is handed to the app as a file it can read, not the frame's own blob: URL", { timeout: 120_000 }, async () => {
+  const page = await started();
   const r = await page.evaluate(async () => {
     const op = async (name: string, input: unknown) =>
       (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
@@ -77,40 +125,7 @@ test("a sound in the preview is handed to the app as a file it can read, not the
       tsx: `export default <Composition id="sound-check" width={320} height={180} fps={30} duration={1}><Audio id="tone" src="${tone.result.src}" /></Composition>;`,
     });
     if (!put.ok) throw new Error(JSON.stringify(put));
-    // as the Studio's web view loads the stage: a frame with no origin, which asks for the files it reads (preview-stage.ts)
-    const html = await (await fetch('/runtime/engine-stage.html')).text();
-    const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/engine-stage.html">`);
-    const said: { type: string; voices?: { url: string }[] }[] = [];
-    const heard = (type: string) =>
-      new Promise<(typeof said)[number]>((ok, fail) => {
-        const end = Date.now() + 20_000;
-        const look = () => {
-          const m = said.find((x) => x.type === type);
-          if (m) ok(m);
-          else if (Date.now() > end) fail(new Error(`no ${type}: ${said.map((x) => x.type).join(', ')}`));
-          else setTimeout(look, 50);
-        };
-        look();
-      });
-    const send = (m: object) => frame.contentWindow!.postMessage(JSON.stringify(m), '*');
-    addEventListener('message', (e) => {
-      if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
-      const m = JSON.parse(e.data);
-      said.push(m);
-      if (m.type !== 'fetch') return;
-      void fetch('/' + m.url, m.range ? { headers: { range: m.range } } : {}).then(async (r) => {
-        const headers = Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (r.headers.get(k) ? [[k, r.headers.get(k)]] : [])));
-        let bin = '';
-        for (const b of new Uint8Array(await r.arrayBuffer())) bin += String.fromCharCode(b);
-        send({ type: 'fetched', id: m.id, status: r.status, headers, data: btoa(bin) });
-      });
-    });
-    document.body.appendChild(frame);
-    await heard('hello');
-    send({ type: 'load', tsx: 'compositions/sound-check.tsx', theme: 'light', seq: 1 });
-    await heard('loaded');
+    const { send, heard } = await (globalThis as unknown as StageOf).openStage('sound-check');
     // no tap reached the frame, so its sound may not start: it hands the sounds over
     send({ type: 'play', t: 0 });
     const sound = await heard('sound');
@@ -124,4 +139,27 @@ test("a sound in the preview is handed to the app as a file it can read, not the
   });
   assert.equal(r.url, new URL('media/tone.wav', base).href);
   assert.equal(r.read, 44 + 8000 * 2);
+});
+
+test('words in the shipped faces are drawn in the preview', { timeout: 120_000 }, async () => {
+  const page = await started();
+  const widths = await page.evaluate(async () => {
+    const tsx = `export default <Composition id="words" width={320} height={180} fps={30} duration={1}>
+      <Text id="latin" text="Words" x={160} y={50} size={32} color="#ffffff" />
+      <Text id="chinese" text="文字" x={160} y={120} size={32} color="#ffffff" />
+    </Composition>;`;
+    const put = await (
+      await fetch('/api/ops/put_composition', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'words', tsx }),
+      })
+    ).json();
+    if (!put.ok) throw new Error(JSON.stringify(put));
+    const { send, heard } = await (globalThis as unknown as StageOf).openStage('words');
+    send({ type: 'drawn', seq: 1, t: 0 });
+    return Object.fromEntries((await heard('drawn')).drawn!.map((d) => [d.element, d.box.w]));
+  });
+  assert.ok(widths.latin! > 32, JSON.stringify(widths));
+  assert.ok(widths.chinese! > 32, JSON.stringify(widths));
 });
