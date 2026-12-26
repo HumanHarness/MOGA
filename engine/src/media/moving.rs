@@ -8,6 +8,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use super::ahead::Reader;
+use super::places::Start;
 use super::{Clip, Error, Media, Source, Stream};
 
 /// The new reader of a clip.
@@ -214,7 +215,7 @@ impl Media {
             self.clips.remove(&key);
             return;
         }
-        if let Some(opening) = self.open_beside(&key, None) {
+        if let Some(opening) = self.open_beside(&key, Start::Asks) {
             self.moves.now = Some((key, Next::Opening(opening)));
         }
     }

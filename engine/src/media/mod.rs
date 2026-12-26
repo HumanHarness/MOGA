@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::{Rate, ticks};
-use places::{NoPlace, Place};
+use places::{Places, Start};
 
 mod ahead;
 pub use ahead::{Turns, Way};
@@ -581,6 +581,8 @@ struct Waiting {
     cut: crate::clock::Instant,
     /// the look that saw it ([`Looks::count`])
     look: u64,
+    /// the clips on screen with it at the time looked at
+    beside: Arc<[Stream]>,
 }
 
 /// `lead` seconds from now, or none for a time gone by.
@@ -604,11 +606,9 @@ pub trait Backend: Send + Sync {
         path: &Path,
         colour: Option<crate::colour::Source>,
     ) -> Result<Box<dyn Decoder>, Error>;
-    /// At capacity, an incoming cut waits ([`Waiting`]) for the seat the previous cut
-    /// gives back. Visible clips can always open in software. None where the backend has
-    /// no places to share out: the clip opens as any other ([`Backend::open_clip`]).
-    fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
-        Ok(None)
+    /// The hardware decoder's places, where this backend shares them out.
+    fn places(&self) -> Option<&'static Places> {
+        None
     }
     /// Whether a clip coming into view may open a decoder now: a place free on the hardware decoder or among the
     /// software decoders ([`places`]), only among the software ones when `software` (its file decoded in software
@@ -624,9 +624,9 @@ pub trait Backend: Send + Sync {
         &self,
         path: &Path,
         colour: Option<crate::colour::Source>,
-        place: Place,
+        start: Start,
     ) -> Result<Box<dyn Decoder>, Error> {
-        drop(place);
+        let _ = start;
         self.open_clip(path, colour)
     }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
@@ -1120,7 +1120,13 @@ pub struct Media {
     reading: reading::Reading,
     requested: HashMap<Stream, Request>,
     looks: Looks,
+    /// the clips on screen at the time the last look was at ([`Media::seen_together`])
+    seen: Arc<[Stream]>,
     waiting: Vec<Waiting>,
+    /// of the clips in `opening`, those opened with a place on the hardware decoder
+    seated: std::collections::HashSet<Stream>,
+    /// clips opened in software for a coming cut because the places were all for those beside them, with the cap then
+    past_cap: HashMap<Stream, usize>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
@@ -1200,7 +1206,10 @@ impl Media {
             reading: Default::default(),
             requested: HashMap::new(),
             looks: Looks::default(),
+            seen: Arc::new([]),
             waiting: Vec::new(),
+            seated: Default::default(),
+            past_cap: HashMap::new(),
             retiring: Vec::new(),
             frame: 0,
             pictures: HashMap::new(),
@@ -1684,6 +1693,7 @@ impl Media {
         });
         for key in expired {
             self.opening.remove(&key);
+            self.past_cap.remove(&key);
             if let Some(Ok(Clip {
                 decoder: Source::Ahead(mut reader),
                 ..
@@ -1701,13 +1711,17 @@ impl Media {
     /// holding its picture ([`Media::still_for`]). So does a clip the decoders have no place for, on the hardware or
     /// in software ([`Backend::has_room`], #1656): before, a clip past the hardware's places always opened in software,
     /// and two 4K clips there took about 10 cores each beside six on NVDEC.
-    fn request(&mut self, key: &Stream) -> bool {
+    ///
+    /// `ahead`: for a coming cut. It is then no clip turned away ([`Places`]): how busy the decoder is now, with clips
+    /// that hold a place and wait for their cut, says nothing of what it will have to do. A clip refused counts once it
+    /// is on screen ([`Media::count_missed`]).
+    fn request(&mut self, key: &Stream, ahead: bool) -> bool {
         if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
             return true;
         }
         const READERS: usize = 16;
         if !self.requested.contains_key(key)
-            && (self.requested.len() + self.retiring.len() >= READERS || !self.has_room(key))
+            && (self.requested.len() + self.retiring.len() >= READERS || !self.has_room(key, ahead))
         {
             return false;
         }
@@ -1747,13 +1761,66 @@ impl Media {
         }
     }
 
+    /// The clips on screen together at a time looked at, by `src` and element, before [`Media::preroll_for`] is asked for
+    /// each.
+    pub(crate) fn seen_together<'a>(&mut self, clips: impl Iterator<Item = (&'a str, &'a str)>) {
+        self.seen = clips
+            .map(|(src, element)| self.stream(src, element))
+            .collect();
+    }
+
+    /// Whether a clip decodes on the hardware decoder, or is being opened with a place there.
+    fn on_hardware(&self, key: &Stream) -> bool {
+        match self.clips.get(key) {
+            Some(Ok(c)) => c.decoder.backend().is_some_and(|b| b.ends_with("-hw")),
+            Some(Err(_)) => false,
+            None => self.opening.contains_key(key) && self.seated.contains(key),
+        }
+    }
+
+    /// How a clip for a coming cut opens now, `beside` the clips on screen with it then: with a place on the hardware
+    /// decoder; in software, if those have them all; or not yet (None), as it waits for
+    /// a place that a clip leaving at the cut gives back.
+    ///
+    /// The places past the cap ([`Places::take_ahead`]) are for the time both are there. Clips that stay on screen
+    /// together get no more than the cap: eight tracks of 4K all let in took an RTX 3090's decoder past what it can
+    /// decode, and 80 to 99 % of their frames came late, against 10 to 18 % with the last two in software (#2986).
+    fn start_ahead(&mut self, key: &Stream, beside: &[Stream]) -> Option<Start> {
+        let Some(places) = self.backend.places().filter(|_| self.pace == Pace::Live) else {
+            return Some(Start::Asks);
+        };
+        let with = beside.iter().filter(|k| *k != key && self.on_hardware(k));
+        let cap = places.cap();
+        if with.count() >= cap {
+            return places::software().room(0).then(|| {
+                self.past_cap.insert(key.clone(), cap);
+                Start::Software
+            });
+        }
+        places.take_ahead().map(Start::With)
+    }
+
+    /// A clip drawn that was opened in software past the cap asks for the place it lacks, until the cap has risen: how
+    /// busy the decoder is now is with the clips it plays beside.
+    fn count_missed(&mut self, key: &Stream) {
+        let Some(&cap) = self.past_cap.get(key) else {
+            return;
+        };
+        match self.backend.places() {
+            Some(places) if places.cap() <= cap => places.missed(hash_of(key)),
+            _ => {
+                self.past_cap.remove(key);
+            }
+        }
+    }
+
     /// Asks a clip's reader for the first frames of the cut coming to it, or keeps it waiting.
     fn come(&mut self, w: Waiting) {
         let lead = w
             .cut
             .saturating_duration_since(crate::clock::Instant::now())
             .as_secs_f64();
-        let asked = self.pin_start(&w.src, &w.element, w.k, w.fps, lead, false);
+        let asked = self.pin_start(&w.src, &w.element, w.k, w.fps, lead, false, &w.beside);
         let key = self.stream(&w.src, &w.element);
         if let Some(request) = self.requested.get_mut(&key) {
             request.look = Some(w.look);
@@ -1774,7 +1841,10 @@ impl Media {
     /// Whether the backend has a decoder place for the clip ([`Backend::has_room`]): in software only when a clip of
     /// its file open now names a software decoder (`ffmpeg`, `libav`; Media Foundation names only its hardware one, as
     /// a clip there may move onto the GPU).
-    fn has_room(&self, key: &Stream) -> bool {
+    fn has_room(&self, key: &Stream, ahead: bool) -> bool {
+        if ahead && let Some(places) = self.backend.places() {
+            return places.room(PREROLL_STEPS) || places::software().room(0);
+        }
         let software = self.clips.iter().any(|(k, c)| {
             k.src == key.src
                 && c.as_ref()
@@ -1795,9 +1865,15 @@ impl Media {
             .then(|| self.root.clone())
     }
 
-    fn start_open(&mut self, key: Stream, place: Option<Place>) {
+    fn start_open(&mut self, key: Stream, start: Start) {
         // No thread available: open on first draw.
-        if let Some(opened) = self.open_beside(&key, place) {
+        if matches!(start, Start::With(_)) {
+            self.past_cap.remove(&key);
+            self.seated.insert(key.clone());
+        } else {
+            self.seated.remove(&key);
+        }
+        if let Some(opened) = self.open_beside(&key, start) {
             self.opening.insert(key, opened);
         }
     }
@@ -1806,7 +1882,7 @@ impl Media {
     fn open_beside(
         &mut self,
         key: &Stream,
-        place: Option<Place>,
+        start: Start,
     ) -> Option<std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>> {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
@@ -1819,7 +1895,7 @@ impl Media {
                 path,
                 colour,
                 project,
-                place,
+                start,
                 arrivals.clone(),
                 ledger,
             );
@@ -1842,9 +1918,11 @@ impl Media {
             return;
         }
         let key = self.stream(src, element);
-        if !self.opening.contains_key(&key) && !self.clips.contains_key(&key) && self.request(&key)
+        if !self.opening.contains_key(&key)
+            && !self.clips.contains_key(&key)
+            && self.request(&key, false)
         {
-            self.start_open(key, None);
+            self.start_open(key, Start::Asks);
         }
     }
 
@@ -1865,13 +1943,14 @@ impl Media {
             fps,
             cut: crate::clock::Instant::now() + ahead(lead),
             look: self.looks.count,
+            beside: self.seen.clone(),
         });
     }
 
     /// The initial playhead is exact. Asking for its predecessor as well can
     /// require decoding a whole previous GOP before the first draw.
     pub(crate) fn cue_at(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, 0.0, self.pace == Pace::Live);
+        self.pin_start(src, element, k, fps, 0.0, self.pace == Pace::Live, &[]);
     }
 
     /// Whether there is nothing to come back for: false while the clip has no place yet, or is still opening.
@@ -1883,13 +1962,14 @@ impl Media {
         fps: f64,
         lead: f64,
         exact: bool,
+        beside: &[Stream],
     ) -> bool {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
             return true;
         }
-        if !self.request(&key) {
+        if !self.request(&key, !exact) {
             return false;
         }
         let frame = self.frame;
@@ -1912,15 +1992,10 @@ impl Media {
             use std::sync::mpsc::TryRecvError;
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 None => {
-                    let place = if self.pace == Pace::Live {
-                        match self.backend.preroll_place() {
-                            Ok(place) => place,
-                            Err(NoPlace) => return false,
-                        }
-                    } else {
-                        None
+                    let Some(start) = self.start_ahead(&key, beside) else {
+                        return false;
                     };
-                    self.start_open(key.clone(), place);
+                    self.start_open(key.clone(), start);
                     // with no thread to open it on, its first draw does
                     return !self.opening.contains_key(&key);
                 }
@@ -2023,7 +2098,7 @@ impl Media {
         if self.given.keys().any(|(s, _)| s == src) {
             return Ok(());
         }
-        if !self.request(&key) {
+        if !self.request(&key, false) {
             return Ok(());
         }
         self.clip(&key).map(|_| ())
@@ -2151,7 +2226,7 @@ impl Media {
                         path.clone(),
                         colour,
                         self.proxy_project(&path, key),
-                        None,
+                        Start::Asks,
                         self.arrivals.clone(),
                         self.ledger.clone(),
                     ),
@@ -2292,7 +2367,7 @@ impl Media {
         }
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
-        if !self.request(&key) {
+        if !self.request(&key, false) {
             // no seat: in real time the clip waits for one, not the drawing thread
             if self.real_time() {
                 self.entering.0 += 1;
@@ -2313,7 +2388,7 @@ impl Media {
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 // no thread to open it on: opened here below
                 None => {
-                    self.start_open(key.clone(), None);
+                    self.start_open(key.clone(), Start::Asks);
                     if self.opening.contains_key(&key) {
                         self.entering.0 += 1;
                         return Err(err(PENDING));
@@ -2339,6 +2414,7 @@ impl Media {
                 }
             }
         }
+        self.count_missed(&key);
         // each reader's share of the ledger's budget
         let share = self.ledger.budget() as usize / self.requested.len().max(1);
         let clip = self.clip(&key)?;
@@ -2827,12 +2903,16 @@ mod tests {
 
     /// A decoder with places of its own; one opened past them is said to be in software.
     struct Seats {
-        places: &'static places::Places,
+        places: &'static Places,
         opened: Arc<std::sync::Mutex<Vec<(PathBuf, bool)>>>,
     }
-    struct Seated(Timing, #[expect(dead_code, reason = "held")] Option<Place>);
+    struct Seated(Timing, Option<places::Place>);
     impl Seats {
-        fn open(&self, path: &Path, place: Option<Place>) -> Result<Box<dyn Decoder>, Error> {
+        fn open(
+            &self,
+            path: &Path,
+            place: Option<places::Place>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             let on_gpu = place.is_some();
             self.opened.lock().unwrap().push((path.to_owned(), on_gpu));
             Ok(Box::new(Seated(at(30.0, 100), place)))
@@ -2842,8 +2922,8 @@ mod tests {
         fn name(&self) -> &'static str {
             "seats"
         }
-        fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
-            self.places.take(0).map(Some).ok_or(NoPlace)
+        fn places(&self) -> Option<&'static Places> {
+            Some(self.places)
         }
         fn open_clip(
             &self,
@@ -2856,14 +2936,22 @@ mod tests {
             &self,
             path: &Path,
             _: Option<crate::colour::Source>,
-            place: Place,
+            start: Start,
         ) -> Result<Box<dyn Decoder>, Error> {
-            self.open(path, Some(place))
+            let place = match start {
+                Start::With(place) => Some(place),
+                Start::Asks => self.places.take(0),
+                Start::Software => None,
+            };
+            self.open(path, place)
         }
     }
     impl Decoder for Seated {
         fn timing(&self) -> &Timing {
             &self.0
+        }
+        fn backend(&self) -> Option<&'static str> {
+            self.1.as_ref().map(|_| "seats-hw")
         }
         fn frame(&mut self, i: usize) -> Result<Picture, Error> {
             Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
@@ -2874,8 +2962,9 @@ mod tests {
     /// of a farther cut could come first. Nor may both open for the one place, and the later of them in software.
     #[test]
     fn a_place_given_back_goes_to_the_nearest_cut_without_another_look() {
-        let places: &'static places::Places = Box::leak(Box::new(places::Places::new(1)));
-        let on_screen = places.take(0).unwrap();
+        let places: &'static Places = Box::leak(Box::new(Places::new(1)));
+        let on_screen: Vec<_> = (0..=PREROLL_STEPS).map(|_| places.hold()).collect();
+        let mut on_screen = on_screen.into_iter();
         let opened = Arc::new(std::sync::Mutex::new(Vec::new()));
         let backend = Seats {
             places,
@@ -2895,7 +2984,8 @@ mod tests {
             draw(&mut m);
         }
         assert!(opened.lock().unwrap().is_empty(), "no place yet");
-        drop(on_screen);
+        // one of the clips on screen goes
+        on_screen.next();
         // the nearest cut's clip has the frames of its cut asked for, and not one look was taken
         let pinned = |m: &Media, src: &str, element: &str| {
             matches!(
@@ -2916,7 +3006,7 @@ mod tests {
         // played from elsewhere: the far cut is not coming, and nothing opens for it once the near one's clip is let go
         m.look_ahead(false, true);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !places.room(0) {
+        while !places.room(PREROLL_STEPS) {
             assert!(std::time::Instant::now() < until, "the place is kept");
             draw(&mut m);
         }
@@ -2924,6 +3014,47 @@ mod tests {
             draw(&mut m);
         }
         assert_eq!(*opened.lock().unwrap(), near);
+    }
+
+    /// #2986: the places past the cap are for the clips leaving at a cut. Tracks that stay on screen together take no more
+    /// than the cap, and those beyond it are open in software before their cut.
+    #[test]
+    fn tracks_that_come_together_take_no_more_places_than_the_cap() {
+        let places: &'static Places = Box::leak(Box::new(Places::new(2)));
+        let leaving = places.take(0).unwrap();
+        let opened = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let backend = Seats {
+            places,
+            opened: opened.clone(),
+        };
+        let mut m = Media::new(Box::new(backend), "/").pace(Pace::Live);
+        let tracks = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"];
+        m.next_frame();
+        m.look_ahead(true, true);
+        m.seen_together(tracks.iter().map(|t| (*t, "track")));
+        for t in tracks {
+            m.preroll_for(t, "track", 20, 30.0, 60.0);
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while opened.lock().unwrap().len() < tracks.len() {
+            assert!(std::time::Instant::now() < until, "one still waits");
+            m.next_frame();
+            m.look_ahead(false, false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        drop(leaving);
+        let on_gpu = opened.lock().unwrap().iter().filter(|o| o.1).count();
+        assert_eq!(on_gpu, places.cap());
+        // the decoder is hardly busy while they wait for their cut: no reason for more places
+        places.busy(0.1);
+        assert_eq!(on_gpu, places.cap());
+        // nor is it on screen, but there it has room for those in software
+        m.next_frame();
+        for t in tracks {
+            m.still_for(t, "track", 20, 30.0).unwrap();
+        }
+        places.busy(0.1);
+        assert!(places.cap() > on_gpu);
     }
 
     /// #1542: a clip of a quarter of a second is seen by one time ahead, and by the next a while later. Slow to open, it
@@ -4211,8 +4342,12 @@ mod tests {
             fn name(&self) -> &'static str {
                 "full"
             }
-            fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
-                Err(NoPlace)
+            fn places(&self) -> Option<&'static Places> {
+                let places: &'static Places = Box::leak(Box::new(Places::new(1)));
+                for _ in 0..=PREROLL_STEPS {
+                    std::mem::forget(places.hold());
+                }
+                Some(places)
             }
             fn open_clip(
                 &self,

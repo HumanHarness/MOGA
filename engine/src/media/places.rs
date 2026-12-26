@@ -53,20 +53,16 @@ impl Drop for Place {
     }
 }
 
-/// Every place is taken: a clip read ahead for a coming cut waits for one.
-#[derive(Debug)]
-pub struct NoPlace;
-
-/// A place for a clip about to be opened for a coming cut, beside the clips it replaces. Taken before the thread that
-/// opens it starts: of clips opened at once for one free place, any could have come first there, and the others opened
-/// in software (#2986).
-pub fn ahead() -> Result<Option<Place>, NoPlace> {
-    let extra = super::PREROLL_STEPS;
-    // looked at first: a clip that waits asks at every draw, and is no clip turned away each time
-    if !places().room(extra) {
-        return Err(NoPlace);
-    }
-    places().take(extra).map(Some).ok_or(NoPlace)
+/// Where a clip decodes as it is opened.
+#[derive(Default)]
+pub enum Start {
+    /// on the hardware decoder if a place is free then, else in software
+    #[default]
+    Asks,
+    /// on the hardware decoder, in this place
+    With(Place),
+    /// in software, the places being for the clips beside it: it asks for none until it is on screen
+    Software,
 }
 
 /// The places of one hardware decoder (the process's: one GPU decodes every clip).
@@ -162,6 +158,17 @@ impl Places {
         Some(Place { places: self })
     }
 
+    /// A place for a clip about to be opened for a coming cut, beside the clips it replaces: up to
+    /// [`super::PREROLL_STEPS`] past the cap, which those are about to give back. Taken before the thread that opens it
+    /// starts: of clips opened at once for one free place, any could have come first there, and the others opened in
+    /// software (#2986).
+    pub fn take_ahead(&'static self) -> Option<Place> {
+        // looked at first: a clip that waits asks at every draw, and is no clip turned away each time
+        self.room(super::PREROLL_STEPS)
+            .then(|| self.take(super::PREROLL_STEPS))
+            .flatten()
+    }
+
     /// A place whatever the cap: for a clip let in by [`Places::offer`] a moment before, which a clip opening at the
     /// same time may have filled.
     pub fn hold(&'static self) -> Place {
@@ -184,6 +191,11 @@ impl Places {
         }
         s.turned_away(clip.max(1));
         false
+    }
+
+    /// A clip on screen decodes in software for want of a place: the cap may rise. `clip` as for [`Places::offer`].
+    pub fn missed(&self, clip: u64) {
+        self.state.lock().unwrap().turned_away(clip.max(1));
     }
 
     /// A sample of the busy share, 0 to 1, over the second before it. With room and clips turned away, the cap rises by

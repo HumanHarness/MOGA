@@ -13,7 +13,7 @@
 //! Frame times are read as `ops/references.ts` reads them (the packets' times from the stream's start), and each frame
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
 
-use super::places::{NoPlace, Place};
+use super::places::{Place, Places, Start};
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use crate::yuv::Sampling;
 use ffmpeg_sys_next as ff;
@@ -190,11 +190,12 @@ impl Backend for Libav {
         path: &Path,
         colour: Option<crate::colour::Source>,
     ) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, colour, self.hardware, None).map(|c| Box::new(c) as Box<dyn Decoder>)
+        Clip::open(path, colour, self.hardware, Start::Asks)
+            .map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 
-    fn preroll_place(&self) -> Result<Option<Place>, NoPlace> {
-        super::places::ahead()
+    fn places(&self) -> Option<&'static Places> {
+        (self.hardware != Hardware::Off && !devices().is_empty()).then(super::places::places)
     }
 
     fn has_room(&self, clip: u64, software: bool) -> bool {
@@ -209,10 +210,9 @@ impl Backend for Libav {
         &self,
         path: &Path,
         colour: Option<crate::colour::Source>,
-        place: Place,
+        start: Start,
     ) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, colour, self.hardware, Some(place))
-            .map(|c| Box::new(c) as Box<dyn Decoder>)
+        Clip::open(path, colour, self.hardware, start).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
 
@@ -276,7 +276,7 @@ impl Clip {
         path: &Path,
         interpretation: Option<crate::colour::Source>,
         hardware: Hardware,
-        place: Option<Place>,
+        start: Start,
     ) -> Result<Self, Error> {
         static QUIET: OnceLock<()> = OnceLock::new();
         QUIET.get_or_init(|| unsafe { ff::av_log_set_level(ff::AV_LOG_ERROR) });
@@ -459,7 +459,13 @@ impl Clip {
             // what the devices put out: 4:2:0, in 8 bits or in 10
             let device = clip.planes.is_some()
                 && matches!(pix, "yuv420p" | "nv12" | "yuv420p10le" | "p010le");
-            clip.open_decoder(hardware == Hardware::Auto && device, place)?;
+            let software = matches!(start, Start::Software);
+            let place = match start {
+                Start::With(place) => Some(place),
+                Start::Asks | Start::Software => None,
+            };
+            let hw = hardware == Hardware::Auto && device && !software;
+            clip.open_decoder(hw, place)?;
         }
         Ok(clip)
     }

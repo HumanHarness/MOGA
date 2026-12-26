@@ -16,7 +16,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::memory::{Aside, Charge, Class, Ledger};
 
-use super::places::Place;
+use super::places::Start;
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
 /// Sequential range of the native readers, in source frames ([`Reader::live`]).
@@ -610,7 +610,7 @@ impl Reader {
         path: PathBuf,
         colour: Option<crate::colour::Source>,
         project: Option<PathBuf>,
-        place: Option<Place>,
+        start: Start,
         arrivals: Arc<Arrivals>,
         ledger: Arc<Ledger>,
     ) -> Result<Self, Error> {
@@ -621,14 +621,26 @@ impl Reader {
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             // below the drawing thread, with every thread a decoder starts from here (`cpu`)
             super::cpu::lower();
-            let ahead = place.is_some() && project.is_some();
-            let place = std::cell::Cell::new(place.filter(|_| ahead));
+            let start = if project.is_some() {
+                start
+            } else {
+                Start::Asks
+            };
+            let ahead = !matches!(start, Start::Asks);
+            let start = std::cell::Cell::new(start);
             let open = |file: &std::path::Path| {
                 // a proxy that would not open gave its place back: its original asks for one again
-                let again = || backend.preroll_place().ok().flatten();
-                match place.take().or_else(|| ahead.then(again).flatten()) {
-                    Some(place) => backend.open_preroll(file, colour, place),
-                    None => backend.open_clip(file, colour),
+                let again = || backend.places()?.take_ahead();
+                match start.take() {
+                    Start::Software => {
+                        start.set(Start::Software);
+                        backend.open_preroll(file, colour, Start::Software)
+                    }
+                    Start::With(place) => backend.open_preroll(file, colour, Start::With(place)),
+                    Start::Asks => match ahead.then(again).flatten() {
+                        Some(place) => backend.open_preroll(file, colour, Start::With(place)),
+                        None => backend.open_clip(file, colour),
+                    },
                 }
             };
             // something waits on it opening: the drawing, or a cut soon due
