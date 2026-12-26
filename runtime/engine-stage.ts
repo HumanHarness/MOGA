@@ -89,7 +89,7 @@ const reply = (m: unknown) => {
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 
 // in a frame of the web version, the display frames of the page around it move a play on too
-if (!(window as NshWindow).nsh && parent !== window) clockFrom(() => reply({ type: 'clock' }));
+if (parent !== window) clockFrom(() => reply({ type: 'clock' }));
 
 /** Places the whole frame in this viewport (the Studio's canvas, preview-view.ts), or fits and centres it when not told. */
 function applyView(m: Msg) {
