@@ -88,3 +88,18 @@ test("an official bundle's next version may be a source package under the same n
   });
   assert.equal((await send(over.bytes)).status, 409);
 });
+
+test('a package of presets alone is refused with what to do instead, and nothing is listed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-preset-'));
+  fs.writeFileSync(path.join(dir, 'soft.layer.tsx'), 'export default <Layer id="soft" takes={{ in: "Pixel" }} />;\n');
+  const { bytes, manifest } = packSource(dir, { name: '@moga/soft-preset', version: '1.0.0', title: 'Soft', description: 'A blur' });
+  assert.deepEqual([manifest.components, manifest.presets], [[], ['soft']]);
+  const said = await fetch(`${base}/v1/packages`, {
+    method: 'POST',
+    body: bytes as unknown as BodyInit,
+    headers: { ...admin, 'content-type': 'application/zip' },
+  });
+  assert.equal(said.status, 400);
+  assert.match(((await said.json()) as { error: string }).error, /only presets.*import_package/);
+  assert.equal((await fetch(`${base}/v1/packages/${encodeURIComponent('@moga/soft-preset')}`)).status, 404);
+});
