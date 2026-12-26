@@ -58,6 +58,7 @@ export function studio() {
     scopeEffect: (f: () => void) => effects.push(f),
     geometryQueries: () => ({ reset: noop }),
     holdWhile: noop,
+    answerClock: (post: (m: object) => void) => post({ type: 'tick' }),
     stageTune,
     AT_START,
     moved,
