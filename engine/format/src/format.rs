@@ -6006,7 +6006,7 @@ impl Compiler<'_, '_> {
                             imp.source.span,
                             None,
                             None,
-                            Some(format!("moga add {name}")),
+                            Some(format!("moga hub-import {name}")),
                         );
                         continue;
                     }
@@ -18481,7 +18481,7 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
         assert_eq!(codes(&unknown), ["unknown-package"]);
         assert_eq!(
             unknown.diagnostics[0].suggestion.as_deref(),
-            Some("moga add @moga/motion")
+            Some("moga hub-import @moga/motion")
         );
         // named, but its copy is not there
         assert_eq!(
