@@ -1126,7 +1126,8 @@ pub struct Media {
     /// of the clips in `opening`, those opened with a place on the hardware decoder
     seated: std::collections::HashSet<Stream>,
     /// clips opened in software for a coming cut because the places were all for those beside them, with the cap then
-    past_cap: HashMap<Stream, usize>,
+    /// and the frame last drawn
+    past_cap: HashMap<Stream, (usize, i64)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
@@ -1793,7 +1794,7 @@ impl Media {
         let cap = places.cap();
         if with.count() >= cap {
             return places::software().room(0).then(|| {
-                self.past_cap.insert(key.clone(), cap);
+                self.past_cap.insert(key.clone(), (cap, i64::MIN));
                 Start::Software
             });
         }
@@ -1801,13 +1802,18 @@ impl Media {
     }
 
     /// A clip drawn that was opened in software past the cap asks for the place it lacks, until the cap has risen: how
-    /// busy the decoder is now is with the clips it plays beside.
-    fn count_missed(&mut self, key: &Stream) {
-        let Some(&cap) = self.past_cap.get(key) else {
+    /// busy the decoder is now is with the clips it plays beside. Drawn at rest it does not ask: the decoder is idle then.
+    fn count_missed(&mut self, key: &Stream, k: i64) {
+        let Some((cap, drawn)) = self.past_cap.get_mut(key) else {
             return;
         };
+        let (cap, moved) = (*cap, std::mem::replace(drawn, k) != k);
         match self.backend.places() {
-            Some(places) if places.cap() <= cap => places.missed(hash_of(key)),
+            Some(places) if places.cap() <= cap => {
+                if moved {
+                    places.missed(hash_of(key));
+                }
+            }
             _ => {
                 self.past_cap.remove(key);
             }
@@ -2414,7 +2420,7 @@ impl Media {
                 }
             }
         }
-        self.count_missed(&key);
+        self.count_missed(&key, k);
         // each reader's share of the ledger's budget
         let share = self.ledger.budget() as usize / self.requested.len().max(1);
         let clip = self.clip(&key)?;
@@ -3046,14 +3052,24 @@ mod tests {
         let on_gpu = opened.lock().unwrap().iter().filter(|o| o.1).count();
         assert_eq!(on_gpu, places.cap());
         // the decoder is hardly busy while they wait for their cut: no reason for more places
-        places.busy(0.1);
+        let sampled = || (0..places::ROOM_FOR).for_each(|_| places.busy(0.1));
+        sampled();
         assert_eq!(on_gpu, places.cap());
-        // nor is it on screen, but there it has room for those in software
-        m.next_frame();
-        for t in tracks {
-            m.still_for(t, "track", 20, 30.0).unwrap();
-        }
-        places.busy(0.1);
+        let mut draw = |k| {
+            m.next_frame();
+            for t in tracks {
+                m.still_for(t, "track", k, 30.0).unwrap();
+            }
+        };
+        // nor at rest on their first frame
+        draw(20);
+        places.busy(0.99);
+        draw(20);
+        sampled();
+        assert_eq!(on_gpu, places.cap());
+        // nor is it as they play, but there it has room for those in software
+        draw(21);
+        sampled();
         assert!(places.cap() > on_gpu);
     }
 

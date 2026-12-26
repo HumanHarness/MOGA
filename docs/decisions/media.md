@@ -116,8 +116,12 @@ another window took 59 s to over a minute, and 11 to 13 s with the throttling of
 frames it keeps (`QueryVideoMemoryInfo` on Windows, NVML's `nvmlDeviceGetMemoryInfo` for NVDEC on Linux, where a clip
 takes 16 frames for the decoder and 8 it leaves on the GPU). The decode engine's busy share caps them: on Windows a thread samples the
 system's GPU engine counters once a second (`\GPU Engine(*engtype_VideoDecode)\Utilization Percentage`, summed over
-processes, as Task Manager shows), and while the engine is under 85 % busy and a clip was turned away the cap rises by
-one; two samples at 97 % or more lower it by one, never below six. On BEAR-PC six 4K clips keep NVDEC at 98–100 %
+processes, as Task Manager shows), and once two samples in a row have room below 85 % for a whole clip more, at what each one held costs, and a clip was turned away, the cap rises;
+two samples at 97 % or more lower it by one, never below six. (One sample with any room was enough at first. In the
+second that clips open, or come in at a cut, those holding a place are not all decoding yet: six 4K clips showed the
+engine 20 to 60 % busy then and 92 to 99 % a second later, and in 106 of the 107 rises logged on BEAR-PC a place had been
+taken or given back in that second. With a seventh 4K clip let in, 43 to 56 % of an eight-track section's frames came
+late, against 14 to 21 % with six: #2986.) On BEAR-PC six 4K clips keep NVDEC at 98–100 %
 between cuts, so 4K plays as before, while eight 720p proxies keep it at 18–21 %, so every proxy decodes on the GPU.
 On Linux libav's NVDEC sessions take the same places (they were six, `HW_SESSIONS`), sampled through NVML's
 `nvmlDeviceGetDecoderUtilization` for CUDA's device; VA-API reports no such share, so its places stay at six.
@@ -129,8 +133,8 @@ fell from 0.97 of frames on time to 0.90. Once the CPU is saturated they fall to
 in, and on towards as many as the cores hold software decoders at once (cores over `software_threads`, two on
 BEAR-PC). A clip coming into view that has no place on either is turned away as the 16
 reader seats turn one away (`Backend::has_room`): in real time its track holds until a place frees. Before, a clip past
-the hardware's places always opened in software. When the busy share has room and clips were turned away, the cap rises
-by as many places as the room holds at what each held place costs now, so eight 720p clips in software do not take a
+the hardware's places always opened in software. The cap rises
+by as many places as the room holds at what each held place costs, so eight 720p clips in software do not take a
 second each to come in.
 Throughput is no measure of room: 720p clips ask for fewer frames than the decoder gives, so their frames a second stop
 rising long before it is full, and timing each `ReadSample` measures the source reader's queue (0.05 ms for a frame

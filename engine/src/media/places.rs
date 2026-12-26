@@ -9,8 +9,8 @@
 //!   keeps ([`fits`]): DXGI's figure on Windows, NVML's for NVDEC on Linux.
 //! - **The decoder's busy share** caps them: the backend samples the decode engine's utilization once a second
 //!   ([`Places::busy`], all processes on that engine: the GPU engine counters on Windows, NVML's decoder utilization
-//!   for libav's NVDEC on Linux). While it has room ([`ROOM`]) and a clip was turned away for want
-//!   of a place, the cap rises by one; while it is saturated ([`FULL`], [`FULL_FOR`] samples in a row) it falls by one,
+//!   for libav's NVDEC on Linux). With room for a whole clip more ([`ROOM`]) in [`ROOM_FOR`] samples in a row since one
+//!   was turned away for want of a place, the cap rises; while it is saturated ([`FULL`], [`FULL_FOR`] samples in a row) it falls by one,
 //!   never below [`START`]. Past saturation another place only spreads the same frames thinner (six 4K clips on 12
 //!   places: 33% of frames on time fell to 11%, #1565), and below it a clip turned away pays a software decode for
 //!   nothing.
@@ -35,6 +35,11 @@ pub const FULL: f64 = 0.97;
 /// Saturated samples in a row before the cap falls by one: a cut's seek leaves the engine idle for a moment, so one
 /// sample is not enough to tell.
 pub const FULL_FOR: u32 = 2;
+
+/// Samples in a row with room for a clip more before the cap rises. In the second that clips open, or come in at a cut,
+/// those holding a place are not all decoding yet: six 4K clips showed an RTX 3090's engine 20 to 60 % busy then, and 92
+/// to 99 % a second later. All but one of the 107 rises logged on it came from such a second (#2986).
+pub const ROOM_FOR: u32 = 2;
 
 /// Whether the adapter's video memory has room for the `bytes` a clip keeps, given its usage and budget (None when it
 /// cannot say). Asked once the clip's reader is open and its size known.
@@ -82,11 +87,15 @@ struct State {
     cap: usize,
     /// the fewest it falls to
     floor: usize,
-    /// clips turned away at the cap since the last sample, each counted once however often it asked (a clip coming into
+    /// clips turned away at the cap since the cap was last settled on ([`Places::busy`]), each counted once however often it asked (a clip coming into
     /// view asks at every draw)
     refused: Vec<u64>,
     /// saturated samples in a row
     full: u32,
+    /// samples in a row with room for a clip turned away
+    roomy: u32,
+    /// the fewest more clips any of those had room for
+    fits: usize,
 }
 
 impl State {
@@ -94,6 +103,13 @@ impl State {
         if !self.refused.contains(&clip) {
             self.refused.push(clip);
         }
+    }
+
+    /// The clips turned away so far are answered: the cap rose for them, or there was no room.
+    fn settle(&mut self) {
+        self.refused.clear();
+        self.roomy = 0;
+        self.fits = usize::MAX;
     }
 }
 
@@ -140,6 +156,8 @@ impl Places {
                 floor,
                 refused: Vec::new(),
                 full: 0,
+                roomy: 0,
+                fits: usize::MAX,
             }),
         }
     }
@@ -198,13 +216,13 @@ impl Places {
         self.state.lock().unwrap().turned_away(clip.max(1));
     }
 
-    /// A sample of the busy share, 0 to 1, over the second before it. With room and clips turned away, the cap rises by
-    /// as many places as the room holds at what each held place costs now (one when none is held), at most one per
-    /// clip turned away; saturated for [`FULL_FOR`] samples, it falls by one.
+    /// A sample of the busy share, 0 to 1, over the second before it. With room and clips turned away for [`ROOM_FOR`]
+    /// samples, the cap rises by as many places as the room held at what each held place cost (one when none is held),
+    /// at most one per clip turned away; saturated for [`FULL_FOR`] samples, it falls by one.
     pub fn busy(&self, share: f64) {
         let mut s = self.state.lock().unwrap();
-        let refused = std::mem::take(&mut s.refused).len();
         if share >= FULL {
+            s.settle();
             s.full += 1;
             if s.full >= FULL_FOR {
                 s.full = 0;
@@ -214,14 +232,24 @@ impl Places {
             return;
         }
         s.full = 0;
-        if share < ROOM && refused > 0 {
-            let each = share / s.held.max(1) as f64;
-            let fit = if s.held > 0 && each > 0.0 {
-                ((ROOM - share) / each) as usize
-            } else {
-                1
-            };
-            s.cap = s.cap.saturating_add(fit.clamp(1, refused));
+        if s.held > 0 && share <= 0.0 {
+            // none of the clips held decoded: that says nothing of what they cost
+            return;
+        }
+        let fits = if s.held > 0 {
+            ((ROOM - share).max(0.0) / (share / s.held as f64)) as usize
+        } else {
+            usize::from(share < ROOM)
+        };
+        if fits == 0 || s.refused.is_empty() {
+            s.settle();
+            return;
+        }
+        s.roomy += 1;
+        s.fits = s.fits.min(fits);
+        if s.roomy >= ROOM_FOR {
+            s.cap = s.cap.saturating_add(s.fits.min(s.refused.len()));
+            s.settle();
         }
     }
 
@@ -322,6 +350,29 @@ mod tests {
         assert_eq!(p.held(), 0);
     }
 
+    /// The busy share for as many samples as the cap takes to rise.
+    fn settled(p: &Places, share: f64) {
+        for _ in 0..ROOM_FOR {
+            p.busy(share);
+        }
+    }
+
+    /// #2986: the second in which six 4K clips open, or their cut comes, is no measure of what they cost.
+    #[test]
+    fn a_second_before_the_clips_held_decode_is_no_room() {
+        let p = leaked();
+        let _held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
+        for next in [0.92, 0.99, 0.8] {
+            assert!(!p.offer(1));
+            p.busy(0.0);
+            p.busy(0.25);
+            assert!(!p.offer(1));
+            // full, or with less room than one of them takes
+            p.busy(next);
+            assert_eq!(p.cap(), START);
+        }
+    }
+
     #[test]
     fn a_decoder_with_room_gives_a_place_to_each_clip_turned_away() {
         // eight 720p proxies keep an RTX 3090's NVDEC about 20% busy
@@ -329,12 +380,12 @@ mod tests {
         let mut held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
         for _ in 0..2 {
             assert!(p.take(0).is_none());
-            p.busy(0.2);
+            settled(p, 0.2);
             held.push(p.take(0).unwrap());
         }
         assert_eq!(p.cap(), START + 2);
         // none turned away: the cap stays
-        p.busy(0.2);
+        settled(p, 0.2);
         assert_eq!(p.cap(), START + 2);
     }
 
@@ -344,7 +395,7 @@ mod tests {
         let mut held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
         for _ in 0..3 {
             assert!(p.take(0).is_none());
-            p.busy(0.5);
+            settled(p, 0.5);
             held.push(p.take(0).unwrap());
         }
         assert_eq!(p.cap(), START + 3);
@@ -375,7 +426,7 @@ mod tests {
         let p = leaked();
         let _held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
         assert!(p.take(0).is_none());
-        p.busy(0.9);
+        settled(p, 0.9);
         assert_eq!(p.cap(), START);
     }
 
@@ -390,7 +441,7 @@ mod tests {
             assert!(!p.offer(clip));
         }
         // each held one costs 10%: the room to 85% holds six more, as many as were turned away
-        p.busy(0.2);
+        settled(p, 0.2);
         assert_eq!(p.cap(), 8);
         // with less room, fewer
         let q: &'static Places = Box::leak(Box::new(Places::new(2)));
@@ -398,7 +449,12 @@ mod tests {
         for clip in 1..=6 {
             assert!(!q.offer(clip));
         }
-        q.busy(0.6);
+        settled(q, 0.6);
+        assert_eq!(q.cap(), 2);
+        for clip in 1..=6 {
+            assert!(!q.offer(clip));
+        }
+        settled(q, 0.55);
         assert_eq!(q.cap(), 2 + 1);
     }
 
