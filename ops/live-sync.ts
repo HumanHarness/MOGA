@@ -21,7 +21,18 @@ import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, withCopies, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
 import { hubStatus, hubUrl, session, token } from './hub.ts';
-import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, firstSaveRunning, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
+import {
+  bindingOf,
+  cloudProjects,
+  cloudSave,
+  deleteCloudProject,
+  firstSaveRunning,
+  forgetTaken,
+  reserveFile,
+  unbind,
+  uploadFile,
+  type Progress,
+} from './cloud.ts';
 import { liveDownload } from './cloud-files.ts';
 import { fetchFile } from './cloud-fetch.ts';
 import { idOf, onMoved } from './projects.ts';
@@ -352,6 +363,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   const isClosed = () => closed;
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
+  let agreedOnce = false;
   let offlineSince: number | null = null;
   const project = new Project(dir);
   const held = holdChats(dir);
@@ -412,6 +424,8 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
       saving ??= setTimeout(() => {
         saving = null;
         owner.saveAgreement(room, JSON.stringify({ ...last, through: sent }), keep);
+        if (last?.rev && !agreedOnce) forgetTaken(dir);
+        agreedOnce ||= !!last?.rev;
       }, 500);
     },
     onRemote: (files) => reportRemote(dir, files),

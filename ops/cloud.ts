@@ -31,7 +31,7 @@ import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
 import { hubTime, inParallel, openTuning, spaceFull, Transient, withRetry } from './cloud-parallel.ts';
 import { FORMAT } from '../core/format-version.ts';
-import { byBytes, sealable, written, type Cached, type ManifestFile } from './cloud-files.ts';
+import { bothLogs, byBytes, COMMITS, sealable, written, type Cached, type ManifestFile } from './cloud-files.ts';
 import { coded } from '../core/error-code.ts';
 export { byBytes, inParallel, openTuning, sealable };
 export type { Cached, ManifestFile };
@@ -80,6 +80,8 @@ type State = {
   project: string;
   base: string | null;
   baseFiles: Record<string, string>;
+  /** The files as the folder last had them from the cloud, until it agrees on a project with its room (live-taken.ts). */
+  taken?: Record<string, string>;
   cache: Record<string, Cached>;
   sync?: SyncReport;
   /** The SHA-256 of the cover last sent to the cloud project (sendCover). */
@@ -108,10 +110,16 @@ function saveState(s: State) {
 }
 /** The cloud project this folder is bound to, or null. */
 export const cloudOf = (dir: string) => loadState(path.resolve(dir))?.project ?? null;
-/** Only files in a snapshot of this very room can supply missing dependencies on its first upgrade. */
-export function snapshotHashes(dir: string, room: string) {
+/** Only files in a snapshot of this very room can supply missing dependencies on its first upgrade. taken: as the
+ * folder last had them from the cloud before it joined (State taken). */
+export function snapshotHashes(dir: string, room: string, which: 'baseFiles' | 'taken' = 'baseFiles') {
   const s = loadState(path.resolve(dir));
-  return s?.project === room && s.base ? s.baseFiles : undefined;
+  return s?.project === room && s.base ? s[which] : undefined;
+}
+/** The folder agreed on a project with its room: what it changes is measured from that from now on. */
+export function forgetTaken(dir: string) {
+  const s = loadState(path.resolve(dir));
+  if (s?.taken) saveState({ ...s, taken: undefined });
 }
 /** The folder's cloud project, the snapshot it last matched and its last auto sync; null when it is not in the cloud. */
 export function bindingOf(dir: string): { project: string; base: string | null; sync?: SyncReport } | null {
@@ -412,8 +420,8 @@ async function saveOnce(dir: string, name: string, o: Progress & { force?: boole
     s = await make();
     r = await commit(s.project, manifest, entries, { ...o, base: null, force: o.force, seal: sealOf(d) });
   }
-  s.base = r.snapshot;
-  s.baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([p, f]) => [p, f.sha256]));
+  const saved = Object.fromEntries(Object.entries(manifest.files).map(([p, f]) => [p, f.sha256]));
+  Object.assign(s, { base: r.snapshot, baseFiles: saved, ...(s.base === null ? { taken: saved } : {}) });
   saveState(s);
   // its card's picture goes with it; a cover that does not go stays for the next save
   await sendCover(d).catch(() => false);
@@ -654,7 +662,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   }
   if (own) {
     const baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([r, f]) => [r, f.sha256]));
-    saveState({ hub: hubUrl(), dir: path.resolve(dir), project: id, base: sid, baseFiles, cache: written(dir, files) });
+    saveState({ hub: hubUrl(), dir: path.resolve(dir), project: id, base: sid, baseFiles, taken: baseFiles, cache: written(dir, files) });
   } else {
     const cfg = path.join(dir, 'moga.json');
     const m = JSON.parse(fs.readFileSync(cfg, 'utf8'));
@@ -764,16 +772,9 @@ export async function cloudPull(
   }
   s.base = p.latest;
   s.baseFiles = Object.fromEntries(Object.entries(theirs.files).map(([r, f]) => [r, f.sha256]));
+  if (s.taken) s.taken = s.baseFiles;
   saveState(s);
   return { updated, removed, snapshot: p.latest };
-}
-
-const COMMITS = 'history/commits.jsonl';
-/** The version history is one line per change, only ever added to: a pull keeps this folder's lines and adds the cloud's. */
-function bothLogs(mine: Uint8Array, theirs: Uint8Array): Uint8Array {
-  const lines = (b: Uint8Array) => new TextDecoder().decode(b).split('\n').filter(Boolean);
-  const have = new Set(lines(theirs));
-  return new TextEncoder().encode([...lines(theirs), ...lines(mine).filter((l) => !have.has(l))].join('\n') + '\n');
 }
 
 const ownerCall = (id: string, what: string, p: string, init: RequestInit) => {
