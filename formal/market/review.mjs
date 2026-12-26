@@ -9,6 +9,7 @@ import { followedBoxes } from '../../core/preview-boxes.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
 import { drawerScript } from '../../test/page-drawer.ts';
+import { fromBase64, toBase64 } from '../../core/base64.ts';
 
 // Execute the real controller up to the JSX boundary. Fake time and the WebView only.
 function fragment(file, start, end, prefix = '', suffix = '') {
@@ -486,7 +487,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
     sourceDir: () => root,
   });
   assert.deepEqual(Object.keys(fonts.files), ['saira.woff2']);
-  const add = runInNewContext(fragment(faces, 'const sheetsAdded', "/** The stage's faces").replace('export async', 'async') + 'addSheet', { atob });
+  const add = runInNewContext(fragment(faces, 'const sheetsAdded', "/** The stage's faces").replace('export async', 'async') + 'addSheet', { fromBase64 });
   const calls = [];
   await add(
     {
@@ -513,7 +514,7 @@ test('Home and an open project forward the same package query under their own ba
         url = u;
         return new Response('{}');
       },
-      base64: (b) => Buffer.from(b).toString('base64'),
+      toBase64: (b) => toBase64(new Uint8Array(b)),
     });
     const source = runInNewContext(fragment(stage, 'async function source(', '/** Compiles the files') + 'source', {
       shown: { ...marketStageTarget(item), theme: 'dark' },
