@@ -512,6 +512,7 @@ function LayerRow(props: { layer: TsxEl }) {
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : source() ? compositionIcon(source()) : nodeIcon(props.layer)}
           tone={change() ? `label-${DIFF_LOOK[change()!]}` : props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
+          element={props.layer.id}
           keys={keyed()}
           only={keys()}
           onKeys={() => showKeys(props.layer.id)}
