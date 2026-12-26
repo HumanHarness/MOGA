@@ -88,7 +88,8 @@ export type OrgSubscription = {
   periodEnd: string | null;
   status: 'pending' | 'active' | 'canceling' | 'past_due' | 'canceled';
   eventAt: string | null;
-  /** its owner canceled it after a charge failed, and the provider has not said yet that it is over */
+  /** when its owner asked to cancel it, until the provider says it ends with its period; kept when a charge that failed
+   * goes through after all, for the period it paid */
   stopping?: string;
   /** when its seats were last bought: its order, or the newest change to them (none: from before this) */
   soldAt?: string;
@@ -138,11 +139,12 @@ function comparePayment(a: SeatPeriod, b: SeatPeriod) {
 
 // Keep the running period and agreed boundaries. Fill the remaining slots in payment order.
 // An impossible insertion leaves the entire prior schedule intact for reconciliation.
-function schedule(periods: SeatPeriod[], ev: OrgSubEvent): SeatPeriod[] | null {
+function schedule(periods: SeatPeriod[], ev: OrgSubEvent, from?: string): SeatPeriod[] | null {
   const { now, months, orderId, seats, agreed } = ev;
   const paidAt = ev.paidAt ?? ev.eventAt;
   if (!months || ![1, 3, 12].includes(months) || !Number.isFinite(Date.parse(paidAt))) return null;
-  const since = agreed?.since ?? paidAt;
+  if (from && agreed && agreed.since < from) return null;
+  const since = agreed?.since ?? from ?? paidAt;
   const until = addMonths(since, months);
   if (agreed && agreed.until !== until) return null;
   const incoming = { since, until, seats, orderId, purchase: { paidAt, months, seats, fixed: !!agreed } };
@@ -223,7 +225,8 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
   // The change opened an order of its own, paid until a later time: that works, however the order before it ended.
   const until = ev.periodEnd ?? cur?.periodEnd;
-  const reopens = replaces && !same && !cur?.refunded && !!until && until > ev.now && (from === 'suspended' || from === 'past_due');
+  const ended = from === 'suspended' || from === 'past_due' || (from === 'canceling' && !!cur?.stopping);
+  const reopens = replaces && !same && !cur?.refunded && !!until && until > ev.now && ended;
   const root = cur?.pay === 'prepaid' ? (cur.prepaidRoot ?? cur.orderId) : null;
   let periods = periodsOf(cur, ev.now);
   const unbound = ev.unboundPrepaidAt && !ev.originOrderId && cur?.pay === 'prepaid' && !had.gift;
@@ -237,6 +240,12 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
         )
       : undefined;
   if (!extension && !seatPeriod && !unnamed && (!same || replaces) && ev.originOrderId !== (cur?.orderId ?? null)) return 'stale';
+  // Fewer seats open nothing, and hold for when a charge opens it again.
+  if (replaces && same && from === 'suspended' && !had.gift && cur.pay === 'subscription' && ev.seats < cur.seats && ev.eventAt >= (cur.soldAt ?? '')) {
+    const sub = { ...cur, seats: ev.seats, externalId: ev.externalId, soldAt: ev.eventAt };
+    delete sub.nextSeats;
+    return { ...had, sub };
+  }
   if (replaces && ((from === 'suspended' && !reopens) || cur?.pay !== 'subscription')) return 'stale';
   if (
     ev.kind === 'seats' &&
@@ -249,13 +258,13 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   const prepaid = ev.kind === 'prepaid' || ev.kind === 'seats';
   // Changes and news of charges are late only among themselves: a renewal says nothing of the seats bought, nor a
   // change whether a failed charge went through.
-  const overtaken = replaces && same && !!cur.eventAt && !!cur.soldAt && ev.eventAt >= cur.soldAt && ev.eventAt < cur.eventAt;
   const newest = replaces ? (cur?.soldAt ?? cur?.eventAt) : cur?.eventAt;
   let to: OrgState;
   let periodEnd: string | null;
   let orderId = ev.orderId;
   let seats = ev.seats;
   let nextSeats = !prepaid && same ? cur.nextSeats : undefined;
+  let lasts = false; // its end was told before the period paid for is over
   if (prepaid) {
     if (same || ev.eventType !== 'order.completed') return 'stale';
     to = moveOrg(from, from === 'canceling' ? 'canceling' : 'active');
@@ -264,8 +273,9 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
       if (!ev.quote && seatPeriod.beforeExtra !== undefined) return 'stale';
       periods[0] = { ...seatPeriod, beforeExtra: seatPeriod.beforeExtra ?? seatPeriod.seats, seats };
     } else {
-      if (!periods.length && cur?.pay === 'prepaid' && cur.periodEnd && (ev.agreed?.since ?? ev.paidAt ?? ev.eventAt) < cur.periodEnd) return 'stale';
-      const next = schedule(periods, ev);
+      // paid before the last period ended, and told after: it goes on from that end
+      const from = !periods.length && cur?.pay === 'prepaid' && cur.periodEnd && (ev.paidAt ?? ev.eventAt) < cur.periodEnd ? cur.periodEnd : undefined;
+      const next = schedule(periods, ev, from);
       if (!next) return 'stale';
       periods = next;
     }
@@ -279,8 +289,13 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     if (paidPeriod && (!ev.periodEnd || ev.periodEnd <= ev.now || (same && cur.periodEnd && ev.periodEnd < cur.periodEnd))) return 'stale';
     if (!same && !replaces && cur?.orderId && !had.gift && from !== 'suspended' && from !== 'pending' && !lapsed(had, ev.now)) return 'stale';
     if (same && newest && newest > ev.eventAt) return 'stale';
-    to = moveOrg(from, reopens ? 'active' : replaces ? from : orgOnEvent(from, ev.eventType));
-    periodEnd = (overtaken ? null : ev.periodEnd) ?? (cur?.orderId === ev.orderId || replaces ? (cur?.periodEnd ?? null) : null);
+    // Asked to cancel, the provider may still take a charge that failed: the end that follows takes nothing back of it.
+    if (same && cur.stopping && !ev.refunded && ev.eventType === 'subscription.canceled' && (from === 'active' || from === 'canceling'))
+      lasts = !!cur.periodEnd && cur.periodEnd > ev.now;
+    to = moveOrg(from, reopens ? 'active' : replaces ? from : lasts ? 'canceling' : orgOnEvent(from, ev.eventType));
+    periodEnd = ev.periodEnd ?? (cur?.orderId === ev.orderId || replaces ? (cur?.periodEnd ?? null) : null);
+    // a change of seats and a renewal may come in either order: the later end was paid for
+    if (replaces && same && cur.periodEnd && (!periodEnd || cur.periodEnd > periodEnd)) periodEnd = cur.periodEnd;
     // the provider gives a failed charge up after about a day; the days of grace go on (decided 2026-12-24 for #2414)
     if (same && ev.eventType === 'subscription.canceled' && from === 'past_due' && cur.periodEnd && !ev.refunded) to = 'past_due';
     // only money moves the end paid for
@@ -297,7 +312,7 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     else if (cur?.orderId === ev.orderId) seats = cur.seats;
   }
   // stopped because a charge failed, its subscription may still be charged: only a canceled one is over
-  const over = ev.eventType === 'subscription.canceled' && to !== 'pending';
+  const over = ev.eventType === 'subscription.canceled' && to !== 'pending' && to !== 'canceling';
   const failing = !over && (to === 'past_due' || (to === 'suspended' && ev.eventType === 'subscription.past_due'));
   const status: OrgSubscription['status'] = over
     ? 'canceled'
@@ -331,7 +346,7 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
       periodEnd,
       status,
       eventAt: replaces && same ? cur.eventAt : ev.eventAt,
-      ...(failing && same && cur.stopping ? { stopping: cur.stopping } : {}),
+      ...((failing || lasts || ev.eventType === 'subscription.recovered') && same && cur.stopping ? { stopping: cur.stopping } : {}),
       ...(!prepaid && soldAt ? { soldAt } : {}),
       ...(ev.refunded || (same && cur.refunded) ? { refunded: true } : {}),
     },
@@ -353,9 +368,11 @@ export function owed(had: OrgProfile | null, ev: OrgSubEvent, until: string | nu
   if (ev.eventType === 'subscription.plan_changed')
     return ev.kind === 'change' && (!ev.quote || ev.seats > ev.quote.base || (!!ev.originOrderId && ev.orderId !== ev.originOrderId));
   if (!paymentOf(ev)) return false;
-  if (ev.periodEnd) return ev.periodEnd > ev.now && ev.periodEnd > (until ?? '');
-  // no period named: old news says nothing while the order it names is paid up
   const cur = had?.sub;
+  // a change of seats may have told of the period first
+  const told = cur?.orderId === ev.orderId && !had?.gift && ['active', 'canceling'].includes(orgStateOf(had, ev.now)) ? (cur.periodEnd ?? '') : '';
+  if (ev.periodEnd) return ev.periodEnd > ev.now && ev.periodEnd > (until ?? '') && ev.periodEnd > told;
+  // no period named: old news says nothing while the order it names is paid up
   return !cur?.eventAt || cur.orderId !== ev.orderId || ev.eventAt > cur.eventAt || orgStateOf(had, ev.now) !== 'active';
 }
 
