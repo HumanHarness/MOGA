@@ -60,6 +60,8 @@ const waiting = perScope(() => ({
   failures: new Map<string, string>(),
   onRead: undefined as (() => void) | undefined,
   edits: new Map<string, ((written: boolean) => void)[]>(),
+  /** the edits not answered yet, of every file */
+  pending: new Set<Promise<boolean>>(),
 }));
 
 /** One event into the machine, and what it answers sent. */
@@ -250,7 +252,7 @@ function send(o: TsxSend, s: Win) {
 export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
   if (s.closed) return Promise.resolve(false);
   const release = retainForSave(s);
-  return new Promise<boolean>((done) => {
+  const answered = new Promise<boolean>((done) => {
     const state = tsxState.of(s)();
     if (!state.path || state.phase !== 'ready') done(false);
     else if (!state.origin) {
@@ -274,7 +276,16 @@ export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
       throw error;
     },
   );
+  const { pending } = waiting(s);
+  pending.add(answered);
+  const settled = () => void pending.delete(answered);
+  answered.then(settled, settled);
+  return answered;
 }
+
+/** Once every edit made so far is answered, in whichever file: the project's files then hold them, for an operation
+ * that reads those. Going to another project answers them all at once: ask stillInProject after this. */
+export const editsAnswered = (s: Win = here()): Promise<unknown> => Promise.allSettled(waiting(s).pending);
 
 /** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
  * file open in front (layer null: the composition's own graph): place_nodes writes graph.json alone (no frame changes), in one write, and its answer is the places
