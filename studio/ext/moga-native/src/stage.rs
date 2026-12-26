@@ -2730,8 +2730,10 @@ impl GpuRenderer for Stage {
                 let gap = begun.saturating_duration_since(at).as_secs_f64();
                 let cost = if self.behind { took.max(gap) } else { took };
                 self.costs.observe(kept, cost, fps);
-                // a frame that took longer than its time played slow
-                self.heavy.played(was, fps, cost > 1.0 / fps);
+                // a frame that took longer than its time played slow, and so did one the whole film was slowed for: then
+                // none falls behind, and the CPU's part says nothing of the GPU's
+                let slow = self.slowed || cost > 1.0 / fps;
+                self.heavy.played(was, fps, slow);
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
             let (placed, seen) = (self.placed, self.seen_from);
@@ -4111,6 +4113,40 @@ mod tests {
             view.stage.set_prop("request", Some(&json!(99)));
             film.rest(&mut view, |files| *files == film.whole);
             assert_eq!(film.wrong(), [0_usize; 0], "seed {seed}");
+        }
+    }
+
+    /// #3017: frames that cost the GPU more than their time slow the whole film, so that none of them falls behind, and the
+    /// CPU's part of each is short. Such a second played slow all the same, and is filled at the next rest.
+    #[test]
+    fn a_second_played_at_a_slowed_pace_is_filled() {
+        let _account = give_back::account();
+        for seed in 1..=4u64 {
+            let roll = seed.wrapping_mul(6364136223846793005) >> 33;
+            // from half again a frame's time to nine times it
+            let cost = 0.05 + (roll % 250) as f64 / 1000.;
+            let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+            let mut view = Woken::new((64, 32), ledger);
+            view.stage.real_time = Some(false);
+            view.stage.set_prop("playing", Some(&json!(true)));
+            let (mut clock, mut held_up) = (Duration::ZERO, 0);
+            loop {
+                for _ in 0..20 {
+                    view.stage.costs.observe(false, cost, 30.0);
+                }
+                if view.draw(clock).iter().any(|e| e == "ended") {
+                    break;
+                }
+                held_up += usize::from(view.stage.behind);
+                clock += Duration::from_millis(16);
+                assert!(clock < Duration::from_secs(60), "never ended");
+            }
+            assert_eq!(held_up, 0, "a frame fell behind by itself");
+            view.stage.set_prop("playing", Some(&json!(false)));
+            // what was played is let go, as when the window changes size
+            open(&view.stage.shelf).frames.as_mut().unwrap().clear();
+            view.stage.set_prop("request", Some(&json!(1)));
+            assert_eq!(view.fills(), 30, "at a cost of {cost}");
         }
     }
 
