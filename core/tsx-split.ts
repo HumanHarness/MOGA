@@ -13,7 +13,9 @@ const curveOf = (ease: Stop['ease']): Parameters<typeof splitBezier>[0] | undefi
   if (ease === 'out' || ease === 'outCubic') return [1 / 3, 1, 2 / 3, 1];
 };
 
-function divide(stops: Stop[], cut: number, geometric: boolean): Halves {
+/** The keyframes before and after `cut`, each side drawing what the whole did there; the keyframe at the cut is in both.
+ * A curve with no exact halves leaves both ends of its stretch on both sides. */
+export function divide(stops: Stop[], cut: number, geometric: boolean): Halves {
   // Smooth tangents use neighbouring keys. A spring can keep moving after the last one.
   if (stops.some((s) => s.ease === 'smooth' || s.ease === 'bezier' || (typeof s.ease === 'string' && s.ease.includes('spring.')))) return [stops, stops];
   // Subtracting two frame times can put an exact key a few ulps either side of the playhead.

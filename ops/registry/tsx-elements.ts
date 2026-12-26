@@ -2,7 +2,7 @@ import { rigControls } from '../../core/tsx-inputs.ts';
 // Element edits of a TSX composition (compositions/<name>.tsx), step 4 batch 2: set_param and set_props as tree edits of
 // the file. A value is an attribute: set where it rests (its source written), or at a moment, where its keyframe list
 // takes it (core/tsx-values.ts) and the list's keyframes move, ease or go (core/tsx-time.ts). Same inputs as on a JSON
-// composition; what a JSON element alone has (fit, a camera, an asset's props) is refused or left out. Part of the
+// composition; what a JSON element alone has (a camera, an asset's props) is refused or left out. Part of the
 // operation registry (DP6).
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { setAttr, findElement } from '../../core/tsx-attr.ts';
@@ -10,6 +10,7 @@ import { timeEdit } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import { instanceAttrs, keyable, trackKind } from '../../core/tsx-inputs.ts';
 import { resolveKeyAt } from '../../core/keyframe-domain.ts';
+import { fitKeys, insertKey, type NoFit } from '../../core/tsx-key-motion.ts';
 import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
@@ -84,13 +85,18 @@ export type SetParamInput = {
  * (seconds from the element's start), its keyframe there: set, made (the first starts the list), moved (to), eased
  * (ease, or ts and ease) or taken away (remove). */
 export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
-  if (i.fit) throw coded('key/unsupported', { op: 'fit' }, 'fit is not yet for a TSX composition');
-  if (i.split) throw coded('key/unsupported', { op: 'split' }, 'split is not yet for a TSX composition: set the value at t instead');
   const names = i.names ?? (i.name !== undefined ? [i.name] : []);
   if (!names.length) throw coded('input/invalid', {}, 'set_param takes name (or names, to move several keyframes)');
   let tree = readTsx(ctx.project.dir, rel).tree;
   const f = findElement(tree, i.element);
   if ('why' in f) throw refused(f);
+  if (i.fit || i.split) {
+    if (names.length > 1 || i.value !== undefined || i.remove || i.to !== undefined || i.ease !== undefined || (i.fit && i.split))
+      throw coded('input/invalid', {}, 'split and fit each take one name, and no value, remove, to or ease');
+    const got = keepingMotion(tree, f.path.join('/'), names[0]!, i);
+    const w = writeTsxTree(ctx.project.dir, rel, got.tree);
+    return { path: w.path, element: f.el.id, names, ...got.answer };
+  }
   // each name an attribute of the element, or `node/attr` of a node inside it
   const where = (name: string) => nodeAttr(tree, f.path.join('/'), name);
   if (i.remove || i.to !== undefined || (i.ease !== undefined && i.value === undefined)) {
@@ -137,6 +143,35 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
   const w = writeTsxTree(ctx.project.dir, rel, tree);
   return { path: w.path, element: f.el.id, names };
 }
+
+/** set_param split and fit: a keyframe added where the value already is, or a run of keyframes made fewer. */
+function keepingMotion(tree: TsxTree, path: string, name: string, i: SetParamInput): { tree: TsxTree; answer: object } {
+  const { element, attr, el } = nodeAttr(tree, path, name);
+  const src = instanceAttrs(el, tree)[attr];
+  const now = src === undefined ? null : valueOf(src);
+  if (now?.kind !== 'keys') throw coded('key/missing', { attr }, `${attr} has no keyframes that can be split or fitted`);
+  const fps = Number(tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
+  const geometric = el.tag === 'Camera' && attr === 'zoom';
+  const write = (stops: Stop[]) => ok(setAttr(tree, element, attr, attrSource(stops)));
+  if (i.fit) {
+    const ask = i.fit as Parameters<typeof fitKeys>[2];
+    const r = geometric ? { why: 'jump' as const } : fitKeys(now.stops, fps, ask);
+    if ('why' in r) throw coded('key/no_fit', {}, `cannot fit ${attr}: ${NO_FIT[r.why]}`);
+    return { tree: write(r.stops), answer: { fitted: r.fitted, missed_by: +r.missed.toPrecision(3) } };
+  }
+  if (i.t === undefined) throw coded('input/invalid', {}, 'split takes t: the moment of the new keyframe');
+  const at = resolveKeyAt(el.tag, attr, i.t, fps);
+  if (!at.ok) throw refused(at.refusal);
+  const next = insertKey(now.stops, at.at, geometric);
+  if (!next) throw coded('key/eased_split', {}, `the curve of ${attr} at ${i.t}s has no exact halves (a spring or a named curve): set the value at t instead`);
+  return { tree: next === now.stops ? tree : write(next), answer: {} };
+}
+const NO_FIT: Record<NoFit, string> = {
+  numbers: 'only a number has keyframes to fit',
+  run: 'from and to name keyframes of it, with at least one between them',
+  jump: 'its run holds, steps or jumps; fit the stretch on one side of it',
+  tolerance: 'no fit stays within the tolerance',
+};
 
 /** set_props on a TSX composition: each prop an attribute written (null takes it away), in one change. */
 export function tsxSetProps(

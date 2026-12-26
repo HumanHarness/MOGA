@@ -73,8 +73,9 @@ function watchStage() {
 }
 /** The size the stage is told to draw at 2.5 s: tuned, or the document's keyframe there. */
 async function stageSize(): Promise<unknown> {
-  const tuned = told?.spinner?.['param:size'];
-  if (tuned !== undefined) return tuned;
+  // a keyframe's value held is sent as the keyframe changed, with the value to hold meanwhile (held-keys.ts)
+  const tuned = told?.spinner?.['param:size'] as { still?: number } | number | undefined;
+  if (tuned !== undefined) return typeof tuned === 'object' ? tuned.still : tuned;
   const p = await rpc('element_params', {
     composition: 'params-demo',
     element: 'spinner',
