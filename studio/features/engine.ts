@@ -24,7 +24,7 @@ import part10 from '../engine/engine-10.tar.gz?url';
 import part11 from '../engine/engine-11.tar.gz?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
-import { parseServe, sameServe, SERVE_ANSWER_MS, serveArgs, serves, withoutKey, type ServeInfo } from '../../core/serve-info.ts';
+import { parseServe, sameServe, SERVE_ANSWER_MS, SERVE_ASK_MS, serveArgs, serves, withoutKey, type ServeInfo } from '../../core/serve-info.ts';
 import { server, SERVED, WEB } from '../api';
 import { VERSION } from './changelog';
 import { engineReady, inApp } from '../in-app';
@@ -213,10 +213,10 @@ async function written(): Promise<ServeInfo | null> {
 async function answering(info: ServeInfo): Promise<boolean> {
   try {
     if (os === 'windows' && !(await (await import('moga-native')).Outside.lives(info.pid))) return false;
-    const said = parseServe(await (await fetch(`${info.url}/api/serve`)).text());
+    const said = parseServe(await (await fetch(`${info.url}/api/serve`, { signal: AbortSignal.timeout(SERVE_ASK_MS) })).text());
     return !!said && sameServe(said, info);
   } catch {
-    // the one that wrote the file is gone
+    // the one that wrote the file is gone, or takes the connection and says nothing
     return false;
   }
 }

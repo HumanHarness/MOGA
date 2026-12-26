@@ -13,6 +13,8 @@ export const SERVE_PROTOCOLS = [1];
 export const serveArgs = (js: string) => ['--max-semi-space-size=8', js, 'serve', '--leave-when-idle'];
 /** How long a serve that lives is waited for before a person is told that it does not answer. */
 export const SERVE_ANSWER_MS = 60_000;
+/** How long one question to a serve may go unanswered; one that is well answers in milliseconds. */
+export const SERVE_ASK_MS = 5000;
 
 /** The key at the front of a path of the serve's. */
 export const SERVE_KEY = /^\/k\/([0-9a-f]{32})(?=[/?]|$)/;
