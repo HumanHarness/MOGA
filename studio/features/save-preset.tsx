@@ -22,13 +22,14 @@ import { exportDestination } from './folder';
 import { PRESET_NAME, presetPath, presetsChanged } from './presets';
 import { editsAnswered } from './tsx-open';
 
-/** A preset written as a file where the person chooses. True once it is there; false when they chose nowhere, or it
- * was refused, which is said. */
+/** A preset written as a file where the person chooses. True once it is there; false when they chose nowhere or the
+ * window went to another project meanwhile, or it was refused, which is said. */
 export async function exportPreset(from: Omit<RpcInput<'pack_preset'>, 'to'>): Promise<boolean> {
   const w = here();
+  const current = stillInProject(w);
   try {
     const dest = await exportDestination();
-    if (!dest) return false;
+    if (!dest || !current()) return false;
     const { file } = await rpc('pack_preset', { ...from, ...dest }, w);
     await w.run(() => deliverExport(file));
     return true;
@@ -78,6 +79,7 @@ async function done() {
   error.set('');
   try {
     await editsAnswered(w);
+    if (!d.current()) return;
     if (d.to === 'export') {
       if (!(await exportPreset(from))) return;
     } else {

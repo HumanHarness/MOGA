@@ -78,3 +78,19 @@ test('a layer edited a moment ago has its export in the menu, which takes the fi
   const order = app.requests().flatMap((r) => /\/api\/ops\/(write_tsx_nodes|layer_dependencies)$/.exec(r.url)?.[1] ?? []);
   expect(order).toEqual(['write_tsx_nodes', 'write_tsx_nodes', 'layer_dependencies']);
 }, 90000);
+
+test('an export and a save waiting for an edit are not sent to the project the window goes to meanwhile', async () => {
+  const app = await started();
+  const asked = () => app.requests().filter((r) => /\/api\/ops\/(layer_dependencies|pack_layer|pack_preset|save_preset)$/.test(r.url));
+  await app.keyboard.press('f9');
+  await app.choose('id:tsx-layer-dot', '导出图层…');
+  await app.choose('id:tsx-layer-dot', '存成预设…');
+  await app.waitFor('id:preset-dialog', { timeout: 5000 });
+  await app.press('id:preset-done');
+  await app.waitUntil(() => app.accessibility('id:preset-done')?.disabled === true, { timeout: 5000 });
+  expect(asked()).toEqual([]);
+  await app.keyboard.press('f10');
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/p/another/api/ops/info')), { timeout: 5000 });
+  await quiet(app);
+  expect(asked()).toEqual([]);
+}, 90000);
