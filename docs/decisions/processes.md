@@ -260,6 +260,19 @@ MOGA no longer ships Playwright. Its own tests of web pages still use it.
 Checked on Linux with software drawing: opening the example `tobs`, reading a composition, a still, a `look` and a
 draft export ran only Node, `moga-gpu` and ffmpeg, 846 MB together at the most.
 
+What it saved, measured the same way on 2026-12-26 on Linux with software drawing (memory is PSS, shared pages counted
+once), between `6ead389f4`, the last trunk where a component's page asked for the browser, and `eef66328d`:
+
+| Steps                                                                      | Before       | After  |
+| -------------------------------------------------------------------------- | ------------ | ------ |
+| The steps above and a plain component's picture, all processes at the most | 887 MB       | 881 MB |
+| A project's own component drawn as a page, held two seconds after          | 695 MB       | 399 MB |
+| The same, at the most while it is drawn                                    | 760 MB       | 874 MB |
+| The same, what the browser holds 90 seconds after                          | about 136 MB | none   |
+
+A film with no such component did not start the browser before either, so it is no lighter. The page costs more while it is drawn,
+because CEF starts for it, and nothing after.
+
 CEF is the one browser that draws pages, for the preview, for an export and for a component's picture.
 The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
 engine from CEF inside the engine's own process, and would come from a headless browser only as pictures encoded, passed

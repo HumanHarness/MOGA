@@ -332,7 +332,7 @@ Compositions, assets, references and skills, with their good and bad marks, acro
 
 ### Media
 
-Video, pictures, audio, subtitles, code and websites brought into the project.
+Video, pictures, audio, subtitles and code brought into the project.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-dark.webp">

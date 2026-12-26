@@ -332,7 +332,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 媒体
 
-导入工程的视频、图片、音频、字幕、代码和网站。
+导入工程的视频、图片、音频、字幕和代码。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-zh-dark.webp">
