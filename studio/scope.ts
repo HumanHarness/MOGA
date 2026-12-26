@@ -38,11 +38,12 @@ function owner(): Owner {
       // the computed itself stays, being made outside a component: it holds neither what it ran nor what that gave
       let run: (() => T) | null = fn;
       let made: { value: T } | null = null;
-      computed(() => {
+      const owning = computed(() => {
         const now = run;
         run = null;
         if (open() && now) made = { value: untracked(now) };
       });
+      untracked(owning); // made by now, whenever a computed first runs
       const { value } = made!;
       made = null;
       return value;
