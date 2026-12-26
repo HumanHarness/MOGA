@@ -3,6 +3,7 @@ import { TREE_SELECTION } from './preview-branch';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { Hint, IconButton } from '../ui/button';
+import { drawnOf, peek } from './peek';
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 export function Row(props: {
@@ -16,6 +17,8 @@ export function Row(props: {
   countIcon?: IconName;
   hint?: string;
   tools?: JSX.Element;
+  /** The element the row names, which the preview outlines while the mouse is on the row, its icons included. */
+  element?: string;
   ids?: { fold?: string; keys?: string; properties?: string };
   keys?: number;
   only?: boolean;
@@ -27,8 +30,10 @@ export function Row(props: {
   onPress: (e?: { clickCount?: number; modifiers?: { shift?: boolean; platform?: boolean; control?: boolean } }) => void;
   testID: string;
 }) {
+  const at = peek(() => (props.element ? drawnOf([props.element]) : null));
   return (
     <View
+      {...at.hover}
       class={`h-10 flex-row items-center pr-(--space-2) ${TREE_SELECTION} ${props.depth ? 'ml-(--space-7) pl-(--space-3)' : ''} ${props.picked ? 'bg-secondary-container' : 'hover:bg-accent'}`}
     >
       <If when={!props.depth}>
