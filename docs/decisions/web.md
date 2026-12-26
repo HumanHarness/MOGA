@@ -344,6 +344,11 @@ frame per worker otherwise, as the media thread plans natively. Each worker's de
 engine worker and written to a texture (`queue.writeTexture`). Still to measure on real machines: the same table in
 Chrome and Safari on the Mac mini, and the whole path to the screen.
 
+When the next frame is looked for: at a display frame of the page around the preview, or the preview's own, whichever
+comes first (_changed 2026-12-26_, #2973; `runtime/page-clock.ts`). Safari calls a frame of another origin back only 30
+times a second, its timers too, where the page around it is called at the display's rate: a film of 30 frames a second
+missed 12 to 21 of 240 frames there with 1 ms of drawing each. `formal/page-clock` checks that every wait ends.
+
 Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB. The web bakes at the size the preview
 draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
 budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.

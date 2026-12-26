@@ -27,6 +27,7 @@ import { answered, askVia, reachedServer, served, viaApp } from './app-fetch.ts'
 import { addFonts, addSheet, type PackageFonts } from './stage-faces.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { quietMenu } from './quiet-menu.ts';
+import { clockFrom, ticked } from './page-clock.ts';
 import { stageRoot } from './stage-root.ts';
 
 type Pick = { scene: string; layer: string };
@@ -86,6 +87,9 @@ const reply = (m: unknown) => {
 };
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
+
+// in a frame of the web version, the display frames of the page around it move a play on too
+if (!(window as NshWindow).nsh && parent !== window) clockFrom(() => reply({ type: 'clock' }));
 
 /** Places the whole frame in this viewport (the Studio's canvas, preview-view.ts), or fits and centres it when not told. */
 function applyView(m: Msg) {
@@ -555,6 +559,7 @@ async function drawLatest(e: EngineClient, gen: number, loaded?: NonNullable<typ
 
 async function handle(m: Msg) {
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string; headers?: Record<string, string> });
+  if (m.type === 'tick') return ticked();
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'view') return applyView(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);

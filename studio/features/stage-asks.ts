@@ -19,3 +19,9 @@ export function answerAsk(
     .then(async (r) => post({ type: 'fetched', id, status: r.status, headers: kept(r.headers), data: toBase64(new Uint8Array(await r.arrayBuffer())) }))
     .catch(() => post({ type: 'fetched', id, status: 502 }));
 }
+
+/** Answers the stage's `clock` at this page's next display frame, which a frame inside it may hear of late
+ * (runtime/page-clock.ts). */
+export function answerClock(post: (m: object) => void) {
+  requestAnimationFrame(() => post({ type: 'tick' }));
+}

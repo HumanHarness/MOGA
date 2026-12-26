@@ -10,7 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import { Empty } from '../ui/surface';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
-import { answerAsk } from './stage-asks';
+import { answerAsk, answerClock } from './stage-asks';
 import { WEB, base, inAppStage } from '../api';
 import { mode } from '../store';
 import { bind, here } from '../scope';
@@ -187,7 +187,8 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       props.onDraw?.(false);
       if (disposed || props.closing?.()) return;
     }
-    if (m.type === 'fetch' && paged) answerAsk(m, post, (url, init) => readLayer(props.i.package, url, init));
+    if (m.type === 'clock') answerClock(post);
+    else if (m.type === 'fetch' && paged) answerAsk(m, post, (url, init) => readLayer(props.i.package, url, init));
     else if (m.type === 'shown' && paged) {
       drawing = undefined;
       const next = pending;
