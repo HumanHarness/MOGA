@@ -113,6 +113,8 @@ export function baker(
     reading?.abort();
     reading = undefined;
     clearTimeout(timer);
+    // read for the play or the bake that ends here: by the next one a file may be gone, or written
+    fetched.clear();
   };
 
   /** The name frame `at` is kept under; null for one that has none, or once `run` is over. */
@@ -233,14 +235,14 @@ export function baker(
     async show(at) {
       const run = gen;
       const key = keys.get(at.frame);
+      // the next frames' files on their way while this one shows, or is drawn: a baked stretch starts with its first
+      // file here. Those the clock passed over go
+      const near = new Set(Array.from({ length: AHEAD + 1 }, (_, k) => keys.get(at.frame + k)));
+      for (const had of fetched.keys()) if (!near.has(had)) fetched.delete(had);
+      for (const next of near) if (next && next !== key) void fileOf(next);
       if (!key) return false;
       const dims = await sizeNow();
       if (run !== gen || !dims) return false;
-      // the next frames' files on their way while this one shows
-      for (let k = 1; k <= AHEAD; k++) {
-        const next = keys.get(at.frame + k);
-        if (next) void fileOf(next);
-      }
       const file = await fileOf(key);
       if (run !== gen) return false;
       fetched.delete(key);
