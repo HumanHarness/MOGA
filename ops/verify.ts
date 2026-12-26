@@ -13,28 +13,6 @@ import { goldenPath, readGolden, writeGolden } from './golden.ts';
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string; signal?: AbortSignal };
 const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
-type Box = { x: number; y: number; w: number; h: number };
-/** An element on screen, with the nested composition it is in (none: the composition itself). */
-type Seen = { layer: string; group?: string; box: Box };
-/** groups: the nested compositions showing (in a transition, both), outermost first. */
-export type OnScreen = { groups: string[]; layers: Seen[] };
-/** Every element on screen in a stretch of frames, once each: when it is first and last seen, and its box at both (an
- * element that moves shows where it went). Frames are sampled at most `max` times through the stretch. */
-export function overStretch(frames: number[], fps: number, seen: OnScreen[]) {
-  const by = new Map<string, Omit<Seen, 'box'> & { from: number; to: number; boxFrom: Box; boxTo: Box }>();
-  seen.forEach((s, k) => {
-    const t = +(frames[k] / fps).toFixed(3);
-    for (const { box, ...l } of s.layers) {
-      const was = by.get(l.layer);
-      if (!was) by.set(l.layer, { ...l, from: t, to: t, boxFrom: box, boxTo: box });
-      else Object.assign(was, { to: t, boxTo: box });
-    }
-  });
-  return [...by.values()].map(({ boxFrom, boxTo, ...l }) =>
-    boxFrom.x === boxTo.x && boxFrom.y === boxTo.y && boxFrom.w === boxTo.w && boxFrom.h === boxTo.h ? { ...l, box: boxFrom } : { ...l, box: boxFrom, boxTo },
-  );
-}
-
 /** `per` points through each stretch of frames, the last on its final frame. */
 export function through(stretches: { startFrame: number; endFrame: number }[], per: number): number[] {
   const fs_: number[] = [];

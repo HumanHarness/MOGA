@@ -284,7 +284,7 @@ async function readOpen(opts: { after?: number; tsx?: false }) {
   const target = reference() ? { reference: reference() } : sound;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
-  const read = readTimeline(target, docItem());
+  const read = readTimeline(target);
   const subject = target ? null : noteAt();
   const [tl, ex, rf, md, own] = await Promise.all([
     read.result,

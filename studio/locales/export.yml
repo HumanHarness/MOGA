@@ -51,16 +51,6 @@ export.codec_web:
   de: 'In diesem Browser kodiert (WebCodecs): MP4 · H.264 mit Ton, dieselben Bilder wie die Desktop-App, nur langsamer (WebM, wo der Browser kein H.264 kodieren kann)'
   fr: "Encodé dans ce navigateur (WebCodecs) : MP4 · H.264 avec le son, les mêmes images que l'app de bureau, juste plus lent (WebM si le navigateur ne peut pas encoder en H.264)"
   pt: 'Codificado neste navegador (WebCodecs): MP4 · H.264 com som, os mesmos quadros do app desktop, só mais lento (WebM se o navegador não codificar H.264)'
-export.done:
-  en: 'Exported %{file}'
-  zh: '已导出 %{file}'
-  zh-Hant: '已匯出 %{file}'
-  ja: '%{file} を書き出しました'
-  ko: '%{file} 내보냄'
-  es: 'Se exportó %{file}'
-  de: '%{file} exportiert'
-  fr: '%{file} exporté'
-  pt: '%{file} exportado'
 export.downloaded:
   en: 'Exported %{file}: it is in your downloads'
   zh: '已导出 %{file}，在浏览器的下载里'
@@ -281,16 +271,6 @@ export.status_cancelled:
   de: 'Gestoppt'
   fr: 'Arrêté'
   pt: 'Parado'
-export.status_done:
-  en: 'Done'
-  zh: '完成'
-  zh-Hant: '完成'
-  ja: '完了'
-  ko: '완료'
-  es: 'Listo'
-  de: 'Fertig'
-  fr: 'Terminé'
-  pt: 'Concluído'
 export.status_failed:
   en: 'Failed'
   zh: '失败'
@@ -891,16 +871,6 @@ export.offer_layer_body_web:
   de: 'Nur %{name}, in eigener Größe, ohne Hintergrund (WebM)'
   fr: '%{name} seul, à sa propre taille, sans fond (WebM)'
   pt: 'Só %{name}, no próprio tamanho, sem fundo (WebM)'
-export.quick_layer:
-  en: '%{name}, transparent'
-  zh: '%{name}，透明'
-  zh-Hant: '%{name}，透明'
-  ja: '%{name}・透明'
-  ko: '%{name}, 투명'
-  es: '%{name}, transparente'
-  de: '%{name}, transparent'
-  fr: '%{name}, transparent'
-  pt: '%{name}, transparente'
 export.cloud:
   en: 'Upload to the cloud'
   zh: '上传到云端'

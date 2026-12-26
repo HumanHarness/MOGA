@@ -101,22 +101,6 @@ function discard(file: string) {
   fs.promises.rm(file, { force: true }).catch(() => {});
 }
 
-/** A kept frame for a bake that does not need its pixels: present at a plausible size. Marks it recently used. The
- * reader checks its checksum (readFrame) and removes it if corrupt. */
-export async function framePresent(file: string, size: number): Promise<boolean> {
-  try {
-    const stat = await fs.promises.stat(file);
-    if (!stat.isFile() || stat.size < 32 || stat.size > size * 1.01 + 1024) return false;
-    if (Date.now() - stat.mtimeMs > 1000) {
-      const now = new Date();
-      await fs.promises.utimes(file, now, now).catch(() => {});
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** `touch` marks a hit as recently used, so pruning (oldest modification first) keeps the frames still being read. */
 export async function readFrame(file: string, size: number, touch = false): Promise<Buffer | undefined> {
   try {

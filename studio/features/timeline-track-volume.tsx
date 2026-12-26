@@ -22,13 +22,6 @@ export const FADER_ROOM = 56;
 
 const dbOf = (gain: number) => (gain <= 0 ? FLOOR : Math.max(FLOOR, Math.min(TOP, 20 * Math.log10(gain))));
 const gainOf = (db: number) => (db <= FLOOR ? 0 : Math.min(2, +(10 ** (db / 20)).toFixed(3)));
-/** How a level reads: `−∞` silent, else its dB to a tenth, signed. */
-export const dbWords = (gain: number) => {
-  if (gain <= 0) return '−∞ dB';
-  const db = Math.round(20 * Math.log10(gain) * 10) / 10;
-  return db === 0 ? '0 dB' : `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(1)} dB`;
-};
-
 /** Whether a track's header has room for its fader. */
 export const hasFader = (r: TimelineRow) => laneHeight(r) >= FADER_ROOM;
 

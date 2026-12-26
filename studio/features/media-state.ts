@@ -68,9 +68,6 @@ export function mediaState(p: string): MediaState | undefined {
   const j = jobs().find((x) => x.via === 'later' && x.path === s.path && x.state !== 'done' && x.state !== 'failed' && x.state !== 'cancelled');
   return j ? { ...s, phase: j.done > 0 ? 'downloading' : s.phase, received: Math.max(s.received ?? 0, Math.min(j.done, s.size)) } : s;
 }
-/** Whether the preview can show the file now: in and a format MOGA reads (a file never asked about is taken as in). */
-export const playsNow = (p: string) => (mediaState(p)?.preview ?? 'plays') === 'plays';
-
 /** What the preview's composition waits on: its media not in yet, how far they have got, those only on
  * another device, and those that did not come (with a retry). */
 export const waiting = scopedComputed(() => {

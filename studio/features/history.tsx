@@ -80,12 +80,6 @@ const naming = scoped(false);
 /** Every version listed, the code-only ones too. */
 const everyVersion = scoped(false);
 const snapName = scoped('');
-/** The panel's guide is done: the name it typed goes away. */
-export function resetHistory() {
-  naming.set(false);
-  snapName.set('');
-}
-
 /** A version that has a version before it to be compared with. */
 const comparable = (c: Commit) => !!c.parent && c.op !== 'start';
 /** Opens a version before and after in the preview. */

@@ -219,17 +219,6 @@ export function releaseStage(web: WebViewRef | null) {
   own.helloAt = 0;
   forget();
 }
-/** Releases the stage's WebView when a transient preview (such as the phone's) closes. */
-export function detachStage() {
-  const own = st();
-  playing.set(false);
-  stopStageSound();
-  clearTimeout(own.slowTimer);
-  own.web = null;
-  own.helloAt = 0;
-  forget();
-}
-
 export const trace = scoped<LoadTrace | null>(null);
 /** Playing on from the start when it reaches the end, instead of stopping there: off until the loop button is pressed. */
 export const looping = scoped(false);

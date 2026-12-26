@@ -1,26 +1,6 @@
 # The Studio's words for the beta lock (the unlock screen, the waitlist form) and Settings › Beta, in every language the Studio offers. Keys name what a text is for; edit all languages together.
 _version: 2
 
-beta.about:
-  en: 'Who you are'
-  zh: '你是谁'
-  zh-Hant: '你是誰'
-  ja: 'あなたについて'
-  ko: '어떤 분인가요'
-  es: 'Quién eres'
-  de: 'Wer du bist'
-  fr: 'Qui vous êtes'
-  pt: 'Quem é você'
-beta.about_hint:
-  en: 'Your work, and the videos you make'
-  zh: '做什么工作，平时做什么样的视频'
-  zh-Hant: '做什麼工作，平時做什麼樣的影片'
-  ja: '仕事や、普段作っている動画'
-  ko: '하는 일, 평소 만드는 영상'
-  es: 'A qué te dedicas y qué vídeos haces'
-  de: 'Was du beruflich machst und welche Videos'
-  fr: 'Votre métier et les vidéos que vous faites'
-  pt: 'Seu trabalho e os vídeos que você faz'
 beta.apply_body:
   en: "Tell us who you are and what you'd make with MOGA. Once you're approved, the invite code arrives by email."
   zh: '说说你是谁、想用 MOGA 做什么。审核通过后，邀请码会发到你的邮箱。'

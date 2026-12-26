@@ -51,10 +51,6 @@ export const soloLayers = scopedComputed(() => {
   const l = look();
   return [...new Set([...(l.solo ? [l.solo] : []), ...l.alone])];
 });
-/** How an element is looked at in the tab in front: hidden wins over alone, as on the stage. */
-export const stateOf = (layer: string): 'hidden' | 'alone' | null =>
-  hiddenLayers().includes(layer) ? 'hidden' : soloLayers().includes(layer) ? 'alone' : null;
-
 const named = (layers: string[]) => [...new Set(layers.map((l) => clipOf(l)?.name ?? layerName(l)))];
 /** What the tab in front hides and shows alone, by element name. */
 export const inEffect = scopedComputed(() => ({ hidden: named(hiddenLayers()), focused: named(soloLayers()) }));

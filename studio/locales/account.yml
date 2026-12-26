@@ -291,16 +291,6 @@ account.published:
   de: '%{name} %{version} veröffentlicht'
   fr: '%{name} %{version} publié'
   pt: '%{name} %{version} publicado'
-account.profile_title:
-  en: 'Edit profile'
-  zh: '编辑资料'
-  zh-Hant: '編輯資料'
-  ja: 'プロフィールを編集'
-  ko: '프로필 편집'
-  es: 'Editar perfil'
-  de: 'Profil bearbeiten'
-  fr: 'Modifier le profil'
-  pt: 'Editar perfil'
 account.change_picture:
   en: 'Change picture'
   zh: '换头像'

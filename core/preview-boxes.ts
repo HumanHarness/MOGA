@@ -45,15 +45,6 @@ export type PreviewBox = {
   depth?: Depth;
 };
 
-/** What a preview renderer answers. Times are composition seconds; points are frame pixels. */
-export interface PreviewBoxes {
-  /** Where the elements named are drawn at t; one not drawn at t is left out. */
-  boxes(t: number, ids: string[]): Promise<PreviewBox[]>;
-  /** The elements under a point as drawn (a shape by its outline, what is clipped or masked away, or fully transparent,
-   * does not count), front to back. */
-  hit(t: number, x: number, y: number): Promise<string[]>;
-}
-
 export const apply = (m: Mat, [x, y]: Pt): Pt => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 
 export function invert(m: Mat): Mat | null {

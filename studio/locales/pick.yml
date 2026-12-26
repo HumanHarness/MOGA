@@ -41,16 +41,6 @@ pick.composition:
   de: 'Ganzer Film %{name}'
   fr: 'Film entier %{name}'
   pt: 'Filme inteiro %{name}'
-pick.composition_word:
-  en: 'Whole film'
-  zh: '整段'
-  zh-Hant: '整段'
-  ja: '動画全体'
-  ko: '영상 전체'
-  es: 'Video completo'
-  de: 'Ganzer Film'
-  fr: 'Film entier'
-  pt: 'Filme inteiro'
 pick.layer:
   en: 'Component %{name}'
   zh: '组件 %{name}'

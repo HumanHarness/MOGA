@@ -1,13 +1,9 @@
 // Track compositions (docs/decisions/document-model.md, "Tracks"; docs/decisions/timeline.md): elements on numbered
 // tracks at absolute times. The draw order a track composition implies (a higher track on top) is worked out
 // here before anything draws it.
-import type { Doc, Layer, Track } from './types.ts';
+import type { Doc, Layer } from './types.ts';
 
 export const isTrackComposition = (d: Pick<Doc, 'timeline'>): boolean => d.timeline === 'tracks';
-
-/** A track's number, counted from 1 as the Studio shows it (Track 2): what a refusal's code carries, so the Studio
- * says it in its language. */
-export const trackNumber = (tracks: readonly Track[], id: string) => tracks.findIndex((t) => t.id === id) + 1;
 
 /**
  * A track composition's elements in the order they draw: by track, bottom first, then in element order within a track

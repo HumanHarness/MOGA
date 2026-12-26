@@ -5,8 +5,6 @@
 // assignment that did the part it follows; one that is done is resolved, and can be reopened. Every change is a
 // commit with its chat as author, so overlaps() says where two of them set the same field, and an assignment may claim
 // the elements it works on (owns), which the others may then not change while it is open (claims.ts).
-import type { Project } from '../ops/project.ts';
-import * as history from '../ops/history.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
@@ -159,43 +157,3 @@ export const reportText = (rs: Report[]) =>
         `<assignment-report chat="${r.chat}" title="${r.title.replace(/"/g, "'")}" status="${r.state ?? r.status}"${r.expectsReply ? ' expects-reply="true"' : ''}>\n${r.status === 'error' ? `failed: ${r.error ?? ''}\n` : ''}${r.text.trim() || '(said nothing)'}\n</assignment-report>`,
     )
     .join('\n');
-
-/** What a composition is made of: its element kinds and how many of each. */
-export function makeup(doc: { elements?: { type?: string; elements?: unknown[] }[] }): string {
-  const n = new Map<string, number>();
-  const walk = (els: { type?: string; elements?: unknown[] }[] = []) =>
-    els.forEach((e) => {
-      n.set(e.type ?? '?', (n.get(e.type ?? '?') ?? 0) + 1);
-      walk(e.elements as typeof els);
-    });
-  walk(doc.elements);
-  return `The composition holds: ${[...n].map(([k, v]) => `${k} ×${v}`).join(', ') || 'nothing yet'}.`;
-}
-
-export type Overlap = { file: string; path: string; chats: string[]; commits: string[]; now: unknown };
-
-/** Fields that two or more conversations changed since `base`: the later write stands; each commit can be reverted. */
-export function overlaps(p: Project, base: string): Overlap[] {
-  const all = history.commits(p);
-  const from = all.findIndex((c) => c.id === base);
-  const touched = new Map<string, { chats: Set<string>; commits: string[]; now: unknown }>();
-  for (const c of all.slice(from + 1)) {
-    const chat = c.author.by?.chat;
-    if (!chat || !c.parent || c.reverts || c.undoes) continue;
-    for (const f of history.diff(p, c.parent, c.id).files)
-      for (const ch of f.changes) {
-        const k = `${f.path}\u0000${ch.path}`;
-        const t = touched.get(k) ?? { chats: new Set<string>(), commits: [], now: ch.after };
-        t.chats.add(chat);
-        t.commits.push(c.id);
-        t.now = ch.after;
-        touched.set(k, t);
-      }
-  }
-  return [...touched]
-    .filter(([, t]) => t.chats.size > 1)
-    .map(([k, t]) => {
-      const [file, path] = k.split('\u0000') as [string, string];
-      return { file, path, chats: [...t.chats], commits: t.commits, now: t.now };
-    });
-}

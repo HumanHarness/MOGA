@@ -1,6 +1,6 @@
 // The timeline's operations (docs/decisions/timeline.md §5), each one commit keeping §3; inputs: core/timeline-edit-rpc.ts.
 import { rpcOperation, type Operation } from '../operation.ts';
-import type { Layer, Time } from '../../core/types.ts';
+import type { Layer } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 import { readTsx, editTsx } from './tsx-run.ts';
 import { tsxTimelineRows } from './tsx-read.ts';
@@ -18,20 +18,6 @@ export type Placed = {
   to: number;
   inSequence: boolean;
 };
-
-/** A time in frames as the document writes it: seconds when that is exact to the millisecond, else "<n>f". */
-export const timeOf = (frames: number, fps: number): Time => {
-  const s = frames / fps;
-  return Math.abs(s * 1000 - Math.round(s * 1000)) < 1e-6 ? Math.round(s * 1000) / 1000 : `${frames}f`;
-};
-
-/** The next free id for a part of `id` (a part of a part counts on from the first: a-2 gives a-3), and its number. */
-export function partId(id: string, taken: { has(id: string): boolean }): [string, number] {
-  const stem = id.replace(/-\d+$/, '');
-  let n = 2;
-  while (taken.has(`${stem}-${n}`)) n++;
-  return [`${stem}-${n}`, n];
-}
 
 /** The element named by id or name. */
 export function find(placed: Map<string, Placed>, ref: string): Placed {

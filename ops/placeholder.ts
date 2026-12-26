@@ -80,9 +80,6 @@ export async function placeholderOfFile(file: string, at = 0, look?: Look): Prom
   }
 }
 
-/** A string that is a placeholder: base64 of 5 to 48 bytes (a ThumbHash is about 25). */
-export const isPlaceholder = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+/]{7,64}={0,2}$/.test(v);
-
 /** Placeholders being worked out: opening a project lists its library several times at once, and each would draw the same
  * file. */
 const making = new Map<string, Promise<string | undefined>>();

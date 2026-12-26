@@ -1888,28 +1888,6 @@
       "features": ["chat-orchestration"]
     },
     {
-      "id": "basis-*",
-      "panel": null,
-      "kind": "Chip",
-      "file": "studio/features/basis.tsx"
-    },
-    {
-      "id": "basis-detail",
-      "panel": null,
-      "kind": "View",
-      "file": "studio/features/basis.tsx"
-    },
-    {
-      "id": "basis-go",
-      "panel": null,
-      "kind": "Button",
-      "label": {
-        "en": "Show on timeline",
-        "zh": "在时间线上看"
-      },
-      "file": "studio/features/basis.tsx"
-    },
-    {
       "id": "batch-chat-*",
       "panel": null,
       "panels": ["chat", "preview"],
@@ -5043,13 +5021,6 @@
       },
       "file": "studio/features/follow.tsx",
       "features": ["preview-follow"]
-    },
-    {
-      "id": "for-*-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "Chip",
-      "file": "studio/features/review.tsx"
     },
     {
       "id": "format-body",
@@ -10132,17 +10103,6 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assignments.tsx"
-    },
-    {
-      "id": "resolve-*-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "Chip",
-      "label": {
-        "en": "Mark resolved",
-        "zh": "标记已解决"
-      },
-      "file": "studio/features/review.tsx"
     },
     {
       "id": "resolve-assignment",

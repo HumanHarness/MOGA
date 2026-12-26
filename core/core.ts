@@ -601,12 +601,6 @@ export { groupOf, layerOf, timedOf, layersOf, siblingGroups, prevGroup, nextGrou
 /** The stretches a person sees as shots: every group, and the composition itself when it shows elements of its own or holds no group. */
 export const shots = (c: Compiled): CompiledGroup[] => c.groups.filter((g) => g.parent !== null || g.layers.length || c.groups.length === 1);
 
-/** The innermost group on screen at absolute time t (the composition itself when no group is). */
-export function groupAtTime(c: Compiled, t: number): CompiledGroup {
-  const live = groupsAt(c, t);
-  return live.length ? live[live.length - 1].group : c.groups[0];
-}
-
 /**
  * The time inside a nested composition (a composition layer) at element-local time lt: in + (lt − start) × rate, held on
  * its first frame before start; past its end it starts over (loop), stays on its last frame (hold) or is gone (null).
@@ -679,14 +673,6 @@ export function easeAt(spec: EaseSpec | null, s: number): number {
   if (spec.kind === 'bezier') return bezier(s / spec.d, spec.p);
   if (spec.kind === 'curve') return s <= 0 ? 0 : s >= spec.d ? 1 : namedEase(spec.name)!(s / spec.d);
   return clamp(s / spec.d);
-}
-/**
- * How far a move has gone `s` seconds after it began, on an ease as a layer's keyframe takes one (a spring token, a
- * cubic bezier, a felt spring { bounce, dur }, a named curve): 0 at the start, 1 once settled, past 1 where a spring
- * swings past. What a project component's renderAt moves its own parts with (ctx.ease), so they move as layers do.
- */
-export function easeProgress(ease: Segment['ease'] | string, s: number, tokens: Tokens, dur?: number): number {
-  return easeAt(easeSpec({ ease: ease as Segment['ease'], dur }, tokens), s);
 }
 /** A value between two (numbers, or colours as hex), p of the way, tokens resolved: what a keyframe draws. */
 export function mixValue(a: Value, b: Value, p: number, tokens: Tokens, theme = 'light'): Value {
