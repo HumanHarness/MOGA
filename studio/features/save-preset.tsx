@@ -20,6 +20,7 @@ import { errorWords } from './error-words';
 import { deliverExport, exportSuccess } from './export-delivery';
 import { exportDestination } from './folder';
 import { PRESET_NAME, presetPath, presetsChanged } from './presets';
+import { editsAnswered } from './tsx-open';
 
 /** A preset written as a file where the person chooses. True once it is there; false when they chose nowhere, or it
  * was refused, which is said. */
@@ -76,6 +77,7 @@ async function done() {
   busy.set(true);
   error.set('');
   try {
+    await editsAnswered(w);
     if (d.to === 'export') {
       if (!(await exportPreset(from))) return;
     } else {

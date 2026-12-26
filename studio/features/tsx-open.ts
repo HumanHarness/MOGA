@@ -60,6 +60,8 @@ const waiting = perScope(() => ({
   failures: new Map<string, string>(),
   onRead: undefined as (() => void) | undefined,
   edits: new Map<string, ((written: boolean) => void)[]>(),
+  /** the edit sent last, which is answered last */
+  last: Promise.resolve(true) as Promise<boolean>,
 }));
 
 /** One event into the machine, and what it answers sent. */
@@ -250,7 +252,7 @@ function send(o: TsxSend, s: Win) {
 export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
   if (s.closed) return Promise.resolve(false);
   const release = retainForSave(s);
-  return new Promise<boolean>((done) => {
+  const answered = new Promise<boolean>((done) => {
     const state = tsxState.of(s)();
     if (!state.path || state.phase !== 'ready') done(false);
     else if (!state.origin) {
@@ -274,7 +276,12 @@ export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
       throw error;
     },
   );
+  waiting(s).last = answered;
+  return answered;
 }
+
+/** Once every edit made so far is answered: the project's files then hold them, for an operation that reads those. */
+export const editsAnswered = (s: Win = here()): Promise<unknown> => waiting(s).last;
 
 /** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
  * file open in front (layer null: the composition's own graph): place_nodes writes graph.json alone (no frame changes), in one write, and its answer is the places

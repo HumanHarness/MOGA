@@ -70,3 +70,11 @@ test('the menu offers them while the file is read again', async () => {
   await app.keyboard.press('f7');
   await app.waitFor('text:read true: export-layer export-preset save-preset publish-layer', { timeout: 5000 });
 }, 90000);
+
+test('a layer edited a moment ago has its export in the menu, which takes the file with every edit in it', async () => {
+  const app = await started();
+  await app.keyboard.press('f8');
+  await app.waitFor('id:export-success', { timeout: 15000 });
+  const order = app.requests().flatMap((r) => /\/api\/ops\/(write_tsx_nodes|layer_dependencies)$/.exec(r.url)?.[1] ?? []);
+  expect(order).toEqual(['write_tsx_nodes', 'write_tsx_nodes', 'layer_dependencies']);
+}, 90000);
