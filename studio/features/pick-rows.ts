@@ -4,13 +4,13 @@ import { untracked } from 'nsh';
 import { selection } from '../store';
 import { picksOf, pickMany } from './feedback';
 import { tsxOpen } from './tsx-open';
-import { layersNamed, layersPick, pickedLayers } from './tsx-pick';
+import { layersPick, pickedLayers, rowsNamed } from './tsx-pick';
 import { pickedNode as nodePicked } from './node-pick';
 import { pickLetGo, pickTsx, tsxPick } from './tsx-picked';
 
-/** The layers of the file in front picked on the frame, on the timeline or here. */
+/** The rows of the file in front picked on the frame, on the timeline or here. */
 const framed = () =>
-  layersNamed(
+  rowsNamed(
     tsxOpen()?.tree,
     picksOf(selection()).map((p) => p.layer),
   );
