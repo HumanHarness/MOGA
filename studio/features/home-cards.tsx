@@ -23,7 +23,7 @@ import { cloudJob, fraction, openFromHub, status } from './imports';
 import { myOrgs } from './org-data';
 import { cloudMenu, launchNote, projectMenu } from './launch-menus';
 import { doneIds, enter, fetchingCloud, reload, reloadCloud, workingIds } from './home-data';
-import { indexed, folderName } from './home-nav';
+import { folderName } from './home-nav';
 import { fit } from './card-list';
 import type { Row } from './recent-groups';
 import { isSample } from './sample';
@@ -248,6 +248,3 @@ export function CardGrid(props: { projects: Row<ProjectEntry>[]; rows?: number; 
     </View>
   );
 }
-
-/** The indexed folders, each with how many projects are in it, as the sidebar and 移动到 list them. */
-export const foldersWith = (all: ProjectEntry[]) => indexed().map((dir) => ({ dir, n: all.filter((p) => p.folder === dir).length }));

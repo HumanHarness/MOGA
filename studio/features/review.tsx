@@ -9,12 +9,10 @@ import { compositionIcon, elementLook } from './labels';
 import { computed, effect, Storage, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton, SplitButton } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
-import { base, rpc, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
-import { active, activeTab, launching, loadVersions, playhead, playing, refresh, reviseProject, shownNotes, tabs, tell, versions } from '../store';
+import { base, rpc, type Batch, type Changes, type Message, type Turn, type Unit } from '../api';
+import { active, activeTab, launching, loadVersions, playhead, playing, refresh, reviseProject, tabs, tell, versions } from '../store';
 import { openComposition } from './open-composition';
-import { noteFocused, seek } from './feedback';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { phone } from './phone-mode';
 import { t as tr } from 'nsh/i18n';
@@ -60,16 +58,6 @@ export function leaf(path: string) {
         .slice(i)
         .join('.')
         .replace(/^props\.param:/, '');
-}
-/** What it did, in a few words: 新增 / 删除 / 改了 3 处 (props.fontSize). */
-export function unitWhat(u: Unit) {
-  if (u.status === 'added') return tr('review.added');
-  if (u.status === 'removed') return tr('review.removed');
-  if (u.was) return tr('review.moved', { from: u.was.scene, to: u.scene! });
-  const names = u.fields.map((f) => leaf(f.path));
-  return names.length > 2
-    ? tr('review.changed_more', { names: names.slice(0, 2).join(tr('common.list_sep')), n: names.length })
-    : tr('review.changed', { names: names.join(tr('common.list_sep')) });
 }
 /** Where it stands: kept, taken back, changed again since, or waiting for a look. */
 export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neutral' | 'primary'; icon: IconName } | null {
@@ -269,56 +257,9 @@ export async function accept(from: string, to: string, units: Unit[]) {
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
   if (kept.length && !w.run(launching)) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
 }
-/** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
-export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
-  const w = here();
-  if (!f.composition) return;
-  await rpc('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' }, w);
-  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), refresh()]));
-  w.run(() => tell(tr('review.toast_resolved', { text: clip(f.text) })));
-}
-
 // ---- which feedback a change answers: the agent names it on the change; once the change is kept, the person marks it resolved
 /** Feedback in a few words, for a chip. */
 export const clip = (text: string, n = 18) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
-/** Takes the timeline to a piece of feedback and lights its row. */
-export function showFeedback(f: FeedbackLink) {
-  const n = shownNotes().find((x) => x.id === f.id);
-  if (n) seek(n.t);
-  noteFocused.set(f.id);
-}
-/**
- * Under an element: the feedback its change was made for, 针对「…」. Once the element is kept, each piece of feedback
- * offers 标记已解决, as a kept change can be only part of a fix; 已解决「…」 once the person said so.
- */
-export function ForFeedback(props: { u: Unit; from: string; to: string }) {
-  return (
-    <>
-      {(props.u.feedback ?? []).map((f) => (
-        <>
-          <Chip
-            size="sm"
-            icon={f.status === 'resolved' ? 'check' : 'feedback-pin'}
-            tone={f.status === 'resolved' ? 'good' : 'raised'}
-            label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
-            onPress={() => showFeedback(f)}
-            testID={`for-${props.u.id}-${f.id}`}
-          />
-          {f.status !== 'resolved' && props.u.decision === 'accepted' && f.composition ? (
-            <Chip
-              size="sm"
-              icon="check"
-              tone="primary"
-              label={tr('review.mark_resolved')}
-              onPress={() => void resolveFeedback(props.from, props.to, f)}
-              testID={`resolve-${props.u.id}-${f.id}`}
-            />
-          ) : null}
-        </>
-      ))}
-    </>
-  );
-}
 /** Takes elements of a change back (each field it touched to its value before it, as a version of its own). A field a
  * later edit changed again is left as it is, unless `force`; the notice says how many were. */
 export async function rollback(from: string, to: string, units: Unit[], o: { force?: boolean } = {}) {

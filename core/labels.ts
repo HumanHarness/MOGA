@@ -113,21 +113,6 @@ export const LABEL_SOURCE: Record<Label, { seed: string; role: 'primary' | 'tert
   teal: { seed: 'forest-green', role: 'tertiary' },
 };
 
-/** The compositions written inline in a document (groups), at any depth: each may carry its own label and icon. */
-type Nested = { id: string; label?: unknown; icon?: unknown; elements?: Nested[] };
-export function inlineCompositions(doc: { elements?: Nested[] }): Nested[] {
-  const out: Nested[] = [];
-  const walk = (ls: Nested[] | undefined) => {
-    for (const l of ls ?? [])
-      if (Array.isArray(l.elements)) {
-        out.push(l);
-        walk(l.elements);
-      }
-  };
-  walk(doc.elements);
-  return out;
-}
-
 export const isLabel = (v: unknown): v is Label => typeof v === 'string' && (LABELS as readonly string[]).includes(v);
 export const isCompositionIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (COMPOSITION_ICONS as readonly string[]).includes(v);
 

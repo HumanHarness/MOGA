@@ -2,7 +2,7 @@ import type { Download, FetchedMedia, PendingMedia } from '../core/library.ts';
 import type { DownloadResult } from '../core/download-rpc.ts';
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
-import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
+import type { Accepted, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import type { NotedJob } from '../core/render-rpc.ts';
 import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
@@ -235,9 +235,6 @@ export type Who = { kind: 'person' | 'agent'; user?: { id: string; name: string 
 export type { Origin } from '../core/types.ts';
 export type Timeline = Omit<TimelineOverview, 'compositions' | 'tracks' | 'notes'> & {
   compositions?: TimelineOverview['compositions'];
-  /** Captured by refresh when this window asked for rowParams. */
-  paramsVersion?: string;
-  paramsRequest?: number;
   notes: Note[];
   scenes: Omit<TimelineOverview['compositions'][number], 'parent'>[];
   tracks: (Omit<TimelineOverview['tracks'][number], 'parts'> & {
@@ -321,24 +318,5 @@ export type CompareView = {
 };
 /** One change in the version history (op history). */
 export type { ListedCommit as Commit } from '../core/history.ts';
-export type FieldChange = { path: string; before?: unknown; after?: unknown };
 export type { Batch, Changes, FeedbackLink, Place, Unit, Basis } from '../core/change-review.ts';
-/** One change an agent made for a piece of feedback, and what the person made of it. */
-export type Attempt = {
-  at: string;
-  outcome: 'accepted' | 'rolled_back';
-  from: string;
-  to: string;
-  commits: string[];
-  message: string;
-  units: { id: string; fields: FieldChange[] }[];
-  why?: string;
-  clip?: string;
-  /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
-  fixed?: boolean;
-};
-/** A ref in full (lookup): its brief, and what it holds. */
-export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
-export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-
 export type ProjectEntry = RpcResults['list_projects'][number];

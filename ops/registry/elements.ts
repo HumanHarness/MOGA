@@ -2,11 +2,6 @@
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
 import { S } from './inputs.ts';
-import { MG, type Project } from '../project.ts';
-import type { Compiled, CompiledGroup, CompiledLayer, Components, Doc, Layer } from '../../core/types.ts';
-import { elementParams, gradersOf, paramTokens } from '../../core/params.ts';
-import { anchorValue } from '../../core/placement.ts';
-import { paramLayerOf } from '../../core/compiled-layers.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { TIMELINE_EDIT_OPERATIONS } from './timeline-edit.ts';
 import { CLIP_STILLS } from './clip-stills.ts';
@@ -17,105 +12,11 @@ import { TIMELINE_SLIP_OPERATIONS } from './timeline-slip.ts';
 import { TIMELINE_AUDIO_OPERATIONS } from './timeline-audio.ts';
 import { TIMELINE_ADD_OPERATIONS } from './timeline-add.ts';
 import { TIMELINE_TRANSFORM_OPERATIONS } from './timeline-transform.ts';
-import fs from 'node:fs';
-import path from 'node:path';
 import { editTsx, readTsx } from './tsx-run.ts';
 import { tsxEditElements } from './tsx-edit-elements.ts';
 import { tsxElementParams } from './tsx-read.ts';
 import { tsxSetParam } from './tsx-elements.ts';
 import { tsxSetKeyframe } from './tsx-arrange.ts';
-
-/** The project's colour looks, as an adjustment element's lut names them ("/media/luts/<name>.cube"), by name. */
-const projectLuts = (dir: string): string[] => {
-  try {
-    return fs
-      .readdirSync(path.join(dir, 'media', 'luts'))
-      .filter((f) => f.toLowerCase().endsWith('.cube'))
-      .sort()
-      .map((f) => `/media/luts/${f}`);
-  } catch {
-    return [];
-  }
-};
-
-function readParams(
-  c: Compiled,
-  id: string,
-  l: CompiledLayer,
-  raw: Layer,
-  components: () => Components,
-  luts: () => string[],
-  opts: { t?: number; stops?: boolean },
-) {
-  const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
-  const schema = tag ? components()[tag] : undefined;
-  const fps = c.meta.fps;
-  const { params, keys } = elementParams(l, schema, fps, c.tokens, l.type === 'adjustment' ? luts() : undefined, raw.anim);
-  const now =
-    typeof opts.t === 'number' && params.length
-      ? ((p) =>
-          Object.fromEntries(params.map((x) => [x.name, x.prop === 'anchorX' || x.prop === 'anchorY' ? anchorValue(x.prop, p) : (p[x.prop] ?? x.value)])))(
-          MG.layerProps(l, opts.t, c),
-        )
-      : undefined;
-  const slim = opts.stops === false;
-  return {
-    element: id,
-    ...(raw.name !== undefined ? { name: raw.name } : {}),
-    type: l.type,
-    ...(tag ? { tag } : {}),
-    start: +l.start.toFixed(3),
-    end: +l.end.toFixed(3),
-    fps,
-    theme: c.meta.theme,
-    params: slim ? params.map(({ stops: _stops, ...p }) => p) : params,
-    ...(slim ? {} : { keys, tokens: paramTokens(params, c.tokens) }),
-    ...(now ? { now } : {}),
-    ...((g) => (g.length ? { graded: g } : {}))(gradersOf(c, id)),
-  };
-}
-
-type RowParams = Record<string, ReturnType<typeof readParams>>;
-// The compiled snapshot changes with the composition, assets, components and tokens. The available colour looks
-// come from filenames and only affect adjustment controls.
-const preparedRows = new WeakMap<CompiledGroup, { luts: string; rows: RowParams }>();
-
-/** The direct rows' controls, made from the same read as element_params. Limit speculative work on long compositions
- * and baked motion: the first rows get the budget, and any missing row reads its own values on demand. */
-export function rowParams(project: Project, c: Compiled, doc: Doc, parent: string) {
-  const g = c.groups.find((x) => x.id === parent);
-  if (!g) return {};
-  const luts = g.layers.some((l) => l.type === 'adjustment') ? projectLuts(project.dir) : [];
-  const stamp = JSON.stringify(luts);
-  const cached = preparedRows.get(g);
-  if (cached?.luts === stamp) return cached.rows;
-  const raw = parent ? MG.findElement(doc, parent)?.el : doc;
-  if (!raw?.elements) return {};
-  const layers = new Map([...g.layers, ...(c.audioLayers ?? []).filter((l) => l.group === parent)].map((l) => [l.id, l]));
-  const out: [string, ReturnType<typeof readParams>][] = [];
-  let components: Components | undefined;
-  let segments = 0;
-  for (const el of raw.elements.slice(0, 64)) {
-    const l = layers.get(el.id) ?? (MG.isGroup(el) ? paramLayerOf(c, el.id) : undefined);
-    if (!l || segments + l.anim.length > 2048) continue;
-    segments += l.anim.length;
-    out.push([
-      el.id,
-      readParams(
-        c,
-        el.id,
-        l,
-        el,
-        () => (components ??= project.components()),
-        () => luts,
-        {},
-      ),
-    ]);
-  }
-  const rows = Object.fromEntries(out);
-  preparedRows.set(g, { luts: stamp, rows });
-  return rows;
-}
 
 export const ELEMENT_OPERATIONS: Operation[] = [
   rpcOperation('edit_elements', {

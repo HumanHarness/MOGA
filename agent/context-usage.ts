@@ -16,19 +16,6 @@ export type ContextSource =
   | 'replies'
   | 'thinking'
   | 'tool-calls';
-export const CONTEXT_SOURCES: ContextSource[] = [
-  'system',
-  'tools',
-  'input',
-  'skills',
-  'quotes',
-  'references',
-  'composition',
-  'summary',
-  'replies',
-  'thinking',
-  'tool-calls',
-];
 export type ContextPart = { source: ContextSource; tokens: number; tools?: { name: string; calls: number; tokens: number }[] };
 export type ContextUsage = {
   engine: string;

@@ -158,4 +158,3 @@ export function mentionEditor(text: Signal<string>, send: () => void) {
     clear: () => put(''),
   };
 }
-export type MentionEditor = ReturnType<typeof mentionEditor>;

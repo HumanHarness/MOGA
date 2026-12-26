@@ -31,16 +31,6 @@ web.needs_desktop_engine:
   de: '%{label} braucht die MOGA-Desktop-App'
   fr: "%{label} nécessite l'app de bureau MOGA"
   pt: '%{label} precisa do app desktop do MOGA'
-web.export_no_codec:
-  en: 'This browser cannot encode video (it has no WebCodecs encoder). Please use a recent Chrome, Edge or Safari.'
-  zh: '这个浏览器不能编码视频（没有 WebCodecs 编码器）。请换用新版 Chrome、Edge 或 Safari。'
-  zh-Hant: '這個瀏覽器不能編碼影片（沒有 WebCodecs 編碼器）。請換用新版 Chrome、Edge 或 Safari。'
-  ja: 'このブラウザは動画をエンコードできません（WebCodecs エンコーダがありません）。新しい Chrome、Edge、Safari をお使いください。'
-  ko: '이 브라우저는 동영상을 인코딩할 수 없습니다(WebCodecs 인코더 없음). 최신 Chrome, Edge 또는 Safari를 쓰세요.'
-  es: 'Este navegador no puede codificar video (no tiene codificador WebCodecs). Usa una versión reciente de Chrome, Edge o Safari.'
-  de: 'Dieser Browser kann kein Video kodieren (kein WebCodecs-Encoder). Bitte nutze ein aktuelles Chrome, Edge oder Safari.'
-  fr: "Ce navigateur ne peut pas encoder de vidéo (pas d'encodeur WebCodecs). Utilisez une version récente de Chrome, Edge ou Safari."
-  pt: 'Este navegador não consegue codificar vídeo (sem codificador WebCodecs). Use uma versão recente do Chrome, Edge ou Safari.'
 web.export_no_h265:
   en: 'This browser cannot encode H.265 at this size. Please export H.264 here, or H.265 from the MOGA desktop app.'
   zh: '这个浏览器不能按这个尺寸编码 H.265。请在这里导出 H.264，或用 MOGA 桌面版导出 H.265。'
@@ -81,16 +71,6 @@ web.export_no_colour:
   de: 'Dieser Browser kann HDR (10-Bit-H.265) nicht kodieren. Exportiere hier SDR oder Display P3, oder HDR mit der MOGA-Desktop-App.'
   fr: "Ce navigateur ne peut pas encoder en HDR (H.265 10 bits). Exportez ici en SDR ou en Display P3, ou en HDR depuis l'app de bureau MOGA."
   pt: 'Este navegador não consegue codificar HDR (H.265 de 10 bits). Exporte aqui em SDR ou Display P3, ou em HDR pelo app desktop do MOGA.'
-web.export_cancelled:
-  en: 'Export cancelled'
-  zh: '已取消导出'
-  zh-Hant: '已取消匯出'
-  ja: '書き出しを中止しました'
-  ko: '내보내기를 취소했습니다'
-  es: 'Exportación cancelada'
-  de: 'Export abgebrochen'
-  fr: 'Export annulé'
-  pt: 'Exportação cancelada'
 web.boot.download:
   en: 'Downloading MOGA…'
   zh: '正在下载 MOGA…'
@@ -221,16 +201,6 @@ web.needs_folders:
   de: 'Braucht Chrome, Edge oder die Desktop-App'
   fr: "Nécessite Chrome, Edge ou l'app de bureau"
   pt: 'Requer Chrome, Edge ou o app desktop'
-web.desktop_only:
-  en: 'Needs the desktop app'
-  zh: '需要桌面版'
-  zh-Hant: '需要桌面版'
-  ja: 'デスクトップ版が必要'
-  ko: '데스크톱 앱 필요'
-  es: 'Requiere la app de escritorio'
-  de: 'Braucht die Desktop-App'
-  fr: "Nécessite l'app de bureau"
-  pt: 'Requer o app desktop'
 web.folders_desktop_only:
   en: 'Needs the MOGA desktop app: a browser tab cannot reach the folders on your computer.'
   zh: '需要 MOGA 桌面版：浏览器标签页无法访问你电脑上的文件夹。'

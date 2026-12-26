@@ -100,8 +100,6 @@ const delta = () => {
   if (whole()) return align() === 'span' && s.before && s.after ? s.before.from - s.after.from : 0;
   return align() === 'element' && moved(u) ? u!.before!.enter - u!.after!.enter : 0;
 };
-/** How far the before side's times sit from the playhead's (the timeline draws its changes there). */
-export const beforeShift = () => delta();
 /** The changes start at different times on the two sides: lining them up is worth offering. */
 const shifted = () => {
   const s = spans();

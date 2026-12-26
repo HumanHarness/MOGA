@@ -1,5 +1,4 @@
 import type { ExampleSummary, Scope as ExampleScope } from './library.ts';
-import type { ElementParams } from './params.ts';
 import type { NearBox } from './near.ts';
 import type { Time, Origin, Note } from './types.ts';
 
@@ -82,11 +81,6 @@ export const timelineInput = {
     t: { ...elementsAtInput.properties.t, description: 'A time, or a list of times: what is on screen then' },
     to: { ...timeFields.time, description: 'End of a stretch from t' },
     element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
-    paramsFor: {
-      type: 'string',
-      description:
-        'Include editable values for the first direct elements of this inline composition (empty string: top level). Read an omitted element with element_params.',
-    },
     region: elementsAtInput.properties.region,
     ...timeFields.near,
   },
@@ -127,8 +121,6 @@ export type TimelineOverview = {
   width: number;
   height: number;
   camera?: boolean;
-  rowParams?: Record<string, ElementParams>;
-  elementOrder?: string[];
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
   compositions: {
     camera?: boolean;

@@ -13,8 +13,3 @@ export function showChat() {
   hubView.set('chat');
   open('chat');
 }
-/** Brings the feedback forward: its side of 反馈, the panel shown. */
-export function showFeedback() {
-  hubView.set('feedback');
-  open('chat');
-}

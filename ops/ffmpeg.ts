@@ -34,8 +34,6 @@ export async function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
 // sched: asked via memory
 const PROBE_MIB = Math.round(0.1 * 1024);
 const FFMPEG_MIB = 512;
-// sched: asked via memory
-export const FFMPEG_GIB = FFMPEG_MIB / 1024;
 const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'ffmpeg');
 const costOf = (cmd: string) => (placeOf(cmd) === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB);
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
