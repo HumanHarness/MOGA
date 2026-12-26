@@ -88,6 +88,11 @@ impl Rig {
 
     /// Draws once, answering what was drawn into.
     pub(super) fn drawn(&mut self) -> wgpu::Texture {
+        self.asked(false).expect("nothing to keep")
+    }
+
+    /// Draws once, answering what was drawn into; None when the view kept what it shows, which it can when `keepable`.
+    pub(super) fn asked(&mut self, keepable: bool) -> Option<wgpu::Texture> {
         let size = wgpu::Extent3d {
             width: self.size,
             height: self.size,
@@ -105,19 +110,29 @@ impl Rig {
             view_formats: &[],
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.stage.render(&mut GpuFrame::new(GpuFrameParts::new(
+        let mut events = vec![];
+        let view = target.create_view(&Default::default());
+        let mut parts = GpuFrameParts::new(
             &self.device,
             &self.queue,
-            &target.create_view(&Default::default()),
+            &view,
             FORMAT,
             (self.size, self.size),
             1.,
             Duration::ZERO,
             &mut encoder,
-            &mut vec![],
-        )));
+            &mut events,
+        );
+        if keepable {
+            parts = parts.keepable();
+        }
+        let mut frame = GpuFrame::new(parts);
+        self.stage.render(&mut frame);
+        if frame.kept() {
+            return None;
+        }
         self.queue.submit([encoder.finish()]);
-        target
+        Some(target)
     }
 
     /// The colour of a pixel of `drawn`.

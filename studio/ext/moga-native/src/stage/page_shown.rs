@@ -19,6 +19,9 @@ fn film(blue: u64) -> Option<format::Comp> {
 struct View {
     rig: Rig,
     size: u32,
+    /// what is on the screen, which the view may leave there (`GpuFrame::keep`)
+    on_screen: Option<wgpu::Texture>,
+    left: usize,
 }
 
 impl View {
@@ -29,7 +32,12 @@ impl View {
         stage.stamp = "files".into();
         stage.files = "files".into();
         stage.page_versions = [("page.html".to_owned(), 42)].into();
-        let mut view = Self { rig, size: FILM };
+        let mut view = Self {
+            rig,
+            size: FILM,
+            on_screen: None,
+            left: 0,
+        };
         view.edit(0);
         view
     }
@@ -45,14 +53,21 @@ impl View {
     }
 
     fn resize(&mut self, size: u32) {
+        if size != self.size {
+            self.on_screen = None;
+        }
         self.size = size;
         self.rig.resize(size);
     }
 
     /// Draws once: the film frame whose page the view shows, or None with no page there yet.
     fn draw(&mut self) -> Option<i64> {
-        let shown = self.rig.drawn();
-        let [_, page, _] = self.rig.pixel(&shown, self.size * 3 / 4, self.size / 4);
+        match self.rig.asked(self.on_screen.is_some()) {
+            Some(drawn) => self.on_screen = Some(drawn),
+            None => self.left += 1,
+        }
+        let shown = self.on_screen.as_ref().unwrap();
+        let [_, page, _] = self.rig.pixel(shown, self.size * 3 / 4, self.size / 4);
         i64::from(page).checked_sub(1).filter(|&f| f >= 0)
     }
 
@@ -102,7 +117,7 @@ fn an_edit_beside_a_page_shows_the_page_of_its_frame() {
 #[test]
 fn whatever_is_filled_no_page_of_it_is_shown() {
     let _account = account();
-    let mut filled = 0;
+    let (mut filled, mut left) = (0, 0);
     for seed in 1..=8u64 {
         let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut random = |n: u64| {
@@ -135,6 +150,8 @@ fn whatever_is_filled_no_page_of_it_is_shown() {
             );
             filled = filled.max(frames(&view.rig.stage));
         }
+        left += view.left;
     }
     assert!(filled > 6, "nothing was filled");
+    assert!(left > 0, "no picture was left standing");
 }
