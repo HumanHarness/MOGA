@@ -345,6 +345,8 @@ export async function serveEngine(
   let fromDisk: { key: string; frame: number }[] = [];
   let tries = 0;
   const askPages = async (pages: PageWanted[], at: At) => {
+    // one found so by a bake while the preview rested has been said to nobody: said once a frame shown wants it
+    for (const p of pages) if (p.owed && kept?.refuses(p.src)) pageFailed(p.src, unsupported);
     // a page this browser cannot draw is not waited for
     const waits = () => pages.some((p) => p.owed && !kept?.refuses(p.src));
     if (paging || noPages || (!playingNow && !waits())) return;

@@ -89,7 +89,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
       }
       if (q.op === 'key')
         return folder ? say({ key: frame.toString(16).padStart(4, '0') + folder.slice(4), pages: { [src]: folder } }) : say({ unhashed: [src] });
-      if (q.op === 'draw') return say({ pages: [page(frame)] });
+      if (q.op === 'draw') return say({ pages: frame < starts.at ? [] : [page(frame)] });
       if (q.op === 'pixels' || q.op === 'planes') return say({ width: 1, pages: [page(frame)] }, new TextEncoder().encode(held?.text ?? 'none'));
       if (q.op === 'encode' || q.op === 'encodePage') return say({}, bytes);
       if (q.op === 'outsideKept') held = { frame: q.frame, text: new TextDecoder().decode(bytes) };
@@ -101,6 +101,8 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
       held = { frame, text: b.text };
     },
   }));
+  /** The first frame the page is on. */
+  const starts = { at: 0 };
   let loads = 0;
   /** While set, the page's file holds this just as the page is read, and what it held before again after. */
   const swap = { to: '' };
@@ -169,7 +171,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   const beside = (text: string) => fs.writeFileSync(path.join(path.dirname(file), 'beside.css'), text);
   /** The folder as its frames are named by it: this browser's own (runtime/engine-page-frames.ts). */
   const hash = () => pageFolder(src, 'http://localhost/', true);
-  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, without, said, ends, loads: () => loads };
+  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, without, said, ends, starts, loads: () => loads };
 }
 
 for (const src of ['pages/card.html', 'packages/@you/cards/pages/card.html'])
@@ -221,6 +223,24 @@ test('a page this browser cannot draw is loaded once over 300 frames, and once m
   await sleep(600);
   assert.ok(p.loads() > 1);
   assert.equal(p.seen[0], 'can be drawn');
+});
+
+test('a page this browser cannot draw is said when it is on screen, also when a bake at rest found it out', async (t) => {
+  const p = await preview(t, 'pages/plain.html', 30, false);
+  p.starts.at = 10;
+  await p.still(0);
+  await sleep(700);
+  assert.equal(p.loads(), 1, 'the bake tried it');
+  assert.equal(p.said.length, 0, 'and it is not on screen yet');
+  for (const frame of [12, 13]) await p.still(frame);
+  p.server.play(0, []);
+  await sleep(1500);
+  p.server.pause();
+  assert.deepEqual(
+    p.said.map((e) => 'error' in e && e.error),
+    ['page capture unsupported'],
+    'once',
+  );
 });
 
 test('a page swapped while its frame is baked, then put back, leaves nothing kept of the other', async (t) => {
