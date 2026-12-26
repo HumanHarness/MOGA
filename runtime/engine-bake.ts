@@ -68,8 +68,8 @@ export function baker(
   const heavy = new Set<number>();
   /** Each baked frame's key, by frame (this composition, these files). */
   const keys = new Map<number, string>();
-  /** Frames looked up and not in storage (this composition, these files). */
-  const absent = new Set<number>();
+  /** Frames looked up and not in storage, with the name each would have (this composition, these files). */
+  const absent = new Map<number, string | undefined>();
   /** Keys whose file was found damaged: baked again, whatever is there. */
   const damaged = new Set<string>();
   /** Files fetched ahead, by key. */
@@ -143,14 +143,14 @@ export function baker(
         const named = await nameOf({ frame, rate }, run);
         if (run !== gen) return;
         if (named && !damaged.has(named.key)) names.set(frame, named.key);
-        else absent.add(frame);
+        else absent.set(frame, named?.key);
       }
       if (!names.size) continue;
       const kept = new Set(await keptOf([...new Set(names.values())]));
       if (run !== gen) return;
       for (const [frame, key] of names) {
         if (kept.has(key)) keys.set(frame, key);
-        else absent.add(frame);
+        else absent.set(frame, key);
       }
     }
   }
@@ -206,6 +206,12 @@ export function baker(
         const put = await fetch(url(`baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
         if (put?.status !== 204 || run !== gen) return;
         keys.set(frame, key);
+        // and every other frame that draws the same: a hold, a loop
+        for (const [same, name] of absent) {
+          if (name !== key) continue;
+          keys.set(same, key);
+          absent.delete(same);
+        }
         damaged.delete(key);
         fetched.set(key, Promise.resolve(file));
         // a long bake holds no more than the frames played next in memory
