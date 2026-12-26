@@ -502,11 +502,9 @@ async function withEffectTable(tag: string, params: ElementParams['params']) {
 }
 
 /** `read_item` of a TSX composition (`name`) or one of its elements (`<composition>#<element>`, by id or path of ids):
- * the file as written, or the element printed as the file prints it. Null when `name` names no TSX composition. */
-export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: string): ItemText | null {
+ * the file as written, or the element printed as the file prints it. */
+export function tsxItem(ctx: Context, rel: string, kind: 'composition' | 'element', name: string): ItemText {
   const [owner = '', id] = name.split('#');
-  const rel = tsxOf(ctx, { composition: owner });
-  if (!rel) return null;
   const text = fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8');
   if (kind === 'composition' && id === undefined) {
     const root = parseTsx(text).root[0];

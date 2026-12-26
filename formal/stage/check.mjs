@@ -42,15 +42,6 @@ const EXPECT = {
   NativeWatched: 'NeverCut violated',
 };
 
-// StageContent starts after initial paint. StageHello's outer ready flag does
-// not establish what pixels or sandboxes the inner stage currently owns.
-const CONTENT_EXPECT = {
-  StageContent: 'pass',
-  StaleContent: 'NewestPaintOnly violated',
-  RemountContent: 'KeepsCompatibleFrame violated',
-  LeakContent: 'RetiredResourcesReleased violated',
-};
-
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
   const dir = path.join(os.homedir(), '.cache', 'moga-tla');
@@ -94,7 +85,6 @@ const cases = [
   { model: 'PreviewReload', cfg: 'ReloadStaleReply', want: 'CurrentReplyOnly violated' },
   { model: 'PreviewReload', cfg: 'ReloadOldTier', want: 'LatestTierWins violated' },
   ...Object.entries(EXPECT).map(([cfg, want]) => ({ model: 'StageHello', cfg, want })),
-  ...Object.entries(CONTENT_EXPECT).map(([cfg, want]) => ({ model: 'StageContent', cfg, want })),
   { model: 'StageHtml', cfg: 'StageHtml', want: 'pass' },
   { model: 'StageHtml', cfg: 'WrongMount', want: 'RightAddress violated' },
   { model: 'StageHtml', cfg: 'LateHtml', want: 'LatestAnswer violated' },

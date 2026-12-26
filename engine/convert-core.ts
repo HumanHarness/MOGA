@@ -19,14 +19,14 @@ import { groundOf } from '../core/ground.ts';
 import { compile, duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { fitNested, nestedSize } from '../core/fit.ts';
 import { cameraProps, FOCUS_REF, focusRefs, onCard, zAt } from '../core/depth.ts';
-import { FLAT_EYE } from '../runtime/depth.ts';
+import { FLAT_EYE } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import { isTrackComposition } from '../core/tracks.ts';
 import { allOn } from '../core/layer-switches.ts';
 import { LABELS } from '../core/labels.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, PropSchema, Token, Tokens, TokenTree } from '../core/types.ts';
 import { motionCtx, seeded, typedProps } from '../runtime/component-ctx.ts';
-import { eIO, groupLook } from '../runtime/transitions.ts';
+import { eIO, groupLook } from './convert-look.ts';
 import {
   ACCENTS as iuAccents,
   alpha as iuAlpha,
@@ -79,8 +79,6 @@ export type ConvertOptions = {
   /** the project's own tokens, when its tokens file holds them once it is converted: a colour, a size or an ease that
    * names one stays that name. Without them it is written as what it is. */
   own?: TokenTree;
-  /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
-  tune?: Record<string, Record<string, unknown>>;
   /** The stylesheets a page links itself: the web build's bundled ones. */
   pageStyles?: string[];
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
@@ -134,7 +132,6 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     writeFileSync: (f: string, data: string | Uint8Array) => void files.set(path.resolve(f), data),
     mkdirSync: (_f: string, _o?: object) => {},
   };
-  if (o.tune) tuneIn(top, o.tune);
   const theme = o.theme ?? top.meta.theme ?? 'light';
   // the tokens the engine knows: M3 Expressive's in this film's scheme (engine/format/src/eval/tokens.rs), MOGA's for
   // video, and the project's own, which win (own_tokens.rs)
@@ -572,11 +569,11 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   /**
    * A code or html element as a page the outside renderer draws (docs/decisions/html-pages.md), written to
    * pages/<composition>-<id>/index.html beside the converted film. The engine's page clock (engine/src/outside/shim.js)
-   * stands in for the stage's (runtime/code.ts): the same virtual rAF, timers, Date and animations, at the element's own
+   * stands in for the stage's: the same virtual rAF, timers, Date and animations, at the element's own
    * time. A code page also gets what the stage gives it: MOGA_CODE (its size, seed, theme, the colour tokens, its
    * params and time), Math.random seeded as the stage seeds it, its own seek(t, params) or renderAt waited for, and its
    * `drive` (clock: stepped even with a seek). An html element is its kept site's piece (`src`), scaled to the box's
-   * width and revealed block by block by `build`, as the stage lays it out (runtime/runtime.ts). Its corners are a mask
+   * width and revealed block by block by `build`, as the stage lays it out. Its corners are a mask
    * of the box; a code page's `start` holds its time at 0 until then.
    */
   function page(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number, t0: number) {
@@ -881,7 +878,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
 
   /**
    * A composition element placed in its parent (core/placement.ts: x, y, rotate, scale, opacity and its anchor, each
-   * possibly keyed), as the stage places its frame (runtime/transitions.ts applyGroupLook): the frame's point at the
+   * possibly keyed), as the stage places its frame: the frame's point at the
    * anchor goes to (x, y), turned and scaled about it, and the whole frame, transitions included, faded as one. In the
    * engine's terms a group at (x, y) turned and scaled, holding one at (−anchorX, −anchorY) that `inner` draws in.
    */
@@ -908,7 +905,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       const v = Number(P(n)[k]);
       return Number.isFinite(v) ? v : fallback;
     };
-    // an absent anchor is the frame's centre (runtime/props.ts anchorOffset)
+    // an absent anchor is the frame's centre
     const anchor = (k: 'anchorX' | 'anchorY', half: number) => (n: number) => (P(n)[k] == null ? half : N(k, half)(n));
     const A = (name: string, f: Track, fallback?: number) => attr(name, f, n0, n1, fps, g.start, fallback);
     const place = some([
@@ -1084,7 +1081,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     w.lines[k] = m[1] + ' ' + attrs.join(' ') + w.lines[k].slice(m[1].length);
   }
 
-  /** How a scene looks on one frame of a transition, as runtime/transitions.ts lays it out, in the engine's terms. */
+  /** How a scene looks on one frame of a transition, as convert-look.ts lays it out, in the engine's terms. */
   type Look = {
     tx: number;
     slide: number;
@@ -1272,7 +1269,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
   /** How long a scene plays on past its end, under the next one's transition (`transitioned`), by its id. */
   const playsOn = new Map<string, number>();
 
-  /** An element's shadow, as the stage's box-shadow draws it (runtime/runtime.ts): two soft boxes, each moved down,
+  /** An element's shadow, as the stage's box-shadow draws it: two soft boxes, each moved down,
    * shrunk by its spread and blurred (a CSS shadow blur of B is a Gaussian of B / 2), shown only outside the element's box
    * as CSS draws an outer shadow, so a box that is clear or partly clear does not show it through; the element's opacity
    * over it and the element together. `N` reads the element's props at a frame. */
@@ -1366,11 +1363,11 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     }
     const id = str(l.id);
     const opened = w.lines.length;
-    // an anchor off the box's centre: x and y place the anchor, and the element turns and scales about it (runtime/props.ts
-    // anchorOffset: the box drawn at w/2 − anchorX, h/2 − anchorY from it). The engine places an element by its centre,
+    // an anchor off the box's centre: x and y place the anchor, and the element turns and scales about it (the
+    // box drawn at w/2 − anchorX, h/2 − anchorY from it). The engine places an element by its centre,
     // so a group takes the element's place at the anchor and the element is drawn that far from it, unturned
     // a tilt: the element turned about its own horizontal (tiltX) and vertical (tiltY) axes through its anchor, in
-    // perspective, before it turns and scales in its plane (runtime/runtime.ts paintLayer: perspective(2000px)
+    // perspective, before it turns and scales in its plane (perspective(2000px)
     // rotateX(−tiltX) rotateY(tiltY), FLAT_EYE). A group at the element's place is turned so in depth (the engine's
     // rotateX, rotateY and perspective are CSS's), the element drawn flat in it
     const tilts = (['tiltX', 'tiltY'] as const).filter((a) => [...Array(n1 - n0 + 1).keys()].some((k) => Number(P(n0 + k)[a])));
@@ -1421,7 +1418,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
         const fill = fillA ? ' ' + fillA : '',
           stroke = strokeA ? ' ' + strokeA : '';
         const draw = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1)].filter(Boolean);
-        // a line through points is drawn only where a camera films in depth (runtime/depth.ts placeInDepth); in a flat
+        // a line through points is drawn only where a camera films in depth; in a flat
         // composition the stage draws the shape's kind, path or box and leaves its points out, as here
         if (Array.isArray(p0.points) && p0.points.length >= 2 && deep(w, g)) {
           // a line through points, which may lie in depth
@@ -1572,7 +1569,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           );
         }
         const tag = l.type === 'image' ? 'Image' : 'Video';
-        // the stage draws a picture as a box (runtime/runtime.ts): its fill is the ground under the picture, its stroke a
+        // the stage draws a picture as a box: its fill is the ground under the picture, its stroke a
         // border inside the box that the picture fits within, its shadow the box's; a group draws them in that order
         const colour = (k: string) => (n: number) => {
           const v = P(n)[k];
@@ -5107,19 +5104,4 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
   const report: ({ composition: string } & Missing)[] = [];
   convert(composition, top);
   return { files, missing: report, written: [...written.keys()], theme };
-
-  /** Values tuned in the Studio drawn in place of the element's own, here and in every composition inside: the value
-   * stands at every time, so the prop's own motion goes. */
-  function tuneIn(c: Compiled, over: Record<string, Record<string, unknown>>, seen = new Set<Compiled>()) {
-    if (seen.has(c)) return;
-    seen.add(c);
-    for (const g of c.groups)
-      for (const l of g.layers) {
-        const o = over[l.id];
-        if (!o) continue;
-        l.props = { ...l.props, ...(o as CompiledLayer['props']) };
-        l.anim = l.anim.filter((s) => !(s.prop in o));
-      }
-    for (const n of Object.values(c.nested ?? {})) tuneIn(n, over, seen);
-  }
 }

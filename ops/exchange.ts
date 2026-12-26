@@ -50,7 +50,7 @@ export type ImportResult = {
 };
 
 /** How a TSX composition is copied (ops/tsx-exchange.ts, which reads TSX with live sync's reader): given here by the
- * operation registry (ops/registry/tsx-ops.ts), so this file reads no TSX itself. */
+ * operation registry (ops/registry/tsx-run.ts), so this file reads no TSX itself. */
 export type TsxExchange = {
   is: (dir: string, name: string) => boolean;
   copyInto: (src: Project, dst: Project, name: string, o: { as?: string; from?: Origin }) => ImportResult;

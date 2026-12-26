@@ -7,13 +7,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lintDoc } from '../core/lint.ts';
 import { createContext } from '../ops/context.ts';
 import { readProjectComponents } from '../ops/components.ts';
 import { REPO } from '../ops/project.ts';
 import { listProjects } from '../ops/projects.ts';
 import { registry } from '../ops/registry.ts';
-import { jsonProject, tmpProject } from './helpers.ts';
+import { tmpProject } from './helpers.ts';
 import { SAMPLES, sampleProblems } from '../scripts/sample-package.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -53,22 +52,4 @@ test('a sample whose component packages are gone is refused', async () => {
   assert.deepEqual(await sampleProblems(createContext(copy)), []);
   fs.rmSync(path.join(copy, 'packages'), { recursive: true });
   assert.notDeepEqual(await sampleProblems(createContext(copy)), []);
-});
-
-test('a sample from before MOGA stopped shipping M3 Expressive has no components, and says so', async () => {
-  const copy = jsonProject('sample');
-  fs.rmSync(path.join(copy, 'components'), { recursive: true });
-  const problems = await sampleProblems(createContext(copy));
-  // MOGA made it, from no package: the Studio does not take it for the sample (studio/features/sample.ts)
-  assert.equal(((await registry.run('info', {}, createContext(copy))) as { from?: unknown }).from, undefined);
-  const logo = problems.find((p) => p.startsWith('el-logo-charge mark:'));
-  assert.ok(logo, problems.slice(0, 3).join('\n'));
-  assert.match(logo, /component\/unknown <m3e-loading-indicator>/);
-  // lint says why and how to bring it back (its rules alone: no browser, as in CI)
-  const old = createContext(copy);
-  const issues = lintDoc(old.project.compiled({ composition: 'el-logo-charge' }), { components: old.project.components() });
-  const fix = issues.find((i) => i.rule === 'component/unknown')?.fix ?? '';
-  assert.match(fix, /MOGA shipped; it ships none now/);
-  // the way back first: the package on MOGA Hub (scripts/m3e-packages.ts --publish), named as the Hub names it
-  assert.match(fix, /hub_import @m3e\/loading-indicator\b/);
 });

@@ -1,12 +1,13 @@
-// The Hub's engine in the runtime it is deployed to (hub/engine/build.ts, workerd through `wrangler dev`): Node runs the
+// The Hub's engine in the runtime it is deployed to (hub/engine/build.ts, workerd as wrangler starts it): Node runs the
 // engine from its source and allows what a Worker refuses, such as compiling Wasm from bytes, so only this sees an
 // engine that does not start there. It makes a project, edits its TSX composition and reads it back.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { unstable_startWorker } from 'wrangler';
 import { parseJsonc } from '../scripts/uat-config.ts';
 import { REPO } from './helpers.ts';
 
@@ -41,24 +42,25 @@ test('the engine starts in a Worker and edits a TSX composition', { timeout: 180
   const { rules, compatibility_date } = parseJsonc(fs.readFileSync(path.join(REPO, 'hub/wrangler.jsonc'), 'utf8')) as Record<string, unknown>;
   const flags = { compatibility_date, compatibility_flags: ['nodejs_compat'], find_additional_modules: true, rules };
   fs.writeFileSync(path.join(dir, 'wrangler.jsonc'), JSON.stringify({ name: 'hub-worker-test', main: 'index.js', ...flags }));
-  const worker = spawn(process.execPath, [path.join(REPO, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--port', '0', '--inspector-port', '0'], {
-    cwd: dir,
-    env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
+  // not `wrangler dev`: that watches the folder, and a file event told late reloads the Worker and cuts off the request
+  const worker = await unstable_startWorker({
+    config: path.join(dir, 'wrangler.jsonc'),
+    dev: { watch: false, remote: false, inspector: false, server: { port: 0 }, logLevel: 'error' },
   });
-  after(() => worker.kill());
-  let said = '';
-  const url = await new Promise<string>((ok, fail) => {
-    const hear = (b: Buffer) => {
-      said += b;
-      const at = /Ready on (http:\S+)/.exec(said);
-      if (at) ok(at[1]!);
-      if (said.includes('Build failed')) fail(new Error(said));
-    };
-    worker.stdout.on('data', hear);
-    worker.stderr.on('data', hear);
-    worker.on('exit', () => fail(new Error(`wrangler dev ended: ${said}`)));
-  });
-  const got = (await (await fetch(url)).json()) as { failed?: string; made: string[]; changed: string[]; bad: string; elements: string[]; errors: number };
+  after(() => worker.dispose());
+  // a Worker that cannot start leaves its requests waiting
+  const refused = new Promise<never>((_, fail) =>
+    worker.raw.on('error', (e: { reason?: string; cause?: unknown }) => fail(new Error(e.reason, { cause: e.cause }))),
+  );
+  const answer = worker.url.then(fetch).then((r) => r.json());
+  const got = (await Promise.race([answer, refused])) as {
+    failed?: string;
+    made: string[];
+    changed: string[];
+    bad: string;
+    elements: string[];
+    errors: number;
+  };
   assert.equal(got.failed, undefined);
   assert.ok(got.made.includes('moga.json'), got.made.join(', '));
   assert.ok(got.changed.includes('compositions/card.tsx'), got.changed.join(', '));

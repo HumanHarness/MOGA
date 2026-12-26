@@ -80,7 +80,7 @@ export type TransitionType =
   | 'wipe'
   | 'zoom-through';
 export type Transition = { type: TransitionType; dur?: Time };
-/** What each transition does on the frame, as the stage paints it (runtime/runtime.ts): what the agent is told. */
+/** What each transition does on the frame, as the stage paints it: what the agent is told. */
 export const TRANSITIONS: Record<TransitionType, string> = {
   cut: 'none: the next composition replaces the last at its start',
   fade: 'the next composition, background and all, fades in (opacity 0 to 1) over the last one; a light ground fading over a dark one reads as a wash of that colour',
@@ -100,7 +100,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). Its own sound plays with it, in the Studio and in renders, at volume (1 = as recorded; keyframe volume for a curve; fadeIn, fadeOut in seconds); muted: true silences it, as does a rate other than 1 or a keyframed in. To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
+/** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it. */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
@@ -188,7 +188,7 @@ export type Layer = {
   hotspot?: [number, number];
   on?: string;
   path?: PathStop[];
-  /** The element whose card this one is part of (runtime/depth.ts onCard): it turns, travels, scales and fades with
+  /** The element whose card this one is part of: it turns, travels, scales and fades with
    * that element as one plane (that element's x, y, z, tiltX, tiltY, rotate, scale and opacity, as moved from where it
    * rests), keeping its own place on it, and is drawn in that element's depth, in element order. */
   card?: string;

@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { verifyOfflineDeck } from './web-deck-proof.ts';
 import { newComposition } from './web-new-composition.ts';
 import { launchChromium } from './web-chromium.ts';
 
@@ -476,15 +475,11 @@ test('look at several times in the tab: one grid of those frames, each with its 
     // a code element, whose page is of another origin: it paints red before 1 s and blue after, in the left half
     const page =
       '<canvas id="c"></canvas><script>const c = document.getElementById("c"); c.width = 960; c.height = 1080; const g = c.getContext("2d");' +
-      'window.seek = (t) => { g.fillStyle = t < 1 ? "#ff0000" : "#0000ff"; g.fillRect(0, 0, 960, 1080); };</script>';
-    await op('put_composition', {
-      name: 'look-check',
-      composition: {
-        version: 2,
-        meta: { width: 1920, height: 1080, fps: 30, duration: 4, background: '#ffffff' },
-        elements: [{ id: 'page', type: 'code', start: 0, end: 4, props: { html: page, x: 480, y: 540, w: 960, h: 1080 } }],
-      },
-    });
+      'moga.onFrame((t) => { g.fillStyle = t < 1 ? "#ff0000" : "#0000ff"; g.fillRect(0, 0, 960, 1080); });</script>';
+    const film = '<Composition id="look-check" width={1920} height={1080} fps={30} duration={4} background="#ffffff" />';
+    await op('put_composition', { name: 'look-check', tsx: `export default ${film};\n` });
+    const code = await op('add_code', { composition: 'look-check', id: 'page', html: page, x: 480, y: 540, w: 960, h: 1080 });
+    if (!code.ok) return { look: code };
     // a list of times sent as its JSON text, as a model sometimes writes it
     const look = await op('look', { composition: 'look-check', t: '[0.5, 2]' });
     if (!look.ok) return { look };
@@ -700,11 +695,12 @@ test(
       const tone = await op('import_file', { name: 'tone.wav', data: btoa(bin) });
       const put = await op('put_composition', {
         name: 'worker-render',
-        composition: {
-          version: 2,
-          meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#3366ff' },
-          elements: [{ id: 'tone', type: 'audio', start: 0, end: 1, props: { src: tone.result.src } }],
-        },
+        tsx: `export default (
+  <Composition id="worker-render" width={320} height={180} fps={30} duration={1} background="#3366ff">
+    <Audio id="tone" src="${tone.result.src}" />
+  </Composition>
+);
+`,
       });
       const render = await op('render', { composition: 'worker-render', quality: 'draft' });
       return { tone, put, render };
@@ -715,7 +711,5 @@ test(
     assert.deepEqual(errors, []);
   },
 );
-
-test('the Web Studio engine exports a standalone presentation the browser can play offline', { timeout: 120_000 }, () => verifyOfflineDeck(browser, base, tmp));
 
 test('New composition opens the selected timeline in the tab', { timeout: 120_000 }, () => newComposition(browser, base, !!real));

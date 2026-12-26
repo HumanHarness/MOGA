@@ -10,7 +10,7 @@ import { findElement } from '../../core/tsx-attr.ts';
 import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 

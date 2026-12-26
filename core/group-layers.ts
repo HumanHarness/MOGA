@@ -4,7 +4,7 @@
 import type { Doc, GroupLayer, Layer } from './types.ts';
 
 /** Each group's members, in element order (the first drawn first, the last on top). */
-export function membersOf(d: Doc): Map<string, Layer[]> {
+function membersOf(d: Doc): Map<string, Layer[]> {
   const out = new Map<string, Layer[]>((d.layer_groups ?? []).map((g) => [g.id, []]));
   for (const el of d.elements ?? []) if (el.layer_group !== undefined) out.get(el.layer_group)?.push(el);
   return out;
@@ -46,14 +46,6 @@ export function tidyGroups(d: Doc): void {
   const left = (d.layer_groups ?? []).filter((g) => used.has(g.id));
   if (left.length) d.layer_groups = left;
   else delete d.layer_groups;
-}
-
-/** A new group's id: g1, g2…, the first not taken by a group or an element. */
-export function newGroupId(d: Doc, taken: Iterable<string>): string {
-  const have = new Set([...(d.layer_groups ?? []).map((g) => g.id), ...taken]);
-  let k = 1;
-  while (have.has(`g${k}`)) k++;
-  return `g${k}`;
 }
 
 export type { GroupLayer };

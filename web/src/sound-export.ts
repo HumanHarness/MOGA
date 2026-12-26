@@ -55,7 +55,7 @@ export async function exportSound(project: Project, tg: Target, o: SoundExport):
   if (!(await canEncodeAudio(codec, config))) throw new Error(say('web.export_sound_format', { format: o.format }));
   let sample: AudioSample | null = null;
   let mixed: SoundReport | undefined;
-  const { mix: m, fps } = await engineSound(await drawnOf(project, tg), o.range, kbps);
+  const { mix: m, fps } = await engineSound(drawnOf(project, tg), o.range, kbps);
   if (m) {
     sample = new AudioSample({ data: m.pcm, format: 'f32', numberOfChannels: 2, sampleRate: rate, timestamp: 0 });
     mixed = soundReport(m.loudness && { loudness: m.loudness, limited: m.limited ?? 0 });

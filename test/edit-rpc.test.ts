@@ -3,16 +3,17 @@
 // the project of the request URL, answers what it changed, and keeps its refusals' words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
-import type { Doc } from '../core/types.ts';
+import { filmProject } from './helpers.ts';
 
 test('crop, delete, precompose, rename, write back and read through HTTP and Hono', async () => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
-  const ctx = createContext(jsonProject());
-  const other = createContext(jsonProject());
+  const ctx = createContext(filmProject());
+  const other = createContext(filmProject());
   const mine = (await registry.run('open_project', { dir: ctx.project.dir }, ctx)) as { id: string };
   const e = (await registry.run('open_project', { dir: other.project.dir }, ctx)) as { id: string };
   const srv = await listen(
@@ -24,7 +25,7 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
   const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
   const scoped = `${base}/p/${e.id}`;
   const plain = (at: string, op: string, body?: object) => fetch(`${at}/api/ops/${op}`, { method: 'POST', body: JSON.stringify(body) });
-  const teaser = (c: typeof ctx) => JSON.stringify(c.project.get('compositions', 'teaser'));
+  const teaser = (c: typeof ctx) => fs.readFileSync(path.join(c.project.dir, 'compositions/teaser.tsx'), 'utf8');
   try {
     // an element is edited in the project the URL names, which answers it as it is now
     const before = teaser(ctx);
@@ -33,8 +34,8 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
     ).json();
     assert.ok(edited.ok);
     const [headline] = edited.result.elements;
-    assert.ok(headline && 'path' in headline);
-    assert.deepEqual([headline.element, headline.path, headline.props?.opacity], ['headline', '/elements/0/elements/1', 0.5]);
+    assert.equal(headline?.element, 'headline');
+    assert.match(teaser(other), /opacity=\{0\.5\}/);
     assert.equal(teaser(ctx), before);
     const empty = await (await requestOperation(base, 'edit_elements', { composition: 'teaser' })).json();
     assert.deepEqual(empty.ok ? null : empty.error, 'give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
@@ -44,39 +45,24 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
       [false, 'invalid input for edit_elements: elements.0.order must be one of "front", "forward", "backward", "back"'],
     );
 
-    // a whole composition written in its own project only, which answers it
-    const without = structuredClone(other.project.get('compositions', 'teaser')) as Doc;
-    without.elements = without.elements!.filter((x) => x.id !== 'action');
-    const put = await (await requestOperation(scoped, 'put_composition', { name: 'teaser', composition: without as never })).json();
-    assert.ok(put.ok);
-    assert.deepEqual(
-      (other.project.get('compositions', 'teaser') as Doc).elements?.map((x) => x.id),
-      ['intro', 'team', 'endcard'],
-    );
-    assert.equal(teaser(ctx), before);
-
     // precompose: a shape of a board moves into a new composition with an element showing it in its place
-    const board = await (await requestOperation(scoped, 'new_composition', { name: 'board', width: 640, height: 360 })).json();
-    assert.ok(board.ok);
-    const shape = (id: string, start: number) => ({ id, type: 'shape', start, end: start + 2, props: { w: 100, h: 100, fill: '#ffffff' } });
-    const added = await (
+    const there = (c: typeof ctx, name: string) => fs.existsSync(path.join(c.project.dir, 'compositions', `${name}.tsx`));
+    const shape = (id: string, start: number) => `<Rect id="${id}" x={100} y={100} w={100} h={100} fill="#ffffff" start={${start}} duration={2} />`;
+    const board = await (
       await requestOperation(scoped, 'put_composition', {
         name: 'board',
-        composition: { ...(other.project.get('compositions', 'board') as Doc), elements: [shape('dot', 1), shape('square', 0)] },
+        tsx: `export default (<Composition id="board" width={640} height={360} fps={30} duration={5}>${shape('dot', 1)}${shape('square', 0)}</Composition>);`,
       })
     ).json();
-    assert.ok(added.ok);
+    assert.ok(board.ok, JSON.stringify(board));
     const nested = await (await requestOperation(scoped, 'nest_elements', { composition: 'board', elements: ['dot'], name: 'ending' })).json();
     assert.ok(nested.ok);
-    assert.deepEqual([nested.result.composition, nested.result.element, nested.result.nested, nested.result.moved], ['board', 'ending', 'ending', ['dot']]);
-    assert.deepEqual([nested.result.start, nested.result.end], [1, 3]);
-    assert.ok(other.project.list('compositions').includes('ending'));
-    assert.ok(!ctx.project.list('compositions').includes('ending'));
-    const grouped = await (await requestOperation(base, 'nest_elements', { composition: 'teaser', elements: ['sub'], name: 'x' })).json();
     assert.deepEqual(
-      grouped.ok ? null : grouped.error,
-      '"sub" is inside a group of teaser: only its own elements can be nested (move it out of the group first)',
+      [nested.result.composition, nested.result.element, nested.result.nested, nested.result.moved],
+      ['compositions/board.tsx', 'ending', 'compositions/ending.tsx', ['dot']],
     );
+    assert.deepEqual([nested.result.start, nested.result.end], [1, 3]);
+    assert.ok(there(other, 'ending') && !there(ctx, 'ending'));
     const none = await (await plain(base, 'nest_elements', { composition: 'teaser', elements: [], name: 'x' })).json();
     assert.deepEqual([none.ok, none.error], [false, 'invalid input for nest_elements: elements must NOT have fewer than 1 items']);
 
@@ -84,21 +70,20 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
     const renamed = await (await requestOperation(scoped, 'rename', { kind: 'composition', from: 'ending', to: 'finale' })).json();
     assert.ok(renamed.ok);
     assert.deepEqual([renamed.result.kind, renamed.result.from, renamed.result.to], ['composition', 'ending', 'finale']);
-    assert.ok(renamed.result.updated.includes('composition:board'), renamed.result.updated.join());
-    const shown = other.project.get('compositions', 'board') as Doc;
-    assert.ok(JSON.stringify(shown.elements).includes('"finale"'), JSON.stringify(shown.elements));
+    assert.match(fs.readFileSync(path.join(other.project.dir, 'compositions/board.tsx'), 'utf8'), /finale\.tsx/);
+    assert.ok(there(other, 'finale') && !there(other, 'ending'));
     const missing = await (await requestOperation(base, 'rename', { kind: 'composition', from: 'ending', to: 'finale' })).json();
-    assert.deepEqual(missing.ok ? null : missing.error, 'composition "ending" not found. The compositions: teaser, teaser-slash');
+    assert.deepEqual(missing.ok ? null : missing.error, 'composition "ending" not found. The compositions: teaser');
     const blank = await (await plain(scoped, 'rename', { kind: 'composition', from: 'finale', to: '' })).json();
     assert.deepEqual([blank.ok, blank.error], [false, 'invalid input for rename: to must NOT have fewer than 1 characters']);
 
     // a document tab reads a composition and an element of the project the URL names
     const source = await (await requestOperation(scoped, 'read_item', { kind: 'composition', name: 'finale' })).json();
     assert.ok(source.ok);
-    assert.deepEqual([source.result.kind, source.result.format, source.result.language], ['composition', 'code', 'json']);
-    assert.ok(JSON.parse(source.result.text).elements.some((x: { id: string }) => x.id === 'dot'));
+    assert.deepEqual([source.result.kind, source.result.format, source.result.language], ['composition', 'code', 'tsx']);
+    assert.match(source.result.text, /id="dot"/);
     const element = await (await requestOperation(scoped, 'read_item', { kind: 'element', name: 'teaser#headline' })).json();
-    assert.equal(element.ok && JSON.parse(element.result.text).props.opacity, 0.5);
+    assert.match(element.ok ? element.result.text : '', /opacity=\{0\.5\}/);
     const kind = await (await plain(base, 'read_item', { kind: 'thing', name: 'x' })).json();
     assert.deepEqual(
       [kind.ok, kind.error],
@@ -118,7 +103,7 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
     assert.ok(wrote.ok);
     assert.deepEqual([wrote.result.project, wrote.result.name], [mine.id, 'teaser']);
     assert.equal(typeof wrote.result.version, 'string');
-    assert.match(teaser(ctx), /"opacity":0.25/);
+    assert.match(teaser(ctx), /opacity=\{0\.25\}/);
     const own = await (await requestOperation(base, 'update_original', { kind: 'composition', name: 'teaser' })).json();
     assert.deepEqual(own.ok ? null : own.error, '"teaser" was not copied from another project: there is no original to change');
   } finally {

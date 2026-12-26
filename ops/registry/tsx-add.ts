@@ -6,6 +6,9 @@
 // composition on a track (default the top unlocked one), up to a free one when it is taken, or over what lies there
 // (overwrite) or pushing it on (insert): core/tsx-tracks.ts. An adjustment element and an empty new composition are
 // refused. One change, one undo. Part of the operation registry (DP6).
+import type { Layer, Props } from '../../core/types.ts';
+import { mediaTypeOf } from '../media-meta.ts';
+import { measureMedia } from '../media-info.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -16,7 +19,6 @@ import type { Context } from '../context.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, byItsMiddle, ok } from './tsx-elements.ts';
-import { LASTS, mediaElement } from './timeline-add.ts';
 import { mediaTable, tsxSrc } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
@@ -24,6 +26,30 @@ import { coded } from '../../core/error-code.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { previewTiming } from '../tsx-components.ts';
 import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, OWN, trackId, unlocked } from '../../core/tsx-tracks.ts';
+
+/** How long a new element, a picture or a component lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
+const LASTS = 3;
+
+/** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
+async function mediaElement(dir: string, id: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
+  const entry = mediaTable(dir)[id];
+  if (!entry) throw coded('media/missing', { name: id }, `no media "${id}" in the project (the library lists them)`);
+  const file = path.isAbsolute(entry.path) ? entry.path : path.join(dir, entry.path);
+  const type = mediaTypeOf(file);
+  if (!type) throw new Error(`media "${id}" is not a picture, video or sound`);
+  let info: { width?: number; height?: number; duration?: number } = {};
+  try {
+    if (fs.existsSync(file)) info = await measureMedia(file);
+  } catch {
+    // unreadable: its kind's defaults (the whole frame, 3 s)
+  }
+  const src = `media:${id}`;
+  if (type === 'audio') return { el: { type: 'audio', props: { src, in: 0 } }, seconds: info.duration ?? null };
+  const k = info.width && info.height ? Math.min(w / info.width, h / info.height) : 1;
+  const box = info.width && info.height ? { w: Math.round(info.width * k), h: Math.round(info.height * k) } : { w, h };
+  const props = { src, x: Math.round(w / 2), y: Math.round(h / 2), ...box, ...(type === 'video' ? { in: 0 } : {}) } as Props;
+  return { el: { type, props }, seconds: type === 'video' ? (info.duration ?? null) : null };
+}
 
 type Item = { kind?: string; media?: string; composition?: string; package?: string };
 type Made = { tag: string; want: string; attrs: Record<string, unknown>; seconds: number | null; top?: { id: string; src: string } };

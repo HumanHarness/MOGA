@@ -4,7 +4,6 @@
 // asks the Studio for the project's files (#2236, docs/decisions/web.md row 18): a project in JSON is converted to TSX as
 // it opens (convertOnOpen), and what is still in JSON as it is asked for (ops/json-as-tsx.ts).
 import { untracked } from 'nsh';
-import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
@@ -154,6 +153,9 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
 }
 
 /** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
+/** Where the whole frame is in a stage that draws only part of it (the Studio's canvas, preview-view.ts): its top left
+ * and size in the stage's viewport, whose size the Studio measured them in. */
+export type PreviewFrame = { x: number; y: number; width: number; height: number; viewportWidth: number; viewportHeight: number };
 export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
 
 /** Keep subpixel layout noise out of the message used to detect a changed view. */

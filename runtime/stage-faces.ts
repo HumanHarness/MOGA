@@ -1,7 +1,7 @@
 // The faces the engine draws a stage's words with (runtime/engine-stage.ts): read from the stylesheets of the stage, of
 // the packs and of the project, and handed to the engine once each.
 import type { EngineClient } from './engine-client.ts';
-import { served } from './footage.ts';
+import { served } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 
 export type PackageFonts = { css: string; files: Record<string, string> };

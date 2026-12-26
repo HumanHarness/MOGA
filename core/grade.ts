@@ -1,8 +1,5 @@
-// Colour grading for adjustment elements: one definition of the grade, read by the stage's WebGL pass (runtime/adjust.ts)
-// in the Studio preview, the web version's export and the desktop render alike, so what is judged is what renders.
-// The maths is written twice on purpose, side by side: GRADE_GLSL is what paints, gradePixel is the same steps in
-// TypeScript for tests and for checking a painted frame. Change one, change the other (test/grade.test.ts holds them
-// together on a grid of colours).
+// Colour grading for adjustment elements: the steps of a grade in TypeScript (gradePixel), which tests check a drawn frame
+// against. MOGA's engine draws it (engine/src), in the preview and in an export alike: change one, change the other.
 //
 // The order is a colourist's: white balance and exposure in linear light, contrast about mid grey, saturation against
 // Rec. 709 luma, back to display values (sRGB), the master curve, then the LUT (.cube, whose input is display values,
@@ -181,53 +178,3 @@ export function gradePixel(rgb: [number, number, number], g: Grade, mix = 1, cub
   }
   return rgb.map((v, i) => v + (d[i] - v) * mix) as [number, number, number];
 }
-
-/** The fragment shader (WebGL 2): the same steps as gradePixel. u_src is the picture under the element, u_curve the
- * 256-sample curve, u_lut the LUT as an RGB float 3D texture read by texelFetch (trilinear by hand, so no float filtering
- * extension is needed and every GPU, or none, samples it alike). */
-export const GRADE_GLSL = `#version 300 es
-precision highp float;
-precision highp sampler3D;
-uniform sampler2D u_src;
-uniform sampler2D u_curve;
-uniform sampler3D u_lut;
-uniform vec3 u_wb;
-uniform float u_exposure, u_contrast, u_saturation, u_lutMix, u_mix;
-uniform int u_lutSize;
-uniform vec3 u_lutMin, u_lutMax;
-in vec2 v_uv;
-out vec4 o;
-vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
-vec3 toDisplay(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
-float curve(float v) {
-  float x = v * 255.0;
-  float i = min(floor(x), 254.0);
-  float a = texelFetch(u_curve, ivec2(int(i), 0), 0).r, b = texelFetch(u_curve, ivec2(int(i) + 1, 0), 0).r;
-  return a + (b - a) * (x - i);
-}
-vec3 lut(vec3 d) {
-  float n = float(u_lutSize);
-  vec3 at = clamp((d - u_lutMin) / (u_lutMax - u_lutMin), 0.0, 1.0) * (n - 1.0);
-  vec3 i0 = min(floor(at), vec3(n - 2.0));
-  vec3 f = at - i0;
-  ivec3 p = ivec3(i0);
-  vec3 c000 = texelFetch(u_lut, p, 0).rgb, c100 = texelFetch(u_lut, p + ivec3(1, 0, 0), 0).rgb;
-  vec3 c010 = texelFetch(u_lut, p + ivec3(0, 1, 0), 0).rgb, c110 = texelFetch(u_lut, p + ivec3(1, 1, 0), 0).rgb;
-  vec3 c001 = texelFetch(u_lut, p + ivec3(0, 0, 1), 0).rgb, c101 = texelFetch(u_lut, p + ivec3(1, 0, 1), 0).rgb;
-  vec3 c011 = texelFetch(u_lut, p + ivec3(0, 1, 1), 0).rgb, c111 = texelFetch(u_lut, p + ivec3(1, 1, 1), 0).rgb;
-  vec3 x00 = mix(c000, c100, f.r), x10 = mix(c010, c110, f.r), x01 = mix(c001, c101, f.r), x11 = mix(c011, c111, f.r);
-  return mix(mix(x00, x10, f.g), mix(x01, x11, f.g), f.b);
-}
-void main() {
-  vec4 s = texture(u_src, v_uv);
-  // the snapshot is premultiplied; grade the colour, keep the coverage
-  vec3 rgb = s.a > 0.0 ? s.rgb / s.a : vec3(0.0);
-  vec3 c = toLinear(rgb) * u_wb * u_exposure;
-  c = 0.18 * pow(max(c, 0.0) / 0.18, vec3(u_contrast));
-  float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = y + (c - y) * u_saturation;
-  vec3 d = clamp(toDisplay(clamp(c, 0.0, 1.0)), 0.0, 1.0);
-  d = vec3(curve(d.r), curve(d.g), curve(d.b));
-  if (u_lutSize > 1) d = mix(d, clamp(lut(d), 0.0, 1.0), u_lutMix);
-  o = vec4(mix(rgb, d, u_mix) * s.a, s.a);
-}`;

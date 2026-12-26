@@ -49,28 +49,6 @@ test('text is matched in any case; a broken pattern or no text says so', async (
   await assert.rejects(run({}), /needs q/);
 });
 
-test('an element on a track of a track composition is found as a clip; one in a layer composition is not', async () => {
-  const meta = { name: 'Cut', fps: 30, duration: 4, width: 640, height: 360 };
-  await registry.run(
-    'put_composition',
-    {
-      name: 'cut',
-      composition: {
-        version: 2,
-        meta,
-        timeline: 'tracks',
-        tracks: [{ id: 'v1' }],
-        elements: [{ id: 'slate', type: 'text', track: 'v1', start: 0, end: 2, props: { text: 'Clapper' } }],
-      },
-    },
-    ctx,
-  );
-  const [slate] = await run({ q: 'Clapper' });
-  assert.equal(slate.clip, true);
-  const [kicker] = await run({ q: 'primary' });
-  assert.equal(kicker.clip, undefined);
-});
-
 test("a composition written in TSX is searched too: its layers by their attributes, not a layer's nodes; a track's are clips", async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');

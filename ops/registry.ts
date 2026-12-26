@@ -14,7 +14,7 @@ import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
-import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
+import { inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { saidSources } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moveMedia, MEDIA_REF, pathOf, tsxSrc, withColour, withPlaceholders } from './media-ids.ts';
@@ -30,7 +30,7 @@ import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { GOING_BACK_OPERATIONS } from './registry/going-back.ts';
-import { ELEMENT_OPERATIONS, rowParams } from './registry/elements.ts';
+import { ELEMENT_OPERATIONS } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
@@ -53,11 +53,9 @@ export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
 import { S, background, fpsOf, langSuffix, frameSize, needTarget, range, rel, schemeOf, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
-import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { type PreviewResult, type Progress } from './render.ts';
-import { notDrawn } from './tsx-target.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint } from './verify.ts';
@@ -66,9 +64,9 @@ import { CI } from './registry/ci.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
 import { codebases, findCode, inside, linkCodebase, splitCodeId, summarize, unlinkCodebase } from './codebases.ts';
-import { notesOf, placeNotes } from './feedback.ts';
+import { notesOf } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
-import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
+import { notesFor, whoOf } from './inbox.ts';
 import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
 import { prepareProxy } from './proxy.ts';
@@ -87,7 +85,7 @@ import * as elementHistory from './element-history.ts';
 import { docNow, reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
-import { labelRows, nestedOf, elementLayout } from './labels.ts';
+import { labelRows } from './labels.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
@@ -112,7 +110,12 @@ import { ffmpegBeside, ffmpeg, softwareH264 } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { checkGuards, proveExample, repeatedExamples } from './registry/example-guard.ts';
 import { judgeTsx } from './registry/tsx-judge.ts';
-import { tsxRouted } from './registry/tsx-ops.ts';
+import { checked, editTsx, readTsx, tsxFile } from './registry/tsx-run.ts';
+import { tsxDeleteComposition, tsxGetComposition, tsxRenameComposition } from './registry/tsx-compositions.ts';
+import { tsxElementsAt, tsxItem, tsxLint, tsxTimeline } from './registry/tsx-read.ts';
+import { tsxRestore } from './registry/tsx-restore.ts';
+import { useTsxExchange } from './exchange.ts';
+import { TSX_EXCHANGE } from './tsx-exchange.ts';
 import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
@@ -532,14 +535,6 @@ function keepClip(ctx: Context, e: Example) {
   });
 }
 
-/** What only a drawn composition answers (its elements on screen), asked of one still in JSON. */
-function readElement(ctx: Context, name: string, id: string) {
-  const doc = ctx.project.get('compositions', name);
-  const f = MG.findElement(doc, id);
-  if (!f) throw new Error(`no element "${id}" in ${name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
-  return { path: f.path, element: f.el };
-}
-
 /** What remove deletes, by kind: the operation that does it and the field it names the thing in. */
 const REMOVE = {
   composition: ['delete_composition', 'name'],
@@ -561,7 +556,10 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
     .flatMap((x) => x.layers.filter((l) => g || !element || l.id === element).map((l) => ({ in: x.id, element: l.id, features: features(c, x, l) })));
 }
 
-export const OPERATIONS: Operation[] = tsxRouted([
+// import_item, export_item and update_original copy a TSX composition their own way
+useTsxExchange(TSX_EXCHANGE);
+
+const LISTED: Operation[] = [
   // ------------------------------------------------------------------ read
   projectInfo,
   {
@@ -621,7 +619,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     fr: 'FR1',
     description: 'Read a composition or one element.',
     positional: ['name'],
-    run: (ctx, i) => (i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name)),
+    run: readTsx(tsxGetComposition, (i) => i.name),
   }),
   ...FONT_OPERATIONS,
   rpcOperation('list_tokens', {
@@ -927,40 +925,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
-      if (i.kind === 'composition') return compositionSource(ctx.project, i.name);
-      if (i.kind === 'element') {
-        // the element as the composition writes it, not compiled: what a person or an agent would change; a project
-        // component's element opens at the component's source
-        const parts = i.name.split('#');
-        const comp = parts[0],
-          layerId = parts[parts.length - 1];
-        if (parts.length < 2 || !comp) throw new Error(`an element is named "<composition>#<element>", not "${i.name}"`);
-        const f = MG.findElement(ctx.project.get('compositions', comp), layerId);
-        if (!f) throw new Error(`no element "${layerId}" in "${comp}"`);
-        const l = f.el;
-        // an element that shows the project's own component opens at its source, where what it draws is written
-        const own = l.type === 'component' ? componentFiles(ctx.project.dir, String(l.props?.tag ?? '')).source : null;
-        if (own)
-          return {
-            kind: 'component',
-            name: i.name,
-            title: `<${l.props!.tag}>`,
-            format: 'code',
-            language: langOf(own),
-            text: fs.readFileSync(own, 'utf8'),
-            path: rel(ctx, own),
-          };
-        const html = l.type === 'code' && typeof l.props?.html === 'string' ? l.props.html : null;
-        return {
-          kind: 'element',
-          name: i.name,
-          title: layerId,
-          format: 'code',
-          language: html === null ? 'json' : 'html',
-          text: html ?? JSON.stringify(l, null, 2),
-          path: `compositions/${comp}.json · ${layerId}`,
-        };
-      }
+      if (i.kind === 'composition' || i.kind === 'element') return tsxItem(ctx, tsxFile(ctx, i.name.split('#')[0]), i.kind, i.name);
       if (i.kind === 'component') {
         const def = tsxDefinition(ctx.project.dir, i.name);
         if (def)
@@ -1064,36 +1029,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     description:
       'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
     positional: ['composition', 't'],
-    run: async (ctx, i: FromSchema<typeof timelineInput>) => {
-      if (i.reference || i.media) return clipTimeline(ctx, i);
-      if (i.t !== undefined || i.element) return notDrawn();
-      needTarget(i);
-      const c = ctx.project.compiled(target(i));
-      const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
-      const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
-      return {
-        composition: i.composition ?? null,
-        asset: i.asset ?? null,
-        reference: null,
-        duration: +MG.duration(c).toFixed(3),
-        fps: c.meta.fps,
-        width: c.meta.width,
-        height: c.meta.height,
-        ...(raw && typeof i.paramsFor === 'string' ? { rowParams: rowParams(ctx.project, c, raw, i.paramsFor) } : {}),
-        compositions: nestedOf(c),
-        ...(raw ? elementLayout(raw) : {}),
-        ...(c.groups.find((g) => g.parent === null)?.camera ? { camera: true } : {}),
-        // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
-        tracks: timelineTracks(ctx.project.dir, c, raw),
-        examples: examples.map(({ snapshot: _s, ...e }) => e),
-        // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition
-          ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx.project, i.composition, c, notesFor(ctx, i.composition)))
-          : notesOnFor(ctx, `asset:${i.asset}`),
-        // a copy taken from another project says where from
-        from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
-      };
-    },
+    run: (ctx, i: FromSchema<typeof timelineInput>) => (i.reference || i.media ? clipTimeline(ctx, i) : tsxTimeline(ctx, tsxFile(ctx, i.composition), i)),
   }),
   rpcOperation('mark_example', {
     fr: 'FR1',
@@ -1378,6 +1314,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: (ctx, i) => {
       const { kind, from, to } = i as { kind: 'composition' | 'asset' | 'component'; from: string; to: string };
       if (from === to) return { kind, from, to, updated: [] };
+      if (kind === 'composition') return tsxRenameComposition(ctx, tsxFile(ctx, from), { kind, from, to });
       const p = ctx.project;
       if (kind === 'component') {
         checkTag(to);
@@ -1390,23 +1327,18 @@ export const OPERATIONS: Operation[] = tsxRouted([
         });
         if (packages) (p.config as Record<string, unknown>).packages = packages;
       } else {
-        const plural = kind === 'composition' ? 'compositions' : 'assets';
-        p.get(plural as 'assets', from); // throws, naming what there is, when there is none
-        if (p.list(plural).includes(to)) throw new Error(`there is already ${kind === 'asset' ? 'an' : 'a'} ${kind} "${to}"`);
-        p.put(plural, to, p.get(plural as 'assets', from));
-        p.remove(plural, from);
+        const asset = p.get('assets', from); // throws, naming what there is, when there is none
+        if (p.list('assets').includes(to)) throw new Error(`there is already an asset "${to}"`);
+        p.put('assets', to, asset);
+        p.remove('assets', from);
       }
-      // every use of it, at any depth: a composition layer's props.composition, an element's use (and a document's own
+      // every use of it, at any depth: an element's use (and a document's own
       // copy of the asset, by the same name), a component layer's props.tag
       const rewrite = (x: unknown): boolean => {
         if (Array.isArray(x)) return x.map(rewrite).some(Boolean);
         if (!x || typeof x !== 'object') return false;
         const o = x as Record<string, any>;
         let hit = false;
-        if (kind === 'composition' && o.props?.composition === from) {
-          o.props.composition = to;
-          hit = true;
-        }
         if (kind === 'asset' && o.use === from) {
           o.use = to;
           hit = true;
@@ -1451,12 +1383,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       'Delete a composition and what was made from it: its renders, previews, sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
     mutates: true,
     positional: ['name'],
-    run: (ctx, i) => {
-      ctx.project.get('compositions', i.name); // throws when there is none
-      ctx.project.remove('compositions', i.name);
-      forget(ctx.project, { kind: 'composition', name: i.name });
-      return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.composition === i.name, i.examples) };
-    },
+    run: editTsx(tsxDeleteComposition, (i) => i.name),
   }),
   rpcOperation('delete_asset', {
     destructive: true,
@@ -1985,13 +1912,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lint', {
     fr: 'FR3',
     description:
-      'Check a TSX composition for compiler diagnostics and project rules in lint/rules.json. Set render=true to sample configured frame bounds. Review items need verification. JSON compositions and assets use data and render rules. Issues include fixes.',
+      'Check a TSX composition for compiler diagnostics and project rules in lint/rules.json. Set render=true to sample configured frame bounds. Review items need verification. Issues include fixes.',
     positional: ['composition'],
-    run: async (ctx, i) => {
-      needTarget(i);
-      const r = await lint(ctx, i);
-      return { ...r, issues: r.issues.map(byElement) };
-    },
+    run: readTsx(tsxLint),
   }),
   {
     name: 'motion',
@@ -2033,7 +1956,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     description:
       'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     positional: ['composition', 't'],
-    run: notDrawn,
+    run: readTsx(tsxElementsAt),
   }),
   ...PICTURES,
   LOOK,
@@ -2546,7 +2469,11 @@ export const OPERATIONS: Operation[] = tsxRouted([
       "Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. composition with element: only that element goes back (the rest of the project stays as it is now), with a component layer's code. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.",
     mutates: true,
     positional: ['commit'],
-    run: (ctx, i) => elementHistory.restoreIn(ctx.project, i),
+    run: (ctx, i) => {
+      if (!i.element) return elementHistory.restoreIn(ctx.project, i);
+      const rel = tsxFile(ctx, i.composition);
+      return checked(ctx, rel, () => tsxRestore(ctx, rel, i));
+    },
   }),
   rpcOperation('undo', {
     fr: 'FR1',
@@ -2592,7 +2519,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
     // A validated name is nonempty, so record writes a commit even when the files are unchanged.
     run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name })!,
   }),
-]).map(guardOrigin);
+];
+export const OPERATIONS: Operation[] = LISTED.map(guardOrigin);
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([

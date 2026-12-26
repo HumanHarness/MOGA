@@ -9,9 +9,6 @@ import { nowOf, sampler } from '../studio/features/param-now.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { registry } from '../ops/registry.ts';
-import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 
@@ -160,86 +157,4 @@ test('the values at a moment from the stops: as the stage draws them, a baked pa
   assert.ok(performance.now() - t0 < 200, 'a thousand moments over 20k stops in well under a frame each');
   assert.equal(big(100), 3000);
   assert.deepEqual(nowOf([{ name: 'a', stops: many }, { name: 'b' }], tokens, 'light')(1), { a: 30 });
-});
-
-test("the values worked out from element_params' stops are its own now, at every frame, for every kind of curve", async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 'c',
-    composition: {
-      version: 2,
-      meta: { width: 640, height: 360, fps: 30, duration: 4 },
-      elements: [
-        {
-          id: 'cube',
-          type: 'code',
-          start: 0.5,
-          end: 4,
-          props: {
-            html: '<div></div>',
-            params: {
-              angle: { type: 'number', default: 0 },
-              size: { type: 'number', default: 100 },
-              tint: { type: 'color', default: '{md.sys.color.primary}' },
-              fade: { type: 'number', default: 1 },
-              hold: { type: 'number', default: 3 },
-            },
-          },
-          anim: [
-            { prop: 'param:angle', from: 0, to: 90, at: 0, dur: 1, ease: { bezier: [0.2, 0, 0, 1] } },
-            { prop: 'param:angle', from: 90, to: 180, at: 1, dur: 1.5, ease: '{md.sys.motion.spring.expressive.spatial.default}' },
-            { prop: 'param:angle', from: 180, to: 30, at: 2.5, dur: 0.5, ease: 'outBack(1.4)' },
-            { prop: 'param:size', from: 100, to: 300, at: 0.2, dur: 2, ease: 'linear' },
-            { prop: 'param:tint', from: '{md.sys.color.primary}', to: '{md.sys.color.tertiary}', at: 0, dur: 2, ease: { bezier: [0.3, 0, 0.7, 1] } },
-            { prop: 'param:fade', from: 0, to: 1, at: 0.5, dur: 1 },
-            { prop: 'param:hold', from: 7, to: 7, at: 1 },
-          ],
-        },
-      ],
-    },
-  });
-  const all = await run('element_params', { composition: 'c', element: 'cube' });
-  assert.ok(all.theme);
-  assert.ok(all.tokens['md.sys.color.primary'] && all.tokens['md.sys.motion.spring.expressive.spatial.default'], 'the tokens its stops name come with it');
-  assert.equal(Object.keys(all.tokens).length < 10, true, 'only those');
-  const local = nowOf(all.params, all.tokens, all.theme);
-  for (let f = 0; f <= 105; f++) {
-    const t = f / 30;
-    const server = (await run('element_params', { composition: 'c', element: 'cube', t, stops: false })).now;
-    const here = local(t);
-    for (const name of ['angle', 'size', 'tint', 'fade', 'hold'])
-      if (typeof server[name] === 'number')
-        assert.ok(Math.abs(server[name] - (here[name] as number)) < 1e-6, `${name} at f${f}: ${server[name]} vs ${here[name]}`);
-      else assert.equal(here[name], server[name], `${name} at f${f}`);
-  }
-  // stops: false is the small answer: no stops, no keys
-  const slim = await run('element_params', { composition: 'c', element: 'cube', t: 1, stops: false });
-  assert.ok(slim.params.every((p: { stops?: unknown }) => p.stops === undefined));
-  assert.equal(slim.keys, undefined);
-  assert.equal(typeof slim.now.angle, 'number');
-});
-
-test('a timeline can carry the same editable values as element_params for just its direct rows', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx) as Promise<any>;
-  try {
-    const composition = 'disclosure';
-    const shape = { id: 'leaf', type: 'shape', props: { w: 20, h: 40 }, anim: [{ prop: 'x', at: 0, dur: 1, from: 0, to: 10 }] };
-    await run('put_composition', {
-      name: composition,
-      composition: { version: 2, meta: { duration: 2 }, elements: [{ id: 'inside', type: 'composition', elements: [shape] }] },
-    });
-    assert.equal((await run('timeline', { composition })).rowParams, undefined);
-    assert.deepEqual(Object.keys((await run('timeline', { composition, paramsFor: '' })).rowParams), ['inside']);
-    const rows = (await run('timeline', { composition, paramsFor: 'inside' })).rowParams;
-    assert.deepEqual(Object.keys(rows), ['leaf']);
-    assert.deepEqual(rows.leaf, await run('element_params', { composition, element: 'leaf' }));
-    await run('set_param', { composition, element: 'leaf', name: 'x', t: 1, value: 42 });
-    const updated = (await run('timeline', { composition, paramsFor: 'inside' })).rowParams.leaf;
-    assert.equal(updated.keys.at(-1).values.x, 42);
-    assert.equal(rows.leaf.keys.at(-1).values.x, 10);
-  } finally {
-    await ctx.renderer.close();
-  }
 });

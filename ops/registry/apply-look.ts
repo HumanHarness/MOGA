@@ -15,7 +15,7 @@ import { tsxFiles } from '../tsx-files.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { OWN, switchOf } from '../../core/tsx-tracks.ts';
 
 const SCOPES = ['elements', 'track', 'tracks', 'project'] as const;

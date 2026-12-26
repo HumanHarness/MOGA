@@ -5,7 +5,7 @@
 //
 // 1920 × 1080, 60 fps, 36 s, three ladders of six steps:
 //   0–12 s   motion  small shapes crossing the frame fast, each with its own motion blur (an SVG filter of up to 24
-//                    offset copies per layer: runtime/depth.ts streakFilter), 0 / 25 / 50 / 100 / 200 / 400 of them
+//                    offset copies per layer), 0 / 25 / 50 / 100 / 200 / 400 of them
 //   12–24 s  blur    full-frame translucent layers with a large blur that changes every frame (a CSS filter redrawn
 //                    each frame), 0 / 1 / 2 / 4 / 8 / 16 of them
 //   24–36 s  depth   cards spread in depth under a camera whose aperture opens and whose focus sweeps through them (the

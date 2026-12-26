@@ -1,94 +1,58 @@
 // A test-only entry: the app, plus F6, which writes a small composition with a code element that declares the values a
-// person tunes (an angle with a range, a colour, a size, a switch, a choice) and keyframes its angle at three moments
+// person tunes (an angle with a range, a colour, a size, a shape's name) and keyframes its angle at three moments
 // (0, 1.5, 3 s), its size at two (0, 2.5 s) and its opacity at two (0, 1.5 s),
 // then opens that element in its own tab, where the tab column lists its values (params.test.tsx). F7 deletes it again.
 // F8 writes into storage what a test checks without looking at pixels (key-edit.test.tsx): `test.history`, how many
 // entries the history holds, and `test.stage-size`, the size the stage is told to draw the element with at 2.5 s: the
-// value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
-// it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
+// value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load), else the document's keyframe there; then `test.probe`, counted up once both are written.
 // F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
 // deletes that. F12 zooms the play bar in to its second quarter (time-zoom.test.tsx), Shift+F12 to its first half (curve-zoom.test.tsx). F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
-// Shift+F6 writes it under an adjustment element and opens it (params.test.tsx: the note under its colour), Shift+F3
-// then opens the adjustment element's own tab (its grade as values); F7 deletes it.
+// Shift+F6 writes it under a grade and opens it (params.test.tsx: the note under its colour), Shift+F3
+// then opens the grade's own tab; F7 deletes it.
 // Shift+F2 opens the source video so a placement can be chosen in the tab column.
 // Shift+F10 writes a video element and opens its tab: its own sound's volume and mute as values; F7 deletes it.
-// Shift+F9 writes a star shape and opens its tab: its kind, points, inner radius, rounding and paint as values (params.test.tsx);
-// F7 deletes it.
+// Shift+F9 writes a star and opens its tab: its points, inner radius and paint as values (params.test.tsx); F7 deletes it.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
 import { rpc } from '../api';
+import { openAlone } from '../features/alone';
+import { tsxOpen } from '../features/tsx-open';
 import { st } from '../features/preview-stage';
 import { loadProject, openTab, playhead } from '../store';
 import { timeZoom, viewRange } from '../features/preview-time';
 import { keep } from '../features/time-view';
 import '../App';
 
-const PAGE = `<canvas id="c"></canvas>
-<script>
-  const { width, height } = window.MOGA_CODE;
-  const c = document.getElementById('c');
-  c.width = width;
-  c.height = height;
-  const g = c.getContext('2d');
-  window.seek = (t, p) => {
-    g.clearRect(0, 0, width, height);
-    g.save();
-    g.translate(width / 2, height / 2);
-    g.rotate((p.angle * Math.PI) / 180);
-    g.globalAlpha = p.fade ?? 1;
-    if (p.glow) {
-      g.shadowColor = p.tint;
-      g.shadowBlur = 60;
-    }
-    g.fillStyle = p.tint;
-    const s = p.size;
-    g.beginPath();
-    if (p.shape === 'circle') g.arc(0, 0, s / 2, 0, Math.PI * 2);
-    else g.roundRect(-s / 2, -s / 2, s, s, p.shape === 'soft' ? s / 5 : 0);
-    g.fill();
-    g.restore();
-  };
-</script>`;
-
-const DEMO = {
-  version: 2,
-  meta: { title: '参数演示', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
-  elements: [
-    {
-      id: 'spinner',
-      type: 'code',
-      start: 0,
-      end: 4,
-      props: {
-        html: PAGE,
-        x: 960,
-        y: 540,
-        w: 1920,
-        h: 1080,
-        params: {
-          angle: { type: 'number', label: '旋转角度', min: 0, max: 360, step: 1, unit: '°', default: 0 },
-          size: { type: 'number', label: '大小', min: 80, max: 800, step: 10, unit: 'px', default: 420 },
-          tint: { type: 'color', label: '颜色', default: '{md.sys.color.primary}' },
-          fade: { type: 'number', label: '不透明度', min: 0, max: 1, step: 0.01, default: 1 },
-          glow: { type: 'boolean', label: '发光', default: true },
-          shape: { type: 'choice', label: '形状', options: ['soft', 'square', 'circle'], default: 'soft' },
-        },
-        'param:size': 420,
-        'param:tint': '{md.sys.color.primary}',
-        'param:fade': 1,
-        'param:glow': true,
-        'param:shape': 'soft',
-      },
-      anim: [
-        { prop: 'param:angle', from: 0, to: 90, at: 0, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
-        { prop: 'param:angle', from: 90, to: 225, at: 1.5, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
-        { prop: 'param:size', from: 420, to: 600, at: 0, dur: 2.5, ease: { bezier: [0.2, 0, 0, 1] } },
-        { prop: 'param:fade', from: 0.4, to: 1, at: 0, dur: 1.5, ease: 'linear' },
-      ],
-    },
-  ],
-};
+type Key = { at: number; value: number | string; ease?: string | number[] };
+const keys = (list: Key[]) =>
+  `{[${list.map((k) => `{ at: ${k.at}, value: ${JSON.stringify(k.value)}${k.ease ? `, ease: ${JSON.stringify(k.ease)}` : ''} }`).join(', ')}]}`;
+/** A composition of 1920 × 1080 at 30 fps around `body`. */
+const film = (id: string, title: string, duration: number, body: string) => `export const meta = { title: '${title}' };
+export default (
+  <Composition id="${id}" width={1920} height={1080} fps={30} duration={${duration}} background="{md.sys.color.surface}">
+    ${body}
+  </Composition>
+);`;
+const EMPHASIZED = [0.2, 0, 0, 1];
+const ANGLE = keys([
+  { at: 0, value: 0 },
+  { at: 1.5, value: 90, ease: EMPHASIZED },
+  { at: 3, value: 225, ease: EMPHASIZED },
+]);
+const SIZE = keys([
+  { at: 0, value: 420 },
+  { at: 2.5, value: 600, ease: EMPHASIZED },
+]);
+const FADE = keys([
+  { at: 0, value: 0.4 },
+  { at: 1.5, value: 1 },
+]);
+/** The page that draws from its values, which the seed puts in the project (test/fixtures/studio-demo/pages). */
+const spinner = (attrs: string, page = 'spinner') =>
+  `<Html id="spinner" src="pages/${page}.html" x={960} y={540} w={1920} h={1080} param:tint="{md.sys.color.primary}" param:shape="soft" ${attrs} />`;
+const TUNED = `param:angle=${ANGLE} param:size=${SIZE} param:fade=${FADE}`;
+const DEMO = film('params-demo', '参数演示', 4, spinner(TUNED));
 
 let probes = 0;
 type Tune = Record<string, Record<string, unknown>> | null;
@@ -115,186 +79,122 @@ async function stageSize(): Promise<unknown> {
     composition: 'params-demo',
     element: 'spinner',
   });
-  return p.params.find((x) => x.name === 'size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
+  return p.params.find((x) => x.name === 'param:size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
 }
 
 /** The same element with its angle baked: a keyframe every 4 frames, 600 of them over 80 s. */
-const BAKED = {
-  ...DEMO,
-  meta: { ...DEMO.meta, duration: 80 },
-  elements: [
-    {
-      ...DEMO.elements[0]!,
-      end: 80,
-      anim: Array.from({ length: 599 }, (_, i) => ({
-        prop: 'param:angle',
-        from: (i * 7) % 360,
-        to: ((i + 1) * 7) % 360,
-        at: +((i * 4) / 30).toFixed(4),
-        dur: +(4 / 30).toFixed(4),
-        ease: 'linear',
-      })),
-    },
-  ],
-};
+const BAKED = film(
+  'params-baked',
+  '参数演示',
+  80,
+  spinner(`param:size={420} param:angle=${keys(Array.from({ length: 600 }, (_, i) => ({ at: +((i * 4) / 30).toFixed(4), value: (i * 7) % 360 })))}`),
+);
 
 /** The angle hand-keyed along a swing: 20 keyframes 6 frames apart, each a little off the line (key-smooth.test.tsx). */
-const JITTER = {
-  ...DEMO,
-  meta: { ...DEMO.meta, title: '手动关键帧' },
-  elements: [
-    {
-      ...DEMO.elements[0]!,
-      anim: Array.from({ length: 19 }, (_, i) => {
-        const v = (k: number) => Math.round(180 + 140 * Math.sin(k * 0.16 - 0.4) + ((k * 37) % 7) - 3);
-        return { prop: 'param:angle', from: v(i), to: v(i + 1), at: +(i * 0.2).toFixed(3), dur: 0.2, ease: 'linear' };
-      }),
-    },
-  ],
-};
+const swing = (from = 0) =>
+  keys(
+    Array.from({ length: 20 }, (_, k) => ({ at: +(k * 0.2).toFixed(3), value: from + Math.round(180 + 140 * Math.sin(k * 0.16 - 0.4) + ((k * 37) % 7) - 3) })),
+  );
+const JITTER = film('params-jitter', '手动关键帧', 4, spinner(`param:size={420} param:angle=${swing()}`));
 
-/** A minute at 30 fps: the angle keyframed on every even frame, the size on every odd one. */
-const dense = (name: string, every: number, from: number, v: (k: number) => number) =>
-  Array.from({ length: Math.floor((1800 - from) / every) - 1 }, (_, k) => ({
-    prop: `param:${name}`,
-    from: v(k),
-    to: v(k + 1),
-    at: (from + k * every) / 30,
-    dur: every / 30,
-    ease: { bezier: [0.33, 0, 0.67, 1] },
-  }));
 // More animated properties than fit in the play bar. Stagger their keys so
 // moving the playhead changes the shortlist. The last entry is a colour.
-const extras = Array.from({ length: 12 }, (_, i) => 'channel' + i);
-const spinner = DEMO.elements[0]!;
-const MANY = {
-  ...DEMO,
-  elements: [
-    {
-      ...spinner,
-      props: {
-        ...spinner.props,
-        params: { ...spinner.props.params, ...Object.fromEntries(extras.map((name, i) => [name, { type: 'number', label: 'Channel ' + i, default: 0 }])) },
-      },
-      anim: [
-        ...spinner.anim,
-        ...extras.map((name, i) => ({ prop: 'param:' + name, at: (i + 1) / 4, dur: 0.1, from: 0, to: 100, ease: 'linear' })),
-        { prop: 'param:tint', at: 3, dur: 0.5, from: '{md.sys.color.primary}', to: '{md.sys.color.tertiary}', ease: 'linear' },
-      ],
-    },
-  ],
-};
-const DENSE = {
-  ...DEMO,
-  meta: { ...DEMO.meta, title: '密集的关键帧', duration: 60 },
-  elements: [
-    {
-      ...DEMO.elements[0]!,
-      end: 60,
-      anim: [...dense('angle', 2, 0, (k) => 180 + 150 * Math.sin(k / 40)), ...dense('size', 2, 1, (k) => 420 + 200 * Math.cos(k / 70))],
-    },
-  ],
-};
+const CHANNELS = Array.from(
+  { length: 12 },
+  (_, i) =>
+    `param:channel${i}=${keys([
+      { at: (i + 1) / 4, value: 0 },
+      { at: +((i + 1) / 4 + 0.1).toFixed(2), value: 100 },
+    ])}`,
+).join(' ');
+const MANY = film(
+  'params-demo',
+  '参数演示',
+  4,
+  `<Html id="spinner" src="pages/channels.html" x={960} y={540} w={1920} h={1080} param:shape="soft" ${TUNED} ${CHANNELS} param:tint=${keys([
+    { at: 3, value: '{md.sys.color.primary}' },
+    { at: 3.5, value: '{md.sys.color.tertiary}' },
+  ])} />`,
+);
 
-/** The same element under an adjustment element that grades it cool and grey (params.test.tsx: the note under its colour). */
-const GRADED = {
-  ...DEMO,
-  meta: { ...DEMO.meta, title: '调色下的参数' },
-  elements: [
-    { id: 'card', type: 'shape', start: 0, end: 4, props: { x: 960, y: 540, w: 1200, h: 640, radius: 48, fill: '{md.sys.color.tertiary}' } },
-    ...DEMO.elements,
-    { id: 'grade', name: 'cool-grade', type: 'adjustment', props: { saturation: 0.3, temperature: -0.6 } },
-  ],
-};
+/** A minute at 30 fps: the angle keyframed on every even frame, the size on every odd one. */
+const dense = (from: number, v: (k: number) => number) =>
+  keys(
+    Array.from({ length: Math.floor((1800 - from) / 2) }, (_, k) => ({
+      at: +((from + k * 2) / 30).toFixed(6),
+      value: +v(k).toFixed(3),
+      ease: [0.33, 0, 0.67, 1],
+    })),
+  );
+const DENSE = film(
+  'params-dense',
+  '密集的关键帧',
+  60,
+  spinner(`param:angle=${dense(0, (k) => 180 + 150 * Math.sin(k / 40))} param:size=${dense(1, (k) => 420 + 200 * Math.cos(k / 70))}`),
+);
 
-/** A rounded star over a hexagon, both shape kinds the stage draws from their values (params.test.tsx). */
-const SHAPES = {
-  ...DEMO,
-  meta: { ...DEMO.meta, title: '形状预设' },
-  elements: [
-    {
-      id: 'hexagon',
-      type: 'shape',
-      start: 0,
-      end: 4,
-      props: { kind: 'polygon', sides: 6, radius: 40, x: 960, y: 540, w: 900, h: 900, fill: '{md.sys.color.tertiary-container}' },
-    },
-    {
-      id: 'star',
-      type: 'shape',
-      start: 0,
-      end: 4,
-      props: { kind: 'star', sides: 5, inner: 0.45, radius: 24, x: 960, y: 560, w: 640, h: 640, fill: '{md.sys.color.primary}' },
-      anim: [{ prop: 'sides', from: 5, to: 8, at: 0, dur: 3, ease: 'linear' }],
-    },
-  ],
-};
+/** The same element under a grade that cools and greys it (params.test.tsx: the note under its colour). */
+const GRADED = film(
+  'params-graded',
+  '调色下的参数',
+  4,
+  `<Rect id="card" x={960} y={540} w={1200} h={640} radius={48} fill="{md.sys.color.tertiary}" />
+    ${spinner(TUNED)}
+    <Grade id="grade" displayName="cool-grade" saturation={0.3} temperature={-0.6} />`,
+);
+
+/** A star over a hexagon, both drawn from their values (params.test.tsx). */
+const SHAPES = film(
+  'params-shapes',
+  '形状预设',
+  4,
+  `<Polygon id="hexagon" x={960} y={540} sides={6} radius={450} fill="{md.sys.color.tertiary-container}" />
+    <Star id="star" x={960} y={560} points={5} radius={320} inner=${keys([
+      { at: 0, value: 0.45 },
+      { at: 3, value: 0.8 },
+    ])} fill="{md.sys.color.primary}" />`,
+);
 
 // a video element: its own sound as values, volume and mute (video-sound-shots.test.tsx; media/talk.mp4 in the project)
-const VIDEO = {
-  version: 2,
-  meta: { title: '原声', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
-  elements: [{ id: 'talk', type: 'video', start: 0, end: 4, props: { src: '/media/talk.mp4', x: 960, y: 540, w: 1920, h: 1080, volume: 0.8 } }],
-};
+const VIDEO = film('params-video', '原声', 4, '<Video id="talk" src="media/talk.mp4" x={960} y={540} w={1920} h={1080} volume={0.8} />');
+const VIDEO_TRACK = film(
+  'params-video-track',
+  '视频位置曲线',
+  4,
+  `<Video id="talk" src="media/talk.mp4" x=${swing(750)} y={540} w={1100} h={800} muted={true} volume={0.8} />`,
+);
 
-const VIDEO_TRACK = {
-  ...VIDEO,
-  meta: { ...VIDEO.meta, title: '视频位置曲线' },
-  elements: [
-    {
-      ...VIDEO.elements[0]!,
-      props: { ...VIDEO.elements[0]!.props, w: 1100, h: 800, muted: true },
-      anim: JITTER.elements[0]!.anim.map((seg) => ({ ...seg, prop: 'x', from: seg.from + 750, to: seg.to + 750 })),
-    },
-  ],
-};
+/** Opens an element of a composition in a tab of its own, its values unfolded: once the composition's file is read. */
+async function alone(composition: string, element: string) {
+  const name = `compositions/${composition}.tsx`;
+  openTab({ kind: 'tsx', name });
+  while (tsxOpen()?.path !== name) await new Promise((done) => setTimeout(done, 50));
+  openAlone(element);
+}
+/** Writes a composition, then opens `element` of it alone. */
+const show = (name: string, tsx: string, element: string) =>
+  rpc('put_composition', { name, tsx })
+    .then(() => loadProject())
+    .then(() => alone(name, element));
 
 keymap.bind(
   {
     'shift+f2': () =>
-      void rpc('put_composition', { name: 'params-video', composition: VIDEO })
+      void rpc('put_composition', { name: 'params-video', tsx: VIDEO })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'reference', name: 'media/talk.mp4' })),
-    'shift+f5': () =>
-      void rpc('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-video-track##talk' })),
-    'shift+f10': () =>
-      void rpc('put_composition', { name: 'params-video', composition: VIDEO })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-video##talk' })),
-    'shift+f6': () =>
-      void rpc('put_composition', { name: 'params-graded', composition: GRADED })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-graded##spinner' })),
-    // the adjustment element's own tab: its grade as values (params.test.tsx)
-    'shift+f3': () => void openTab({ kind: 'doc', name: 'layer:params-graded##grade' }),
-    'shift+f9': () =>
-      void rpc('put_composition', { name: 'params-shapes', composition: SHAPES })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-shapes##star' })),
-    f10: () =>
-      void rpc('put_composition', { name: 'params-baked', composition: BAKED })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
+    'shift+f5': () => void show('params-video-track', VIDEO_TRACK, 'talk'),
+    'shift+f10': () => void show('params-video', VIDEO, 'talk'),
+    'shift+f6': () => void show('params-graded', GRADED, 'spinner'),
+    // the grade's own tab: what it does as values (params.test.tsx)
+    'shift+f3': () => void alone('params-graded', 'grade'),
+    'shift+f9': () => void show('params-shapes', SHAPES, 'star'),
+    f10: () => void show('params-baked', BAKED, 'spinner'),
     f11: () => void rpc('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
-    'shift+f4': () =>
-      void rpc('put_composition', { name: 'params-demo', composition: MANY })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' })),
-    f9: () =>
-      void rpc('put_composition', { name: 'params-dense', composition: DENSE })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-dense##spinner' })),
-    f3: () =>
-      void rpc('put_composition', { name: 'params-jitter', composition: JITTER })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-jitter##spinner' })),
-    f6: () =>
-      void rpc('put_composition', { name: 'params-demo', composition: DEMO })
-        .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' }))
-        .then(watchStage),
+    'shift+f4': () => void show('params-demo', MANY, 'spinner'),
+    f9: () => void show('params-dense', DENSE, 'spinner'),
+    f3: () => void show('params-jitter', JITTER, 'spinner'),
+    f6: () => void show('params-demo', DEMO, 'spinner').then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
       void Promise.all(

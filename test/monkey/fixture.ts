@@ -1,4 +1,4 @@
-// The documents the monkey's project starts with (test/monkey/project.ts): a film with a shape, a text, a nested
+// The documents the converter's monkey starts with (test/convert-monkey.test.ts): a film with a shape, a text, a nested
 // composition, a video, a picture, two inline groups (the second brought in by a transition) and a sequence, and two compositions it can nest, `child` (in it at first) and `other`, which differ in
 // size, frame rate, length and background, so switching between them or changing either shows in the film. Some
 // colours and sizes name tokens: {brand.a} and {size.title} the project has not made yet, and kit ones.
@@ -154,12 +154,3 @@ export const siteOf = (name: string, ink: string) => ({ name, url: `https://${na
 /** Two kept sites (sites/<name>/site.json): {site.brand.ink} is among the colours the monkey sets, spare's are used by
  * nothing, so taking spare away changes no frame (row 13). */
 export const SITES: Record<string, object> = { brand: siteOf('brand', '#c62828'), spare: siteOf('spare', '#1565c0') };
-
-/** The other project's card (test/monkey/build-ops.ts): a mark in its own colours, which import_item copies in. */
-export const UPSTREAM_CARD: Doc = {
-  meta: { width: 96, height: 64, fps: 4, duration: 2 },
-  elements: [
-    { id: 'mark', type: 'shape', props: { x: 10, y: 10, w: 20, h: 20, fill: '{brand.a}' } },
-    { id: 'line', type: 'shape', props: { x: 40, y: 30, w: 30, h: 4, fill: '{up.ink}' } },
-  ],
-};

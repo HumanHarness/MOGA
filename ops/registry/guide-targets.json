@@ -4606,17 +4606,6 @@
       "file": "studio/features/export-encoding.tsx"
     },
     {
-      "id": "export-deck-trusted",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Switch",
-      "label": {
-        "en": "Include executable components from projects you trust",
-        "zh": "包含可执行组件（仅限信任的工程）"
-      },
-      "file": "studio/features/export-deck.tsx"
-    },
-    {
       "id": "export-dialog",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -4722,11 +4711,7 @@
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
-      "label": {
-        "en": "Include executable components from projects you trust",
-        "zh": "包含可执行组件（仅限信任的工程）"
-      },
-      "file": "studio/features/export-deck.tsx"
+      "file": "studio/features/export-kind.tsx"
     },
     {
       "id": "export-lang-*",

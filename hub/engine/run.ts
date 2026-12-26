@@ -27,7 +27,7 @@ import { mediaTable } from '../../ops/media-ids.ts';
 /** What needs a machine of its own: a browser to draw a frame, ffmpeg, a download, a job that outlives the call. */
 const MACHINE = new Set(
   (
-    'render export_html look still preview sheet reference_frame jobs cancel bake ci upload_part clip_height import_media import_url fetch_media ' +
+    'render look still preview sheet reference_frame jobs cancel bake ci upload_part clip_height import_media import_url fetch_media ' +
     'add_media replace_media trim_media transcribe describe_media hub_import hub_install cloud_open cloud_save cloud_pull export_project pack_project new_project open_project use_project ' +
     // a frame drawn, or a file made in out/ for this computer
     'compare check_examples pack_folder layer_dependencies folder_bundle pack_layer pack_component pack_project_package pack_media ' +

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stageTune, type Tuned } from '../studio/features/stage-tune.ts';
-import { random } from './monkey/project.ts';
+import { random } from './monkey/random.ts';
 
 function setup() {
   const stage = { drawn: null as Tuned | null, shows: 'poster', revision: 0, sent: true, waiting: [] as (() => void)[] };

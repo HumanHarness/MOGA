@@ -46,7 +46,7 @@ test('a change to one test nothing else uses runs that test and the ones that re
   assert.deepEqual(runs([SYNC]), only(SYNC));
   assert.deepEqual(runs([SYNC, 'docs/decisions/hub.md', 'README.md']), only(SYNC));
   assert.deepEqual(runs([SYNC, 'test/branches.test.ts']), only('test/branches.test.ts', SYNC));
-  assert.ok(!checkScope([SYNC], here).fast.includes('test/monkey.test.ts'), 'the key walk is not reached');
+  assert.ok(!checkScope([SYNC], here).fast.includes('test/tsx-ops-monkey.test.ts'), 'the walk over the operations is not reached');
 });
 
 // the benchmark change as it was made (3fabfaab1 on f145a7b79)
@@ -121,7 +121,7 @@ const cases: [string, string[] | null, World, ReturnType<typeof runs>][] = [
   ['the render list', ['test/lists/render.txt'], changed(), { ...ALL, ui: false }],
   ['the manual list', ['test/lists/manual.txt'], changed(), { ...ALL, ui: false }],
   ['a test another test imports', ['test/tsx-migrate.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
-  ['the key walk', ['test/monkey.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
+  ['the walk over the operations', ['test/tsx-ops-monkey.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
   ['a test the lint runs', ['test/feature-review.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
   [
     'a test something reads by its path',

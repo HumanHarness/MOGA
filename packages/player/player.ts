@@ -1,6 +1,6 @@
 // @moga/player: plays a MOGA component anywhere a web page runs: a plain page, React, Remotion, HyperFrames. It is the
 // mechanism only (docs/motion-spec.md): it defines the element, fills the props, keeps the clock and hands renderAt the
-// ctx MOGA's stage hands it (runtime/runtime.ts componentCtx), so a frame drawn here is the frame MOGA renders. Colours,
+// ctx MOGA's stage hands it (runtime/component-ctx.ts), so a frame drawn here is the frame MOGA renders. Colours,
 // corners and type are not in it: they come from a theme preset (theme.ts), which a page swaps for its own.
 //
 // Built into one file by scripts/player-package.ts (packages/player/dist/), which is what a registry item ships.

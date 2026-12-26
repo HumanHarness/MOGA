@@ -3,31 +3,32 @@
 // compare tab as History's row would. diff-rows.test.tsx looks at the element list's change colours on it. F7 deletes it.
 import { keymap } from 'nsh';
 import { rpc, type Commit } from '../api';
-import { loadProject, loadVersions, openTab, versions } from '../store';
+import { loadProject, loadVersions, versions } from '../store';
+import { openComposition } from '../features/open-composition';
 import { openCompare } from '../features/review';
 import '../App';
 
 const NAME = 'diff-demo';
-const meta = { title: '改动列表演示', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' };
-const title = { id: 'diff-title', use: 'title', start: 0, end: 4, props: { text: '改动', y: 200 } };
-const card = (x: number) => ({
-  id: 'diff-card',
-  type: 'shape',
-  start: 0,
-  end: 4,
-  props: { x, y: 600, w: 480, h: 240, fill: '{md.sys.color.primary-container}', radius: 32 },
-});
-const box = (id: string, x: number, fill: string) => ({ id, type: 'shape', start: 0, end: 4, props: { x, y: 900, w: 360, h: 140, fill, radius: 24 } });
-const BEFORE = { version: 2, meta, elements: [title, card(520), box('diff-old', 1400, '{md.sys.color.tertiary-container}')] };
-const AFTER = { version: 2, meta, elements: [title, card(820), box('diff-new', 400, '{md.sys.color.secondary-container}')] };
+const box = (id: string, x: number, y: number, w: number, h: number, fill: string) =>
+  `<Rect id="${id}" x={${x}} y={${y}} w={${w}} h={${h}} radius={28} fill="{md.sys.color.${fill}}" />`;
+const film = (...boxes: string[]) => `export const meta = { title: '改动列表演示' };
+export default (
+  <Composition id="${NAME}" width={1920} height={1080} fps={30} duration={4} background="{md.sys.color.surface}">
+    <Text id="diff-title" text="改动" x={960} y={200} size={96} color="{md.sys.color.on-surface}" />
+    ${boxes.join('\n    ')}
+  </Composition>
+);`;
+const card = (x: number) => box('diff-card', x, 600, 480, 240, 'primary-container');
+const BEFORE = film(card(520), box('diff-old', 1400, 900, 360, 140, 'tertiary-container'));
+const AFTER = film(card(820), box('diff-new', 400, 900, 360, 140, 'secondary-container'));
 
 async function seed() {
-  await rpc('put_composition', { name: NAME, composition: BEFORE });
-  await rpc('put_composition', { name: NAME, composition: AFTER });
+  await rpc('put_composition', { name: NAME, tsx: BEFORE });
+  await rpc('put_composition', { name: NAME, tsx: AFTER });
   await loadProject();
   await loadVersions();
   const c = versions().find((v: Commit) => v.changes.some((x) => x.path.includes(NAME)));
-  openTab({ kind: 'composition', name: NAME });
+  openComposition(NAME);
   if (c?.parent) openCompare({ from: c.parent, to: c.id, title: NAME, composition: NAME });
 }
 

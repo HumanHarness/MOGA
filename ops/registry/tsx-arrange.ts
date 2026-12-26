@@ -62,7 +62,7 @@ export function tsxGroupElements(ctx: Context, rel: string, i: { elements: strin
   return { group: id, elements: order.map((k) => list[k]!.id) };
 }
 
-/** A group layer's name (any text, beside its id) or label colour, as set_group sets a JSON one's. */
+/** A group layer's name (any text, beside its id) or label colour. */
 export function tsxSetGroup(ctx: Context, rel: string, i: { group: string; name?: string; label?: string | null }) {
   if (i.name === undefined && i.label === undefined) throw new Error('give a name or label to set');
   let tree = readTsx(ctx.project.dir, rel).tree;

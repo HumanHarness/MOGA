@@ -23,7 +23,6 @@ export const DESKTOP_ONLY_INPUTS: Record<string, Record<string, { why: string; v
 const PERSON_ONLY = new Set([
   // the person exports the video with the Export button
   'render',
-  'export_html',
   'jobs',
   'cancel',
   'list_projects',

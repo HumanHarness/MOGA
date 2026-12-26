@@ -1,4 +1,3 @@
-import { previewDocument } from '../core/preview-document.ts';
 import { flattenTokens } from '../core/core.ts';
 // A tuned value set in the engine's source in place (runtime/engine-tune.ts), at the spans the engine reports.
 import { test } from 'node:test';
@@ -135,39 +134,9 @@ test("a token held or saved is in the preview's files as the project's, and noth
   assert.deepEqual([fs.readFileSync(path.join(dir, rel), 'utf8'), fs.readFileSync(path.join(dir, 'brand.json'), 'utf8')], [original, saved]);
 });
 
-test('legacy previews derive from the original document and leave its source times and tokens intact', () => {
-  const doc = {
-    meta: { fps: 30, duration: 4 },
-    elements: [
-      { id: 'a', type: 'video' as const, start: 1, end: 2, props: { in: 1, rate: 2 } },
-      { id: 'b', start: 2, end: 3 },
-    ],
-  };
-  const tokens = { brand: { red: { $type: 'color', $value: '#123456' } } };
-  const preview = (action: Record<string, unknown>) => previewDocument(doc, tokens, { $timeline: { elements: ['a'], by: 15, ...action } }).doc.elements!;
-  assert.equal(preview({ edit: 'move' })[0]!.start, '45f');
-  assert.equal(preview({ edit: 'slip' })[0]!.props?.in, 2);
-  const trim = preview({ edit: 'trim', edge: 'head', ripple: true });
-  assert.equal(trim[0]!.start, 1);
-  assert.equal(trim[0]!.end, '45f');
-  assert.equal(trim[1]!.start, '45f');
-  assert.equal(trim[0]!.props?.in, 2);
-  assert.equal(preview({ edit: 'window', element: 'a', field: 'position', start: 10, end: 40 })[0]!.end, '40f');
-  const media = preview({ edit: 'media', element: 'a', start: 1.5, end: 1.9, props: { in: 2, crop: { x: 3 } } })[0]!;
-  assert.deepEqual([media.start, media.end, media.props], [1.5, 1.9, { in: 2, rate: 2, crop: { x: 3 } }]);
-  const made = previewDocument(doc, tokens, { $token: { ref: '{brand.red}', value: '#fedcba' } });
-  assert.equal(flattenTokens(made.tokens)['brand.red']!.value, '#fedcba');
-  assert.equal(tokens.brand.red.$value, '#123456');
-  assert.equal(doc.elements[0]!.props!.in, 1);
-  assert.equal(doc.elements[1]!.start, 2);
-});
-
 test('a held move drawn over a document that has an earlier move of it already moves it only the rest of the way (#2457)', () => {
-  // held 80 frames from where it started at 30; the stage then loads the first move, which put it at 60
-  const at = (start: number) => ({ meta: { fps: 30, duration: 10 }, elements: [{ id: 'a', start: start + 'f', end: start + 30 + 'f' }] });
+  // held 80 frames from where it started at 30; the preview then reads the first move, which put it at 60
   const held = { $timeline: { edit: 'move', elements: ['a'], by: 80, from: 30 } };
-  assert.equal(previewDocument(at(30), {}, held).doc.elements![0]!.start, '110f');
-  assert.equal(previewDocument(at(60), {}, held).doc.elements![0]!.start, '110f');
   const tree = (start: number) =>
     parseTsx(`export default (
   <Composition id="film" timeline="tracks" width={640} height={360} fps={30} duration={10}>

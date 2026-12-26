@@ -1,7 +1,6 @@
 // A project still in JSON is converted to TSX in the web version when it opens, as moga serve converts it
 // (ops/registry/convert-project.ts convertOnOpen; web/src/moga.ts contextOf). The tab's build is opened in Chromium with
-// a stand-in Studio: it writes a composition in JSON, the page loads again from what the tab kept, and the first
-// operation finds the composition in TSX, its JSON kept aside. The Studio asks for its list of projects first, which
+// a stand-in Studio, on a project the tab kept from MOGA 0.x: the first operation finds the composition in TSX. The Studio asks for its list of projects first, which
 // reads none of the project's files: the conversion waits until they are there (issue #2413).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,15 +32,13 @@ const doc = {
     },
   ],
 };
-// the first load writes the composition in JSON; the next one only asks, the list of projects before the project
+// it only asks, for the list of projects before the project
 fs.writeFileSync(
   path.join(app, 'nsh-start.0123456789abcdef.js'),
   `document.body.insertAdjacentHTML('beforeend', '<div class="nsh-root"></div>');
 const op = async (name, input) => (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
 globalThis.op = op;
-globalThis.standIn = localStorage.getItem('wrote')
-  ? op('list_projects', {}).then(() => op('read_tsx', {}))
-  : op('put_composition', { name: 'in-json', composition: ${JSON.stringify(doc)} }).then((r) => (localStorage.setItem('wrote', '1'), r));
+globalThis.standIn = op('list_projects', {}).then(() => op('read_tsx', {}));
 `,
 );
 process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
@@ -67,16 +64,27 @@ const standIn = async (page: import('playwright').Page): Promise<Answer> => {
   return page.evaluate(() => (globalThis as unknown as { standIn: Promise<Answer> }).standIn);
 };
 
+/** The project as the tab keeps it, written while no MOGA runs there. */
+async function keep(page: import('playwright').Page, files: Record<string, string>) {
+  await page.goto(new URL('version.json', base).href);
+  await page.evaluate(async (all) => {
+    for (const [rel, text] of Object.entries(all)) {
+      let d = await navigator.storage.getDirectory();
+      const parts = ['moga', 'project', ...rel.split('/')];
+      for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+      const w = await (await d.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+      await w.write(text);
+      await w.close();
+    }
+  }, files);
+}
+
 test('a composition in JSON is in TSX when the project opens again in the tab', { timeout: 180_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await keep(page, { 'moga.json': JSON.stringify({ name: 'Kept', lang: 'en' }), 'compositions/in-json.json': JSON.stringify(doc) });
   await page.goto(base);
-  const wrote = await standIn(page);
-  assert.ok(wrote.ok, wrote.error);
-  // what the tab keeps reaches its storage (web/src/store.ts flush) before the page goes
-  await page.waitForTimeout(3000);
-  await page.reload();
   const read = await standIn(page);
   assert.ok(read.ok, read.error);
   assert.deepEqual(read.result.compositions, ['compositions/in-json.tsx']);
@@ -121,19 +129,7 @@ const own = {
 test("a component whose text and list change over time is a page that shows each frame's, and nothing is baked", { timeout: 180_000 }, async () => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  // the project as the tab keeps it, written while no MOGA runs here
-  await page.goto(new URL('version.json', base).href);
-  await page.evaluate(async (files) => {
-    localStorage.setItem('wrote', '1');
-    for (const [rel, text] of Object.entries(files)) {
-      let d = await navigator.storage.getDirectory();
-      const parts = ['moga', 'project', ...rel.split('/')];
-      for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
-      const w = await (await d.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
-      await w.write(text);
-      await w.close();
-    }
-  }, own);
+  await keep(page, own);
   await page.goto(base);
   const read = await standIn(page);
   assert.ok(read.ok, read.error);

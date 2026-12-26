@@ -4,14 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
-import { registry } from '../ops/registry.ts';
-import { createContext } from '../ops/context.ts';
 import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearFade, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
 import { lintDoc } from '../core/lint.ts';
 import type { Doc } from '../core/types.ts';
 import { readDoc } from '../core/collapse.ts';
-import { onCard } from '../runtime/depth.ts';
-import { tmpProject } from './helpers.ts';
 
 const cam = (o: Partial<Cam> = {}): Cam => ({ x: 960, y: 540, zoom: 1, focus: 0, aperture: 30, z: 0, lens: 1200, ...o });
 
@@ -92,133 +88,6 @@ test('lint: a focus on a missing element is an error, a shared group with its ow
   assert.ok(!lintDoc(MG.compile(doc(), {})).some((i) => i.rule.startsWith('depth/')));
 });
 
-test('edit_elements edits the camera as "@camera", keys a focus pull on an element and shares a nested composition', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 'deep',
-    composition: { ...doc(), camera: undefined, elements: doc().elements!.map((e) => ({ ...e, space: undefined })) },
-  });
-  const edit = (...elements: Record<string, unknown>[]) => run('edit_elements', { composition: 'deep', elements });
-  const r = await edit(
-    {
-      element: '@camera',
-      props: { lens: 1000, aperture: 24 },
-      keyframes: {
-        focus: [
-          { t: 1, v: '@title' },
-          { t: 1.5, v: '@hero', ease: 'linear' },
-        ],
-      },
-    },
-    { element: 'shot', space: 'shared' },
-  );
-  assert.deepEqual(r.elements[0].props, { lens: 1000, aperture: 24 });
-  const saved = ctx.project.get('compositions', 'deep') as Doc;
-  assert.equal(saved.elements![0].space, 'shared');
-  assert.deepEqual(saved.camera!.anim, [{ prop: 'focus', from: '@title', to: '@hero', at: 1, dur: 0.5, ease: 'linear' }]);
-  assert.ok(!lintDoc(ctx.project.compiled({ composition: 'deep' })).some((i) => i.rule.startsWith('depth/')));
-  await assert.rejects(edit({ element: '@camera', props: { focus: '@nobody' } }), /names no element/);
-  await assert.rejects(edit({ element: '@camera', props: { blur: 3 } }), /camera has no blur/);
-  await assert.rejects(edit({ element: '@camera', start: 1 }), /camera has no start/);
-  await assert.rejects(edit({ element: 'hero', space: 'shared' }), /not a nested composition/);
-  await assert.rejects(edit({ element: 'shot', props: { space: 'shared' } }), /beside props/);
-  await assert.rejects(edit({ element: 'shot@camera', props: { zoom: 2 } }), /shares the space/);
-  await edit({ element: 'shot', space: 'flat' });
-  assert.equal((ctx.project.get('compositions', 'deep') as Doc).elements![0].space, undefined);
-});
-
-test('tiltX and tiltY turn an element about its own axes in perspective; untilted adds nothing', async () => {
-  const { tilt } = await import('../runtime/depth.ts');
-  assert.equal(tilt({}, 1600), '');
-  assert.equal(tilt({ tiltY: 70 }, 1600), 'perspective(1600.0px) rotateY(70deg) ');
-  assert.equal(tilt({ tiltX: 20, tiltY: -10 }, 2000), 'perspective(2000.0px) rotateX(-20deg) rotateY(-10deg) ');
-  const { propsOf } = await import('../core/props.ts');
-  assert.ok(propsOf('composition').includes('tiltY') && propsOf('text').includes('tiltX'));
-});
-
-test('a composition element marked shared collapses: the elements of the composition it names join the outer space', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const card = (id: string, x: number, z: number) => ({ id, type: 'shape', props: { x, y: 540, w: 300, h: 200, fill: '#1e88e5', z } });
-  await run('put_composition', {
-    name: 'cards',
-    composition: { version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 3 }, elements: [card('a', 600, -800), card('b', 1300, 200)] },
-  });
-  await run('put_composition', {
-    name: 'world',
-    composition: {
-      version: 2,
-      meta: { width: 1920, height: 1080, fps: 30, duration: 5 },
-      camera: { props: { lens: 1200 } },
-      elements: [{ id: 'shot', type: 'composition', props: { composition: 'cards', start: 1, x: 960, y: 540 } }, card('hero', 960, -300)],
-    },
-  });
-  await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] });
-  const c = ctx.project.compiled({ composition: 'world' });
-  const g = c.groups.find((x) => x.id === 'shot')!;
-  assert.ok(g.shared);
-  assert.deepEqual(
-    g.layers.map((l) => [l.id, l.start, l.end, l.props.z]),
-    [
-      ['shot-a', 1, 4, -800],
-      ['shot-b', 1, 4, 200],
-    ],
-  );
-  assert.equal(spaceOf(c, g).id, '');
-  await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', props: { rate: 2 } }] });
-  await assert.rejects(run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] }), /cannot share/);
-});
-
-test('a shared composition whose sequence has an element attached to a part collapses with the attachment kept', async () => {
-  // Its ids are prefixed in the outer space; the part an element is attached to is renamed with it, or reading the
-  // collapsed document again finds no such part (found by the monkey).
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const part = (id: string) => ({ id, type: 'shape', dur: 1, props: { x: 600, y: 540, w: 300, h: 200, fill: '#1e88e5' } });
-  await run('put_composition', {
-    name: 'story',
-    composition: {
-      version: 2,
-      meta: { width: 1920, height: 1080, fps: 30, duration: 3 },
-      elements: [
-        {
-          id: 'run',
-          type: 'composition',
-          sequence: true,
-          elements: [part('a'), part('b'), { id: 'say', type: 'text', attach: { to: 'b', at: 0.5 }, props: { text: 'Hi', x: 600, y: 300 } }],
-        },
-      ],
-    },
-  });
-  await run('put_composition', {
-    name: 'world',
-    composition: {
-      version: 2,
-      meta: { width: 1920, height: 1080, fps: 30, duration: 5 },
-      camera: { props: { lens: 1200 } },
-      // brought in by a fade, so the transition compositor compiles the collapsed document once more
-      elements: [{ id: 'shot', type: 'composition', transition: { type: 'fade', dur: 0.5 }, props: { composition: 'story', x: 960, y: 540 } }],
-    },
-  });
-  await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] });
-  const layers = ctx.project.compiled({ composition: 'world' }).groups.flatMap((g) => g.layers);
-  assert.deepEqual(
-    ['shot-a', 'shot-b', 'shot-say'].map((id) => {
-      const l = layers.find((x) => x.id === id)!;
-      return [id, l.start, l.end];
-    }),
-    [
-      ['shot-a', 0, 1],
-      ['shot-b', 1, 2],
-      ['shot-say', 1.5, 2],
-    ],
-  );
-  // the transition compositor reads the collapsed document again (transitionPictures): the same document
-  const world = ctx.project.stageDoc('world');
-  assert.deepEqual(readDoc(readDoc(world)).elements, readDoc(world).elements);
-});
-
 test('a shared composition element stands its shot where it is placed: x and y move its centre there, z sets it back', () => {
   const shot = {
     version: 2,
@@ -265,74 +134,6 @@ test('a shared composition element stands its shot where it is placed: x and y m
   assert.deepEqual(at(home['home-bare']), [undefined, undefined, undefined]);
 });
 
-test('an element on a card turns with it as one plane, in its depth, and edit_elements puts it on one', async () => {
-  const lay = (id: string, props: Record<string, unknown>, card?: string) => ({ id, type: 'shape', props, ...(card ? { card } : {}) }) as any;
-  const bg = lay('bg', { x: 960, y: 540, w: 800, h: 400 });
-  const title = lay('title', { x: 1160, y: 540, z: 0 }, 'bg');
-  const layers = [bg, title];
-  const at = (q: Record<string, unknown>) => onCard(title, { ...title.props }, layers, (m) => (m === bg ? { ...bg.props, ...q } : m.props));
-  // at rest it is where it is
-  assert.deepEqual([at({}).x, at({}).y, at({}).z, at({}).cardZ], [1160, 540, 0, 0]);
-  // the card turns 90° about its vertical axis: the title, 200 px right of its centre, swings back 200 px
-  const turned = at({ tiltY: 90 });
-  assert.ok(Math.abs(turned.x - 960) < 1e-6 && Math.abs(turned.z + 200) < 1e-6 && turned.tiltY === 90 && turned.cardZ === 0);
-  // the card travels, grows and fades: the title keeps its place on it
-  const moved = at({ x: 1000, y: 600, z: -300, scale: 2, opacity: 0.5 });
-  assert.deepEqual([moved.x, moved.y, moved.z, moved.scale, moved.opacity, moved.cardZ], [1400, 600, -300, 2, 0.5, -300]);
-  // turned in its plane a quarter: right becomes down
-  const spun = at({ rotate: 90 });
-  assert.ok(Math.abs(spun.x - 960) < 1e-6 && Math.abs(spun.y - 740) < 1e-6 && spun.rotate === 90);
-  // an element on no card, or on one that is not there, is left as it is
-  assert.equal(
-    onCard(bg, bg.props, layers, () => ({})),
-    bg.props,
-  );
-
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_composition', {
-    name: 'deck',
-    composition: {
-      version: 2,
-      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
-      elements: [
-        lay('bg', { x: 960, y: 540, w: 800, h: 400, fill: '#eee' }),
-        lay('dot', { x: 800, y: 540, w: 40, h: 40, fill: '#000' }),
-        { id: 'other', type: 'composition', elements: [lay('far', { x: 100, y: 100, w: 10, h: 10, fill: '#000' })] },
-      ],
-    },
-  });
-  const edit = (x: Record<string, unknown>) => run('edit_elements', { composition: 'deck', elements: [x] });
-  await edit({ element: 'dot', card: 'bg' });
-  assert.equal((ctx.project.get('compositions', 'deck') as Doc).elements![1].card, 'bg');
-  await assert.rejects(edit({ element: 'bg', card: 'dot' }), /on a card itself/);
-  await assert.rejects(edit({ element: 'dot', card: 'dot' }), /its own card/);
-  await assert.rejects(edit({ element: 'far', card: 'bg' }), /not in the same group/);
-  // moved into another group, an element would leave its card behind (and a card those on it): refused, by edit_elements
-  // and by move_element; moved together they stay beside each other
-  for (const id of ['dot', 'bg']) {
-    await assert.rejects(edit({ element: id, into: 'other' }), /on the card "bg", which would not be beside it/);
-    await assert.rejects(run('move_element', { composition: 'deck', element: id, into: 'other' }), /would not be beside it/);
-  }
-  await run('move_element', { composition: 'deck', elements: ['bg', 'dot'], into: 'other' });
-  assert.deepEqual(
-    (MG.findElement(ctx.project.get('compositions', 'deck') as Doc, 'other')!.el as any).elements.map((l: any) => [l.id, l.card ?? null]),
-    [
-      ['far', null],
-      ['bg', null],
-      ['dot', 'bg'],
-    ],
-  );
-  await run('move_element', { composition: 'deck', elements: ['bg', 'dot'], into: '' });
-  await edit({ element: 'dot', card: null });
-  assert.equal((ctx.project.get('compositions', 'deck') as Doc).elements![1].card, undefined);
-  // lint names a card that is not there
-  const bad = lintDoc(
-    MG.compile({ version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 1 }, elements: [lay('a', { x: 1 }, 'ghost')] } as Doc, {}),
-  );
-  assert.ok(bad.some((i: { rule: string }) => i.rule === 'depth/card-unknown'));
-});
-
 test('a line in depth is drawn in pieces of about equal length, and draw shows a part of it', () => {
   assert.equal(linePoints([[0, 0]]), null, 'one point is no line');
   assert.deepEqual(
@@ -373,17 +174,6 @@ test('a camera rolled clockwise sees the world turned the other way about the fr
   const q = project(100, 0, 0, cam, 1920, 1080);
   assert.ok(Math.abs(q.sx - 960) < 1e-6 && Math.abs(q.sy - (540 - 100)) < 1e-6, `a point right of centre is seen above it (${q.sx}, ${q.sy})`);
   assert.equal(camOf({ x: 0, y: 0, roll: 12 }).roll, 12);
-});
-
-test('a camera with a shutter streaks what it pans past and leaves what it follows sharp', async () => {
-  const { streak } = await import('../runtime/depth.ts');
-  const l = { id: 'a' } as any;
-  const cam = { x: 100, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 1600, shutter: 180 };
-  const prev = { ...cam, x: 0 };
-  // the camera moved 100 px right while the shutter was open: what stood still crossed the frame 100 px to the left
-  const [dx, dy] = streak(l, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080);
-  assert.ok(Math.abs(dx + 100) < 1e-9 && dy === 0);
-  assert.deepEqual(streak(l, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080), [0, 0]);
 });
 
 test('lint: a focus left far from everything on screen is out of focus; on the card it is not', () => {

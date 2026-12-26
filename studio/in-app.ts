@@ -211,7 +211,7 @@ export function viewable(url: string | undefined): string {
 const pictures = new Map<string, ReturnType<typeof signal<string>>>();
 
 /** The engine's stage page of MOGA in the app, for a project's base (`${IN_APP_ORIGIN}/p/<id>`): the engine page's site's own
- * build of it, asked to ask the app (`ask=app`, runtime/footage.ts) for what it reads, as the web version's preview does.
+ * build of it, asked to ask the app (`ask=app`) for what it reads, as the web version's preview does.
  * A web view of the app has no service worker (WKWebView gives one only to domains the app binds, which NSH does not),
  * so the stage cannot reach MOGA itself: the Studio answers what it asks for. '' when not in the app. */
 export function inAppStage(base: string): string {
