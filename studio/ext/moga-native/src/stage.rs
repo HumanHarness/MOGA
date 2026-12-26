@@ -4043,7 +4043,8 @@ mod tests {
         view.stage.set_prop("request", Some(&json!(1)));
         film.rest(&mut view, |files| *files == film.whole);
         assert_eq!(film.wrong(), [0_usize; 0]);
-        assert_eq!(view.stats().disk.written, 3, "good files written again");
+        // writes begun: the last one's file is there before the cache hears of it
+        assert_eq!(view.stats().disk.readbacks, 3, "good files written again");
         drop(view);
 
         film.damage(12, true);
@@ -4066,7 +4067,7 @@ mod tests {
                 json!({ "n": n, "view": { "eye": [x, 16., 100.], "axes": axes, "lens": 100. } });
             view.stage.set_prop("viewpoint", Some(&from));
             film.rest(&mut view, |_| false);
-            view.stats().disk.written
+            view.stats().disk.readbacks
         };
         assert_eq!(written(1, 20.), 30);
         assert_eq!(written(1, 40.), 30, "taken for the view from elsewhere");
