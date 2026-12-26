@@ -394,6 +394,9 @@ impl Turns {
     /// has to leave time for ([`Way`]).
     pub(super) fn expect(&self, key: u64, cut: Option<Instant>) {
         let mut s = self.state.lock().unwrap();
+        // one whose clip was let go before it opened is taken back by nobody
+        let now = Instant::now();
+        s.expected.retain(|_, cut| *cut > now);
         match cut {
             Some(cut) => s.expected.insert(key, cut),
             None => s.expected.remove(&key),
