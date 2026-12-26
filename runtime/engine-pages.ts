@@ -6,6 +6,7 @@
 // loads is read here and goes in with it (runtime/page-files.ts). Only the page's thread can do this: the engine worker
 // asks it (runtime/engine-worker.ts).
 
+import { fromBase64 } from '../core/base64.ts';
 import { FAILED, framed, LATE, LOST, MARKER, pageDocument, PROJECT, type PageParts } from './page-document.ts';
 import { pageFiles, readPage } from './page-files.ts';
 import type { MogaSheets } from './stage-fonts.ts';
@@ -273,7 +274,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
   const local = async (path: string) => {
     if (!o.files) return fetch(url(path.split('/').map(encodeURIComponent).join('/')));
     const text = Object.hasOwn(o.files, path) ? o.files[path] : undefined;
-    return text === undefined ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+    return text === undefined ? new Response(null, { status: 404 }) : new Response(fromBase64(text));
   };
 
   const open = (w: PageWanted): Page => {

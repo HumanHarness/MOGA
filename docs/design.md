@@ -320,6 +320,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/stage-faces.ts`
   - `runtime/stage-fonts.ts`
   - `ops/engine-download.ts`
+  - `core/base64.ts`
   - `runtime/app-fetch.ts`
   - `runtime/component-ctx.ts`
   - `runtime/three.ts`

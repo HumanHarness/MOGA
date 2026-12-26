@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
+import { fromBase64 } from '../../core/base64.ts';
 import { colourTable } from '../../ops/media-ids.ts';
 import { ALPHA_CODECS, ENCODE_DEFAULTS, colourRefusal, cropAt, videoExt } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
@@ -153,7 +154,7 @@ async function addSheet(e: EngineServer, key: string, css: string, chars: Set<nu
     if (!coversSource(f.ranges, chars)) continue;
     const id = `${key}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}|${f.ranges.join()}`;
     if (facesAdded.has(id)) continue;
-    const bytes = f.base64 ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)) : await bytesOf(f);
+    const bytes = f.base64 ? fromBase64(f.base64) : await bytesOf(f);
     if (!bytes) continue;
     await e.ask({ op: 'font', family: f.family, ranges: f.ranges, weight: f.weight ?? undefined, italic: f.italic }, bytes);
     facesAdded.add(id);

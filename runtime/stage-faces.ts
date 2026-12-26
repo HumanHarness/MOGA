@@ -1,6 +1,7 @@
 // The faces the engine draws a stage's words with (runtime/engine-stage.ts): read from the stylesheets of the stage, of
 // the packs and of the project, and handed to the engine once each.
 import type { EngineClient } from './engine-client.ts';
+import { fromBase64 } from '../core/base64.ts';
 import { served } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 
@@ -48,9 +49,7 @@ export async function addSheet(e: EngineClient, href: string, fonts?: PackageFon
       const data = f.base64 ?? fonts?.files[f.url?.replace(/^\.\//, '') ?? ''];
       if (fonts && (!data || typeof data !== 'string')) return;
       const load = (async () => {
-        const bytes = data
-          ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-          : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
+        const bytes = data ? fromBase64(data) : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
         await e.ask(
           {
             op: 'font',

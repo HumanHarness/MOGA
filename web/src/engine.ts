@@ -12,6 +12,7 @@
 // MOGA runs in a worker of this page, as in the web version's tab (engine-host.ts): a large media file is read from
 // browser storage a range at a time instead of held in the web view's memory, which iOS ends a web view for. A web view
 // without module workers, or ?engine=page, runs it in the page.
+import { fromBase64, toBase64 } from '../../core/base64.ts';
 import { setSource } from '../../core/log.ts';
 import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
 import { appSends, askApp, fetchVia, heardNet, netTo, stopApp } from './app-net.ts';
@@ -38,13 +39,6 @@ const tell = (m: object) => {
   early.push(s);
   if (parent !== window) parent.postMessage(s, '*');
 };
-
-const b64 = (b: Uint8Array) => {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
 
 type Request = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 type To = { head(status: number, headers: Record<string, string>): void; chunk(b: Uint8Array): void; end(): void };
@@ -133,10 +127,10 @@ async function run() {
     const closed = new AbortController();
     open.set(a.id, closed);
     answer(
-      { method: a.method ?? 'GET', url: a.url ?? '/', headers: a.headers ?? {}, body: a.body ? unb64(a.body) : undefined },
+      { method: a.method ?? 'GET', url: a.url ?? '/', headers: a.headers ?? {}, body: a.body ? fromBase64(a.body).buffer : undefined },
       {
         head: (status, headers) => tell({ id: a.id, head: [status, headers] }),
-        chunk: (b) => tell({ id: a.id, chunk: b64(b) }),
+        chunk: (b) => tell({ id: a.id, chunk: toBase64(b) }),
         end: () => {
           open.delete(a.id);
           tell({ id: a.id, end: true });
