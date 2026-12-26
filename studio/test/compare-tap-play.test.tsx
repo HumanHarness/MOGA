@@ -1,14 +1,13 @@
-// Compare mode (a change before and after, opened from History in the preview header) takes the same gestures around its frames as the
+// Compare mode (a change before and after) takes the same gestures around its frames as the
 // preview's own tab (preview-tap-play.test.tsx): a tap on the empty space around the frames plays or pauses, a sideways
 // drag there moves time; presses on the frames themselves do neither.
 // Desktop and iPad sizes, light and dark. Headless (touches at a point): nsh test test/compare-tap-play.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts).
-import { expect, open, test } from 'nsh/test';
-import { openVersion } from './place';
+import { expect, test } from 'nsh/test';
+import { quiet } from './place';
+import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-// a step of the demo's history: it opens in compare mode on the composition's own tab
-const STEP = '结尾 logo 放大到 260，看得清';
 const seconds = (v: string | null) => {
   const m = /^(\d+):(\d+(?:\.\d+)?)$/.exec(v ?? '');
   return m ? +m[1]! * 60 + +m[2]! : NaN;
@@ -19,20 +18,22 @@ const SIZES = [
 ] as const;
 
 for (const size of SIZES)
-  for (const colorScheme of ['light', 'dark'] as const)
+  for (const colorScheme of THEMES)
     test(`compare mode: a tap around the frames plays, a drag scrubs (${size.name}, ${colorScheme})`, async () => {
-      const app = await open('../App.tsx', {
+      const app = await open('./compare-timeline-entry.tsx', {
         width: size.width,
         height: size.height,
         colorScheme,
-        network: 'live',
-        platform: 'macos',
         locale: 'zh-CN',
-        storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+        storage: { 'moga.settings': ZH },
       });
-      await app.waitFor('id:stage-frame', { timeout: 20000 });
-      await openVersion(app, STEP);
+      await app.waitFor('id:clock', { timeout: 60000 });
+      await quiet(app);
+      // a composition of its own, written twice and compared
+      await app.keyboard.press('f7');
       await app.waitFor('id:compare-side', { timeout: 10000 });
+      // the play bar and its clock come once the new composition's file is read
+      await app.waitFor('id:clock', { timeout: 10000 });
       await app.wait(500);
       const playingNow = () => app.shows('label:暂停');
       const clock = () => seconds(app.value('id:clock'));
