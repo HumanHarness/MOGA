@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the engine the Hub's Worker runs MOGA's operations with (engine/run.ts, docs/decisions/sync.md#remote-mcp) into
 // hub/engine/dist/engine.mjs: the operations bundled as MOGA in the browser bundles them (web/vite.config.ts: node:fs is a
-// file system in memory, render, chromium, ffmpeg and webp are the tab's), plus what a Worker needs apart:
+// file system in memory, render, ffmpeg and webp are the tab's), plus what a Worker needs apart:
 //   - every operation's input validator compiled now (Ajv standalone), since a Worker may not compile code at run time
 //   - the TSX format's Wasm as modules beside it, for the same reason
 //   - the repo files the operations read (tokens, styles, skills), put in the memory file system when it loads
