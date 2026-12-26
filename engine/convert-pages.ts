@@ -1,8 +1,8 @@
 // The pages the converter writes for a code or an html element (issue #1358), drawn by the engine's outside renderer
 // (docs/decisions/html-pages.md). The renderer's page clock (engine/src/outside/shim.js) runs before these pages'
 // scripts and makes rAF, timers, Date, performance.now and animations follow the element's time, as the stage's code
-// shim does (runtime/code.ts). What the stage gives a page beyond that is given here, in the page itself.
-import { threeRoot } from '../runtime/code.ts';
+// shim does. What the stage gives a page beyond that is given here, in the page itself.
+import { threeRoot } from '../runtime/three.ts';
 
 export type CodePageConfig = { fps: number; width: number; height: number; seed: number; drive: string; theme: string; colors: Record<string, string> };
 
@@ -45,7 +45,7 @@ const PRELUDE = `(function (cfg) {
 })`;
 
 /** A code element's page: the author's markup after the prelude, with MOGA's three.js and project files where the
- * stage finds them (runtime/code.ts codePage, `base` the project from the page). */
+ * stage finds them (`base` the project from the page). */
 export function codePage(html: string, cfg: CodePageConfig, base: string): string {
   const three = threeRoot(base);
   const imports = { three: `${three}build/three.module.js`, 'three/addons/': `${three}examples/jsm/` };
@@ -63,7 +63,7 @@ export function codePage(html: string, cfg: CodePageConfig, base: string): strin
   );
 }
 
-/** How an html element's piece is laid out and built each frame, as the stage does (runtime/runtime.ts): its natural
+/** How an html element's piece is laid out and built each frame, as the stage does: its natural
  * width (its root's own) scaled to the box's, and with param build, its blocks (the first level with several
  * children) fading and rising in one after another, buildGap apart. Plain JavaScript, as PRELUDE. */
 const BUILD = `(function (box) {

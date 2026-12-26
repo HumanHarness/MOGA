@@ -31,6 +31,8 @@ const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.
 /** The words in the seed's language: Chinese, or English with `--lang en`. */
 const L = (zh: string, english: string) => (en ? english : zh);
 const dir = tmpProject();
+// pages with values to tune, for the tests that write a film around one (studio/test/params-entry.tsx)
+fs.cpSync(path.join(REPO, 'test/fixtures/studio-demo/pages'), path.join(dir, 'pages'), { recursive: true });
 const ctx = createContext(dir);
 // Seed in order. Two overlapping feedback renders can leave no room for the next
 // media probe under the 4 GiB cap, even though each operation fits on its own.
@@ -170,14 +172,14 @@ await setInTeaser(agent, 'cta', 'radius', '{48}', {
   message: L('按下只缩放，圆角不变', 'Press only scales; the corners stay'),
   feedback: [press.id],
   // and what it followed: the rule against a morphing shape, the bad mark on this press, the project's taste
-  basis: ['rule:motion/shape-morph', `feedback:${bad.id}`, 'taste'],
+  basis: ['rule:example/repeat', `feedback:${bad.id}`, 'taste'],
 });
 // the version that change made: the reply cites it, a chip that opens it before and after
 const pressed = history.head(ctx.project)!.id;
 await setInTeaser(agent, 'logo', 'size', '{260}', {
   message: L('结尾 logo 放大到 260，看得清', 'End logo up to 260, readable now'),
   feedback: [small.id],
-  basis: ['rule:text/too-small', 'rule:layout/collision', `feedback:${logoGood.id}`],
+  basis: ['rule:media/missing', `feedback:${logoGood.id}`],
 });
 // the person kept the press and marked its comment resolved, so that change is its fix; the logo still waits for a look
 const { units } = await run('history', { from: unpressed, to: pressed });

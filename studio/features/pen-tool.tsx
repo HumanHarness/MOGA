@@ -6,7 +6,7 @@ import { idsIn, isTrackTree } from '../../core/tsx-tracks.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
 import { overlay } from './held-stage';
-import { composition, playhead, selection } from '../store';
+import { playhead, selection, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { tsxShown } from './stage-page';
@@ -155,7 +155,7 @@ export function PenOverlay(props: { k: number; ax: number; ay: number }) {
             if (!points) return;
             const screen = ([x, y]: XY): XY => [x * props.k - props.ax, y * props.k - props.ay];
             const style = penStyle();
-            const stroke = colorOf(style.stroke, composition());
+            const stroke = colorOf(style.stroke, timelineComposition());
             cx.strokeStyle = editing || stroke === 'transparent' ? (token('primary') as string) : stroke;
             cx.lineWidth = editing ? 1 : style.strokeWidth * props.k;
             cx.beginPath();

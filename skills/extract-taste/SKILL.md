@@ -1,6 +1,5 @@
 ---
 name: extract-taste
-kind: guide
 description: The person gives a reference to look like (a film, a site, an image, an app, a brand) or asks for "this style". Read to measure its taste into a canvas, then write it into MOGA as tokens, TASTE.md rules and components before building.
 ---
 

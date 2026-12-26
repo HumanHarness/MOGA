@@ -95,13 +95,11 @@ export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
 /** A clip being dragged along the timeline: which clip, where it started, the version of the rows it was pressed on, and
  * whether its composition has tracks (where, with Ctrl/⌘ held, it pushes what it lands on later: insert; else it was
  * stopped against its neighbours, so it covers nothing). */
-/** A clip being dragged: which clip (or a group layer's bar, its `members` moving with it), and the rows it was read
- * from. */
+/** A clip being dragged: which clip, and the rows it was read from. */
 export type MoveDrag = {
   composition: string;
   ifOrigin?: string;
   element: string;
-  members?: string[];
   start: number;
   fps: number;
   version: string | null;
@@ -137,14 +135,13 @@ export type MoveTo = {
 };
 
 /** `from`: where what it moves started when it was last held, the start `by` is from. */
-type MoveDraft = { element: string; members?: string[]; from: number } & MoveTo;
+type MoveDraft = { element: string; from: number } & MoveTo;
 /** Where the rows have what a move of `m` moves: its row and start; in a layer composition also on which side of the row
  * it goes to (`row`) it is. Not how many rows are above it: another may add one. */
 const placeOf = (m: MoveDraft, row: string | null) => {
-  const moved = [m.element, ...(m.members ?? [])];
   const all = rows()?.rows ?? [];
   const to = row === null ? -1 : all.findIndex((r) => r.id === row);
-  const at = all.flatMap((r, i) => r.clips.filter((c) => moved.includes(c.element)).map((c) => [r.id, c.element, c.start, to >= 0 && i < to]));
+  const at = all.flatMap((r, i) => r.clips.filter((c) => c.element === m.element).map((c) => [r.id, c.element, c.start, to >= 0 && i < to]));
   return JSON.stringify([rowsOf(), at]);
 };
 // A released move (`to`, the value written) is drawn from where the rows had it as it was let go (`from`), so rows that
@@ -162,8 +159,7 @@ export const moveDraft = scopedComputed(() => {
 export const moveBy = scopedComputed(() => {
   const m = moveDraft();
   if (!m) return 0;
-  const moved = m.members ?? [m.element];
-  const starts = (rows()?.rows ?? []).flatMap((r) => r.clips.filter((c) => moved.includes(c.element)).map((c) => c.start));
+  const starts = (rows()?.rows ?? []).flatMap((r) => r.clips.filter((c) => c.element === m.element).map((c) => c.start));
   return starts.length ? m.by + m.from - Math.min(...starts) : m.by;
 });
 
@@ -187,7 +183,7 @@ export function moveHeld(d: MoveDrag): Adapter {
     doc: () => STAY,
     draw: (to): Overrides => {
       const move = to as MoveTo;
-      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), from: d.start, ...move };
+      const draft = { element: d.element, from: d.start, ...move };
       shown = { to: move, draft };
       dragging.set(draft);
       const by = frameOf(move.by, d.fps);
@@ -195,7 +191,7 @@ export function moveHeld(d: MoveDrag): Adapter {
         ? {
             $timeline: {
               edit: 'move',
-              elements: d.members ?? [d.element],
+              elements: [d.element],
               by,
               // where it started as it was held: a stage that loads an earlier move of it meanwhile moves it the rest of the way
               from: frameOf(d.start, d.fps),
@@ -218,17 +214,17 @@ export function moveHeld(d: MoveDrag): Adapter {
       const ahead = d.ahead;
       // rows that have it elsewhere than it was let go over have it, as they end its drawing (moveDraft); over a move
       // on its way, they may have only that one, so it is shown once it landed
-      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), from: d.start, ...move };
+      const draft = { element: d.element, from: d.start, ...move };
       const onRow = d.tracks ? null : move.track;
       const before = w.run(() => untracked(() => placeOf(draft, onRow)));
-      const moved = movesClips([d.element, ...(d.members ?? [])], changes, w, () => !ahead && placeOf(draft, onRow) !== before);
+      const moved = movesClips([d.element], changes, w, () => !ahead && placeOf(draft, onRow) !== before);
       // only the commits the move goes on from are its own: another own edit that moved the clip (a trim, an insert
       // before it) is not in the rows it was let go over, so a move worked out on them is refused for it
       const send = (chain: string[] | null) => {
         const from = chain ? ahead!.to : STAY;
         // on a track it went to, it is named by that track; the track it is let go on is where the rows have it if none
         const row = d.element.slice(0, d.element.indexOf('/'));
-        const now = d.tracks && from.track ? [`${from.track}${d.element.slice(row.length)}`] : (d.members ?? [d.element]);
+        const now = d.tracks && from.track ? [`${from.track}${d.element.slice(row.length)}`] : [d.element];
         const onto = d.tracks && from.track ? ((track ?? row) === from.track ? null : (track ?? row)) : track;
         return writeOnRows(
           'move_elements',

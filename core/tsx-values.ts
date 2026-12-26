@@ -4,6 +4,7 @@
 // edited as source. Keyframes are worked out here at the playhead (straight between them) until the engine answers a
 // value at a time itself (engine.valueAt). Pure.
 
+import { mediaPath } from './media-names.ts';
 import type { TsxEl } from './tsx-tree.ts';
 
 /** A keyframe as the file writes it: its time, its value, and the curve into it (a name such as `'out'` or a token,
@@ -152,9 +153,8 @@ export function mediaNamed(els: TsxEl[]): string[] {
     for (const e of es) {
       for (const src of Object.values(e.attrs)) {
         const v = valueOf(src);
-        if (v.kind !== 'text' || v.text.includes('://') || v.text.includes('..')) continue;
-        const m = v.text.replace(/^\//, '');
-        if (m.startsWith('media/')) out.add(m);
+        const m = v.kind === 'text' && !v.text.includes('://') ? mediaPath(v.text) : null;
+        if (m) out.add(m);
       }
       walk(e.children);
     }

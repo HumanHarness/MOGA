@@ -1,4 +1,4 @@
-// The two versions of a composition or asset share a playhead. A narrow preview can stack the frames.
+// The two versions of a composition share a playhead. A narrow preview can stack the frames.
 // In chat or on a phone the same pair can play inline, with a play bar of its own.
 import { previewFormat } from './preview-format';
 import { ARROW } from '../ui/cursors';
@@ -7,11 +7,11 @@ import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, type Region } from '../api';
 import { tsxAt } from './history-list';
-import { answerAsk } from './stage-asks';
+import { answerAsk, answerClock } from './stage-asks';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
-import { compareLength, duration, info, lang, mode, playhead, playing, revision, selection, stamp, timeline, versions } from '../store';
+import { compareLength, duration, info, lang, mode, playhead, playing, revision, selection, stamp, versions } from '../store';
 import { frameRate } from './frame-rate';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
@@ -54,7 +54,7 @@ scopeEffect(() => {
   const t = target();
   // the whole step: side by side, at the same clock time, once per step looked at
   if (whole()) {
-    const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
+    const key = t ? `${t.from}..${t.to}:${t.composition ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
     align.set('clock');
@@ -100,8 +100,6 @@ const delta = () => {
   if (whole()) return align() === 'span' && s.before && s.after ? s.before.from - s.after.from : 0;
   return align() === 'element' && moved(u) ? u!.before!.enter - u!.after!.enter : 0;
 };
-/** How far the before side's times sit from the playhead's (the timeline draws its changes there). */
-export const beforeShift = () => delta();
 /** The changes start at different times on the two sides: lining them up is worth offering. */
 const shifted = () => {
   const s = spans();
@@ -148,12 +146,11 @@ scopeEffect(() => {
   return () => request.abort();
 });
 
-/** The layers to solo: the element looked at, or every layer an asset is used by. */
+/** The layers to solo: the element looked at. */
 const soloLayers = () => {
   const u = unit();
   if (scope() !== 'solo' || !u) return [];
   if (u.kind === 'layer') return [u.layer!];
-  if (u.kind === 'asset') return (timeline()?.tracks ?? []).filter((t) => t.asset === u.asset).flatMap((t) => t.parts.map((p) => p.layer));
   return [];
 };
 
@@ -168,8 +165,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     if (props.branch !== undefined) return true;
     const c = name();
     if (!c) return false;
-    const item = info()?.compositions.find((x) => x.name === c);
-    return tsxAt(c, props.version, !!item && 'format' in item && item.format === 'tsx', versions());
+    return tsxAt(c, props.version, !!info()?.compositions.some((x) => x.name === c), versions());
   });
   let web: WebViewRef | null = null;
   const ready = signal(false);
@@ -282,6 +278,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     }
     if ((m.type === 'loaded' || m.type === 'error') && m.seq !== tries) return;
     if (m.type === 'fetch') answerAsk(m, post);
+    else if (m.type === 'clock') answerClock(post);
     // a version is only looked at: its frames are not kept, and the page is told so rather than left waiting
     else if (m.type === 'keepFrame') post({ type: 'fetched', id: m.id, status: 403 });
     else if (m.type === 'compare-sound' && sound.accepts(post, m.request)) onStageSound(m);
@@ -369,18 +366,12 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
   // unless the list's row stresses it
   const big = (b: Mark) => !stressed().has(b.layer) && b.box.w * b.box.h >= 0.8 * W() * H();
   const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && !big(b));
-  // the after side: an element outlined before that it no longer draws (removed, or cut short) is a dashed ghost where it was
+  // the after side: an element outlined before that it no longer draws (removed) is a dashed ghost where it was
   const ghosts = () => {
     if (props.side === 'before') return [];
     const here = new Set(markBoxes.after().map((b) => b.layer));
     const before = new Set(marked('before').map((m) => m.layer));
-    // gone for good, or gone here: the play bar has it removed at the playhead (cut short)
-    const gone = (layer: string) => {
-      const u = diffUnits().get(layer);
-      if (u?.status === 'removed') return true;
-      const t = playhead();
-      return !delta() && !!u?.plays?.some((p) => p.status === 'removed' && t >= p.from && t < p.to);
-    };
+    const gone = (layer: string) => diffUnits().get(layer)?.status === 'removed';
     return markBoxes.before().filter((b) => before.has(b.layer) && !here.has(b.layer) && gone(b.layer) && !big(b));
   };
   // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)

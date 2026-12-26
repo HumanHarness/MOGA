@@ -1,7 +1,7 @@
 // Edit mode A/B, measured live: footage edits (a beat montage, an interview with a cutaway, a ripple trim,
 // subtitles, a 30-second cut from everything), each in a fresh project and a fresh conversation, with the newest DeepSeek
 // on OpenCode Go (OPENCODE_GO_API_KEY). Arm "design" is main's conversation; arm "edit" is new_chat { mode: "edit" } (modes.ts).
-// The tasks and checks are the editing bench's (scripts/agent-editing.ts on the props-description branch).
+// The tasks and checks are the editing bench's (scripts/bench-tsx.ts).
 //   node scripts/agent-edit-ab.ts [runs=3] [arms=design,edit] [task ids,…]     (behind a proxy: NODE_USE_ENV_PROXY=1)
 // Writes out/bench/agent-edit-ab.json and, for run 1, out/bench/edit-ab/<task>-<arm>.mp4 (960×540, draft, with sound).
 // The starting cuts are written as JSON and converted to TSX before the turn, as opening the project does; the checks

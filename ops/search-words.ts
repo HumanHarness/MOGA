@@ -23,7 +23,6 @@ const GROUPS: string[][] = [
   ['场景', 'scene'],
   ['图层', '元素', 'layer', 'element'],
   ['合成', 'composition'],
-  ['模板', 'template'],
   // media
   ['配乐', '背景音乐', '音乐', 'bgm', 'music', 'soundtrack'],
   ['音效', 'sfx', 'sound effect', '声效'],

@@ -7,10 +7,8 @@
 // says why, ops/media-machine.ts) are media-state's `elsewhere`: neither is missing.
 import fs from 'node:fs';
 import path from 'node:path';
-import { docLayers } from '../core/core.ts';
 import type { MissingFile, MissingUse, Relinked } from '../core/library.ts';
 export type { MissingFile, MissingUse, Relinked } from '../core/library.ts';
-import type { Doc } from '../core/types.ts';
 import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
 import { addLater, dropLater, fetchLater, mediaLater } from './media-later.ts';
@@ -31,21 +29,11 @@ const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir,
 const isFile = (f: string) => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile();
 /** A path as a document names a project file (/media/x.webp, media/x.webp), as the project names it (media/x.webp). */
 const asRel = (s: string) => s.replace(/^\/(?=media\/)/, '');
-const pathLike = (s: string) => (/^\/?media\/[^\0]+$/.test(s) && !s.includes('..')) || path.isAbsolute(s);
 
 /** The project a package came from, as moga.json "from" names it (a project opened from a project package). */
 function projectFrom(p: Project): { package: string; version: string } | undefined {
   const f = (p.config as { from?: { package?: unknown; version?: unknown } }).from;
   return f && typeof f.package === 'string' && typeof f.version === 'string' ? { package: f.package, version: f.version } : undefined;
-}
-
-/** Every string a value holds that names a file: "media:<id>" or a path. */
-function named(v: unknown, out = new Set<string>()): Set<string> {
-  if (typeof v === 'string') {
-    if (MEDIA_REF.test(v) || pathLike(v)) out.add(v);
-  } else if (Array.isArray(v)) v.forEach((x) => named(x, out));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'html') named(x, out);
-  return out;
 }
 
 /** The files the project's compositions and assets name that are not there, each with where it is used. */
@@ -96,31 +84,10 @@ export function missingMedia(p: Project): MissingFile[] {
     return m;
   };
   const useOf = (m: MissingFile, use: MissingUse) => {
-    const same = m.uses.find((u) => 'composition' in u && 'composition' in use && u.composition === use.composition);
-    if (same && 'composition' in same && 'composition' in use) same.elements.push(...use.elements.filter((x) => !same.elements.includes(x)));
-    else if (!m.uses.some((u) => 'asset' in u && 'asset' in use && u.asset === use.asset)) m.uses.push(use);
+    const same = m.uses.find((u) => u.composition === use.composition);
+    if (same) same.elements.push(...use.elements.filter((x) => !same.elements.includes(x)));
+    else m.uses.push(use);
   };
-  for (const n of p.list('compositions')) {
-    let d: Doc;
-    try {
-      d = p.get('compositions', n) as Doc;
-    } catch {
-      continue;
-    }
-    const seen = new Set<string>();
-    for (const { layer: l } of docLayers(d))
-      for (const s of named(l.props)) {
-        const m = check(s);
-        if (!m) continue;
-        useOf(m, { composition: n, elements: [l.id] });
-        seen.add(s);
-      }
-    // named outside any element (the composition's own fields)
-    for (const s of named({ ...d, elements: [] })) {
-      const m = check(s);
-      if (m && !seen.has(s)) useOf(m, { composition: n, elements: [] });
-    }
-  }
   for (const file of tsxFiles(dir)) {
     let names;
     try {
@@ -143,11 +110,6 @@ export function missingMedia(p: Project): MissingFile[] {
       if (m) useOf(m, { composition, elements: element ? [element] : [] });
     }
   }
-  for (const [n, a] of Object.entries(p.assets()))
-    for (const s of named(a.props)) {
-      const m = check(s);
-      if (m) useOf(m, { asset: n });
-    }
   // one file named both by its id and by an old path is listed once, by its id
   const out = [...found.values()].filter((m) => m.uses.length);
   return out.filter((m) => m.id || !out.some((x) => x.id && x.path === m.path)).sort((a, b) => a.path.localeCompare(b.path));

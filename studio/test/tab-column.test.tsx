@@ -4,7 +4,9 @@
 // tab at that spot, the pinned ones counted first. Pinned tabs: pinned from a tab's right-click menu or dragged into the grid,
 // they leave the list of open tabs and stay after their tab is closed; a press opens one, the grid fits more to a row
 // as the column widens, and a pin dragged back over the list is an open tab again. nsh test test/tab-column.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { onlyTab } from './place';
+import { open } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -14,9 +16,9 @@ const mid = (app: App, sel: string) => {
   const r = box(app, sel);
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
-const A = 'composition-teaser';
-const B = 'asset-ctaButton';
-const C = 'composition-teaser-slash';
+const A = 'tsx-compositions/teaser.tsx';
+const B = 'media-media/cyan.webp';
+const C = 'tsx-compositions/teaser-slash.tsx';
 const HANDLE = 'label:调整标签栏宽度';
 
 const launch = (storage: Record<string, string> = {}) =>
@@ -36,8 +38,8 @@ async function openFromPalette(app: App, q: string, row: string) {
   await app.press(`id:palette-row-${row}`);
 }
 async function threeTabs(app: App) {
-  await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
-  await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
+  await onlyTab(app, 'teaser');
+  await openFromPalette(app, 'cyan.webp', 'media:media/cyan.webp');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await openFromPalette(app, 'teaser-slash', 'composition:teaser-slash');
   await app.waitFor(`id:tab-${C}`, { timeout: 10000 });
@@ -206,9 +208,9 @@ test('pinned tabs stay at the top of the column, a grid as wide as it is', async
   expect(perRow(app, all)).toBe(1);
   expect(app.shows(`id:pin-name-${C}`)).toBe(false);
   // narrow, the icon alone: its name shows on hover
-  expect(app.shows('text:ctaButton')).toBe(false);
+  expect(app.shows('text:cyan.webp')).toBe(false);
   await app.hover(`id:pin-handle-${B}`);
-  await app.waitFor('text:ctaButton', { timeout: 3000 });
+  await app.waitFor('text:cyan.webp', { timeout: 3000 });
   expect(app.shows(`id:peek-${B}`)).toBe(true);
   await click(app);
   await app.wait(600);

@@ -92,7 +92,7 @@ test('edit_elements refuses what only a JSON element has, and a window that ends
     /into: not for a TSX/,
   );
   await assert.rejects(run({ elements: [{ element: 'label', start: 2, end: 1.5 }] }), /would end/);
-  await assert.rejects(run({ script: 'void 0' }), /not yet/);
+  await assert.rejects(run({ script: 'void 0' }), /give elements/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 

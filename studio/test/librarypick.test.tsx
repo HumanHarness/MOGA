@@ -1,26 +1,26 @@
 // Against examples/tobs in a running MOGA server. NSH's headless host sends a real modifier click.
-import { expect, open, test } from 'nsh/test';
+import { expect, test } from 'nsh/test';
+import { quiet } from './place';
+import { open } from './studio';
 
 for (const view of ['list', 'grid'] as const)
   test(`library bulk actions float over the ${view}`, async () => {
     const app = await open('../App.tsx', {
       locale: 'en-US',
-      platform: 'macos',
       width: 1440,
       height: 900,
-      network: 'live',
       storage: {
-        'moga.ask-analytics': 'off',
         'moga.settings': JSON.stringify({ ui: 'en' }),
-        'moga.launcher': 'off',
         'moga.library-view': view,
       },
     });
     await app.waitFor('id:rail-library', { timeout: 20000 });
+    await app.waitFor('id:notice-text', { timeout: 5000 }).catch(() => {});
+    await quiet(app);
     await app.press('id:rail-library');
     const item = view === 'list' ? 'id:item-' : 'id:card-open-';
     const first = item + 'composition-teaser';
-    const second = item + 'asset-botCard';
+    const second = item + 'component-m3e-button';
     await app.waitFor(first, { timeout: 10000 });
     await app.press(first);
     if (view === 'list') expect(app.shows('id:move-composition-teaser')).toBe(true);
@@ -55,7 +55,7 @@ for (const view of ['list', 'grid'] as const)
     await app.press('id:picked-cite');
     await app.press('id:rail-chat');
     await app.waitUntil(() => app.count('id:composer >> id:draft-chip') === 2, { timeout: 5000 });
-    expect(app.shows('id:composer >> text:botCard')).toBe(true);
+    expect(app.shows('id:composer >> text:Button')).toBe(true);
     expect(app.shows('id:composer >> text:Tobs teaser') || app.shows('id:composer >> text:teaser')).toBe(true);
 
     await app.press('id:rail-library');

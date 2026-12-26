@@ -1,19 +1,10 @@
 ---
 name: m3-expressive
 version: 1
-description: Material 3 Expressive on video — M3 Expressive's colour schemes and springs for touch, entrances that glide in on Anime.js curves one after another, nothing static for long.
+description: Material 3 Expressive on video — M3 Expressive's colour schemes and springs for touch, and entrances on Anime.js curves.
 seed: classic-blue
 variant: tonal-spot
-maxHold: 3
 motion:
-  limits:
-    # fraction of the move a spring may swing past its target, per role
-    overshoot: { enter: 0.12, exit: 0.02, emphasis: 0.12, hold: 0.02, progress: 0 }
-    # seconds until it settles, per role: exits are quicker than entrances
-    settle: { enter: 1, exit: 0.5, emphasis: 1, hold: 4, progress: 30 }
-    # px/s for a 1080-pixel-tall frame
-    maxSpeed: 1800
-    minStagger: 0.03
   presets:
     fade:
       role: enter
@@ -140,14 +131,3 @@ motion:
 
 The style a project is in until its TASTE.md says otherwise. Colour, shape and type come from M3 Expressive's tokens, so a
 video matches the product it shows, in light and in dark.
-
-- **One idea per beat.** One headline at a time; the eye knows where to go within half a second of a cut.
-- **Entrances arrive one after another**, never two on the same frame: a card, then its label, then the next card.
-  Spatial springs may overshoot once (cards, chips, buttons); colour and opacity never do.
-- **Exits are quicker than entrances** and do not bounce.
-- **Nothing sits still for more than about three seconds.** A hold breathes: a slow push (`breathe`) or an idle
-  drift.
-- **Cuts are motivated**: push between chapters, zoom after a title, fade when a zoom would show an edge.
-- **The presets are examples, not a template.** Use one, or write a new one in the same vocabulary in TASTE.md:
-  springs from `md.sys.motion.spring.*`, spatial springs for position and size, effects springs for opacity and
-  colour.

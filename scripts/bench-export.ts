@@ -85,7 +85,6 @@ for (const comp of comps)
         'render',
         {
           composition: comp,
-          theme: 'light',
           ...CASES[name],
           ...(workers ? { workers } : {}),
         },

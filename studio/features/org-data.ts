@@ -19,5 +19,3 @@ export const loadOrgs = (w = here()) =>
     (r) => (myOrgs.set(r.orgs), r.orgs),
     () => (myOrgs.set([]), []),
   );
-/** An organization's name by its id, for a project or package it owns. */
-export const orgName = (id: string | undefined) => myOrgs()?.find((o) => o.id === id)?.name;

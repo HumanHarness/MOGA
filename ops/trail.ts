@@ -27,15 +27,13 @@ export function valueAt(doc: unknown, path: string): unknown {
   return at;
 }
 
-/** The file a composition is in: its TSX when it has one. */
-const fileOfComposition = (p: Project, composition: string) =>
-  fs.existsSync(path.join(p.dir, 'compositions', `${composition}.tsx`)) ? `compositions/${composition}.tsx` : `compositions/${composition}.json`;
+const fileOfComposition = (composition: string) => `compositions/${composition}.tsx`;
 /** A TSX file's text as its tree (kept values are fields of it, as history diffs it); anything else as it is. */
 const asTree = (file: string, v: unknown) => (isTsxPath(file) && typeof v === 'string' ? ((t) => (isTree(t) ? t : v))(parseFile(file, v)) : v);
 
 /** What the fixes in a note's thread changed in its composition: each field from its first value to its last. */
 export function keepOf(p: Project, composition: string, thread: NoteReply[]): Note['keep'] {
-  const file = fileOfComposition(p, composition);
+  const file = fileOfComposition(composition);
   const first = new Map<string, unknown>();
   const last = new Map<string, unknown>();
   for (const r of thread) {
@@ -45,7 +43,6 @@ export function keepOf(p: Project, composition: string, thread: NoteReply[]): No
     const before = asTree(file, history.show(p, c.parent, file));
     const after = asTree(file, history.show(p, c.id, file));
     for (const f of fieldDiff(before, after)) {
-      if (f.path.startsWith('/notes')) continue;
       if (!first.has(f.path)) first.set(f.path, f.before);
       last.set(f.path, f.after);
     }
@@ -53,11 +50,11 @@ export function keepOf(p: Project, composition: string, thread: NoteReply[]): No
   return [...last.keys()].filter((k) => !same(first.get(k), last.get(k))).map((k) => ({ path: k, rejected: first.get(k), accepted: last.get(k) }));
 }
 
-/** A composition as history's paths name its fields: its tree when it is in TSX, else its document; null when there is none. */
+/** A composition as history's paths name its fields: its tree; null when there is none. */
 export function docNow(p: Project, composition: string): unknown {
-  const file = fileOfComposition(p, composition);
+  const file = fileOfComposition(composition);
   if (!fs.existsSync(path.join(p.dir, file))) return null;
-  return isTsxPath(file) ? asTree(file, fs.readFileSync(path.join(p.dir, file), 'utf8')) : p.get('compositions', composition);
+  return asTree(file, fs.readFileSync(path.join(p.dir, file), 'utf8'));
 }
 
 /** Kept values a document sets back to what the person rejected. */
@@ -85,7 +82,7 @@ export function reminder(before: unknown, after: unknown, notes: Note[]): string
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
 export function trail(p: Project, composition: string, reader: NoteReader = 'person') {
   // a TSX composition is its tree, as history diffs it and kept values name its fields
-  const file = fileOfComposition(p, composition);
+  const file = fileOfComposition(composition);
   const doc = docNow(p, composition);
   const notes = notesOf(p, composition, reader);
   const change = (id: string) => {

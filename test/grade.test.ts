@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEUTRAL, curveTable, gradeOf, gradePixel, parseCube } from '../core/grade.ts';
-import { unknownProp } from '../core/props.ts';
 
 const identityCube = (n: number) => {
   const rows = [`LUT_3D_SIZE ${n}`];
@@ -75,11 +74,4 @@ test('a .cube LUT is read and an identity LUT changes nothing; 1D or short files
   assert.ok(near(gradePixel([0.25, 0.5, 1], gradeOf({ lutMix: 0.5 }), 1, inverted), [0.5, 0.5, 0.5], 1e-5));
   assert.throws(() => parseCube('LUT_1D_SIZE 4\n0 0 0'), /1D LUT/);
   assert.throws(() => parseCube('LUT_3D_SIZE 3\n0 0 0'), /27 rows/);
-});
-
-test('an adjustment element has the grade props and opacity, nothing that needs a box', () => {
-  for (const p of ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'curve', 'lut', 'lutMix', 'opacity'])
-    assert.equal(unknownProp('adjustment', p), undefined, p);
-  assert.match(unknownProp('adjustment', 'x')!, /adjustment has no x/);
-  assert.match(unknownProp('adjustment', 'fill')!, /adjustment has no fill/);
 });

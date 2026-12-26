@@ -61,6 +61,16 @@ export function layersNamed(tree: TsxTree | null | undefined, names: string[]): 
   ];
 }
 
+/** The rows of the element list these picks are: their layers, or the group itself where a group was picked. */
+export const rowsNamed = (tree: TsxTree | null | undefined, names: string[]): string[] => [
+  ...new Set(
+    names.flatMap((name) => {
+      const at = tree && findElement(tree, name);
+      return at && !('why' in at) && at.el.tag === 'Group' ? [at.el.id] : layersNamed(tree, [name]);
+    }),
+  ),
+];
+
 /** A `<Layer>` of the composition by id, or null (findLayer's match that is a layer). */
 export function layerAt(tree: TsxTree | null | undefined, id: string): TsxEl | null {
   const l = findLayer(tree, id);

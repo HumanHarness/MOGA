@@ -6,6 +6,16 @@ const LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
 /** Attributes whose text is read or drawn, never opened as a file. */
 const WORDS = new Set(['text', 'label', 'title']);
 
+/** The project media file a text names (`media/…`, a leading slash dropped), or null. One that goes back up a folder is
+ * none: whoever copies what a composition names would write outside the project with it. */
+export function mediaPath(text: string): string | null {
+  const m = text.replace(/^\//, '');
+  return m.startsWith('media/') && !m.includes('..') ? m : null;
+}
+
+/** The project media files a page's HTML names, wherever it writes them (`../../media/a.png` names media/a.png). */
+export const pageMedia = (html: string): string[] => [...new Set([...html.matchAll(/\bmedia\/[^"'`()<>?#\\\n]+/g)].flatMap(([m]) => mediaPath(m) ?? []))];
+
 /** The source with each whole string literal that `to` gives another name for written as that name. */
 function literals(src: string, to: (name: string) => string | undefined): string {
   return src.replace(LITERAL, (raw) => {

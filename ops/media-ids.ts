@@ -418,16 +418,6 @@ export function mediaIds<T>(dir: string, v: T, linked: string[] = []): T {
   return changed ? out : v;
 }
 
-/** The ids a value names ("media:<id>" strings). */
-export function idsIn(v: unknown, out = new Set<string>()): Set<string> {
-  if (typeof v === 'string') {
-    const m = MEDIA_REF.exec(v);
-    if (m) out.add(m[1]);
-  } else if (Array.isArray(v)) v.forEach((x) => idsIn(x, out));
-  else if (v && typeof v === 'object') Object.values(v).forEach((x) => idsIn(x, out));
-  return out;
-}
-
 /** What a person said about the file of an id (use, loop, bpm, key, credit); empty when nothing. */
 export const givenOf = (dir: string, id: string): MediaGiven => mediaTable(dir)[id]?.info ?? {};
 

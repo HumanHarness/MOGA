@@ -2,11 +2,8 @@ import { rpcOperation } from '../operation.ts';
 import { MG } from '../project.ts';
 import { openNotes } from '../feedback.ts';
 import * as projects from '../projects.ts';
-import { labelsOf } from '../labels.ts';
 import { pageDomains } from '../page-domains.ts';
 import { mediaLater } from '../media-later.ts';
-import { readOnlyWhy } from '../live-sync.ts';
-import { isTrackComposition } from '../../core/tracks.ts';
 import { tsxNames, tsxSummary } from '../tsx-list.ts';
 import * as history from '../history.ts';
 import { tsxOrigins } from './tsx-origin.ts';
@@ -23,30 +20,10 @@ export const projectInfo = rpcOperation('info', {
       historyHead: history.head(ctx.project)?.id ?? null,
       tsxOrigins: tsxOrigins(ctx.project),
       ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
-      ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
-      compositions: ctx.project
-        .list('compositions')
-        .map((n) => {
-          const c = ctx.project.compiled({ composition: n });
-          return {
-            name: n,
-            title: c.meta.title || n,
-            ...labelsOf(c.meta, isTrackComposition(c.doc)),
-            duration: MG.duration(c),
-            elements: MG.layersOf(c).length,
-            nested: c.groups.length - 1,
-            width: c.meta.width,
-            height: c.meta.height,
-            fps: c.meta.fps,
-            nests: MG.nestedNames(c.doc),
-            openNotes: open.get(n) ?? 0,
-          };
-        })
-        .concat(names.map((n) => tsxSummary(ctx.project, n, open))),
-      assets: ctx.project.list('assets'),
+      compositions: names.map((n) => tsxSummary(ctx.project, n, open)),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
       ...(reads.domains.length ? { pageDomains: reads } : {}),

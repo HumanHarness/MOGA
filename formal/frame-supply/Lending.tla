@@ -3,10 +3,10 @@
 (* The device's memory account as several processes borrow from it         *)
 (* (docs/decisions/frame-supply.md#account). Today each process reads what *)
 (* the others say they hold at most once a second and then takes from its  *)
-(* own pool (ops/memory-ledger.ts othersMiB, ops/memory-lease.ts current,  *)
-(* holdMemory, leasePages; engine/src/memory/device.rs run), a job's first *)
-(* page is granted without being said (ops/memory-lease.ts leasePages,     *)
-(* ops/proxy-jobs.ts admit), and a holding whose process died is dropped   *)
+(* own pool (ops/memory-ledger.ts othersMiB, ops/memory-pool.ts            *)
+(* holdMemory; engine/src/memory/device.rs run), a job's first proxy is    *)
+(* granted past it (ops/proxy-jobs.ts admit), and a holding whose process  *)
+(* died is dropped                                                         *)
 (* only by a Node reader (ops/memory-ledger.ts others; device.rs alive).   *)
 (* This module is the design that replaces it and, switch by switch, what  *)
 (* each part of it is for. Sizes are counted in units of one size.         *)
@@ -37,7 +37,7 @@
 (*   Announce   a process says what it wants before it reads and holds     *)
 (*              (not: reads, then takes from its own pool, as today)       *)
 (*   Honest     every holding is said, the ration included (not: a job's   *)
-(*              first page granted without being counted, as today)        *)
+(*              first holding granted without being counted)               *)
 (*   Sweep      any live process drops a dead one's file (not: only a Node *)
 (*              reader, so none when no Node process runs, as today)       *)
 (*   GiveBack   work for later gives back when a job asked for waits       *)
@@ -148,7 +148,7 @@ OnRation(p) ==
   /\ Settle(p)
   /\ UNCHANGED died
 
-\* today: a job's first page is granted whatever the pool holds, and not counted
+\* the switch off: a job's first holding is granted whatever the pool holds, and not counted
 Unsaid(p) ==
   /\ ~Honest /\ Rank[p] = 2 /\ st[p] = "idle"
   /\ st' = [st EXCEPT ![p] = "holding"]

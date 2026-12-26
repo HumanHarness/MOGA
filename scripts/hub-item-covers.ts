@@ -32,7 +32,7 @@ export async function coversOf(bytes: Uint8Array, want: { kind: string; name: st
   try {
     fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'covers' }));
     const ctx = createContext(dir);
-    importBundle(ctx.project, bytes);
+    await importBundle(ctx.project, bytes);
     return await itemCovers(ctx, want, warnings);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

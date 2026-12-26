@@ -33,7 +33,8 @@ import { downloadRefused, type Project } from './project.ts';
 import { tagged } from './organize.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
-import { mediaUsed, tsxCompositionNames, tsxMediaNamed } from './media-used.ts';
+import { tsxMediaNamed } from './media-used.ts';
+import { tsxNames } from './tsx-where.ts';
 import { addLater } from './media-later.ts';
 import { coded } from '../core/error-code.ts';
 
@@ -82,9 +83,7 @@ const tsxMediaUsed = (dir: string, name: string) => tsxMediaNamed(dir, name).fil
 /** What a project package of this project would hold (by path), its compositions (the cover's first), and what it
  * leaves out with why. */
 export function projectContents(p: Project, cover?: string): { files: Record<string, string>; compositions: string[]; skipped: Skipped[] } {
-  // JSON and TSX compositions alike: a project written in TSX lists, counts and opens every one (issue #1879)
-  const json = p.list('compositions');
-  const all = [...json, ...tsxCompositionNames(p.dir).filter((n) => !json.includes(n))];
+  const all = tsxNames(p);
   if (!all.length) throw new Error('the project has no compositions to publish');
   const first = cover ?? all[0];
   if (!all.includes(first)) throw coded('composition/missing', { name: first }, `no composition "${first}": the project has ${all.slice(0, 20).join(', ')}`);
@@ -93,7 +92,7 @@ export function projectContents(p: Project, cover?: string): { files: Record<str
   const used = new Set<string>();
   for (const c of all) {
     try {
-      for (const m of json.includes(c) ? mediaUsed(p, { composition: c }) : tsxMediaUsed(p.dir, c)) used.add(m);
+      for (const m of tsxMediaUsed(p.dir, c)) used.add(m);
     } catch (e) {
       throw new Error(`composition "${c}" does not read, so what it uses is unknown: ${(e as Error).message}`);
     }

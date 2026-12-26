@@ -3,7 +3,7 @@
 ## Sub-features
 
 - `pack_project_package <version>`: the whole project as one `.mogapkg` of kind `project` (`ops/project-package.ts`): moga.json without this computer's paths, TASTE.md, tokens, compositions, assets, locales, its own components, skills, code rules and colour looks, `library/folders.json` and `library/media.json`, and the media its compositions use. `skipped` lists what it left out, with why (renders, chats, history, golden frames, documents, judgements, unused media, files a package cannot hold).
-- Its cover: a still of the cover composition (`composition`, default the first), the inkiest of four frames across it, light and dark (`compositionCover` in `ops/item-covers.ts`, needs Chromium; without it the package goes without a cover and a warning).
+- Its cover: a still of the cover composition (`composition`, default the first), the inkiest of four frames across it, light and dark (`compositionCover` in `ops/item-covers.ts`, drawn by the engine; without it the package goes without a cover and a warning).
 - `hub_publish { whole_project: true }`: sends it, its video and sound first as chunks (as a bundle's media).
 - `hub_search { kind: "project" }` lists projects with `contents` (composition, component, media counts) and `compositions` (the cover's first). No kind lists components and bundles only. `hub_items` never lists a project.
 - The start screen's 发现项目 lists the same projects (hub_search kind project: 精选, 热门, 上升最快, 最新, 打开最多) and 打开副本 opens one with hub_import.

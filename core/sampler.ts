@@ -4,9 +4,9 @@
 // keyframe every 0.05 s). A sampler keeps the stops in time order, each ease parsed (easeSpec over the segments
 // edit_elements writes, core/params.ts segmentsOf), so a read finds its stretch in O(log N) and moves along it with the
 // engine's own easeAt and mixValue: what it gives is what keyedAt gives, value for value.
-import { easeAt, easeSpec, keyedAt, mixValue, resolve } from './core.ts';
+import { easeAt, easeSpec, mixValue, resolve } from './core.ts';
 import { segmentsOf, type Stop } from './params.ts';
-import type { CompiledSegment, EaseSpec, Tokens, Value } from './types.ts';
+import type { EaseSpec, Segment, Tokens, Value } from './types.ts';
 
 export type Sampler = {
   /** The stops, in time order. */
@@ -33,6 +33,10 @@ export type Sampler = {
   extent(from: number, to: number): [number, number] | null;
 };
 
+/** `in`, `out` and `inOut` by themselves are cubic in the engine (engine/format/src/eval/keys.rs `Ease::named`). */
+const CUBIC: Record<string, string> = { in: 'inCubic', out: 'outCubic', inOut: 'inOutCubic' };
+const asDrawn = (g: Segment): Segment => (typeof g.ease === 'string' && Object.hasOwn(CUBIC, g.ease) ? { ...g, ease: CUBIC[g.ease] as Segment['ease'] } : g);
+
 /** The sampler of a value's stops (seconds from the element's start, the ease into each; as element_params gives
  * them), read in `theme`'s colours. */
 export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light'): Sampler {
@@ -40,9 +44,28 @@ export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light')
   const n = s.length;
   const ts = Float64Array.from(s, (x) => x.t);
   const nums = Float64Array.from(s, (x) => Number(resolve(x.v, tokens, theme)));
-  // the ease into stop i parsed as keyedAt parses the segment from stop i - 1 (its time rounded as segmentsOf writes it)
-  const segs = n > 1 ? segmentsOf('v', s as Stop[]) : [];
-  const specs: (EaseSpec | null)[] = [null, ...segs.map((g) => easeSpec(g, tokens))];
+  // the ease into stop i, over the exact time between the two: a move across two frames would show a rounded one
+  const segs = n > 1 ? segmentsOf('v', s as Stop[]).map((g, i) => ({ ...g, dur: ts[i + 1]! - ts[i]! })) : [];
+  // the slope a smooth move passes stop i at: flat at the first and last stop and where the value turns, else the slope
+  // between its neighbours, held to what never swings past them (engine/format/src/eval/keys.rs `auto_slope`)
+  const slope = (i: number) => {
+    if (i === 0 || i === n - 1) return 0;
+    const left = (nums[i]! - nums[i - 1]!) / Math.max(1e-9, ts[i]! - ts[i - 1]!);
+    const right = (nums[i + 1]! - nums[i]!) / Math.max(1e-9, ts[i + 1]! - ts[i]!);
+    if (!(left * right > 0)) return 0;
+    const between = (nums[i + 1]! - nums[i - 1]!) / Math.max(1e-9, ts[i + 1]! - ts[i - 1]!);
+    return Math.sign(between) * Math.min(Math.abs(between), 3 * Math.min(Math.abs(left), Math.abs(right)));
+  };
+  // its handles are a third of the move long, so as a speed curve they sit at 1/3 and 2/3. A `bezier` stop that says
+  // nothing of its handles is drawn the same way.
+  const smooth = (i: number): EaseSpec | null => {
+    const d = ts[i]! - ts[i - 1]!;
+    if (!(d > 0)) return null;
+    const third = d / 3 / (nums[i]! - nums[i - 1]!);
+    const [out, into] = Number.isFinite(third) ? [slope(i - 1) * third, slope(i) * third] : [0, 0];
+    return { kind: 'bezier', p: [1 / 3, out, 2 / 3, 1 - into], d, settle: d };
+  };
+  const specs: (EaseSpec | null)[] = [null, ...segs.map((g, i) => (g.ease === 'smooth' || g.ease === 'bezier' ? smooth(i + 1) : easeSpec(asDrawn(g), tokens)))];
 
   const before = (t: number) => {
     let lo = 0,
@@ -135,25 +158,4 @@ export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light')
     return a <= b ? [a, b] : null;
   };
   return { stops: s, ts, before, after, nearest, spec: (i) => specs[i] ?? null, progress, at, numberAt, sample, extent };
-}
-
-/** Repeated reads of one compiled track (for fitting). Sort and parse once. Explicit segments can jump straight
- * to the last one begun; if a segment inherits its from-value, preserve keyedAt's evaluation of the earlier ones. */
-export function keyedReader(segs: CompiledSegment[], base: Value, tokens: Tokens, theme: string): (lt: number) => Value {
-  const sorted = [...segs].sort((a, b) => a.at - b.at);
-  if (!sorted.length) return () => resolve(base, tokens, theme);
-  if (sorted.some((s) => s.from === undefined)) return (lt) => keyedAt(sorted, base, lt, tokens, theme);
-  const specs = sorted.map((s) => easeSpec(s, tokens));
-  return (lt) => {
-    let lo = 0;
-    let hi = sorted.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (sorted[mid]!.at <= lt) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo === 0) return resolve(sorted[0]!.from, tokens, theme);
-    const seg = sorted[lo - 1]!;
-    return mixValue(seg.from, seg.to, easeAt(specs[lo - 1]!, lt - seg.at), tokens, theme);
-  };
 }

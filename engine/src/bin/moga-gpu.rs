@@ -1,4 +1,4 @@
-//! Draws frames from a display list file (one JSON frame per line, `engine/display-list.ts` writes it) with wgpu, with
+//! Draws frames from a display list file (one JSON frame per line) with wgpu, with
 //! no window: each to a PNG, and how long each step took.
 //!
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]

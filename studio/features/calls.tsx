@@ -65,8 +65,6 @@ const ICON: Record<string, IconName> = {
   get_composition: DEFAULT_ICON,
   set_label: 'palette',
   list_compositions: DEFAULT_ICON,
-  get_asset: 'shapes',
-  list_assets: 'shapes',
   list_motion: 'list',
   motion: 'list',
   list_tokens: 'palette',
@@ -80,7 +78,6 @@ const ICON: Record<string, IconName> = {
   load_tools: 'search',
   read_item: 'file-code',
   lint: 'ruler',
-  check_lint_rule: 'ruler',
   compare: 'git-compare',
   reference_frame: 'video',
   render: 'video',
@@ -93,10 +90,8 @@ const ICON: Record<string, IconName> = {
   move_element: 'move',
   patch_composition: 'file-pen',
   put_composition: 'file-pen',
-  put_asset: 'file-pen',
   new_composition: 'layers-plus',
   set_format: 'rectangle-horizontal',
-  nest_composition: 'combine',
   nest_elements: 'combine',
   add_code: 'file-code',
   add_adjustment: 'sliders-horizontal',
@@ -107,7 +102,6 @@ const ICON: Record<string, IconName> = {
   hub_import: 'box',
   remove: 'trash',
   delete_composition: 'trash',
-  delete_asset: 'trash',
   add_note: 'feedback-pin',
   reply_note: 'feedback-pin',
   mark_example: 'thumbs-up',
@@ -140,9 +134,9 @@ export const iconOf = (name: string): IconName => ICON[baseName(name)] ?? 'wrenc
 /** The calls that change the project (a commit in its history), as against those that only look. */
 const CHANGES = new Set(
   (
-    'set_props set_motion set_keyframe stagger_layers move_element patch_composition put_composition put_asset new_composition ' +
-    'set_format nest_composition add_code add_sound add_captions import_file import_package hub_import remove ' +
-    'delete_composition delete_asset pick_variant undo redo restore Write Edit MultiEdit'
+    'set_props set_motion set_keyframe stagger_layers move_element patch_composition put_composition new_composition ' +
+    'set_format add_code add_sound add_captions import_file import_package hub_import remove ' +
+    'delete_composition pick_variant undo redo restore Write Edit MultiEdit'
   ).split(' '),
 );
 export const changes = (c: ToolCall) => CHANGES.has(baseName(c.name));
@@ -198,7 +192,7 @@ const several = (i: In) => Array.isArray(i.elements) || Array.isArray(i.layers);
 /** What a call looked at or changed, in a few words: "teaser · 2s、6s", "headline · 字号 136、颜色 主色". */
 export function aboutOf(c: ToolCall): string {
   const i: In = c.input && typeof c.input === 'object' ? (c.input as In) : {};
-  const comp = str(i.composition) || str(i.asset);
+  const comp = str(i.composition);
   switch (baseName(c.name)) {
     case 'ask_person':
     case 'AskUserQuestion':
@@ -253,8 +247,6 @@ export function aboutOf(c: ToolCall): string {
         i.duration !== undefined ? times(i.duration) : '',
         i.fps ? `${i.fps}fps` : '',
       );
-    case 'nest_composition':
-      return join(`${str(i.nested)} → ${comp}`, i.start !== undefined ? times(i.start) : '');
     case 'add_sound':
       return join(`${str(i.src).replace(/^.*\//, '')} → ${comp}`, i.at !== undefined ? times(i.at) : '');
     case 'add_code':
@@ -293,7 +285,7 @@ export function aboutOf(c: ToolCall): string {
       return join(str(i.pattern), str(i.path));
     default: {
       // another tool: the first of these its input names
-      const k = ['composition', 'asset', 'name', 'layer', 'element', 'id', 'reference', 'path', 'query', 'q', 'url'].find((x) => str(i[x]));
+      const k = ['composition', 'name', 'layer', 'element', 'id', 'reference', 'path', 'query', 'q', 'url'].find((x) => str(i[x]));
       return k ? str(i[k]) : '';
     }
   }

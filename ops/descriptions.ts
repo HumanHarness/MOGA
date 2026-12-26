@@ -1,5 +1,5 @@
 // What a thing shows, said in words (DP1): a description an agent writes once it has looked at a picture, a video,
-// a sound, a component, a motion preset, an asset or a composition, with spans for what happens when ("0–3 s: a hand
+// a sound, a component, a motion preset or a composition, with spans for what happens when ("0–3 s: a hand
 // pours coffee"), so the next search finds it by those words and the next turn reads them instead of looking again.
 // Kept beside the project's documents in descriptions.json, keyed by ref, each with a fingerprint of what it described:
 // a file or component that changed since says so (stale), and a composition, which changes all the time, is found by
@@ -10,14 +10,14 @@ import path from 'node:path';
 import type { DescribeResult, Description, Span } from '../core/library.ts';
 import type { Project } from './project.ts';
 import { componentsDir } from './components.ts';
-import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
+import { idOf, MEDIA_ID, pathOf } from './media-ids.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 import { coded } from '../core/error-code.ts';
 import { jsonText } from '../core/json-tables.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 export type { Description, Span } from '../core/library.ts';
-export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'asset', 'composition'] as const;
+export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'composition'] as const;
 export type DescribedKind = (typeof DESCRIBED_KINDS)[number];
 
 const file = (p: Project) => path.join(p.dir, 'descriptions.json');
@@ -47,7 +47,7 @@ export function readDescriptions(p: Project): Record<string, Description> {
 /**
  * The ref a description is kept under: media:<id> for a file of the project (named by its id, as an element's src
  * names it; given its path, /media/<file> or media/<file>, a reference video included, it is found by that when dir
- * is given), component:<tag>, preset:<name>, asset:<name>, composition:<name>.
+ * is given), component:<tag>, preset:<name>, composition:<name>.
  */
 export function describedRef(ref: string, dir?: string): { kind: DescribedKind; id: string; ref: string } {
   let r = ref.trim();
@@ -60,7 +60,7 @@ export function describedRef(ref: string, dir?: string): { kind: DescribedKind; 
     if (dir && !MEDIA_ID.test(id)) id = idOf(dir, path.isAbsolute(id) ? id : '/' + id) ?? id;
   }
   if (!(DESCRIBED_KINDS as readonly string[]).includes(kind) || !id)
-    throw new Error(`describe takes media:<id or path>, component:<tag>, preset:<name>, asset:<name> or composition:<name>, not "${ref}"`);
+    throw new Error(`describe takes media:<id or path>, component:<tag>, preset:<name> or composition:<name>, not "${ref}"`);
   return { kind: kind as DescribedKind, id, ref: `${kind}:${id}` };
 }
 
@@ -115,14 +115,10 @@ export function fingerprint(p: Project, ref: string): string {
       if (!m) throw new Error(`no motion preset "${id}"`);
       return sha(JSON.stringify(m));
     }
-    case 'asset': {
-      const a = p.assets()[id];
-      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
-      return sha(JSON.stringify(a));
-    }
     case 'composition': {
       const f = path.join(p.dir, 'compositions', id + '.tsx');
-      return fs.existsSync(f) ? fileHash(f) : sha(JSON.stringify(p.get('compositions', id)));
+      if (!fs.existsSync(f)) throw coded('composition/missing', { name: id }, `no composition "${id}"`);
+      return fileHash(f);
     }
   }
 }
@@ -199,34 +195,4 @@ export function keepDescribedTags(p: Project, ref: string, keep: (tag: string) =
 function save(p: Project, all: Record<string, Description>) {
   if (!Object.keys(all).length) fs.rmSync(file(p), { force: true });
   else writeFileAtomic(file(p), jsonText('descriptions.json', all));
-}
-
-/**
- * What the pictures and clips among some elements of a composition show, for a moment or a stretch the person picked:
- * each one's description and, for a clip, the spans that play in that stretch (composition seconds turned into the
- * clip's own: in + (t - start) × rate). One line per element that shows a media file; none for the rest.
- */
-export function shownIn(p: Project, composition: string, ids: string[], from: number, to = from): string[] {
-  const all = readDescriptions(p);
-  const c = p.compiled({ composition });
-  const want = new Set(ids);
-  const s = (n: number) => +n.toFixed(2);
-  return c.groups
-    .flatMap((g) => g.layers)
-    .filter((l) => want.has(l.id) && typeof l.props.src === 'string' && (MEDIA_REF.test(l.props.src) || /^\/?media\//.test(l.props.src)))
-    .map((l) => {
-      // named by its id ("media:coffee"), or by a path an older document still holds
-      const raw = String(l.props.src);
-      const src = MEDIA_REF.test(raw) ? raw : describedRef(raw, p.dir).ref;
-      const d = all[src] ? descriptionOf(p, src, all) : undefined;
-      if (!d) return `<shows element="${l.id}" src="${src}">not described yet</shows>`;
-      if (l.type !== 'video' || !d.spans?.length) return `<shows element="${l.id}" src="${src}">${describedLine(d)}</shows>`;
-      const rate = Number(l.props.rate ?? 1);
-      const at = (t: number) => Number(l.props.in ?? 0) + (Math.min(Math.max(t, l.start), l.end) - l.start) * rate;
-      const [a, b] = [at(from), at(to)];
-      const here = d.spans.filter((m) => m.to >= a && m.from <= b);
-      return `<shows element="${l.id}" src="${src}" clip="${s(a)}–${s(b)}s">${d.stale ? '(changed since described) ' : ''}${d.text}${
-        here.length ? ` | here: ${here.map((m) => `${s(m.from)}–${s(m.to)}s ${m.text}`).join('; ')}` : ''
-      }</shows>`;
-    });
 }

@@ -14,7 +14,7 @@ import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
 import { LOOK } from '../ui/labels';
 import { bind } from '../scope';
-import { iconOf, inkOf, type Kind, type Row } from './assets-library';
+import { iconOf, inkOf, type Chip as Shown, type Row } from './assets-library';
 import { lookOfHit } from './labels';
 import type { ElementHit } from '../../core/element-search.ts';
 import { CARD_IDLE, CARD_MIN, IconCover, PICTURE_RADIUS, TileCard } from './library-tile';
@@ -29,7 +29,7 @@ import { SoundCover } from './palette-sound-cover';
 /** An element as the search operation finds it (search kind element). */
 export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'file' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
 /** What the chips narrow by: the library's kinds, elements, moments by what is said in them, effects to add and feedback. */
-export type ChipKind = Kind | 'element' | 'said' | 'effect' | 'feedback';
+export type ChipKind = Shown | 'element' | 'said' | 'effect' | 'feedback';
 export type Entry = {
   key: string;
   chip: ChipKind;

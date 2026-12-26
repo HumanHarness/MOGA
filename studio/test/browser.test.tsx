@@ -65,7 +65,7 @@ test('kind chips narrow the browser (dark)', async () => {
   await app.wait(600);
   await app.screenshot(out('browser-dark'));
   await pickFilter(app, 'kind-asset');
-  await app.waitFor('id:item-asset-botCard', { timeout: 5000 });
+  await app.waitFor('id:item-media-media/aurora.webp', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out('browser-assets-dark'));
 }, 60000);

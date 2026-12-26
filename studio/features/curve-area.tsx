@@ -22,7 +22,6 @@ import { Segmented } from '../ui/tabs';
 import { PARAM_LOOK } from '../ui/param-look';
 import { POINTER, PRECISE, dragCursor, type Cursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
-import { valueFocus } from './adjusted';
 import { tokenList } from './choices';
 import { holdCurve, letGoCurve } from './held-keys';
 import { curveParam, previewSource, type CurveSource } from './curve-source';
@@ -30,7 +29,7 @@ import { isWhole } from './time-view';
 import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
 import { hand, HeightGrip, overCurve, Overlay, ZoomTools } from './curve-tools';
 import { bind } from '../scope';
-import { curvesOpen, easeStop, easeStops, frameOf, lookOf, momentOf, rowPlanned, setParamsView, stopHere } from './params';
+import { curvesOpen, easeStop, easeStops, frameOf, keysFocus, lookOf, momentOf, rowPlanned, setParamsView, stopHere } from './params';
 import { lookAt, type RowLook } from './param-looks';
 import {
   activeStops,
@@ -94,7 +93,7 @@ export function CurveArea() {
   );
 }
 
-const shown = () => rowPlanned().moments.length > 0 && !!valueFocus();
+const shown = () => rowPlanned().moments.length > 0 && !!keysFocus();
 const open = () => curvesOpen() && !!curveParam();
 
 /** A drag on the plot: a handle of one keyframe's curve, or a box drawn from empty space. */

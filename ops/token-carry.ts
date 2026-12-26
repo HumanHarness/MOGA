@@ -6,7 +6,7 @@ import type { TokenTree } from '../core/types.ts';
 import { MG, REPO, type Project } from './project.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-export const refsIn = (v: unknown, out = new Set<string>()): Set<string> => {
+const refsIn = (v: unknown, out = new Set<string>()): Set<string> => {
   if (typeof v === 'string') for (const m of v.matchAll(/\{([^{}\s]+)\}/g)) out.add(m[1]);
   else if (Array.isArray(v)) v.forEach((x) => refsIn(x, out));
   else if (v && typeof v === 'object') Object.values(v).forEach((x) => refsIn(x, out));

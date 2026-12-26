@@ -156,7 +156,7 @@ test('a codebase an older project cloned from an address is read as the folder i
   assert.ok(fs.existsSync(app));
 });
 
-test('an older project that kept a website still draws with its colours and fonts, and what mentions it stays readable', async () => {
+test('an older project that kept a website keeps its colours, and what mentions it stays readable', async () => {
   // what MOGA wrote when it still captured websites (#2420)
   const dir = path.join(ctx.project.dir, 'sites', 'tobs-dev');
   fs.mkdirSync(path.join(dir, 'html'), { recursive: true });
@@ -185,15 +185,6 @@ test('an older project that kept a website still draws with its colours and font
   const accent = tok.find((t: { ref: string }) => t.ref === '{site.tobs-dev.accent}');
   assert.deepEqual([accent.value, accent.dark], ['#3b5bdb', '#8c9eff']);
   assert.ok(!tok.some((t: { ref: string }) => t.ref === '{site.tobs-dev.px}'));
-  // a film with a piece of the page loads its fonts
-  await run('put_composition', {
-    name: 'promo',
-    composition: {
-      meta: { fps: 30, width: 1920, height: 1080, duration: 1 },
-      elements: [{ id: 'hero', type: 'html', props: { x: 960, y: 540, w: 800, src: '/sites/tobs-dev/html/part-1.html' } }],
-    },
-  });
-  assert.deepEqual(ctx.project.stageDoc('promo').meta?.fonts, ['/sites/tobs-dev/fonts.css']);
   // a site without colour properties gives its most used colours
   fs.writeFileSync(path.join(dir, 'site.json'), JSON.stringify({ ...site, style: { ...site.style, vars: {} } }));
   assert.ok((await run('list_tokens', { type: 'color' })).some((t: { ref: string }) => t.ref === '{site.tobs-dev.bg-1}'));

@@ -3,7 +3,6 @@ import { notesFor, unreadOn, withUnread } from '../inbox.ts';
 import { Library } from '../library.ts';
 import { repeatsIn } from './tsx-judge.ts';
 import { mediaFindings } from '../tsx-media.ts';
-import { sizeFindings } from '../tsx-token-rules.ts';
 import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
 import { attributes } from '../../core/tsx-properties.ts';
@@ -304,7 +303,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
       example: e.id,
     });
   if (s.composition) issues.push(...labelFindings(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'))));
-  if (s.composition) issues.push(...sizeFindings(ctx.project, rel), ...(await projectFindings(ctx.project.dir, rel, !!input.render)));
+  if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
   const reviews = issues.filter((i) => i.severity === 'review').length;
   return {
     ...(reviews ? { reviews } : {}),
@@ -502,11 +501,9 @@ async function withEffectTable(tag: string, params: ElementParams['params']) {
 }
 
 /** `read_item` of a TSX composition (`name`) or one of its elements (`<composition>#<element>`, by id or path of ids):
- * the file as written, or the element printed as the file prints it. Null when `name` names no TSX composition. */
-export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: string): ItemText | null {
+ * the file as written, or the element printed as the file prints it. */
+export function tsxItem(ctx: Context, rel: string, kind: 'composition' | 'element', name: string): ItemText {
   const [owner = '', id] = name.split('#');
-  const rel = tsxOf(ctx, { composition: owner });
-  if (!rel) return null;
   const text = fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8');
   if (kind === 'composition' && id === undefined) {
     const root = parseTsx(text).root[0];

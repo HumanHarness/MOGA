@@ -3,6 +3,12 @@
 // over any stretch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tmpProject } from './helpers.ts';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import { tsxParamAt } from '../studio/features/tsx-sample.ts';
 import { keyedAt } from '../core/core.ts';
 import { segmentsOf, type Stop } from '../core/params.ts';
 import { sampler } from '../core/sampler.ts';
@@ -29,9 +35,11 @@ const STOPS: Stop[] = [
   { t: 3.9, v: 2, ease: [0.4, 1.6, 0.6, 1] },
 ];
 
+const close = (a: number, b: number, at: string) => assert.ok(Math.abs(a - b) < 1e-9, `${a} for ${b} ${at}`);
+
 test('read anywhere, a sampler gives what keyedAt gives', () => {
   const s = sampler(STOPS, TOKENS);
-  for (let t = -0.5; t <= 5; t += 0.0137) assert.equal(s.numberAt(t), Number(keyed(STOPS, t)), `at ${t}`);
+  for (let t = -0.5; t <= 5; t += 0.0137) close(s.numberAt(t), Number(keyed(STOPS, t)), `at ${t}`);
   // on each stop exactly
   for (const x of STOPS) assert.equal(s.numberAt(x.t), Number(keyed(STOPS, x.t)), `on ${x.t}`);
 });
@@ -58,7 +66,7 @@ test('stops out of order are read in time order', () => {
   const shuffled = [STOPS[3]!, STOPS[0]!, STOPS[5]!, STOPS[1]!, STOPS[2]!, STOPS[4]!];
   const s = sampler(shuffled, TOKENS);
   const sorted = [...shuffled].sort((a, b) => a.t - b.t);
-  for (let t = 0; t <= 3; t += 0.05) assert.equal(s.numberAt(t), Number(keyed(sorted, t)));
+  for (let t = 0; t <= 3; t += 0.05) close(s.numberAt(t), Number(keyed(sorted, t)), `at ${t}`);
 });
 
 test('before, after and nearest find stops by their moment', () => {
@@ -123,4 +131,43 @@ test('a dense run reads fast: 5000 stops, a value at each of 2000 pixels', () =>
   }
   // keyedAt alone takes seconds for this (a sort and a parse per read); compiled it is a few milliseconds a pass
   assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
+});
+
+test('a smooth keyframe, or a bezier one with no handles, moves as the engine draws it', async () => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  const stops: { at: number; value: number; ease?: string }[] = [
+    { at: 0, value: 100 },
+    { at: 0.5, value: 400, ease: 'smooth' },
+    { at: 0.7, value: 460, ease: 'smooth' },
+    { at: 1.2, value: 460, ease: 'bezier' },
+    { at: 1.6, value: 80, ease: 'linear' },
+    { at: 2, value: -300, ease: 'smooth' },
+  ];
+  fs.writeFileSync(
+    path.join(dir, 'compositions/smooth.tsx'),
+    `export default (
+  <Composition id="smooth" duration={3} fps={30} height={1080} width={1920}>
+    <Rect id="plate" h={50} w={50} x={${JSON.stringify(stops)}} y={300} />
+  </Composition>
+);
+`,
+  );
+  const s = sampler(
+    stops.map((k) => ({ t: k.at, v: k.value, ease: k.ease ?? 'linear' })),
+    TOKENS,
+  );
+  const row = { type: 'number' as const, prop: 'x', value: 100, stops: stops.map((k) => ({ t: k.at, v: k.value, ease: k.ease ?? 'linear' })) };
+  for (let f = 0; f <= 66; f++) {
+    const r = (await registry.run('element_params', { composition: 'smooth', element: 'plate', t: f / 30, stops: false }, ctx)) as { now: { x: number } };
+    assert.ok(Math.abs(s.numberAt(f / 30) - r.now.x) < 0.01, `frame ${f}: ${s.numberAt(f / 30)} for ${r.now.x}`);
+    const shown = tsxParamAt(
+      row,
+      f / 30,
+      30,
+      () => TOKENS,
+      (c) => c,
+    );
+    assert.ok(Math.abs(Number(shown) - r.now.x) < 0.01, `the row at frame ${f}: ${shown} for ${r.now.x}`);
+  }
 });

@@ -13,8 +13,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifest } from '../ops/package-format.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
-import { compositionNames } from '../ops/tsx-list.ts';
-import { jsonProject, tmpProject } from './helpers.ts';
+import { tsxNames } from '../ops/tsx-list.ts';
+import { tmpProject } from './helpers.ts';
 import { checkGrain, picture, shaderFiles } from './shader-files.ts';
 import { grainPreview, grainPng } from './shader-preview.ts';
 
@@ -56,7 +56,7 @@ test('pack_project_package takes the compositions and what they need, and says w
   assert.equal(r.kind, 'project');
   assert.equal(r.title, ctx.project.name);
   assert.equal(r.compositions[0], 'promo');
-  assert.deepEqual([...r.compositions].sort(), compositionNames(ctx.project));
+  assert.deepEqual([...r.compositions].sort(), tsxNames(ctx.project));
   for (const f of [
     'moga.json',
     'TASTE.md',
@@ -105,7 +105,7 @@ test('a project written in TSX packs every composition, its media and the compos
     data: Buffer.from(fs.readFileSync(r.file)).toString('base64'),
     name: 'TSX orbit',
   });
-  assert.deepEqual(compositionNames(createContext(opened.dir).project), ['linked', 'orbit', 'tracks']);
+  assert.deepEqual(tsxNames(createContext(opened.dir).project), ['linked', 'orbit', 'tracks']);
 });
 
 test('a project package carries the picture an imported shader samples', async () => {
@@ -145,7 +145,7 @@ test('a project package opens as a new project; it never goes into an open one',
   assert.notEqual(opened.dir, ctx.project.dir);
   assert.equal(path.basename(opened.dir), 'From the market');
   const there = createContext(opened.dir);
-  assert.deepEqual(compositionNames(there.project), compositionNames(ctx.project));
+  assert.deepEqual(tsxNames(there.project), tsxNames(ctx.project));
   assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'app.webm')).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', 'app.webm'))));
   const config = JSON.parse(fs.readFileSync(path.join(opened.dir, 'moga.json'), 'utf8'));
   assert.deepEqual(config.from, { package: 'moga-sample', version: '1.0.0', hash: r.hash, title: r.title, license: 'MIT' });
@@ -197,8 +197,8 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   assert.deepEqual((await run(user, 'hub_search', { query: 'moga-sample' })).packages, []);
   const [card] = (await run(user, 'hub_search', { query: 'launch film', kind: 'project' })).packages;
   assert.equal(card.kind, 'project');
-  assert.equal(card.compositions.length, compositionNames(ctx.project).length);
-  assert.deepEqual(card.contents, { composition: compositionNames(ctx.project).length, component: 7, media: 8 });
+  assert.equal(card.compositions.length, tsxNames(ctx.project).length);
+  assert.deepEqual(card.contents, { composition: tsxNames(ctx.project).length, component: 7, media: 8 });
   assert.equal((await fetch(`${base}/v1/packages?kind=nope`)).status, 400);
   // all lists it beside what one imports (the Marketplace's 全部), a page at a time
   const all = (await run(user, 'hub_search', { kind: 'all', limit: 100 })).packages as { name: string; kind: string }[];
@@ -253,8 +253,7 @@ test('hub_outdated lists the project package a project was opened from once the 
 });
 
 test('a file of a project opened from the Hub, lost from where it was, is downloaded again (refetch_media)', async () => {
-  // a JSON film until missing_media lists what a TSX film names (#2680)
-  const ctx = sample(createContext(jsonProject('sample')));
+  const ctx = createContext(tmpProject('sample'));
   const r = await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'refetch-sample', preview: false });
   const opened = await run(createContext(tmpProject('sample')), 'open_pack', { url: `${base}/v1/blobs/${r.hash}` });
   const copy = createContext(opened.dir);

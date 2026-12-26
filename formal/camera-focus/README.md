@@ -9,7 +9,7 @@ which may be stale.
 - `ops/registry/tsx-camera-focus.ts` writes it as one change (`move_camera { focus }`) after checking the subject
   exists now and the compiler takes it (`unknown-ref`, `measure-cycle`, `camera-focus-conflict`).
 - `studio/features/camera-focus.tsx` picks a subject from the tree it last read.
-- `ops/registry/tsx-ops.ts` `checked` refuses a delete that would leave a camera following nothing.
+- `ops/registry/tsx-run.ts` `checked` refuses a delete that would leave a camera following nothing.
 
 Invariants: `Exclusive` (never focusOn and focusDistance together), `NoKeyLoss` (a keyed distance is written or
 parked), `NoDangling` and `NoLoop` (the file compiles), `OnlySelected` (an edit changes only the camera named).

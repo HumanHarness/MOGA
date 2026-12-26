@@ -115,7 +115,7 @@ try {
   report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!.totalMs), worstMs: Math.round(worst.totalMs), nodes: drawn.nodes, drawn: drawn.drawn });
 
   const gaps = await frameGaps(page);
-  // the frames the stage itself painted while playing (runtime/diag.ts tally, window.MOGA.tally)
+  // the frames the stage itself painted while playing (runtime/engine-stage.ts tally, window.MOGA.tally)
   const stageFrames = () => stage.evaluate(() => (window as unknown as { MOGA: { tally: { frames: number } } }).MOGA.tally.frames);
   const f0 = await stageFrames();
   const m = await gaps.mark();

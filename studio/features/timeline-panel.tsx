@@ -30,7 +30,7 @@ import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
 import { clipPicked } from './timeline-pick';
 import './timeline-follow';
-import { LANE, PickedClipName } from './timeline-clip-keys';
+import { PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
@@ -45,10 +45,10 @@ import { ROW_GAP } from './timeline-folder';
 import { laneDropRef, lanesTake } from './timeline-lane-drops';
 import { LaneDropHints } from './timeline-lane-hints';
 import { rowsUnder } from './timeline-new-track';
-import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
+import { arrange } from './timeline-group';
 import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { Lane } from './timeline-lane';
-import { TREE_STEP } from './timeline-tree';
+import { TREE_STEP, type TreeRow } from './timeline-tree';
 import { TimelineFoot } from './timeline-foot';
 import { columnShown } from './timeline-columns';
 import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWheel, viewFrom, zoomBy } from './timeline-view';
@@ -89,14 +89,16 @@ function TimelinePane() {
   // is scrolled `scrollPx` points left inside the lanes' window, so a point inside it is a moment at any zoom
   const width = () => timeLength() * pps();
   const x = (t: number) => t * pps();
-  const shown = (): PanelRow[] => {
+  const shown = (): TreeRow[] => {
     const q = query().trim().toLowerCase();
-    // group layers' rows over their layers (timeline-group.tsx); a search lists the layers alone
+    // the composition's tree; a search lists the matching rows alone
     // on a track composition the tracks stay and the clips that do not match are dimmed (§7.8)
-    return q && rows()?.layout !== 'tracks' ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)) : arrange(rows());
+    return q && rows()?.layout !== 'tracks'
+      ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }))
+      : arrange(rows());
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
-  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: laneHeight(r) }, ...keyItemsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.id, h: laneHeight(r) }, ...keyItemsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] =>
     shown().flatMap((r) => [
@@ -111,7 +113,7 @@ function TimelinePane() {
       const top = y;
       const h = laneHeight(r);
       y += h + keyItemsOf(r).length * KEY_ROW;
-      return { id: r.id, top, h, bottom: y, locked: !!r.locked, layerLocked: !!r.layer?.locked, track: rows()?.layout === 'tracks' && !r.layer && !r.band };
+      return { id: r.id, top, h, bottom: y, locked: !!r.locked, layerLocked: !!r.layer?.locked, track: rows()?.layout === 'tracks' && !r.layer };
     });
   };
   // a clip dragged up or down onto a track, a row or a new track; the row under a point, for a drop (timeline-new-track.ts)
@@ -149,12 +151,12 @@ function TimelinePane() {
             <View class="flex-row">
               <View style={{ width: headWidth() }}>
                 <Each of={shown()} key={rowId}>
-                  {(row: () => PanelRow) => (
+                  {(row: () => TreeRow) => (
                     <>
                       <Each of={[row()]} key={rowKey}>
-                        {(same: () => PanelRow) => {
+                        {(same: () => TreeRow) => {
                           const r = untracked(same);
-                          return r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />;
+                          return <RowHeader row={r} slots={slots} />;
                         }}
                       </Each>
                       <KeyRowHeads row={row()} />
@@ -176,15 +178,11 @@ function TimelinePane() {
                   {/* the work area, behind the clips */}
                   <WorkAreaBand x={x} tint="bg-primary/8" testID="timeline-lanes-work-area" />
                   <Each of={shown()} key={rowId}>
-                    {(row: () => PanelRow) => {
+                    {(row: () => TreeRow) => {
                       const id = untracked(row).id;
                       return (
                         <>
-                          {untracked(row).band ? (
-                            <GroupLane band={row().band!} x={x} per={per} height={LANE} />
-                          ) : (
-                            <Lane row={row()} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(id, lanes, per)} />
-                          )}
+                          <Lane row={row()} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(id, lanes, per)} />
                           <KeyRowLanes row={row()} x={x} per={per} lanes={lanes} />
                         </>
                       );
@@ -227,16 +225,16 @@ function TimelinePane() {
 
 /** A row's place on the panel, kept while the row is there: its lane and its keyframe rows draw what changed in it in
  * place, so a clip dragged or a value typed when the rows are read again is not taken away (#2457, #2458). */
-const rowId = (r: PanelRow) => (r.band ? `band:${r.band.id}` : r.id);
+const rowId = (r: TreeRow) => r.id;
 /** A row's header's key: everything it holds, so a header whose row changed is drawn anew from what it holds now. */
-const rowKey = (r: PanelRow) => JSON.stringify(r);
+const rowKey = (r: TreeRow) => JSON.stringify(r);
 
 type Switch = 'off' | 'solo' | 'locked' | 'muted' | 'sync';
 
 /** A row's timeline row header: a layer's type icon in its layer label colour (pressed, the eight labels to pick from)
  * or a track's number, its name cut in the middle (pressed twice, renamed in place), and its row switches (a track's
  * also sync: whether ripples and inserts move it). */
-function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
+function RowHeader(props: { row: TreeRow; slots: () => Slot[] }) {
   const r = props.row;
   const track = !r.layer;
   const w = here();
@@ -349,7 +347,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
           <View class={`flex-row items-center gap-(--space-1) ${fader() ? 'h-8' : 'flex-1'}`}>
             {states}
             {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
-            <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
+            <View style={{ width: r.depth * TREE_STEP }} />
             {/* a track's opens its picked clip's values */}
             <If when={!!keyRowOf(r)} else={<View class="h-6 w-6" />}>
               <IconButton

@@ -3,7 +3,7 @@
 // bar shows), in a colour of its own to stand apart from the panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
 // have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
 // what is drawn next to them on the frame, one row of cards to go in and out of the pick (nearby.tsx); then the
-// stretch's ends as wide as the row leaves them, hide, focus, crop, 调整 (its values and keyframes: adjust.tsx) and
+// stretch's ends as wide as the row leaves them, hide, focus and
 // close; then the words, 批注 (kept for the batch handed to an agent: hand-feedback.tsx) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
@@ -26,7 +26,7 @@ import {
   levels,
   markable,
   pickedHidden,
-  pickedTracks,
+  pickedLayers,
   subject,
   setSayInput,
   submit,
@@ -45,10 +45,8 @@ import { PickRows } from './nearby';
 import { PickParts } from './quote-group';
 import { dropKeys, dropRegion, saidMoment } from './said-moment';
 import { drawnOf, peek } from './peek';
-import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
 import { frameRect, handNow } from './pick-toolbar';
-import { AdjustToggle } from './adjust';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
 import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
@@ -82,7 +80,7 @@ const say = (m: SayMode, mentions: string[]) => submit(m, mentions);
 /** The levels that are only time: the range bar shows them. */
 const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
 
-/** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), an asset, a reference video or
+/** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), a reference video or
  * a composition as the library draws it. */
 function levelLook(l: { key: string; label: string; element?: string; on?: string; node?: string }): { icon: IconName; look?: Label } {
   if (l.key === 'layers') return { icon: 'layers' };
@@ -94,16 +92,11 @@ function levelLook(l: { key: string; label: string; element?: string; on?: strin
     if (kind === 'media' && isSound(l.on)) return { icon: 'music' };
     return { icon: KIND_ICON[kind as keyof typeof KIND_ICON] ?? 'file-text', ...(kind === 'reference' ? { look: 'clay' as Label } : {}) };
   }
-  if (l.key === 'layer' || l.key === 'scene') {
+  if (l.key === 'layer') {
     const e = elementLook(l.element ?? l.label);
     return { icon: e.icon, look: e.label };
   }
-  if (l.key === 'track') {
-    const e = elementLook(timeline()?.tracks.find((t) => t.track === l.label)?.parts[0]?.layer ?? l.label);
-    return { icon: e.icon, look: e.label };
-  }
   const tl = timeline();
-  if (tl?.asset) return { icon: KIND_ICON.asset };
   if (tl?.reference) return { icon: KIND_ICON.reference, look: 'clay' };
   return { icon: compositionIcon(l.label), look: compositionLabel(l.label) };
 }
@@ -212,7 +205,7 @@ export function SelectionToolbar() {
               its kind (画面, 素材, 合成…) in its hint; held or hovered, a nested composition is outlined on the preview */}
               <If when={about()}>
                 {(level) => {
-                  const shown = () => level().element ?? (level().key === 'scene' ? level().label : undefined);
+                  const shown = () => level().element;
                   const p = peek(() => (shown() ? drawnOf([shown()!]) : null));
                   return (
                     <View class="flex-row" style={PASS}>
@@ -252,18 +245,18 @@ export function SelectionToolbar() {
                     <TimeChips id="toolbar-range" />
                   </If>
                 </View>
-                <If when={!subject() && !pickedNode() && pickedTracks().length}>
+                <If when={!subject() && !pickedNode() && pickedLayers().length}>
                   <IconButton
                     // what a press does, as play shows pause while it plays: hide (eye crossed out), or show again
                     icon={pickedHidden() ? 'eye' : 'eye-off'}
-                    label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
+                    label={`${pickedHidden() ? tr('timeline.show', { name: pickedLayers().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedLayers().join(tr('common.list_sep')) })} (H)`}
                     size={SIZE}
                     selected={pickedHidden()}
                     onPress={toggleHide}
                     testID="toolbar-hide"
                   />
                 </If>
-                <If when={!subject() && !pickedNode() && (selection()?.layer || pickedTracks().length)}>
+                <If when={!subject() && !pickedNode() && (selection()?.layer || pickedLayers().length)}>
                   <IconButton
                     icon="scan-eye"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
@@ -272,13 +265,6 @@ export function SelectionToolbar() {
                     onPress={toggleFocus}
                     testID="toolbar-focus"
                   />
-                </If>
-                <If when={!subject()}>
-                  <CropToggle />
-                </If>
-                {/* its values and keyframes, tuned in the composition (adjust.tsx) */}
-                <If when={!subject()}>
-                  <AdjustToggle size={SIZE} />
                 </If>
                 <IconButton
                   icon="x"
@@ -347,7 +333,7 @@ export function SelectionToolbar() {
                     onPress={() => void say('note', m.mentions())}
                     testID="toolbar-send"
                   />
-                  {/* good and bad keep a frame of what they judge: a composition, an asset or a video, not a picture, a sound or a text */}
+                  {/* good and bad keep a frame of what they judge: a composition or a video, not a picture, a sound or a text */}
                   <If when={markable()}>
                     <VerdictSplit
                       value={verdict()}

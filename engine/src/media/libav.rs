@@ -40,6 +40,10 @@ const SWS_CS_DEFAULT: c_int = 5;
 /// reader ahead hold a few each: 8 at 4K is about 100 MB of video memory a clip.
 #[cfg(target_os = "linux")]
 const HELD: usize = 8;
+/// The frames an NVDEC decoder keeps for itself, its references and its copies: 185 MiB for 4K H.264 and 382 MiB for 4K
+/// HEVC in 10 bits, measured on an RTX 3060 Laptop, are 16 of either's (#2104).
+#[cfg(target_os = "linux")]
+const DECODERS_OWN: u64 = 16;
 
 /// How a clip may decode: on the hardware device when it can, or only in software.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,53 +133,17 @@ fn devices() -> &'static [Device] {
 /// A clip's place on the hardware device ([`super::places`]), given back when its decoder goes.
 type Session = super::places::Place;
 
-/// Samples NVDEC's busy share once a second for [`super::places`] through NVML (`libnvidia-ml.so.1`, opened at run time
-/// as libcuda is), on the GPU libav's CUDA device decodes on: CUDA's device 0, found in NVML by its PCI bus id. Without
-/// NVML nothing is sampled and the places stay at [`super::places::START`], the count before #1656; VA-API has no such
-/// counter.
+/// Samples NVDEC's busy share once a second for [`super::places`]. Without NVML nothing is sampled and the places stay at
+/// [`super::places::START`], the count before #1656; VA-API has no such counter.
 #[cfg(target_os = "linux")]
 fn sample_nvdec() {
-    use std::ffi::{c_char, c_uint, c_void};
-    type Status = c_int;
-    type Util = unsafe extern "C" fn(*mut c_void, *mut c_uint, *mut c_uint) -> Status;
-    // SAFETY: NVIDIA's driver libraries, whose symbols have the signatures cuda.h and nvml.h give them; the libraries
-    // stay loaded for the process (the thread never returns once it samples)
-    let opened = unsafe {
-        (|| {
-            let cuda = libloading::Library::new("libcuda.so.1").ok()?;
-            let init: unsafe extern "C" fn(c_uint) -> Status = *cuda.get(b"cuInit\0").ok()?;
-            let device: unsafe extern "C" fn(*mut c_int, c_int) -> Status =
-                *cuda.get(b"cuDeviceGet\0").ok()?;
-            let bus: unsafe extern "C" fn(*mut c_char, c_int, c_int) -> Status =
-                *cuda.get(b"cuDeviceGetPCIBusId\0").ok()?;
-            let (mut d, mut id) = (0, [0 as c_char; 32]);
-            if init(0) != 0
-                || device(&mut d, 0) != 0
-                || bus(id.as_mut_ptr(), id.len() as c_int, d) != 0
-            {
-                return None;
-            }
-            let nvml = libloading::Library::new("libnvidia-ml.so.1").ok()?;
-            let start: unsafe extern "C" fn() -> Status = *nvml.get(b"nvmlInit_v2\0").ok()?;
-            let by_bus: unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> Status =
-                *nvml.get(b"nvmlDeviceGetHandleByPciBusId_v2\0").ok()?;
-            let util: Util = *nvml.get(b"nvmlDeviceGetDecoderUtilization\0").ok()?;
-            let mut handle = ptr::null_mut();
-            if start() != 0 || by_bus(id.as_ptr(), &mut handle) != 0 {
-                return None;
-            }
-            Some((cuda, nvml, handle, util))
-        })()
-    };
-    let Some((_cuda, _nvml, handle, util)) = opened else {
+    let Some(gpu) = super::nvml::gpu() else {
         return;
     };
     loop {
         std::thread::sleep(std::time::Duration::from_secs(1));
-        let (mut percent, mut period) = (0, 0);
-        // SAFETY: a handle NVML gave, for a device that stays while the driver is loaded
-        if unsafe { util(handle, &mut percent, &mut period) } == 0 {
-            super::places::places().busy(f64::from(percent.min(100)) / 100.0);
+        if let Some(busy) = gpu.busy() {
+            super::places::places().busy(busy);
         }
     }
 }
@@ -256,6 +224,9 @@ struct Clip {
     ctx: *mut ff::AVCodecContext,
     /// on a hardware device, with its pixel format there and its place among the sessions
     hw: Option<(ff::AVPixelFormat, Session)>,
+    /// the video memory its decoder is to take, until its first picture has taken it
+    #[cfg(target_os = "linux")]
+    promise: Option<super::nvml::Promise>,
     /// its place among the software decoders ([`super::places::software`]) while it decodes in software
     cpu: Option<super::places::Place>,
     packet: *mut ff::AVPacket,
@@ -318,6 +289,8 @@ impl Clip {
             codec: ptr::null(),
             ctx: ptr::null_mut(),
             hw: None,
+            #[cfg(target_os = "linux")]
+            promise: None,
             cpu: None,
             packet: unsafe { ff::av_packet_alloc() },
             frame: unsafe { ff::av_frame_alloc() },
@@ -517,6 +490,10 @@ impl Clip {
         unsafe {
             ff::avcodec_free_context(&mut self.ctx);
             self.hw = None;
+            #[cfg(target_os = "linux")]
+            {
+                self.promise = None;
+            }
             self.ctx = ff::avcodec_alloc_context3(self.codec);
             let st = *(*self.fmt).streams.add(self.stream as usize);
             let r = ff::avcodec_parameters_to_context(self.ctx, (*st).codecpar);
@@ -556,7 +533,7 @@ impl Clip {
 
     /// The first device that decodes this codec, its pixel format there, and a place among the sessions.
     unsafe fn device(
-        &self,
+        &mut self,
         overlap: bool,
     ) -> Option<(*mut ff::AVBufferRef, ff::AVPixelFormat, Session)> {
         for d in devices() {
@@ -570,14 +547,35 @@ impl Clip {
                 if c.device_type == d.kind
                     && c.methods & ff::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 {
-                    return super::places::places()
-                        .take(usize::from(overlap) * super::PREROLL_STEPS)
-                        .map(|s| (d.ctx, c.pix_fmt, s));
+                    let place = super::places::places()
+                        .take(usize::from(overlap) * super::PREROLL_STEPS)?;
+                    #[cfg(target_os = "linux")]
+                    if d.kind == ff::AVHWDeviceType::AV_HWDEVICE_TYPE_CUDA {
+                        // an eighth stays free, as beside the textures kept (memory/video.rs): decoders up to the brim leave
+                        // the renderer nothing to draw the next frame into
+                        let memory = || {
+                            let (used, all) = super::nvml::gpu()?.memory()?;
+                            Some((used, all - all / crate::memory::HEADROOM))
+                        };
+                        let bytes = unsafe { self.on_nvdec() };
+                        self.promise = Some(super::nvml::room().promise(bytes, memory)?);
+                    }
+                    return Some((d.ctx, c.pix_fmt, place));
                 }
                 i += 1;
             }
         }
         None
+    }
+
+    /// The video memory the clip takes on NVDEC: its decoder's frames, and those it leaves there for the renderer.
+    #[cfg(target_os = "linux")]
+    unsafe fn on_nvdec(&self) -> u64 {
+        // SAFETY: the stream found when the clip was opened, whose parameters live as long as its demuxer
+        let par = unsafe { &*(**(*self.fmt).streams.add(self.stream as usize)).codecpar };
+        let eight = matches!(self.planes, Some(Layout::Nv12(_)));
+        let frame = par.width as u64 * par.height as u64 * 3 / 2 * if eight { 1 } else { 2 };
+        frame * (DECODERS_OWN + if eight { HELD as u64 } else { 0 })
     }
 
     /// The decoder's frames from the key frame at or before frame `index`.
@@ -704,6 +702,10 @@ impl Clip {
 
     /// `self.frame` as a picture in the clip's layout and size.
     unsafe fn picture(&mut self) -> Result<Picture, Error> {
+        #[cfg(target_os = "linux")]
+        {
+            self.promise = None;
+        }
         #[cfg(target_os = "linux")]
         if let Some(p) = self.on_gpu() {
             return Ok(p);

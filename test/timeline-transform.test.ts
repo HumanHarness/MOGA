@@ -3,99 +3,10 @@
 // shown, one without changes where it rests; one change, one undo. And the box math the Studio and the wgpu engine share.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createContext } from '../ops/context.ts';
-import { registry } from '../ops/registry.ts';
 import { apply, inQuad, invert, multiply, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
 import { centreMove, changed, dragTo, fitChange, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
-import type { Doc } from '../core/types.ts';
-import { tmpProject } from './helpers.ts';
 
-const ctx = createContext(tmpProject());
-const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-const meta = { width: 200, height: 100, fps: 10, duration: 10 };
-const el = (id: string) => (ctx.project.get('compositions', 'tf') as Doc).elements!.find((e) => e.id === id)!;
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.02, `${a} ≈ ${b}`);
-
-test('transform_elements: move, scale and turn around a pivot; keyframed values get a keyframe; one undo', async () => {
-  await run('put_composition', {
-    name: 'tf',
-    composition: {
-      version: 2,
-      meta,
-      elements: [
-        { id: 'a', type: 'shape', props: { x: 50, y: 50, w: 20, h: 20 } },
-        { id: 'b', type: 'shape', props: { x: 150, y: 50, w: 20, h: 20 } },
-        { id: 'k', type: 'shape', start: 1, props: { x: 0, y: 50, w: 10, h: 10 }, anim: [{ prop: 'x', from: 0, to: 100, at: 0, dur: 4, ease: 'linear' }] },
-        {
-          id: 'e',
-          type: 'shape',
-          start: 0,
-          end: 2,
-          props: { x: 0, y: 0, w: 10, h: 10 },
-          anim: [{ prop: 'x', from: 0, to: 100, at: 0, dur: 2, ease: 'linear' }],
-        },
-        { id: 'g', type: 'composition', elements: [{ id: 'inner', type: 'shape', props: { x: 1, y: 1, w: 2, h: 2 } }] },
-      ],
-    },
-  });
-  await run('transform_elements', { composition: 'tf', elements: ['a'], at: 0, move: { x: 10, y: -5 } });
-  assert.deepEqual([el('a').props!.x, el('a').props!.y], [60, 45]);
-  // a and b turned a quarter clockwise and doubled around the point between them
-  await run('transform_elements', { composition: 'tf', elements: ['a', 'b'], at: 0, scale: 2, rotate: 90, pivot: { x: 100, y: 50 } });
-  near(el('a').props!.x as number, 110);
-  near(el('a').props!.y as number, -30);
-  near(el('b').props!.x as number, 100);
-  near(el('b').props!.y as number, 150);
-  assert.deepEqual([el('b').props!.scale, el('b').props!.rotate], [2, 90]);
-  await run('undo', {});
-  assert.deepEqual([el('a').props!.x, el('b').props!.x, el('b').props!.scale], [60, 150, undefined]);
-  // k's x is keyframed: at 3 s (2 s into k, x = 50 there) a keyframe goes in with 50 + 20; y rests where it is
-  await run('transform_elements', { composition: 'tf', elements: ['k'], at: 3, move: { x: 20, y: 5 } });
-  const xs = el('k').anim!.filter((s) => s.prop === 'x');
-  assert.deepEqual(
-    xs.map((s) => [s.at, s.from, s.to]),
-    [
-      [0, 0, 70],
-      [2, 70, 100],
-    ],
-  );
-  assert.equal(el('k').props!.y, 55);
-  // at e's very end, where its last keyframe is: that keyframe moves
-  await run('transform_elements', { composition: 'tf', elements: ['e'], at: 2, move: { x: 10, y: 0 } });
-  assert.deepEqual(
-    el('e')
-      .anim!.filter((s) => s.prop === 'x')
-      .map((s) => [s.at, s.from, s.to]),
-    [[0, 0, 110]],
-  );
-  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['e'], at: 2.5, move: { x: 1, y: 0 } }), /not drawn at 2.5s/);
-  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['k'], at: 0.5, move: { x: 1, y: 0 } }), /not drawn at 0.5s/);
-  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['inner'], at: 0, move: { x: 1, y: 0 } }), /inside a group/);
-  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['b'], at: 0, stretch: { x: 2 } }), /for a TSX composition/);
-  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['a'], at: 0 }), /takes move, scale, rotate or anchor/);
-});
-
-test('transform_elements anchor: the anchor moves, the element stays where it is drawn', async () => {
-  await run('put_composition', {
-    name: 'tf',
-    composition: { version: 2, meta, elements: [{ id: 'r', type: 'shape', props: { x: 100, y: 50, w: 40, h: 20, scale: 2, rotate: 90 } }] },
-  });
-  const before = (p: Record<string, number>) => placementMatrix({ anchorX: 20, anchorY: 10, ...p } as never);
-  const m0 = before(el('r').props as never);
-  await run('transform_elements', { composition: 'tf', elements: ['r'], at: 0, anchor: { x: 0, y: 0 } });
-  const p = el('r').props as Record<string, number>;
-  assert.deepEqual([p.anchorX, p.anchorY], [0, 0]);
-  const m1 = placementMatrix(p as never);
-  // every corner is where it was
-  for (const [a, b] of quadOf(m0, 40, 20).map((q, k) => [q, quadOf(m1, 40, 20)[k]!] as const)) {
-    near(a[0], b[0]);
-    near(a[1], b[1]);
-  }
-  await assert.rejects(
-    run('transform_elements', { composition: 'tf', elements: ['r'], at: 0, anchor: { x: 0, y: 0 }, move: { x: 1, y: 1 } }),
-    /anchor goes alone/,
-  );
-});
 
 test('preview box math: placement, inverse, quads', () => {
   const m = placementMatrix({ x: 100, y: 50, scale: 2, rotate: 90, anchorX: 20, anchorY: 10 });
@@ -240,20 +151,6 @@ test('a thin box keeps its corner and side handles, and a press in its middle mo
     ],
   );
   assert.deepEqual(grab([thin], [100, 50], 4), { kind: 'move' });
-});
-
-test('transform_elements under a camera: a move on the frame is worked out in the space x and y are in', async () => {
-  await run('put_composition', {
-    name: 'tf',
-    composition: { version: 2, meta, elements: [{ id: 'c', type: 'shape', props: { x: 100, y: 50, w: 10, h: 10 } }] },
-  });
-  // a camera zoomed 2× about (100, 50): 20 frame pixels right is 10 in its space; a pivot on the frame maps back too
-  const space = [2, 0, 0, 2, -100, -50];
-  await run('transform_elements', { composition: 'tf', elements: ['c'], at: 0, move: { x: 20, y: 0 }, spaces: { c: space } });
-  assert.deepEqual([el('c').props!.x, el('c').props!.y], [110, 50]);
-  await run('transform_elements', { composition: 'tf', elements: ['c'], at: 0, scale: 2, pivot: { x: 100, y: 50 }, spaces: { c: space } });
-  // the pivot (100, 50) on the frame is (100, 50) in the space too: x goes from 10 right of it to 20
-  assert.deepEqual([el('c').props!.x, el('c').props!.scale], [120, 2]);
 });
 
 test('fit to the frame: each picked element stretched to fill it, or as wide or as tall as it with its shape kept, centred', () => {

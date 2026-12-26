@@ -1,8 +1,8 @@
 // The engine in a browser tab: the Wasm build (engine/pkg, from wasm-bindgen) in the engine worker
 // (runtime/engine-worker.ts, drawing into this page's canvas handed to it as an OffscreenCanvas), spoken to in the
 // engine protocol (engine/src/protocol.rs), with the stage's faces (/out/fonts/faces.json). It draws either a source in
-// the engine's format (engine/fixture/source, compiled and sampled in Wasm as natively) or the display lists
-// engine/frames.ts wrote (/out/frames.jsonl).
+// the engine's format (engine/fixture/source, compiled and sampled in Wasm as natively) or display lists as
+// `moga-gpu --frames` reads them (/out/frames.jsonl).
 //   ?source=field.tsx&play           plays the source in real time and reports frames per second
 //   ?source=field.tsx&bench=300      draws 300 frames back to back with no clock (then reads one back, so the GPU has
 //                                    finished them) and reports how many a second it could draw

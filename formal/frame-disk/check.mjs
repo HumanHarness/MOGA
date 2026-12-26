@@ -92,6 +92,18 @@ check(here, 'FrameDisk', EXPECT, [
       ToldOnce: 'temporal violated',
     },
   },
+  {
+    module: 'StillView',
+    expect: {
+      StillView: 'pass',
+      // the picture drawn again for every frame filled ahead
+      DrawnAgain: 'Stands violated',
+      // a view folded away and unfolded keeps the picture it no longer shows
+      KeepsCleared: 'ShowsDue violated',
+      // kept whatever is due now
+      KeepsOld: 'ShowsDue violated',
+    },
+  },
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
   {
     module: 'ViewRemoval',

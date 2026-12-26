@@ -1,26 +1,6 @@
 # The Studio's words for preset, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-preset.default:
-  en: 'With feedback'
-  zh: '带反馈'
-  zh-Hant: '帶回饋'
-  ja: 'フィードバック付き'
-  ko: '피드백 포함'
-  es: 'Con comentarios'
-  de: 'Mit Feedback'
-  fr: 'Avec retours'
-  pt: 'Com feedback'
-preset.default_body:
-  en: 'Chat and preview, with feedback and history beside the preview to go through what was said'
-  zh: '对话和预览，预览右边是反馈与历史，逐条看说过的话'
-  zh-Hant: '對話和預覽，預覽右邊是回饋與歷史，逐條看說過的話'
-  ja: 'チャットとプレビュー、その横にフィードバックと履歴があり、言ったことを一つずつ確認できます'
-  ko: '채팅과 미리보기, 미리보기 옆에 피드백과 기록이 있어 남긴 의견을 하나씩 확인'
-  es: 'Chat y vista previa, con comentarios e historial al lado para repasar lo dicho'
-  de: 'Chat und Vorschau, daneben Feedback und Verlauf, um das Gesagte durchzugehen'
-  fr: 'Chat et aperçu, avec retours et historique à côté pour revoir ce qui a été dit'
-  pt: 'Chat e prévia, com feedback e histórico ao lado para rever o que foi dito'
 preset.simple:
   en: 'Chat + preview'
   zh: '对话 + 预览'

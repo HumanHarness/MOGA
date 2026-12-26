@@ -13,7 +13,7 @@ import { ListRow } from '../ui/list';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 import { here, scoped, type Win } from '../scope';
 import { rpc, type Note } from '../api';
-import { composition, noteAt, noteComposition, quote, refresh, shownNotes, timeline } from '../store';
+import { noteAt, noteComposition, quote, refresh, shownNotes, timeline, timelineComposition } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
 import { agentMode } from './agent-access';
@@ -46,7 +46,7 @@ const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
  * or to the built-in agent, as quotes in its composer. */
 export async function handFeedback(to: To, ids?: string[]) {
   const w = here();
-  const at = noteAt() ?? { composition: composition() };
+  const at = noteAt() ?? { composition: timelineComposition() };
   const r = await rpc('hand_feedback', { ...at, to, ...(ids ? { ids } : {}) }, w);
   await w.run(async () => {
     if (to === 'chat')

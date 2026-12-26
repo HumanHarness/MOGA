@@ -14,7 +14,6 @@ export const projectCoverInputs = {
     properties: {
       composition: { type: 'string' },
       t: { type: ['number', 'string'], description: 'Seconds (2.5), frames ("80f") or beats ("4b")' },
-      theme: { type: 'string', enum: ['light', 'dark'] },
     },
   },
   set_cover: {

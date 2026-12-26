@@ -194,7 +194,7 @@ export function FormatDialog() {
     const lengthChanged = length().trim() !== hadLength().trim();
     try {
       if (formatDialog() === 'new') {
-        await rpc('new_composition', { name: made, timeline: kind(), tsx: true, width, height, fps: f, duration, background: bg || CLEAR }, w);
+        await rpc('new_composition', { name: made, timeline: kind(), width, height, fps: f, duration, background: bg || CLEAR }, w);
         await w.run(loadProject);
         w.run(() => {
           openComposition(made);

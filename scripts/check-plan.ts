@@ -31,6 +31,6 @@ export async function runChecks<T extends { lane?: CheckLane }>(
 // Node discovers test files in path order. Reserve one worker per list so
 // the longest walks start immediately, even in a checkout with many tests.
 export function testGroups(fast: string[], render: string[], parallel: boolean) {
-  const walk = (f: string) => parallel && f === 'test/monkey.test.ts';
+  const walk = (f: string) => parallel && f === 'test/tsx-ops-monkey.test.ts';
   return { fast: fast.filter((f) => !walk(f)), walk: fast.filter(walk), render };
 }

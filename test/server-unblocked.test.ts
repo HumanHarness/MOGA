@@ -12,7 +12,6 @@ import { build } from 'esbuild';
 import { PNG } from 'pngjs';
 import { createContext } from '../ops/context.ts';
 import { engineBinary } from '../ops/engine-render.ts';
-import { enginePreview } from '../ops/engine-preview.ts';
 import { ffmpeg, runFfmpegBytes } from '../ops/ffmpeg.ts';
 import { probeMedia, readAhead, stillOf } from '../ops/media-read.ts';
 import { partReader } from '../ops/parts.ts';
@@ -274,14 +273,6 @@ test('no operation waits on this thread for a program it runs', { timeout: 180_0
 );
 `,
   );
-  fs.writeFileSync(
-    path.join(dir, 'compositions', 'old.json'),
-    JSON.stringify({
-      version: 2,
-      meta: { width: 100, height: 100, fps: 30, background: '#000000' },
-      elements: [{ id: 'dot', type: 'shape', start: 0, end: 1, props: { shape: 'rect', w: 10, h: 10, x: 50, y: 50, fill: '#fff' } }],
-    }),
-  );
   const code = tmp();
   fs.writeFileSync(path.join(code, 'Button.tsx'), 'export const Button = 1;');
   execFileSync('git', ['init', '-q', code]);
@@ -301,7 +292,6 @@ test('no operation waits on this thread for a program it runs', { timeout: 180_0
   await step('a frame of a reference', () => referenceFrame(dir, 'media/a.mp4', 1, path.join(dir, 'out', 'one.png')));
   await step('link_codebase', () => run('link_codebase', { path: code }));
   await step('browse code', () => run('browse', { kind: ['code'], q: 'button' }));
-  await step('the preview of a JSON composition', () => enginePreview(dir, 'old', ctx.project.compiled({ composition: 'old' })));
   if (fs.existsSync(engineBinary())) {
     await step('export_sound', () => run('export_sound', { composition: 'film', format: 'mp3' }));
     await step('render', () => run('render', { composition: 'film', quality: 'draft' }));

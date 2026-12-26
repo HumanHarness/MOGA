@@ -151,16 +151,6 @@ home.greet.tokens:
   de: 'Zuletzt hast du viele Tokens verbraucht'
   fr: 'Vous avez dépensé beaucoup de tokens ces temps-ci'
   pt: 'Você gastou muitos tokens ultimamente'
-home.heatmap:
-  en: 'Each square is a day'
-  zh: '每格是一天'
-  zh-Hant: '每格是一天'
-  ja: '1 マスが 1 日'
-  ko: '한 칸이 하루'
-  es: 'Cada cuadro es un día'
-  de: 'Jedes Kästchen ist ein Tag'
-  fr: 'Chaque case est un jour'
-  pt: 'Cada quadrado é um dia'
 home.hm:
   en: '%{h} h %{m} min'
   zh: '%{h} 小时 %{m} 分'

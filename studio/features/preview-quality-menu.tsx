@@ -2,6 +2,7 @@
 // and resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
 // two presses. The button is filled while any of them is not the default, so a lighter preview never passes for the
 // export.
+import { tsxShown } from './stage-page';
 import { Scroll, signal, Text, View, windowSize, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -13,7 +14,6 @@ import { proxySettings, restoreProxies } from './proxy';
 import { ProxyControls, proxyStatus } from './proxy-controls';
 import { MOTION_LEVELS, previewMotion, type Resolution, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
 
-import { composition } from '../store';
 import { previewFormat } from './preview-format';
 import { openFormat } from './format';
 
@@ -69,7 +69,7 @@ export function PreviewRatio() {
   };
   return (
     <If
-      when={!!composition()}
+      when={!!tsxShown()}
       else={
         <Popover
           open={open()}

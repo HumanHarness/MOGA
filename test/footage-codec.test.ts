@@ -1,4 +1,4 @@
-// The codec string a clip is decoded with in the page (ops/references.ts, runtime/footage.ts): H.264 and HEVC, as
+// The codec string a clip is decoded with in the page (ops/references.ts): H.264 and HEVC, as
 // WebCodecs asks for them (RFC 6381), read from the file's avcC or hvcC record.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

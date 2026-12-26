@@ -22,7 +22,7 @@ if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 const ASKS: Record<string, string> = {
   找一下所有用到_primary_颜色的地方: 'primary',
   '哪些元素用了 pop 这个动效？': '/use: pop$/',
-  '哪些地方用了 ctaButton 这个素材？': 'ctaButton',
+  '哪些地方用了 m3e-button 这个组件？': 'm3e-button',
   '哪些元素的颜色用的是 surface 这一类颜色？': 'surface',
 };
 const FIRST = Object.keys(ASKS).map((k) => k.replace(/_/g, ' '));

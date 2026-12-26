@@ -223,13 +223,13 @@ test('a film renamed keeps its origin and so do its parts, whose tabs stay open'
   const was = await origins();
   const part = { kind: 'tsx', name: 'compositions/film/close.tsx', origin: was['compositions/film/close.tsx'] };
   assert.ok(part.origin);
-  const has = { compositions: [{ name: 'film' }], assets: [], tsxOrigins: was };
+  const has = { compositions: [{ name: 'film' }], tsxOrigins: was };
   assert.equal(destinations(has, [])(part), part);
   assert.deepEqual(missing([part], has), []);
   await registry.run('rename', { kind: 'composition', from: 'film', to: 'intro' }, ctx);
   const now = await origins();
   for (const f of ['', '/close', '/open']) assert.equal(now[`compositions/intro${f}.tsx`], was[`compositions/film${f}.tsx`]);
-  assert.equal(destinations({ compositions: [{ name: 'intro' }], assets: [], tsxOrigins: now }, [])(part)?.name, 'compositions/intro/close.tsx');
+  assert.equal(destinations({ compositions: [{ name: 'intro' }], tsxOrigins: now }, [])(part)?.name, 'compositions/intro/close.tsx');
 });
 
 for (const seed of [811, 812])
@@ -347,5 +347,5 @@ test("a search for a token finds a TSX composition's own background too", async 
 
 test('a composition that is not there is refused with the TSX ones that are', async () => {
   const film = createContext(filmProject());
-  await assert.rejects(registry.run('timeline', { composition: 'nope' }, film), /composition "nope" not found\. The compositions: teaser$/);
+  await assert.rejects(registry.run('timeline', { composition: 'nope' }, film), /no composition "nope"\. The compositions: teaser$/);
 });

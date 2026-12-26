@@ -618,8 +618,9 @@ function checkBundle(m: ItemsManifest, files: Record<string, Uint8Array>, remote
       checkTokenNode(i.name, new TextDecoder().decode(files[`tokens/${i.name}.json`]));
     } else if (i.kind === 'composition') {
       if (!COMPOSITION_NAME.test(i.name)) throw new Error(`invalid composition name ${JSON.stringify(i.name)}`);
-      if (!has(`compositions/${i.name}/compositions/${i.name}.json`))
-        throw new Error(`composition ${i.name}: the bundle has no compositions/${i.name}/compositions/${i.name}.json for it`);
+      // JSON in a package published before compositions were TSX
+      if (!has(`compositions/${i.name}/compositions/${i.name}.tsx`) && !has(`compositions/${i.name}/compositions/${i.name}.json`))
+        throw new Error(`composition ${i.name}: the bundle has no compositions/${i.name}/compositions/${i.name}.tsx for it`);
     } else if (has(`lint/${i.name}.ts`) === has(`taste/${i.name}.json`))
       throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
   }
@@ -720,7 +721,7 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
       extra = { ...(media ? { media } : {}), ...(m.files[`media/${i.name}`] ? { sha256: m.files[`media/${i.name}`] } : {}) };
     } else if (i.kind === 'composition') {
       const meta = json(`compositions/${i.name}/compositions/${i.name}.json`).meta as Record<string, unknown> | undefined;
-      [title, description] = [str(meta?.title), str(meta?.description)];
+      [title, description] = [str(i.title) || str(meta?.title), str(i.description) || str(meta?.description)];
     } else if (i.kind === 'token') {
       const t = json(`tokens/${i.name}.json`);
       const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';

@@ -1,7 +1,10 @@
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
-import { playing } from '../store';
-import { layerSource } from './layer-focus';
+import { scopedLinked } from '../scope';
+import { activeTab, playing } from '../store';
+
+/** The tab shows its composition's source instead of the composition playing; every tab opens on it playing. */
+export const layerSource = scopedLinked(() => (activeTab(), false));
 
 export function SourceButton(props: { close?: () => void }) {
   return (

@@ -21,7 +21,6 @@ for (const colorScheme of ['light', 'dark'] as const)
         ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [] }),
         ['POST ' + editor + 'browse']: ok({ folder: '', rows: [] }),
         ['POST ' + editor + 'list_examples']: ok([]),
-        ['POST ' + editor + 'list_templates']: ok([]),
         ['POST ' + editor + 'list_references']: ok([clip]),
         ['POST ' + editor + 'list_media']: ok([]),
         ['POST ' + editor + 'list_tokens']: ok([]),

@@ -14,7 +14,6 @@ An inline composition opens from its row’s open button or a double click on it
 
 ## Driving it with verify-moga
 
-In Studio, run `nsh test --target web test/tab-elements.test.tsx` for opening named and inline compositions, selecting rows and returning to the parent.
 
 ```bash
 node cli/moga.ts used_in logo 1.5 --project $RUN/project | jq -c '.[] | {composition, element, start, end, at}'

@@ -9,7 +9,6 @@ export type Mention =
   | { kind: 'commit'; first: string; last: string }
   | { kind: 'composition'; id: string }
   | { kind: 'element'; composition: string; id: string }
-  | { kind: 'asset'; id: string }
   | { kind: 'media'; id: string }
   | { kind: 'reference'; id: string }
   | { kind: 'chat'; id: string };
@@ -32,7 +31,7 @@ export function mentionOf(a: Record<string, string> | undefined): Mention | null
     const own = id.includes('/') && !a?.composition ? id.slice(id.indexOf('/') + 1) : id;
     return composition && own ? { kind: 'element', composition, id: own } : null;
   }
-  if (kind === 'composition' || kind === 'asset' || kind === 'media' || kind === 'reference' || kind === 'chat') return { kind, id };
+  if (kind === 'composition' || kind === 'media' || kind === 'reference' || kind === 'chat') return { kind, id };
   return null;
 }
 

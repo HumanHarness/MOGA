@@ -99,21 +99,6 @@ test("undoing a project's first token takes back its file and moga.json naming i
   assert.equal(await has(), true);
 });
 
-test('lint names the token a raw size already is, the project’s own first', async () => {
-  const ctx = createContext(filmProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  await run('put_token', { ref: '{size.title}', type: 'dimension', value: 96 });
-  const text = (id: string, size: number) => `<Text id="${id}" text="Hi" size={${size}} />`;
-  await run('put_composition', {
-    name: 'promo',
-    tsx: `export default <Composition id="promo" width={400} height={400} fps={30} duration={2}>${text('a', 48)}${text('b', 96)}${text('c', 51)}</Composition>;`,
-  });
-  const raw = ((await run('lint', { composition: 'promo', render: false })).issues as { rule: string; message: string }[])
-    .filter((x) => x.rule === 'token/raw-size')
-    .map((x) => x.message);
-  assert.deepEqual(raw, ['size: 48 is {video.type.headline}', 'size: 96 is {size.title}']);
-});
-
 test("tokens of another project's are copied in like files: the same one shared, a different one replaced or kept as a copy", async () => {
   const { openProject } = await import('../ops/projects.ts');
   const from = createContext(filmProject());
@@ -181,7 +166,7 @@ test('a search without kind finds a token by its id, name, pinyin, value and fol
   const refs = async (q: string) => ((await run('search', { q })) as { ref: string }[]).map((h) => h.ref);
   for (const q of ['brand.primary', '品牌主色', 'pinpai zhuse', 'd93025', '品牌色']) assert.ok((await refs(q)).includes('token:brand.primary'), q);
   // the rest of the library too: a skill by its name
-  assert.ok((await refs('brief')).includes('skill:brief'));
+  assert.ok((await refs('html-page')).includes('skill:html-page'));
   const open = await run('lookup', { ref: 'token:brand.primary' });
   assert.deepEqual([open.title, open.detail.$value, open.detail.name], ['品牌主色', '#d93025', '品牌主色']);
 });

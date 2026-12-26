@@ -30,7 +30,7 @@ export function checkChangeRefs(ctx: RefScope, who: { feedback?: string[]; basis
       }
     });
     throw new Error(
-      `nothing at ref ${why.join('; ')}. A basis names what the change followed, as search or lookup gave it (rule:layout/collision, rule:taste/<id>, feedback:<id>, commit:<id>, taste); leave out one you did not open. Nothing was changed`,
+      `nothing at ref ${why.join('; ')}. A basis names what the change followed, as search or lookup gave it (rule:media/missing, rule:taste/<id>, feedback:<id>, commit:<id>, taste); leave out one you did not open. Nothing was changed`,
     );
   }
   // the feedback it answers already shows beside it: the basis is what else it followed

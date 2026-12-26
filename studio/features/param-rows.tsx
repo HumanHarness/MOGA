@@ -1,21 +1,15 @@
 import { propertyFits, type PropertyField } from './preview-layout';
 import { numberPrecision } from '../../core/number-precision.ts';
-import { Branch, TREE_SELECTION } from './preview-branch';
-// The tab column's part for an element's own tab, under its tabs (where a composition's tab lists its elements): the
-// values it tunes (params.tsx), always expanded: every value, those with keyframes and those without.
-// A value with keyframes sets its keyframe at the playhead (a new one where there is none); unfolded, it lists its
-// keyframes, each a press away, with the curve into it. A value without keyframes just sets where it rests (a colour
-// changed, nothing moving). The only property chips are above the play bar.
-import { cleanup, computed, List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
+import { TREE_SELECTION } from './preview-branch';
+// A value's row in the tab column (tsx-values.tsx): its name, its control and its keyframes. A value with keyframes
+// sets its keyframe at the playhead (a new one where there is none); unfolded, it lists its keyframes, each a press
+// away. A value without keyframes just sets where it rests. The only property chips are above the play bar.
+import { computed, List, signal, Text, View, type JSX, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { rpc } from '../api';
-import { scoped, here as currentWindow } from '../scope';
-import { paramsVersion } from '../timeline-read';
-import { composition, timeline, playhead, stamp } from '../store';
+import { stamp } from '../store';
 import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { ColorValue, type ColorPreset } from '../ui/color';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -23,12 +17,11 @@ import { PARAM_LOOK } from '../ui/param-look';
 import { NumberField, Slider } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
-import { colorOf, tokenList, tokenTitle } from './choices';
+import { colorOf, tokenTitle } from './choices';
 import { choicesOpened } from './preview-stage';
 import { seek } from './feedback';
+import { scoped } from '../scope';
 import { holdParam, setHeldParam } from './held-param';
-import { layerFocus, openGroup } from './layer-focus';
-import { focusValues, toggleValues, valuesOpen, valueFocus } from './adjusted';
 import {
   draft,
   draftName,
@@ -45,7 +38,6 @@ import {
   type Params,
   type Stop,
 } from './params';
-import { iconsOnly } from './tab-layout';
 
 export function TsxKeyButton(props: { x: Param | undefined; id: string }) {
   const x = () => props.x;
@@ -308,6 +300,9 @@ function StopList(props: { p: Params; x: Param; focus: () => void }) {
   );
 }
 
+/** The rows whose keyframes are unfolded: a value written draws its row anew, and the list stays open. */
+const stopsOpen = scoped<ReadonlySet<string>>(new Set());
+
 // One row for element values and TSX nodes. Measure the full inner width,
 // never the label's remaining width, so a layout change cannot undo itself.
 export function PropertyRow(props: {
@@ -323,10 +318,10 @@ export function PropertyRow(props: {
   keyBelow?: boolean;
   children: JSX.Element | JSX.Element[];
 }) {
-  const opened = signal(false);
+  const stops = () => (props.p?.element ?? '') + ' ' + props.x?.name;
   const width = signal(0);
   const n = () => props.x?.stops?.length ?? 0;
-  const open = () => opened() && n() > 0;
+  const open = () => stopsOpen().has(stops()) && n() > 0;
   const focus = () => {
     if (props.x?.keyable) props.focus();
   };
@@ -362,7 +357,9 @@ export function PropertyRow(props: {
               <Press
                 onPress={() => {
                   focus();
-                  opened.set(!open());
+                  const next = new Set(stopsOpen());
+                  if (!next.delete(stops())) next.add(stops());
+                  stopsOpen.set(next);
                 }}
                 class={
                   'h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ' +
@@ -386,237 +383,6 @@ export function PropertyRow(props: {
           <StopList p={props.p!} x={props.x!} focus={focus} />
         </If>
       </View>
-    </View>
-  );
-}
-
-function ParamRow(props: { nested?: boolean; p: Params; x: Param; composition: string }) {
-  const x = () => props.x;
-  const field = (): PropertyField => {
-    const v = x();
-    return v.type === 'text' || (v.type === 'number' && ((v.min !== undefined && v.max !== undefined) || automaticAnchor(props.p, v))) ? 'wide' : v.type;
-  };
-  const atKey = () => !!stopHere(props.p, x());
-  const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
-  const focus = () => {
-    if (!x().keyable) return;
-    if (openGroup() !== null) {
-      const row = { composition: props.composition, scene: openGroup()!, layer: props.p.element };
-      if (props.nested && !valuesOpen(row)) toggleValues(row);
-      focusValues(row);
-    }
-    focusParam(x().name, props.p);
-  };
-  return (
-    <>
-      <PropertyRow
-        p={props.p}
-        x={x()}
-        label={x().label}
-        source={x().prop.includes(':') ? undefined : x().prop}
-        field={field()}
-        focus={focus}
-        id={'param-row-' + x().name}
-        focusId={'param-focus-' + x().name}
-      >
-        <View class={field() === 'number' || field() === 'boolean' ? '' : 'flex-1 min-w-0'}>
-          <Control p={props.p} x={x()} composition={props.composition} />
-        </View>
-        <If when={x().keyable}>
-          <IconButton
-            icon={atKey() ? 'diamond-filled' : 'diamond-plus'}
-            size="sm"
-            tone={look().ink}
-            label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-            disabled={automaticAnchor(props.p, x())}
-            onPress={() => {
-              focus();
-              void toggleKey(props.p, x());
-            }}
-            testID={`param-key-toggle-${x().name}`}
-          />
-        </If>
-      </PropertyRow>
-      <If when={x().type === 'color'}>
-        <GradedNote p={props.p} name={x().name} />
-      </If>
-    </>
-  );
-}
-
-/** The adjustment elements grading the element at the playhead, by the names a person reads. */
-export const gradersNow = (p: Params, t: number) => (p.graded ?? []).filter((g) => t >= g.start && t < g.end).map((g) => g.name || g.id);
-
-/** Under a colour value: the adjustment elements that grade it at the playhead, so the colour set here is not
- * mistaken for the colour the film shows. */
-function GradedNote(props: { p: Params; name: string }) {
-  const names = () => gradersNow(props.p, playhead());
-  return (
-    <If when={names().length > 0}>
-      <View class="flex-row items-center gap-(--space-1) px-(--space-1)" testID={`param-graded-${props.name}`}>
-        <Icon name="sliders-horizontal" size={14} tone="muted-foreground" />
-        <Text class="min-w-0 shrink text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
-          {tr('preview.params_graded', { names: names().join(', ') })}
-        </Text>
-      </View>
-    </If>
-  );
-}
-
-/** The values list shows: an element's own tab in front, with values to tune, and the column wide enough for names. */
-export const paramsShown = () => {
-  const p = params();
-  return !!p && p.params.length > 0 && !iconsOnly() && ((openGroup() === null && !!layerFocus()) || valueFocus()?.layer.endsWith('@camera'));
-};
-
-/** Filter the isolated element's rows independently of the play bar selection. */
-export function ParamList() {
-  const selected = signal<string | null>(null);
-  const target = () => elementKey(params()?.element ?? '');
-  const count = computed(() => params()?.params.reduce((n, x) => n + (x.stops?.length ?? 0), 0) ?? 0);
-  const only = () => count() > 0 && selected() === target();
-  const visible = computed(() => params()?.params.filter((x) => !only() || x.stops?.length) ?? []);
-  const comp = () => valueFocus()?.composition ?? '';
-  const heading = () => (
-    <View class="flex-row items-center gap-(--space-1)">
-      <View class="h-8 flex-1 min-w-0 flex-row items-center px-(--space-2)" testID="param-heading">
-        <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-          {tr('preview.params', { n: params()!.params.length })}
-        </Text>
-      </View>
-      <If when={count() > 0}>
-        <Press
-          testID="param-keyed-only"
-          onPress={() => selected.set(only() ? null : target())}
-          accessibilityLabel={only() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
-          tooltip={<Hint>{only() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}</Hint>}
-          class={'h-7 flex-row items-center gap-(--space-1) px-(--space-2) rounded-(--radius-full) ' + (only() ? 'bg-primary-container' : 'bg-accent')}
-        >
-          <Icon name="diamond-filled" size={14} tone="muted-foreground" />
-          <Text class="tabular-nums text-(length:--type-label-medium) text-foreground">{String(count())}</Text>
-        </Press>
-      </If>
-    </View>
-  );
-  return (
-    <If when={paramsShown()}>
-      <View class="min-h-0 flex-1" testID="param-list">
-        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
-          {heading()}
-          <Each of={visible()} key={(x: Param) => JSON.stringify([target(), x.name, x.type])}>
-            {(x: () => Param) => <ParamRow p={params()!} x={x()} composition={comp()} />}
-          </Each>
-        </Scroll>
-      </View>
-    </If>
-  );
-}
-
-function InlineValues(props: { nested?: boolean; p: Params; composition: string; keyedOnly: boolean }) {
-  const visible = computed(() => props.p.params.filter((x) => !props.keyedOnly || !props.p.keys.length || x.stops?.length));
-  return (
-    <Each of={visible()} key={(x: Param) => JSON.stringify([props.p.element, x.name, x.type])}>
-      {(x: () => Param) => (
-        <Branch nested={props.nested} last={visible().at(-1)?.name === x().name}>
-          <View class="ml-(--space-8)">
-            <ParamRow nested={props.nested} p={props.p} x={x()} composition={props.composition} />
-          </View>
-        </Branch>
-      )}
-    </Each>
-  );
-}
-
-function Values(props: { keyedOnly: boolean; nested?: boolean }) {
-  const p = () => params()!;
-  const comp = () => valueFocus()?.composition ?? '';
-  tokenList(comp());
-  return <InlineValues nested={props.nested} p={p()} composition={comp()} keyedOnly={props.keyedOnly} />;
-}
-
-/** Under an element's row in a composition's tab: only its values with keyframes (the ones a person comes back to), or
- * all of them; kept while the app is open. */
-const showingAll = scoped<ReadonlySet<string>>(new Set());
-const elementKey = (id: string) => JSON.stringify([composition(), id]);
-const keyedOnly = (id: string) => !showingAll().has(elementKey(id));
-export function showAnimated(id: string) {
-  const next = new Set(showingAll());
-  next.delete(elementKey(id));
-  showingAll.set(next);
-}
-
-/** The values of the element adjusted in a composition's tab, opened under its row in the element list
- * (tab-elements.tsx), so with many elements they are where the element is, never a scroll away under the list. */
-// An expanded sibling keeps its own read and edit target. Only the active
-// element supplies chips to the shared play bar.
-function SiblingValues(props: { id: string; trackOnly?: boolean }) {
-  const data = signal<Params | null>(null);
-  const failed = signal('');
-  const w = currentWindow();
-  let latest = 0;
-  cleanup(() => {
-    latest++;
-  });
-  const current = computed(() => {
-    const tl = timeline();
-    const version = paramsVersion();
-    const n = ++latest;
-    const row = tl?.composition === composition() && tl?.paramsVersion === version ? tl?.rowParams?.[props.id] : undefined;
-    if (row?.element === props.id && row.keys) {
-      const cached = { ...row, keys: row.keys };
-      return () => cached;
-    }
-    void rpc('element_params', { composition: composition(), element: props.id }, w).then(
-      (p) =>
-        w.run(() => {
-          if (n === latest) {
-            data.set({ ...p, keys: p.keys ?? [] });
-            failed.set('');
-          }
-        }),
-      (e: Error) =>
-        w.run(() => {
-          if (n === latest) {
-            data.set(null);
-            failed.set(e.message);
-          }
-        }),
-    );
-    return data;
-  });
-  return (
-    <If when={current()()} else={<Text class="text-muted-foreground text-(length:--type-body-small)">{failed() || tr('common.loading')}</Text>}>
-      {(p) => <InlineValues nested={props.trackOnly !== undefined} p={p()} composition={composition()} keyedOnly={props.trackOnly ?? keyedOnly(props.id)} />}
-    </If>
-  );
-}
-export function ElementValues(props: { id: string; trackOnly?: boolean }) {
-  const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
-  return (
-    <View class="gap-(--space-1)" testID={`element-values-${props.id}`}>
-      <If when={valueFocus()?.layer === props.id} else={<SiblingValues id={props.id} trackOnly={props.trackOnly} />}>
-        <If
-          when={here() && params()!.params.length > 0}
-          else={
-            <Text class="px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {here() ? tr('preview.adjust_none') : tr('common.loading')}
-            </Text>
-          }
-        >
-          <If when={props.trackOnly === undefined && params()!.keys.length > 0}>
-            <View class="flex-row px-(--space-1)">
-              <Chip
-                label={keyedOnly(props.id) ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
-                icon={keyedOnly(props.id) ? 'list-filter' : 'diamond-filled'}
-                size="sm"
-                onPress={() => (keyedOnly(props.id) ? showingAll.set(new Set(showingAll()).add(elementKey(props.id))) : showAnimated(props.id))}
-                testID={`element-values-toggle-${props.id}`}
-              />
-            </View>
-          </If>
-          <Values nested={props.trackOnly !== undefined} keyedOnly={props.trackOnly ?? keyedOnly(props.id)} />
-        </If>
-      </If>
     </View>
   );
 }

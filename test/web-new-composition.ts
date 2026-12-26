@@ -38,7 +38,7 @@ export async function newComposition(browser: Browser, base: string, real: boole
       await page.goto(base);
       await page.waitForFunction(() => 'standIn' in globalThis);
       for (const name of ['layers', 'tracks'] as const) {
-        await call(page, 'new_composition', { name, tsx: true, ...(name === 'tracks' ? { timeline: name } : {}) });
+        await call(page, 'new_composition', { name, ...(name === 'tracks' ? { timeline: name } : {}) });
         await checkRows(page, name, name);
       }
     } finally {

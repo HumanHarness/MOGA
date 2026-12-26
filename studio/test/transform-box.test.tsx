@@ -26,7 +26,7 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-headline', { timeout: 10000 });
-    await app.press('id:element-row-headline');
+    await app.press('id:tsx-layer-headline');
     await app.waitFor('id:picked-box-headline', { timeout: 10000 });
     await app.waitFor('id:transform-box', { timeout: 5000 });
     await app.wait(800);

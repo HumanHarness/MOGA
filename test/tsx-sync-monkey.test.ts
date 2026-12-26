@@ -3,7 +3,8 @@
 // attributes set, elements added (several copies under one id, under one parent or another), elements removed (by
 // another copy too) and made again under their id, reordered, comments, imports and strings at the top of the file
 // (`'use client';`) added and taken away, the whole file written in another layout (as an agent or a person does), the file left not
-// parsing for a while and edited meanwhile, then fixed; sockets dropping. At the end every copy has the same bytes,
+// parsing for a while and edited meanwhile, then fixed; sockets dropping, and with every third seed three in ten of a copy's writes going unreported (UNHEARD=0.3).
+// At the end every copy has the same bytes,
 // each file in its canonical layout, nothing held back, every element added and kept is there, and the last value its
 // copy gave it is too. Seeded, so a failing seed replays (SEED=7 runs that one alone): SEEDS=60 COPIES=4 STEPS=60 DROPS=1 for a longer run; FILES=3
 // files per seed, taken in turn so the default seeds cover every file. formal/tsx/Tsx.tla checks the same for every
@@ -73,6 +74,9 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     const r = rng(seed);
     const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!;
     const drops = !!process.env.DROPS || seed % 4 === 0;
+    // a watcher that loses events, as a Mac's does in a burst: the write still goes, by its file's stamp (ops/live-stamps.ts)
+    const unheard = process.env.UNHEARD ? Number(process.env.UNHEARD) : seed % 3 === 0 ? 0.3 : 0;
+    const loud = rng(seed + 1000);
     const room = memoryRoom();
     const start: Record<string, unknown> = { 'moga.json': { name: 'P' } };
     names.forEach((n, i) => (start[n] = fs.readFileSync(files[i]!, 'utf8')));
@@ -95,7 +99,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     const put = (k: number, f: string, text: string) => {
       const p = path.join(copies[k]!.dir, f);
       fs.writeFileSync(p, text);
-      copies[k]!.noteWrite(p);
+      if (loud() >= unheard) copies[k]!.noteWrite(p);
     };
     for (let step = 0; step < STEPS; step++) {
       if (drops && r() < 0.05) room.drop();
@@ -187,7 +191,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const [k, f] = [Number(key.split(' ')[0]), key.slice(key.indexOf(' ') + 1)];
       put(k, f, printTree(t));
     }
-    if (drops) await wait(2500);
+    // a dropped socket is joined again, and a write nobody reported found by the look every three seconds
+    if (drops || unheard) await wait(4000);
     for (let i = 0; i < 60; i++) await tick();
     for (const c of copies) await c.idle?.();
     await settle();

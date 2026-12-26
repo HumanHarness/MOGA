@@ -37,7 +37,7 @@ import {
   type VideoCodec,
 } from '../studio/features/export-choice.ts';
 import { tmpProject } from './helpers.ts';
-import { random } from './monkey/project.ts';
+import { random } from './monkey/random.ts';
 
 const STEPS = Number(process.env.EXPORT_SOUND_MONKEY_STEPS ?? 0);
 const SEEDS = (process.env.EXPORT_SOUND_MONKEY_SEEDS ?? '1,2,3').split(',').map(Number);

@@ -23,6 +23,5 @@ For a motion-blur check, open the Marketplace project `kiko-promo-film` and seek
 
 ## Gotchas
 
-- Needs Chromium 157+ (HTML-in-Canvas). A WKWebView preview (the Mac app) shows an approximation without the LUT; renders are exact.
 - A 1D `.cube` is refused: use `curve`.
 - The element has no box (no x, y, w, h): it grades the whole frame of its composition.

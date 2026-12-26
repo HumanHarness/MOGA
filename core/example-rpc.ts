@@ -6,9 +6,8 @@ export const exampleInputs = {
     required: ['verdict', 'scope'],
     properties: {
       verdict: { enum: ['good', 'bad'] },
-      scope: { enum: ['composition', 'range', 'frame', 'track', 'element', 'asset', 'reference'] },
+      scope: { enum: ['composition', 'range', 'frame', 'track', 'element', 'reference'] },
       composition: timeFields.composition,
-      asset: timeFields.asset,
       reference: timeFields.reference,
       track: { type: 'string' },
       element: { type: 'string', description: 'With scope element: the element or nested composition judged' },
@@ -25,7 +24,7 @@ export const exampleInputs = {
       note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
       mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
       held: { type: 'boolean', description: "A person's mark kept for a batch: no agent sees it until hand_feedback" },
-      refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
+      refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the element a person meant)' },
       author: { type: 'string', default: 'human' },
       still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
       clip: {
@@ -40,9 +39,8 @@ export const exampleInputs = {
 
 /** The target Library.make needs to resolve each kind of judgement. */
 export type MarkTarget =
-  | { scope: 'asset'; asset: string; composition?: never; reference?: never }
-  | { scope: 'reference'; reference: string; composition?: never; asset?: never }
-  | ({ composition: string; asset?: never; reference?: never } & (
+  | { scope: 'reference'; reference: string; composition?: never }
+  | ({ composition: string; reference?: never } & (
       | { scope: 'frame' | 'range' | 'composition' }
       | { scope: 'element'; element: string }
       | { scope: 'track'; track: string }

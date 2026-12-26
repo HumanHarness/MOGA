@@ -7,18 +7,17 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { feedbackTags, noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
 import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
+import { needComposition } from '../tsx-target.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, lookIn, hiddenFrom, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
+import { asNote, fixOf, lookIn, hiddenFrom, onFeedback, readerKind, statusOf, worldIn } from '../feedback.ts';
 import { feedbackVersion, opening, recallFeedback } from './feedback-recall.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listFeedbackTags, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { checkOn, oneSubject } from '../note-on.ts';
-import { MG } from '../project.ts';
 import { keepOf, trail } from '../trail.ts';
 import { S } from './inputs.ts';
-import { tsxOf } from './tsx-read.ts';
 import { coded } from '../../core/error-code.ts';
 import { keepNoteFrames } from './note-frames.ts';
 
@@ -51,10 +50,8 @@ function tagText(value: string) {
   return value.trim();
 }
 
-/** A composition that is not there, in JSON or in TSX, says so. */
-function there(ctx: Context, composition: string) {
-  if (!tsxOf(ctx, { composition })) ctx.project.get('compositions', composition);
-}
+/** A composition that is not there says so. */
+const there = (ctx: Context, composition: string) => void needComposition(ctx.project.dir, composition);
 /** Only the subject a note operation was given. */
 const subjectOf = (i: { composition?: string; on?: string }) => (i.on ? { on: i.on as string } : { composition: i.composition as string });
 const opNamed = (name: string) => [...NOTE_OPERATIONS, ...NOTE_THREAD_OPERATIONS].find((o) => o.name === name)!;
@@ -91,30 +88,14 @@ function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>, me: Ret
   return asNote(e);
 }
 
-/** Where a note on a composition is anchored: the clock of the element it is about, else of the nested composition on
- * screen at t (in a TSX composition, its own); each element and the track it names must be there. Elements of a TSX
- * composition are named by their path after its id (`card/plate`). */
-function clockOf(
-  ctx: Context,
-  composition: string,
-  element: string | undefined,
-  elements: string[],
-  track: string | undefined,
-  t: number,
-): { start: number; id?: string } {
-  if (tsxOf(ctx, { composition })) {
-    const world = worldIn(ctx.project, composition);
-    for (const l of [...(element ? [element] : []), ...elements])
-      if (!world.element(l)) throw coded('element/missing', { id: l }, `element "${l}" is not in ${composition}`);
-    if (track) throw new Error(`${composition} is in TSX and has no tracks: name its elements`);
-    return element ? { start: world.element(element)!.start } : { start: 0 };
-  }
-  const c = ctx.project.compiled({ composition });
-  const on = element ? MG.timedOf(c, element) : MG.groupAtTime(c, t);
-  if (!on) throw coded('element/missing', { id: element }, `element "${element}" is not in ${composition}`);
-  for (const l of elements) if (!MG.timedOf(c, l)) throw coded('element/missing', { id: l }, `element "${l}" is not in ${composition}`);
-  if (track && !trackElements(ctx.project, composition, track).length) throw new Error(`no element in ${composition} is on track "${track}"`);
-  return { start: on.start, id: (on as { id?: string }).id };
+/** Where a note on a composition is anchored: the clock of the element it is about, else the composition's own; each
+ * element it names must be there, by its id or its path (`card/plate`). */
+function clockOf(ctx: Context, composition: string, element: string | undefined, elements: string[], track: string | undefined): number {
+  const world = worldIn(ctx.project, composition);
+  for (const l of [...(element ? [element] : []), ...elements])
+    if (!world.element(l)) throw coded('element/missing', { id: l }, `element "${l}" is not in ${composition}`);
+  if (track) throw new Error(`${composition} has no tracks to comment on: name its elements`);
+  return element ? world.element(element)!.start : 0;
 }
 
 /** Reading feedback and leaving it. */
@@ -263,7 +244,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       if (i.on) return noteOnItem(ctx, i.on, i, me);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const elements: string[] = [...new Set(i.elements ?? [])];
-      const on = clockOf(ctx, i.composition, i.element, elements, i.track, i.t);
+      const start = clockOf(ctx, i.composition, i.element, elements, i.track);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
@@ -290,7 +271,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
         snapshot: undefined,
-        anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element || on.id === undefined ? {} : { in: on.id }) },
+        anchor: { offset: +(i.t - start).toFixed(3), version: history.checkpoint(ctx.project) },
       };
       delete e.snapshot;
       if (i.targets) {

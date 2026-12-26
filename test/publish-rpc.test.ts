@@ -22,18 +22,16 @@ process.env.MOGA_HUB_URL = hub.url;
 after(() => hub.server.close());
 
 const SCHEMA = { title: 'Score tile', type: 'object', properties: { value: { type: 'number', default: 1 } } };
-/** A bundle of a composition and the component it shows, in project `dir`. */
+/** A composition and a component, in project `dir`. */
 function writeReel(dir: string) {
   const c = path.join(dir, 'components', 'score-tile');
   fs.mkdirSync(c, { recursive: true });
   fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'S ' + p.value; } }\n`);
   fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
-  const reel = {
-    version: 2,
-    meta: { title: 'Score reel', width: 1920, height: 1080, fps: 30 },
-    elements: [{ id: 'tile', type: 'component', start: 0, end: 3, props: { tag: 'score-tile', x: 960, y: 540, w: 400, h: 200 }, attrs: { value: 3 } }],
-  };
-  fs.writeFileSync(path.join(dir, 'compositions', 'score-reel.json'), JSON.stringify(reel));
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'score-reel.tsx'),
+    'export default (\n  <Composition id="score-reel" width={1920} height={1080} fps={30} duration={3}>\n    <Rect id="tile" x={960} y={540} w={400} h={200} />\n  </Composition>\n);\n',
+  );
 }
 
 test('publishing, importing and newer versions go through HTTP and Hono to the project in the URL', async () => {
@@ -55,7 +53,10 @@ test('publishing, importing and newer versions go through HTTP and Hono to the p
     assert.equal(b.ok, false);
     return b.error as string;
   };
-  const picked = [{ kind: 'composition' as const, name: 'score-reel' }];
+  const picked = [
+    { kind: 'composition' as const, name: 'score-reel' },
+    { kind: 'component' as const, name: 'score-tile' },
+  ];
   try {
     // the reel is the other project's: what a bundle of it holds is read there, not here
     writeReel(other.project.dir);
@@ -86,7 +87,7 @@ test('publishing, importing and newer versions go through HTTP and Hono to the p
     const got = await (await requestOperation(base, 'hub_import', { name: 'score-reel' })).json();
     assert.ok(got.ok && 'added' in got.result);
     assert.deepEqual([got.result.name, got.result.version], ['score-reel', '1.0.0']);
-    assert.ok(ctx.project.list('compositions').some((c) => c.includes('score-reel')));
+    assert.ok(fs.existsSync(path.join(ctx.project.dir, 'compositions/score-reel.tsx')));
     assert.equal(fs.readFileSync(path.join(other.project.dir, 'moga.json'), 'utf8'), untouched);
     assert.match(await refused(requestOperation(base, 'hub_import', { name: 'nowhere-pkg' })), /nowhere-pkg|no such package/);
 

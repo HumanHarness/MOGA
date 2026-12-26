@@ -4,6 +4,8 @@
 // sound shown from further in or earlier, its place on the timeline kept). Into a track composition each copy goes on a
 // track, and lands as core/tsx-tracks.ts says: refused over another, or up to a free track (free), over what lies there
 // (overwrite) or pushing it on (insert). Part of the operation registry (DP6).
+import * as history from '../history.ts';
+import type { Project } from '../project.ts';
 import { planSlip } from '../../core/tsx-clip-edit.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement, swapAt } from '../../core/tsx-attr.ts';
@@ -16,13 +18,16 @@ import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
-import { copyVersion } from './timeline-paste.ts';
 import { versionFile } from '../version-files.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { inlineShared, resolvedSource } from '../../core/tsx-shared.ts';
 import { checkLayerBase, fpsOf, nodeAttr } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 import { freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, unlocked } from '../../core/tsx-tracks.ts';
+
+/** Before the first edit timeline_rows has no version. That edit records the initial files as the first commit.
+ * When paste itself is the first edit the live source is still the initial one. */
+const copyVersion = (project: Project, version?: string) => (version === 'start' ? history.commits(project)[0]?.id : version);
 
 const round = (n: number) => +n.toFixed(4);
 const FROM_TSX = 'a TSX composition takes elements copied from another TSX composition';

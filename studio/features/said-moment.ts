@@ -34,8 +34,7 @@ function momentOf(s: Selection | null, picked: ReturnType<typeof pickedKeyInput>
     g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
     keys.set(`${k.element}\u0000${k.value}`, g);
   }
-  // a nested composition picked whole is the element it is about, as a note on it records
-  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? [...new Set(picked.map((k) => k.element))]);
+  const layers = s?.layer ? [s.layer] : (s?.layers ?? [...new Set(picked.map((k) => k.element))]);
   return {
     kind: 'moment',
     composition: noteComposition(),
@@ -45,7 +44,6 @@ function momentOf(s: Selection | null, picked: ReturnType<typeof pickedKeyInput>
     ...(layers.length ? { layers } : {}),
     // nodes picked in the graph view: the quote is about them, in their layer
     ...(s?.layer && pickedNodes().length ? { nodes: pickedNodes().map((n) => `${s.layer}/${n}`) } : {}),
-    ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
     ...(keys.size ? { keys: [...keys.values()] } : {}),
   };
 }

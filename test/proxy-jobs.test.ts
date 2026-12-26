@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 import { setMemoryCap } from '../ops/memory.ts';
-import { holdPages, poolState } from '../ops/memory-lease.ts';
+import { holdMemory, poolState } from '../ops/memory-lease.ts';
 import { queueProxy, proxyDemand } from '../ops/proxy-jobs.ts';
 import type { ProxyDemand, ProxyWork } from '../ops/proxy-work.ts';
 import { JobRunner, type Job } from '../ops/render-jobs.ts';
@@ -196,14 +196,14 @@ test('a shared job survives closing a window and cancellation awaits cleanup bef
 
 test('memory, disk and render pressure can each admit zero jobs, then give way to current demand', async (t) => {
   setMemoryCap(2);
-  const held = holdPages('page', 3);
+  const held = holdMemory(0.5)!;
   const a = new Window();
   let starts = 0;
   const task = work('later', async () => starts++);
   const job = queueProxy(a, task)!;
   await until(() => a.describe(job.id).reason === 'memory');
   assert.equal(starts, 0);
-  held.release();
+  held();
   const disk = t.mock.method(fs, 'statfsSync', () => ({ bavail: 0, bsize: 4096 }));
   demand({});
   await until(() => a.describe(job.id).reason === 'disk');

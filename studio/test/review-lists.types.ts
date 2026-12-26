@@ -15,13 +15,6 @@ async function reviewLists() {
   // @ts-expect-error open takes a boolean
   void rpc('list_examples', { open: 'yes' });
 
-  // @ts-expect-error list_templates takes no filters
-  void rpc('list_templates', { kind: 'clip' });
-  const [template] = await rpc('list_templates', {});
-  template.duration.toFixed(1);
-  template.from?.toUpperCase();
-  // @ts-expect-error the full template's assets are read with get_template
-  void template.assets;
   // @ts-expect-error its timeline is also omitted
   void template.scenes;
 }

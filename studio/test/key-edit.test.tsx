@@ -43,9 +43,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {
-      await app.waitFor('id:key-chip-angle', { timeout: 15000 });
+      await app.waitFor('id:key-chip-spinner/param:angle', { timeout: 15000 });
       await app.wait(1500);
-      await app.press('id:key-chip-angle');
+      await app.press('id:key-chip-spinner/param:angle');
       await app.wait(600);
 
       // a press picks B (1.5 s) out and takes the playhead there; a second opens its value
@@ -61,11 +61,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.enabled('id:key-value-done')).toBe(true);
       await app.screenshot(out(`key-edit-value-${colorScheme}`));
       // its value typed in: 90 becomes 120, written as Escape closes it
-      await app.press('id:key-value-angle-field');
-      await app.waitFor('id:key-value-angle-field-input', { timeout: 3000 });
+      await app.press('id:key-value-spinner/param:angle-field');
+      await app.waitFor('id:key-value-spinner/param:angle-field-input', { timeout: 3000 });
       for (let i = 0; i < 4; i++) await app.keyboard.press('backspace');
-      await app.type('id:key-value-angle-field-input', '120');
-      await app.submit('id:key-value-angle-field-input');
+      await app.type('id:key-value-spinner/param:angle-field-input', '120');
+      await app.submit('id:key-value-spinner/param:angle-field-input');
       await app.wait(600);
       expect(app.texts()).toContain('120');
       expect(app.enabled('id:key-value-reset')).toBe(true);
@@ -108,7 +108,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-ghost')).toBe(true);
 
       // the size, keyed 420 at 0 s and 600 at 2.5 s: its second keyframe's value opened
-      await app.press('id:key-chip-size');
+      await app.press('id:key-chip-spinner/param:size');
       await app.wait(600);
       await app.drag('id:playbar-key-75', { x: 0, y: 0 });
       await app.waitFor('id:playbar-key-75-focus', { timeout: 5000 });
@@ -119,7 +119,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(start.stage).toBe(600);
 
       // the slider dragged: the stage draws the new size at once, and nothing is written
-      await app.drag('id:key-value-size-range', { x: -90, y: 0 });
+      await app.drag('id:key-value-spinner/param:size-range', { x: -90, y: 0 });
       await app.wait(600);
       const dragged = await probe(app);
       expect(dragged.stage).toBeLessThan(600);
@@ -136,7 +136,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.enabled('id:key-value-reset')).toBe(false);
 
       // dragged again, then a press outside: written once, and the stage keeps the size it showed
-      await app.drag('id:key-value-size-range', { x: -60, y: 0 });
+      await app.drag('id:key-value-spinner/param:size-range', { x: -60, y: 0 });
       await app.wait(400);
       const shown = (await probe(app)).stage;
       expect(shown).toBeLessThan(600);
@@ -159,7 +159,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       // dragged, then Escape: written once
       await app.drag('id:playbar-key-75', { x: 0, y: 0 });
       await app.waitFor('id:key-value', { timeout: 5000 });
-      await app.drag('id:key-value-size-range', { x: 40, y: 0 });
+      await app.drag('id:key-value-spinner/param:size-range', { x: 40, y: 0 });
       await app.wait(400);
       const escaped = (await probe(app)).stage;
       await app.keyboard.press('escape');
@@ -171,7 +171,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       // dragged, then done: written once
       await app.drag('id:playbar-key-75', { x: 0, y: 0 });
       await app.waitFor('id:key-value', { timeout: 5000 });
-      await app.drag('id:key-value-size-range', { x: 30, y: 0 });
+      await app.drag('id:key-value-spinner/param:size-range', { x: 30, y: 0 });
       await app.wait(400);
       const done = (await probe(app)).stage;
       await app.press('id:key-value-done');
@@ -201,6 +201,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect((await probe(app)).history).toBe(start.history + 4);
 
       // the play bar's undo brings it back, its redo takes it away again
+      // (a notice that stays, an engine built without pages says one, lies over the button)
+      if (app.shows('id:notice-close')) await app.press('id:notice-close');
+      await app.wait(400);
       await app.press('id:playbar-undo');
       await app.waitFor('id:playbar-key-75', { timeout: 8000 });
       await app.screenshot(out(`key-edit-undo-${colorScheme}`));

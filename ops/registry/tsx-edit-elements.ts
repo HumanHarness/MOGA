@@ -100,8 +100,7 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
   return tree;
 }
 
-export async function tsxEditElements(ctx: Context, rel: string, i: Arrange & { elements?: TsxEditInput[]; script?: string }) {
-  if (i.script) throw new Error('script is not yet for a TSX composition: list the elements, or align and distribute');
+export async function tsxEditElements(ctx: Context, rel: string, i: Arrange & { elements?: TsxEditInput[] }) {
   const each = i.elements ?? [];
   if (!each.length && !i.align && !i.distribute)
     throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');

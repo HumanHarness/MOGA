@@ -1,6 +1,6 @@
 // Styles and taste (DP1.6), after WeftCut ADR 0126.
-//   styles/<name>/STYLE.md   a reusable style package: YAML front matter (seed, variant, tokens, motion presets and
-//                            limits, maxHold) and prose that says what the style is going for. Built-ins ship in
+//   styles/<name>/STYLE.md   a reusable style package: YAML front matter (seed, variant, tokens, motion presets)
+//                            and prose that says what the style is going for. Built-ins ship in
 //                            MOGA's styles/; a project may add its own in <project>/styles/<name>/.
 //   <project>/TASTE.md       the project's taste: "extends: <style>[@<hash prefix>]", overrides, and prose.
 // MOGA only reads TASTE.md; a person or an agent edits the file. Reads never fail: a bad field is dropped with a
@@ -9,9 +9,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { BASE_LIMITS, mergeTokens } from '../core/core.ts';
+import { mergeTokens } from '../core/core.ts';
 import { parseDocument } from 'yaml';
-import type { MotionLimits, MotionPreset, MotionRole, TasteRule, TokenTree } from '../core/types.ts';
+import type { MotionPreset, MotionRole, TasteRule, TokenTree } from '../core/types.ts';
 import { relPath } from './rel.ts';
 import { fileMemo } from './memo.ts';
 
@@ -26,6 +26,7 @@ type Front = {
   seed?: string;
   variant?: string;
   tokens?: TokenTree;
+  /** Limits of the checks before 1.0 (issue #2847): kept as the person wrote them, and read by nothing. */
   maxHold?: number;
   motion?: { presets?: Record<string, unknown>; limits?: Record<string, unknown> };
   rules?: unknown;
@@ -40,9 +41,7 @@ export type Taste = {
   seed?: string;
   variant?: string;
   tokens: TokenTree;
-  maxHold: number;
   motion: Record<string, MotionPreset>;
-  limits: MotionLimits;
   /** Taste rules: the style's, then the project's (same id replaces). */
   rules: TasteRule[];
   /** Where each rule (by id) is written: the style package it extends, or the project's TASTE.md. */
@@ -150,39 +149,13 @@ function presets(raw: unknown, where: string, diag: string[]): Record<string, Mo
   return out;
 }
 
-function limits(base: MotionLimits, raw: unknown, where: string, diag: string[], floorOnly: boolean): MotionLimits {
-  const out = structuredClone(base);
-  if (raw === undefined) return out;
-  if (!raw || typeof raw !== 'object') {
-    diag.push(`${where}: motion.limits is not a map`);
-    return out;
-  }
-  const r = raw as Record<string, any>;
-  for (const key of ['overshoot', 'settle'] as const)
-    for (const [role, v] of Object.entries(r[key] || {})) {
-      if (ROLES.includes(role as MotionRole) && num(v, (n) => n >= 0)) out[key][role as MotionRole] = v as number;
-      else diag.push(`${where}: motion.limits.${key}.${role} ignored (a role and a number ≥ 0)`);
-    }
-  if (r.maxSpeed !== undefined) {
-    if (!num(r.maxSpeed, (n) => n > 0)) diag.push(`${where}: motion.limits.maxSpeed ignored (a number of px/s)`);
-    else if (floorOnly && r.maxSpeed > out.maxSpeed)
-      diag.push(`${where}: motion.limits.maxSpeed ${r.maxSpeed} ignored: a taste may lower the speed limit (${out.maxSpeed}), not raise it`);
-    else out.maxSpeed = r.maxSpeed;
-  }
-  if (r.minStagger !== undefined) {
-    if (num(r.minStagger, (n) => n >= 0)) out.minStagger = r.minStagger;
-    else diag.push(`${where}: motion.limits.minStagger ignored (seconds)`);
-  }
-  return out;
-}
-
 const SEVERITIES = ['error', 'warn', 'review'];
 const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'audio', 'component', 'shape', 'composition', 'code', 'html', 'adjustment'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';
   if (typeof r.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(r.id)) return 'id: lowercase letters, digits and -';
-  if (typeof r.feature !== 'string' || !r.feature) return 'feature: a feature name (distill lists them)';
+  if (typeof r.feature !== 'string' || !r.feature) return 'feature: the name of what it measures, such as text.size';
   // scene.* is the old name of composition.* (what a whole composition, or one nested in it, measures)
   if (r.feature.startsWith('scene.')) r = { ...r, feature: 'composition.' + r.feature.slice(6) };
   const n = (k: string) => r[k] === undefined || num(r[k], () => true);
@@ -295,12 +268,6 @@ function parseTaste(projectDir: string): Taste {
     diag.push(`${w}: tokens ignored (a DTCG token tree)`);
     return {};
   };
-  const hold = (v: unknown, w: string, fallback: number) => {
-    if (v === undefined) return fallback;
-    if (num(v, (n) => n > 0)) return v as number;
-    diag.push(`${w}: maxHold ignored (seconds)`);
-    return fallback;
-  };
   const sw = `${style.name}/STYLE.md`;
   const ownRules = rules(own.front.rules, 'TASTE.md', diag);
   const styleRules = rules(st.front.rules, sw, diag).filter((r) => !ownRules.some((o) => o.id === r.id));
@@ -311,9 +278,7 @@ function parseTaste(projectDir: string): Taste {
     seed: pick('seed'),
     variant: pick('variant'),
     tokens: mergeTokens(tree(st.front.tokens, sw), tree(own.front.tokens, 'TASTE.md')),
-    maxHold: hold(own.front.maxHold, 'TASTE.md', hold(st.front.maxHold, sw, 3)),
     motion: { ...presets(st.front.motion?.presets, sw, diag), ...presets(own.front.motion?.presets, 'TASTE.md', diag) },
-    limits: limits(limits(BASE_LIMITS, st.front.motion?.limits, sw, diag, true), own.front.motion?.limits, 'TASTE.md', diag, true),
     rules: [...styleRules, ...ownRules],
     ruleFrom: Object.fromEntries([...styleRules.map((r) => [r.id, 'style'] as const), ...ownRules.map((r) => [r.id, 'project'] as const)]),
     prose: { style: st.prose, project: own.prose },

@@ -11,7 +11,6 @@ const shapes = [
   { tag: 'Polygon', label: 'preview.polygon', icon: 'hexagon' },
   { tag: 'Star', label: 'preview.star', icon: 'star' },
 ] as const;
-export type Shape = (typeof shapes)[number]['tag'];
 const choice = scoped<(typeof shapes)[number]>(shapes[0]);
 export const shapeTag = () => choice().tag;
 

@@ -77,7 +77,7 @@ for (const seed of [811, 812, 813, 814])
           break;
       }
       seen.add(action);
-      const has = { compositions: name ? [{ name, title }] : [], assets: [] };
+      const has = { compositions: name ? [{ name, title }] : [] };
       const items = [component, ...(tab ? [tab] : []), ...(pin ? [pin] : [])];
       const gone = missing(items, has);
       assert.ok(!showsAny(component, gone));

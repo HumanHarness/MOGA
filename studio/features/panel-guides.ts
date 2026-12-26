@@ -30,7 +30,7 @@ const DEMO = 'guide-demo';
 const demoRows = () => [
   { kind: 'composition' as const, name: `${DEMO}-teaser`, title: tr('guide.library.demo.teaser'), detail: '合成 · 12.0 s · 14 个元素' },
   { kind: 'composition' as const, name: `${DEMO}-recap`, title: tr('guide.library.demo.recap'), detail: '合成 · 8.0 s · 9 个元素' },
-  { kind: 'asset' as const, name: `${DEMO}-button`, title: tr('guide.library.demo.button'), detail: '素材', media: 'motion' as const },
+  { kind: 'component' as const, name: `${DEMO}-button`, title: tr('guide.library.demo.button'), detail: '素材', media: 'motion' as const },
   { kind: 'media' as const, name: `${DEMO}-music.mp3`, title: tr('guide.library.demo.music'), detail: '素材 · 音频', media: 'audio' as const },
 ];
 const row = (n: string) => `item-composition-${DEMO}-${n}`;

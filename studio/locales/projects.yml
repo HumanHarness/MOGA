@@ -31,16 +31,6 @@ projects.add_folder_first:
   de: 'Füg zuerst in den Einstellungen einen Projektordner hinzu'
   fr: "Ajoutez d'abord un dossier de projets dans les Réglages"
   pt: 'Adicione primeiro uma pasta de projetos nos Ajustes'
-projects.exported:
-  en: 'Exported to %{dir}'
-  zh: '导出到 %{dir}'
-  zh-Hant: '匯出到 %{dir}'
-  ja: '%{dir} に書き出しました'
-  ko: '%{dir}(으)로 내보냈습니다'
-  es: 'Exportado a %{dir}'
-  de: 'Exportiert nach %{dir}'
-  fr: 'Exporté dans %{dir}'
-  pt: 'Exportado para %{dir}'
 projects.new:
   en: 'New project'
   zh: '新建工程'
@@ -91,26 +81,6 @@ projects.link_failed:
   de: 'Das verlinkte Projekt ließ sich nicht laden (%{status})'
   fr: 'Impossible de charger le projet lié (%{status})'
   pt: 'Não foi possível carregar o projeto do link (%{status})'
-projects.packed:
-  en: 'Saved %{file}'
-  zh: '已存成 %{file}'
-  zh-Hant: '已存成 %{file}'
-  ja: '%{file} として保存しました'
-  ko: '%{file}(으)로 저장했습니다'
-  es: 'Se guardó %{file}'
-  de: '%{file} gespeichert'
-  fr: '%{file} enregistré'
-  pt: '%{file} salvo'
-projects.packed_web:
-  en: 'Downloaded %{file}'
-  zh: '已下载 %{file}'
-  zh-Hant: '已下載 %{file}'
-  ja: '%{file} をダウンロードしました'
-  ko: '%{file}을(를) 다운로드했습니다'
-  es: 'Se descargó %{file}'
-  de: '%{file} heruntergeladen'
-  fr: '%{file} téléchargé'
-  pt: '%{file} baixado'
 projects.link_opening:
   en: 'Opening %{name}'
   zh: '正在打开 %{name}'

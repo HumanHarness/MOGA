@@ -1,4 +1,4 @@
-// On the Studio demo, add 像在呼吸 and 稍慢 on asset:title first (verify-moga/features/feedback.md).
+// On the Studio demo, add 像在呼吸 and 稍慢 on media:media/lime.webp first (verify-moga/features/feedback.md).
 import { expect, open, test } from 'nsh/test';
 
 const text = '标题出现太慢';

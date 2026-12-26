@@ -6,7 +6,7 @@
 //! 10 cores for one 4K clip. So the places follow two measurements of the machine itself:
 //!
 //! - **Video memory** bounds them: a clip takes a place only while the adapter's budget has room for the frames it
-//!   keeps ([`fits`]).
+//!   keeps ([`fits`]): DXGI's figure on Windows, NVML's for NVDEC on Linux.
 //! - **The decoder's busy share** caps them: the backend samples the decode engine's utilization once a second
 //!   ([`Places::busy`], all processes on that engine: the GPU engine counters on Windows, NVML's decoder utilization
 //!   for libav's NVDEC on Linux). While it has room ([`ROOM`]) and a clip was turned away for want

@@ -1,13 +1,13 @@
 // A test-only entry: the app, plus F6, which writes a small composition with its own elements (a title, a card), a
 // nested composition naming another composition, and an inline nested composition, then opens it in a tab. The tab
-// column's element list (tab-elements.test.tsx) is looked at on it: the seeded compositions hold only nested ones. F7
+// column's rows are looked at on it: the seeded compositions hold only nested ones. F7
 // deletes it again.
 import { keymap } from 'nsh';
 import { rpc } from '../api';
 import { loadProject } from '../store';
 import { openComposition } from '../features/open-composition';
 import '../App';
-// the demo's own colours, which element-peek.test.tsx expects as dots (a document's colours, not the Studio's)
+// the demo's own colours (a document's colours, not the Studio's)
 import C from './fixtures/peek-colors.json';
 
 const DEMO = `import TeaserSlash from "./teaser-slash.tsx";
@@ -22,7 +22,7 @@ export default (
       <Draw id="demo-inner-draw" in={[ref("demo-inner-card")]} />
       <Output id="demo-inner-out" in={ref("demo-inner-draw")} />
     </Layer>
-    {/* what the element list's colour dots are looked at on (element-peek.test.tsx): a raw fill, a text's own colour, a
+    {/* a raw fill, a text's own colour, a
       shape of three colours (a gradient's two stops and its stroke), and a picture, which has none */}
     <Rect id="demo-swatch" fill="${C.swatch}" h={160} radius={24} w={160} x={300} y={560} />
     <Text id="demo-caption" align="center" color="${C.caption}" size={48} text="说明" x={960} y={780} />

@@ -17,7 +17,8 @@ import { dialogBox } from '../ui/dialog';
 import { LOOK, kindLabel } from '../ui/labels';
 import { ownId } from '../../core/element-search.ts';
 import { rpc, projectId, type Ref } from '../api';
-import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
+import { tabComposition } from './history-list';
+import { active, citing, draftSkill, info, paletteOpen, sessionsOpen, tabs, tell, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
 import { showChat } from './hub-view';
 import { windowSize } from '../ui/panel';
@@ -25,7 +26,21 @@ import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed } from '../scope';
 import { Segmented } from '../ui/tabs';
 import { GuideLayer } from './guide';
-import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, refOf, type Kind, type Listing, type Media, type Row } from './assets-library';
+import {
+  KIND_ICON,
+  KIND_TITLE,
+  MEDIA_FILTERS,
+  SHOWN,
+  MATERIAL,
+  keyOf,
+  kindsOf,
+  localDetail,
+  refOf,
+  type Kind,
+  type Listing,
+  type Media,
+  type Row,
+} from './assets-library';
 import { menuOf, open as openRow, opens } from './assets-actions';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
@@ -97,29 +112,6 @@ function endPick(got: Entry[] | null) {
   else req?.cancel();
 }
 const confirmPick = (fallback?: Entry) => endPick(checked().length ? checked() : fallback ? [fallback] : []);
-/** What is drawn at the playhead in the composition in front, as elements: a pick's first group. */
-function onScreen(): El[] {
-  const tl = timeline();
-  const c = composition();
-  // a composition in TSX open in front: its layers, which @ can open (palette-drill.tsx)
-  if (!tl || !c) return frontLayers();
-  const t = playhead();
-  return tl.tracks.flatMap((k) =>
-    k.parts
-      .filter((p) => t >= p.start && t < p.end)
-      .map((p) => ({
-        composition: c,
-        id: p.layer,
-        ...(p.name ? { name: p.name } : {}),
-        type: k.type,
-        ...(k.composition ? { shows: k.composition } : {}),
-        in: p.scene,
-        time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`,
-        at: t,
-      })),
-  );
-}
-
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
 /** Wider for the grid: room for three or four cards across (less in a narrow window). */
@@ -129,8 +121,7 @@ const PALETTE_TOP = 96;
 const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
 /** Every kind the library lists: 素材 covers the components, videos, media, codebases and documents. */
-const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'document'];
-const LISTED = SHOWN.flatMap((k) => (k === 'asset' ? ASSET_KINDS : [k]));
+const LISTED = kindsOf(SHOWN);
 
 // ---- matching: as written, or a Chinese title by its pinyin (面板: "mianban" or "mb")
 const HAN = /\p{Script=Han}/u;
@@ -194,7 +185,7 @@ const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
 const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;
 const ofRow = (r: Row): Entry => ({
   key: keyOf(r),
-  chip: ASSET_KINDS.includes(r.kind) ? 'asset' : r.kind,
+  chip: MATERIAL.includes(r.kind) ? 'asset' : r.kind,
   title: r.title,
   detail: localDetail(r.detail),
   fields: [r.title, r.name, r.detail, ...r.tags],
@@ -217,8 +208,11 @@ const recentKey = (project: string) => `moga.palette-recent.${project}`;
 /** The project open here (a served project in the browser has only its info's). */
 const project = () => projectId() || info()?.id || '';
 /** The library row a preview tab shows (a layer's tab shows none). */
-export const tabKey = (t: Tab): string | null =>
-  t.kind === 'doc' ? (t.name.startsWith('layer:') ? null : t.name) : t.kind === 'market' ? null : `${t.kind}:${t.name}`;
+export const tabKey = (t: Tab): string | null => {
+  const composition = tabComposition(t);
+  if (composition !== undefined) return `composition:${composition}`;
+  return t.kind === 'doc' ? t.name : t.kind === 'market' ? null : `${t.kind}:${t.name}`;
+};
 function remember(key: string, el?: El) {
   const id = project();
   if (!id || (recent()[0] === key && !el)) return;
@@ -268,7 +262,7 @@ const listed = scopedComputed<Item[]>(() => {
   // a pick starts with what is on screen now, matched like the rest
   const now: Item[] =
     picking() && (!on.length || on.includes('element'))
-      ? onScreen()
+      ? frontLayers()
           .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
           .filter((e) => (!q || matchScore(e.fields, q) > 0) && picking()!.can(e))
           .map((entry) => ({ entry, group: 'now' as Group }))
@@ -381,7 +375,7 @@ function cite(e: Entry) {
   tell(tr('palette.cited', { title: e.title }));
 }
 /** Takes the highlighted row: opens it as the library does, or with Shift puts it into the message (what cannot go
- * there opens; what has no tab, a subtitle or a template, goes into the message). */
+ * there opens; what has no tab, a subtitle, goes into the message). */
 function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;

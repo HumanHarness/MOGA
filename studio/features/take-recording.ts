@@ -1,5 +1,5 @@
 // Studio records on a monotonic clock. apply_take accepts milliseconds from each element's own start.
-import { fingerprint } from '../../core/bake-key.ts';
+import { fingerprint } from '../../core/fingerprint.ts';
 import { MAX_POINTS } from '../../core/performance-keys.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';

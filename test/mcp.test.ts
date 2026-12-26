@@ -96,8 +96,6 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
       'put_composition',
       'new_composition',
       'edit_elements',
-      'nest_composition',
-      'use_template',
       'fork_branch',
       'set_branch_attr',
       'read_branch',
@@ -218,34 +216,20 @@ test('the CLI makes a new project from a folder that is not one', () => {
 test('an edit answers an outside agent with ok and what it needs next, never the composition or its elements', async () => {
   const { compactEdit } = await import('../mcp/compact.ts');
   const page = '<canvas></canvas>'.repeat(200);
-  const before = {
-    version: 2,
-    meta: { width: 1920 },
-    elements: [
-      { id: 'a', type: 'text', props: { text: 'hi' } },
-      { id: 'g', type: 'composition', elements: [{ id: 'b', type: 'code', props: { html: page } }] },
-    ],
-  };
-  const after = structuredClone(before) as any;
-  after.elements[0].props.text = 'hello';
-  after.elements[1].elements = [];
-  after.elements.push({ id: 'c', type: 'text', props: { text: 'new' } });
   const error = { element: 'c', rule: 'layout/collision', severity: 'error', message: 'c overlaps a' };
-  after.lint = { errors: 1, warnings: 2, reviews: 0, issues: [error, { element: 'a', rule: 'token/raw-color', severity: 'warn', message: 'raw' }] };
-  assert.deepEqual(compactEdit(after, 'film', before as never), {
+  const lint = { errors: 1, warnings: 2, reviews: 0, issues: [error, { element: 'a', rule: 'token/raw-color', severity: 'warn', message: 'raw' }] };
+  assert.deepEqual(compactEdit({ text: page, lint }, 'film'), {
     ok: true,
     composition: 'film',
-    added: ['c'],
-    removed: ['b'],
     lint: { errors: 1, warnings: 2, issues: [error], more: 'lint { composition } lists the warnings' },
   });
   // edit_elements' echo of the elements goes; a new element's id and a name stay
-  assert.deepEqual(compactEdit({ elements: [{ element: 'b', props: { html: page } }], lint: { errors: 0, issues: [] } }, 'film', before as never), {
+  assert.deepEqual(compactEdit({ elements: [{ element: 'b', props: { html: page } }], lint: { errors: 0, issues: [] } }, 'film'), {
     ok: true,
     composition: 'film',
     lint: { errors: 0 },
   });
-  assert.deepEqual(compactEdit({ composition: 'film', element: 'cx', box: { x: 0, y: 0, w: 1, h: 1 }, bytes: 12 }, 'film', before as never), {
+  assert.deepEqual(compactEdit({ composition: 'film', element: 'cx', box: { x: 0, y: 0, w: 1, h: 1 }, bytes: 12 }, 'film'), {
     ok: true,
     composition: 'film',
     element: 'cx',
@@ -253,8 +237,8 @@ test('an edit answers an outside agent with ok and what it needs next, never the
   });
 
   // the versions an edit made: the last as commit, all of them when there were several
-  assert.deepEqual(compactEdit({ element: 'cx' }, 'film', before as never, ['v1']), { ok: true, commit: 'v1', composition: 'film', element: 'cx' });
-  assert.deepEqual(compactEdit(undefined, undefined, undefined, ['v1', 'v2']), { ok: true, commit: 'v2', commits: ['v1', 'v2'] });
+  assert.deepEqual(compactEdit({ element: 'cx' }, 'film', ['v1']), { ok: true, commit: 'v1', composition: 'film', element: 'cx' });
+  assert.deepEqual(compactEdit(undefined, undefined, ['v1', 'v2']), { ok: true, commit: 'v2', commits: ['v1', 'v2'] });
 
   // through the server: success is short, a failure says why
   const project = filmProject();

@@ -1,7 +1,7 @@
 // A finger on a row that names an element (features/peek.ts), on an iPad: held, the element is outlined and nothing is
 // picked; let go on the row, the row's press runs (it picks) and the outline goes; dragged off the row, the press is
-// cancelled and the outline goes with the finger. The element list's rows, the toolbar's chips and the tab column's tabs
-// all peek this way; element-peek.test.tsx drives them over a real stage on the web target, which has no finger.
+// cancelled and the outline goes with the finger. The rows of the tab column, its tabs and
+// the toolbar's chips all peek this way.
 // Touch needs the headless host as an iPad: nsh test test/peek.test.tsx (no --target).
 import { expect, open, test } from 'nsh/test';
 

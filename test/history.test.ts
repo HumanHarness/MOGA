@@ -64,12 +64,12 @@ test('restore goes back to a version as a new commit, so it can be undone too', 
 });
 
 test('before: undoes everything from a commit on, as Cursor goes back to before a message', async () => {
-  await run('put_asset', { name: 'extra', asset: { type: 'rect', props: { w: 10, h: 10 } } }, agent);
+  await run('new_composition', { name: 'extra' }, agent);
   await retitle('v4', agent);
   const [last, first] = await run('history', {});
   await run('restore', { commit: first.id, before: true });
   assert.equal(title(), 'v3');
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'assets/extra.json')), 'an asset added after it is gone again');
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'compositions/extra.tsx')), 'a composition added after it is gone again');
   assert.ok(last);
 });
 

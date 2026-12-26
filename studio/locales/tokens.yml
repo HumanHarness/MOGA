@@ -331,16 +331,6 @@ tokens.unused:
   de: 'Noch nicht benutzt'
   fr: 'Pas encore utilisé'
   pt: 'Ainda não usado'
-tokens.use:
-  en: 'Use a token'
-  zh: '用 token'
-  zh-Hant: '用 token'
-  ja: 'トークンを使う'
-  ko: '토큰 사용'
-  es: 'Usar un token'
-  de: 'Token verwenden'
-  fr: 'Utiliser un token'
-  pt: 'Usar um token'
 tokens.uses:
   en: 'Used in %{n} places'
   zh: '用在 %{n} 处'

@@ -101,46 +101,6 @@ graph.layers_clear:
   de: 'Auswahl aufheben'
   fr: 'Ne rien choisir'
   pt: 'Não escolher nenhuma'
-graph.props_to_b:
-  en: 'Move to the properties panel (layout B)'
-  zh: '移到属性面板（布局 B）'
-  zh-Hant: '移到屬性面板（佈局 B）'
-  ja: 'プロパティパネルへ移す（レイアウト B）'
-  ko: '속성 패널로 옮기기 (레이아웃 B)'
-  es: 'Mover al panel de propiedades (diseño B)'
-  de: 'In das Eigenschaften-Panel (Layout B)'
-  fr: 'Déplacer dans le panneau Propriétés (disposition B)'
-  pt: 'Mover para o painel de propriedades (layout B)'
-graph.props_to_a:
-  en: "Back under the preview's tabs (layout A)"
-  zh: '移回预览的标签下面（布局 A）'
-  zh-Hant: '移回預覽的標籤下面（佈局 A）'
-  ja: 'プレビューのタブの下へ戻す（レイアウト A）'
-  ko: '미리보기 탭 아래로 되돌리기 (레이아웃 A)'
-  es: 'Volver bajo las pestañas de la vista (diseño A)'
-  de: 'Zurück unter die Tabs der Vorschau (Layout A)'
-  fr: "Revenir sous les onglets de l'aperçu (disposition A)"
-  pt: 'Voltar para baixo das abas da prévia (layout A)'
-graph.props_in_column:
-  en: "Layout A is on: layers, nodes and values are under the preview's tabs."
-  zh: '现在是布局 A：图层、节点和数值在预览的标签下面。'
-  zh-Hant: '現在是佈局 A：圖層、節點和數值在預覽的標籤下面。'
-  ja: 'レイアウト A：レイヤー、ノード、値はプレビューのタブの下にあります。'
-  ko: '레이아웃 A: 레이어, 노드, 값은 미리보기 탭 아래에 있습니다.'
-  es: 'Diseño A: capas, nodos y valores están bajo las pestañas de la vista.'
-  de: 'Layout A: Ebenen, Knoten und Werte stehen unter den Tabs der Vorschau.'
-  fr: "Disposition A : calques, nœuds et valeurs sont sous les onglets de l'aperçu."
-  pt: 'Layout A: camadas, nós e valores estão abaixo das abas da prévia.'
-graph.props_none:
-  en: 'Open a composition written in TSX to tune its layers here.'
-  zh: '打开一个 TSX 合成，在这里调它的图层。'
-  zh-Hant: '打開一個 TSX 合成，在這裡調它的圖層。'
-  ja: 'TSX のコンポジションを開くと、ここでレイヤーを調整できます。'
-  ko: 'TSX 컴포지션을 열면 여기서 레이어를 조정합니다.'
-  es: 'Abre una composición en TSX para ajustar aquí sus capas.'
-  de: 'Öffne eine TSX-Komposition, um hier ihre Ebenen einzustellen.'
-  fr: 'Ouvrez une composition en TSX pour régler ses calques ici.'
-  pt: 'Abra uma composição em TSX para ajustar aqui suas camadas.'
 graph.hint_layer:
   en: 'Press a box or a wire to pick it.'
   zh: '点一个框或一条线选中它。'

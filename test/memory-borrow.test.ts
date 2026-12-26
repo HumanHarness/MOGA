@@ -12,7 +12,7 @@ const worker = `
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { holdMemory, holdPages, poolState } from './ops/memory-lease.ts';
+import { holdMemory, poolState } from './ops/memory-lease.ts';
 import { forgetOthers } from './ops/memory-ledger.ts';
 const read = fs.readdirSync;
 let release;
@@ -39,9 +39,10 @@ for await (const op of createInterface({input: process.stdin})) {
     // a probe's ordinary room; its place past the pool: test/media-place.test.ts
     release = holdMemory(102 / 1024);
   }
-  else if (op === 'pages') {
-    try { release = holdPages('page', 2).release; }
-    catch (error) { if (error.code!=='media/memory') throw error; }
+  // one job of two holdings
+  else if (op === 'two') {
+    const both = [holdMemory(973 / 1024), holdMemory(205 / 1024)];
+    release = () => both.forEach((r) => r?.());
   }
   else if (op === 'now') release = holdMemory(0.0625, { class: 'now' });
   else if (op !== 'status' && !release) release = holdMemory(0.0625);
@@ -104,8 +105,6 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     assert.equal((await b.run('status')).granted, true);
     assert.equal((await a.run('take')).granted, false);
     assert.equal((await a.run('now')).granted, true);
-    await a.run('release');
-    assert.deepEqual(await a.run('pages'), { granted: true, held: 1 });
     await a.run('release');
     await b.run('release');
     cap(64);
@@ -170,9 +169,9 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     await b.run('release');
     await empty(dir);
 
-    // Remove only the compatibility report. The outstanding page claims still cover both pages.
+    // Remove only the compatibility report. The claims still cover both holdings.
     cap(973 + 205);
-    assert.deepEqual(await a.run('pages'), { granted: true, held: 1.2 });
+    assert.deepEqual(await a.run('two'), { granted: true, held: 1.2 });
     fs.rmSync(path.join(dir, a.pid + '.json'));
     assert.equal((await b.run('take')).granted, false);
     await a.run('release');
@@ -280,28 +279,4 @@ test('a real native session and Node contend for the last 64 MiB and recover aft
   assert.equal((await peer.run('take')).granted, true);
   await peer.run('release');
   await empty(dir);
-});
-
-test('one emergency page across processes, including a stale owner, crash and replacement', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-page-'));
-  const dir = path.join(home, 'memory');
-  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ memory: 1.5 }));
-  const peers = [borrower(home), borrower(home)];
-  try {
-    const results = await Promise.all(peers.map((p) => p.run('pages')));
-    assert.ok(results.filter((x) => x.granted).length <= 1);
-    const i = results[1].granted ? 1 : 0;
-    const owner = peers[i]!,
-      other = peers[1 - i]!;
-    if (!results[i]!.granted) assert.ok((await owner.run('pages')).granted);
-    fs.utimesSync(path.join(dir, owner.pid + '.json'), 1, 1);
-    assert.equal((await other.run('pages')).granted, false);
-    await owner.stop();
-    assert.ok((await other.run('pages')).granted);
-    await other.run('release');
-    await empty(dir);
-  } finally {
-    await Promise.all(peers.map((p) => p.stop()));
-    fs.rmSync(home, { recursive: true, force: true });
-  }
 });

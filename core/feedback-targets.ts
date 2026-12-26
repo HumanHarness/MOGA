@@ -86,9 +86,6 @@ export function feedbackShape(e: Old, look: Look = {}): FeedbackShape {
   return { targets, time: { from: 0, offset: round(offset), ...(to !== undefined ? { length: round(to - t) } : {}) } };
 }
 
-/** Where an element's own clock starts on its composition's clock: its start, less what it skips of what it plays. */
-export const ownClockStart = (start: number, props: { in?: unknown; rate?: unknown } | undefined) => start - Number(props?.in ?? 0) / Number(props?.rate ?? 1);
-
 /**
  * Throws unless `s` is a shape a note on `home` can keep: each target names one thing (an element, node or keyframes by
  * a path in `home`, or a region), and time.from is one of its element or keyframes targets.

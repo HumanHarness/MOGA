@@ -104,14 +104,3 @@ function fileSize(f: string): number | null {
     return null;
   }
 }
-
-/** What the preview of one composition or asset waits on: its media not in yet, with how far they have got. */
-export function waitingOn(states: MediaState[]): { files: number; size: number; received: number; failed: number } {
-  const open = states.filter((s) => s.phase !== 'ready');
-  return {
-    files: open.filter((s) => s.preview === 'waits').length,
-    size: open.reduce((n, s) => n + s.size, 0),
-    received: open.reduce((n, s) => n + (s.received ?? 0), 0),
-    failed: open.filter((s) => s.phase === 'failed' || s.phase === 'missing').length,
-  };
-}

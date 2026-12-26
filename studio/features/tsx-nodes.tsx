@@ -1,5 +1,6 @@
 import { RightMenu } from '../ui/menu';
 import { layerMenu } from './layer-menu';
+import { previewMenu } from './preview-menu';
 import { isSoundEffect, soundEntries, soundKinds } from './sound-menu';
 import { EffectRow } from './effect-rows';
 import { EffectAdd } from './effect-add';
@@ -52,8 +53,11 @@ import { attrLabel, rotationLabel } from './attr-labels';
 import { visibleTransform, inDepth, canSwitchDepth } from '../../core/layer-depth.ts';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
-import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
+import { pickedLayer, pickedNode } from './tsx-pick';
+import { pickForMenu, pickRows, rowsPicked } from './pick-rows';
 import { howOf, nextSel } from './graph-gesture';
+import { DIFF_LOOK, diffStatus, type DiffStatus } from './diff-status';
+import { RevertConflicts, RevertRow, rowUnits } from './element-revert';
 import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { engineValueAt } from './tsx-engine-values';
@@ -150,7 +154,10 @@ const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)'
 export function TsxNodes() {
   return (
     <If when={tsxShown()}>
-      <TsxRows />
+      <>
+        <TsxRows />
+        <RevertConflicts />
+      </>
     </If>
   );
 }
@@ -478,6 +485,8 @@ function LayerRow(props: { layer: TsxEl }) {
       : opened().has(groupKey(props.layer.id)),
   );
   const source = computed(() => sourceComposition(props.layer.id));
+  // what compare mode's change did to the layer, or to something inside it
+  const change = computed((): DiffStatus | undefined => diffStatus().get(props.layer.id) ?? (rowUnits(props.layer.id).length ? 'changed' : undefined));
   // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
   const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
   const nodes = () =>
@@ -489,16 +498,19 @@ function LayerRow(props: { layer: TsxEl }) {
     const tree = tsxState().tree;
     return tree && 'why' in findElement(tree, props.layer.id) ? `${tree.root[0]!.id}/${props.layer.id}` : props.layer.id;
   };
-  const menu = () => [
-    ...layerMenu(props.layer.id),
-    ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
-  ];
+  const picked = computed(() => rowsPicked().includes(props.layer.id));
+  // what the preview's own menu has for the element, and what only its row does
+  const menu = () =>
+    previewMenu([
+      ...layerMenu(props.layer.id),
+      ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
+    ]);
   return (
     <EffectDropRow layer={props.layer} show={reveal}>
-      <RightMenu items={menu}>
+      <RightMenu items={menu} onOpenChange={(o) => o && pickForMenu(props.layer.id)}>
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : source() ? compositionIcon(source()) : nodeIcon(props.layer)}
-          tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
+          tone={change() ? `label-${DIFF_LOOK[change()!]}` : props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
           keys={keyed()}
           only={keys()}
           onKeys={() => showKeys(props.layer.id)}
@@ -538,7 +550,7 @@ function LayerRow(props: { layer: TsxEl }) {
               : undefined
           }
           open={open()}
-          picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
+          picked={picked()}
           title={displayNameOf(props.layer) || props.layer.id}
           count={nodes().length}
           depth={0}
@@ -546,22 +558,21 @@ function LayerRow(props: { layer: TsxEl }) {
             // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out: several layers, their shared values above
             const how = howOf(e?.modifiers);
             if (how !== 'only') {
-              const p = tsxPick();
-              const was = p.kind === 'layers' ? p.layers : pickedLayer(p) ? [pickedLayer(p)!] : [];
-              return pickTsx(layersPick(nextSel(was, props.layer.id, how)));
+              return pickRows(nextSel(rowsPicked(), props.layer.id, how), true);
             }
             // the system's own count too: the first press may open a long layer, which holds up the second's arrival
             if ((e?.clickCount ?? 1) > 0 && (secondPress(`tsx-layer:${tsxOpen()?.path}/${props.layer.id}`) || (e?.clickCount ?? 0) >= 2))
-              return openLayer('', props.layer.id);
+              return openLayer(props.layer.id);
             locate(props.layer.id);
             if (nodes().length) reveal(props.layer.id);
             if ((sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id) && !opened().has(groupKey(props.layer.id)))
               toggle(groupKey(props.layer.id));
-            pickTsx({ kind: 'layer', layer: props.layer.id });
+            pickRows([props.layer.id]);
           }}
           testID={`tsx-layer-${props.layer.id}`}
         />
       </RightMenu>
+      <RevertRow id={props.layer.id} name={displayNameOf(props.layer) || props.layer.id} />
       <If when={own()}>
         <LayerValues only={keys()} layer={props.layer} more={open() && visible().length > 0} />
       </If>

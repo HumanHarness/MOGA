@@ -17,7 +17,7 @@ export const COVER_WIDTH = {
   description: 'With cover: the cover shrunk to this many pixels wide, as a WebP (a card shows it); without, the whole frame as a PNG',
 } as const;
 
-const { composition, asset, reference, t, time } = timeFields;
+const { composition, reference, t, time } = timeFields;
 
 export const componentFields = {
   component: {
@@ -25,6 +25,7 @@ export const componentFields = {
     minLength: 1,
     description: 'Exact from returned by search kind component, e.g. ../components/title.tsx or @moga/motion/title-card.tsx. A 0.x package uses its tag.',
   },
+  theme: { type: 'string', enum: ['light', 'dark'], description: 'With component: the theme it is drawn in. A composition draws in its own' },
   attrs: { type: 'object', description: 'Standalone parameter values (numbers, strings or booleans for TSX). Omitted values use its defaults.' },
   dur: {
     type: 'number',
@@ -40,10 +41,8 @@ export const frameInputs = {
     required: ['t'],
     properties: {
       composition,
-      asset,
       ...componentFields,
       t: { type: 'array', items: time, minItems: 1 },
-      theme: renderFields.theme,
       lang: renderFields.lang,
       view: viewField,
       cover: COVER,
@@ -69,7 +68,6 @@ export const frameInputs = {
       },
       quality: { type: 'integer', minimum: 1, maximum: 100, default: 92, description: 'jpeg and webp: 1 (smallest) to 100 (best)' },
       scale: { type: 'number', exclusiveMinimum: 0, maximum: 1, default: 1, description: "The picture's size against the composition's: 0.5 is half as wide" },
-      theme: renderFields.theme,
       lang: renderFields.lang,
       view: viewField,
       out: {
@@ -131,7 +129,7 @@ export const frameInputs = {
       ref: {
         anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
         description:
-          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, codebase:<name>',
+          'rule:media/missing, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, composition:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, codebase:<name>',
       },
     },
   },

@@ -3,6 +3,8 @@
 // drawn before it in the element it is in. A code element is an <Html> page (docs/decisions/html-pages.md): its page
 // kept at pages/<id>.html, its parameters declared in the page's application/moga+json block and keyed on the element
 // as param:<name>. One change, one undo each. Part of the operation registry (DP6).
+import { relPath } from '../rel.ts';
+import { parseCube } from '../../core/grade.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -12,10 +14,27 @@ import type { Context } from '../context.ts';
 import { MEDIA_REF, pathOf, tsxSrc } from '../media-ids.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
-import { keepLut } from './grade.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { coded, refused } from '../../core/error-code.ts';
 import { layerOnly } from '../../core/tsx-tracks.ts';
+
+/** A .cube LUT kept in the project: one outside it is copied to media/luts/. Its project path and what it is. */
+function keepLut(dir: string, file: string): { path: string; lut: { title?: string; size: number } } {
+  const from = path.resolve(dir, file);
+  if (!from.toLowerCase().endsWith('.cube')) throw new Error('lut must be a .cube file');
+  const text = fs.readFileSync(from, 'utf8');
+  const cube = parseCube(text);
+  const lut = { size: cube.size, ...(cube.title ? { title: cube.title } : {}) };
+  const inProject = !path.relative(path.join(dir, 'media'), from).startsWith('..');
+  const dest = inProject ? from : path.join(dir, 'media', 'luts', path.basename(from));
+  if (!inProject) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (fs.existsSync(dest) && fs.readFileSync(dest, 'utf8') !== text)
+      throw new Error(`${relPath(dir, dest)} exists already with another LUT: rename the file`);
+    fs.writeFileSync(dest, text);
+  }
+  return { path: relPath(dir, dest), lut };
+}
 
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number; id?: string };
 

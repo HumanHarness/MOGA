@@ -25,7 +25,7 @@ export MOGA_HOME=$RUN/home MOGA_ANALYTICS=0
 node cli/moga.ts <op> [args] --project $RUN/project
 ```
 
-First time in a checkout: `pnpm install`. Rendering uses the Playwright Chromium already on the machine.
+First time in a checkout: `pnpm install`. Rendering uses the engine: `cargo build --release` in `engine/`, or name a built one in `MOGA_GPU`.
 
 ## Doctor
 

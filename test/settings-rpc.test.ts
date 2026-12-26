@@ -40,7 +40,7 @@ test('Settings, the analytics question and the start screen read and keep the MO
   const capped = await (await requestOperation(scoped, 'set_memory', { gib: 4 })).json();
   assert.ok(capped.ok);
   assert.equal(capped.result.cap, 4);
-  assert.ok(capped.result.machine > 0 && capped.result.render_workers >= 1);
+  assert.ok(capped.result.machine > 0);
   const read = await (await requestOperation(base, 'memory', {})).json();
   assert.deepEqual(read.ok ? read.result.cap : null, 4);
   await requestOperation(base, 'set_memory', { gib: 0 });

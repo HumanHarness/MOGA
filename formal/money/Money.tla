@@ -170,6 +170,8 @@ Gives(s,m) == \/ m.k = "change" /\ m.n \in s.got
 NeedsWorkOS(m) == Paying(m.k) /\ (m.k = "change" \/ kind[m.o] = "once") /\ Key(m) \notin h.rec \cup h.held
 \* D1 named the order, and its space, or WorkOS, could not be asked.
 Unheard(m) == Paying(m.k) /\ Key(m) \notin h.rec \cup h.held
+\* A change of seats with an order of its own waits with it: whoever looks may still give it.
+Idle(m,s) == m.k # "change" /\ kind[m.o] = "sub" /\ (m.o # s.cur \/ s.st = "deleted") /\ (m.o = 2 => origin[2] # 1 \/ chg[1] # 1)
 Deliver(m,how) ==
   /\ m \in news \ lost
   /\ how = "down" => Unheard(m)
@@ -186,6 +188,8 @@ Deliver(m,how) ==
                       used |-> IF took THEN d.used \cup {Checkout(m)} ELSE d.used,
                       dead |-> IF m.k = "cancel" THEN d.dead \cup {m.o} ELSE d.dead,
                       refused |-> d.refused \ {m}]
+        \* what an order that pays for nothing took is looked at, and it is canceled at the provider
+        /\ prov' = IF F("idle") /\ how = "whole" /\ holds /\ Idle(m,s) /\ Charges(m.o) THEN [prov EXCEPT ![m.o] = "stopping"] ELSE prov
         /\ moved' = (moved \/ (Paying(m.k) /\ m \in answered /\ s # h))
         /\ noise' = (noise \/ (holds /\ ~was /\ m \in given'))
         /\ stuck' = (stuck \/ (holds /\ ~was /\ m.k = "open" /\ (State(h,clock) = "suspended" \/ Lapsed(h)) /\ h.gift = "no"
@@ -193,7 +197,7 @@ Deliver(m,how) ==
                            \/ (holds /\ ~was /\ m.k = "change" /\ m.o # h.cur /\ chg[m.n] = h.cur /\ Fits(m) /\ h.gift = "no"
                                /\ h.st # "deleted" /\ ~Dead(m.o) /\ h.end > clock))
   /\ answered' = IF how = "whole" THEN answered \cup {m} ELSE answered
-  /\ UNCHANGED <<clock,t,prov,pend,kind,origin,chg,base,news,lost>>
+  /\ UNCHANGED <<clock,t,pend,kind,origin,chg,base,news,lost>>
 \* WorkOS stayed out of reach for as long as the provider retried.
 Lose(m) == /\ m \in heard \ (answered \cup lost) /\ NeedsWorkOS(m) /\ lost = {} /\ lost' = lost \cup {m}
            /\ UNCHANGED <<clock,t,prov,pend,kind,origin,chg,base,news,answered,heard,h,d,given,moved,stuck,noise>>
@@ -250,8 +254,7 @@ Lean == chg' = chg /\ h'.st # "deleted" /\ ~h'.going
 \* order before it, four pieces in all, with one change and nothing given, deleted or lost.
 Swap == chg'[2] = 0 /\ h'.gift = "no" /\ h'.st # "deleted" /\ ~h'.going /\ lost' = {} /\ (prov'[2] # "none" => origin'[2] = 1 /\ chg'[1] = 1)
 ------------------------------------------------------------------------
-\* Known not to hold yet (docs/decisions/hub.md#org-gift).
-\* Two orders never charge for one organization at once: two checkouts opened before either was paid still can. The second
-\* is looked at (Paid), nothing cancels it.
-Single == ~(Charges(1) /\ Charges(2))
+\* 9. Two checkouts opened before either was paid can both be: the second is looked at (Paid), and once its news is taken it
+\* charges no more.
+Single == \A m \in answered \cap Money : (Key(m) \in h.held /\ Idle(m,h)) => prov[m.o] \notin {"live","failing"}
 ========================================================================

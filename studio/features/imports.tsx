@@ -16,7 +16,7 @@ import { LinearProgress } from '../ui/progress';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import type { Download, FetchedMedia, PendingMedia } from '../../core/library.ts';
 import { base, rpc, stillInProject, type Ref } from '../api';
-import { base64 } from '../file-url';
+import { toBase64 } from '../../core/base64.ts';
 import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
 import { tell } from '../store';
@@ -251,14 +251,14 @@ export async function sendBytes(file: Source, w: Win, p?: Progress): Promise<{ d
   p?.at(0, size);
   const part = async (a: number, b: number) => (whole ? whole.subarray(a, b) : new Uint8Array(await file.slice!(a, b).arrayBuffer()));
   if (size <= PART) {
-    const data = base64(await part(0, size));
+    const data = toBase64(await part(0, size));
     p?.at(size);
     return { data };
   }
   const upload = newId();
   for (let at = 0; at < size; at += PART) {
     const end = Math.min(size, at + PART);
-    const data = base64(await part(at, end));
+    const data = toBase64(await part(at, end));
     if (!current()) throw new Error('The project changed during the upload');
     await rpc('upload_part', { upload, offset: at, data }, w);
     p?.at(end);
@@ -582,7 +582,7 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
   await tellImported(w, got);
   return { got, error };
 }
-/** Copies another project's composition or asset into this one, as a job. */
+/** Copies another project's composition into this one, as a job. */
 export async function importFromProject<T>(title: string, work: () => Promise<T>): Promise<T> {
   const w = here();
   const [id] = queue(w, [{ name: title, via: 'project' }]);
@@ -613,7 +613,6 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   subtitle: 'type',
   lut: 'palette',
   file: 'file',
-  asset: 'shapes',
   composition: DEFAULT_ICON,
   component: 'component',
   skill: 'slash',

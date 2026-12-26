@@ -34,16 +34,14 @@ export type TsxPlace = {
   in?: TsxWhere;
 };
 
-/** The names of the TSX compositions in compositions/, with none that a JSON file of the same name already holds. */
+/** The names of the project's compositions (compositions/<name>.tsx). */
 export function tsxNames(project: Project): string[] {
   const dir = path.join(project.dir, 'compositions');
-  const json = new Set(project.list('compositions'));
   return fs.existsSync(dir)
     ? fs
         .readdirSync(dir)
         .filter((f) => f.endsWith('.tsx'))
         .map((f) => f.slice(0, -4))
-        .filter((n) => !json.has(n))
         .sort()
     : [];
 }
@@ -62,9 +60,8 @@ export type TsxWhere = {
 
 /** The composition as a TsxWhere, or null when the project holds none of that name in TSX. Throws when it does not parse. */
 export function tsxWhere(p: Project, composition: string): TsxWhere | null {
-  // a composition is written in TSX when the project lists no JSON one of that name and the file is there (ops/tsx-list.ts)
   const file = path.join(p.dir, 'compositions', `${composition}.tsx`);
-  if (p.list('compositions').includes(composition) || !fs.existsSync(file)) return null;
+  if (!fs.existsSync(file)) return null;
   return whereIn(p, `compositions/${composition}.tsx`);
 }
 

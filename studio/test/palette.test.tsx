@@ -12,6 +12,8 @@ const chips = 'id:composer >> id:draft-chip';
 // the composer's words as the tests read them: a chip is one object replacement character
 const CHIP = '￼';
 const says = (app: App, words: string) => app.waitUntil(() => app.texts().includes(words), { timeout: 5000 });
+// the element 消息一起发出 names, by where it is in its composition
+const SAY = 'element:teaser-slash#chip/chip-look/chip-frame/chip-world/say';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 /** Opens the palette by its keys, finds the composition teaser and puts it into the message. */
@@ -38,12 +40,12 @@ for (const colorScheme of THEMES)
     const first = await open('../App.tsx', { ...options, storage });
     await first.waitFor('id:stage-ready', { timeout: 20000 });
     await first.keyboard.press('mod+k');
-    await first.type('id:palette-input', 'botCard');
-    await first.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
+    await first.type('id:palette-input', 'aurora.webp');
+    await first.waitFor('id:palette-row-media:media/aurora.webp', { timeout: 5000 });
     await first.keyboard.press('enter');
     await first.waitUntil(() => Object.keys(first.storage()).some((k) => k.startsWith('moga.palette-recent.')), { timeout: 3000 });
     const recent = Object.keys(first.storage()).find((k) => k.startsWith('moga.palette-recent.'))!;
-    const app = await open('../App.tsx', { ...options, storage: { ...storage, [recent]: JSON.stringify(['asset:title', 'skill:brief']) } });
+    const app = await open('../App.tsx', { ...options, storage: { ...storage, [recent]: JSON.stringify(['media:media/lime.webp', 'skill:component']) } });
     await app.staged({ timeout: 20000 });
 
     // empty: what is open in the preview (teaser), then what was opened lately, then the library, compositions first
@@ -52,36 +54,36 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 5000 });
     expect(app.shows('id:palette-group-open')).toBe(true);
     expect(app.shows('id:palette-group-recent')).toBe(true);
-    expect(before(app, 'composition:teaser', 'asset:title', 'skill:brief', 'composition:teaser-slash', 'asset:botCard')).toBe(true);
+    expect(before(app, 'composition:teaser', 'media:media/lime.webp', 'skill:component', 'composition:teaser-slash', 'component:m3e-button')).toBe(true);
     // only the library: no panels, no Settings pages, no projects
     for (const gone of ['panel:chat', 'settings:keys']) expect(app.shows(`id:palette-row-${gone}`)).toBe(false);
     await app.screenshot(out(`palette-empty-${colorScheme}`));
 
-    // typed: as well matched, what was opened lately comes first (title before cardLabel and subtitle, all "text")
-    await app.type('id:palette-input', 'text');
-    await app.waitFor('id:palette-row-asset:cardLabel', { timeout: 3000 });
-    expect(before(app, 'asset:title', 'asset:cardLabel', 'asset:subtitle')).toBe(true);
+    // typed: as well matched, what was opened lately comes first (lime.webp before the other pictures)
+    await app.type('id:palette-input', 'webp');
+    await app.waitFor('id:palette-row-media:media/coffee.webp', { timeout: 3000 });
+    expect(before(app, 'media:media/lime.webp', 'media:media/coffee.webp', 'media:media/violet.webp')).toBe(true);
     expect(app.shows('id:palette-group-recent')).toBe(false);
     // a Chinese title by its pinyin initials (调用: dy)
     await app.clear('id:palette-input');
     await app.type('id:palette-input', 'dy');
     await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 3000 });
     await app.clear('id:palette-input');
-    await app.type('id:palette-input', 'card');
-    await app.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
+    await app.type('id:palette-input', 'aurora');
+    await app.waitFor('id:palette-row-media:media/aurora.webp', { timeout: 5000 });
     await app.screenshot(out(`palette-results-${colorScheme}`));
 
     // the kinds narrow it, several at once; 素材 brings up its own kinds
     await app.clear('id:palette-input');
     await app.press('id:palette-kind-skill');
     await app.waitUntil(() => !app.shows('id:palette-row-composition:teaser'), { timeout: 3000 });
-    expect(app.shows('id:palette-row-skill:brief')).toBe(true);
+    expect(app.shows('id:palette-row-skill:component')).toBe(true);
     expect(app.shows('id:palette-media-image')).toBe(false);
     await app.press('id:palette-kind-asset');
     await app.press('id:palette-media-image');
-    await app.waitUntil(() => !app.shows('id:palette-row-asset:botCard'), { timeout: 3000 });
+    await app.waitUntil(() => !app.shows('id:palette-row-component:m3e-button'), { timeout: 3000 });
     expect(app.shows('id:palette-row-media:media/aurora.webp')).toBe(true);
-    expect(app.shows('id:palette-row-skill:brief')).toBe(true);
+    expect(app.shows('id:palette-row-skill:component')).toBe(true);
     await app.screenshot(out(`palette-filtered-${colorScheme}`));
     // closing lets the kinds go
     await app.keyboard.press('escape');
@@ -92,29 +94,28 @@ for (const colorScheme of THEMES)
     await app.keyboard.press('escape');
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', '消息一起');
-    await app.waitFor('id:palette-row-element:teaser-slash#say', { timeout: 5000 });
+    await app.waitFor(`id:palette-row-${SAY}`, { timeout: 5000 });
     await app.press('id:palette-kind-element');
     await app.waitFor('id:palette-group-element', { timeout: 3000 });
     expect(app.shows('id:palette-group-skill')).toBe(false);
-    expect(app.texts().some((t) => t.includes('Tobs · / 调用 Skill 里的元素'))).toBe(true);
+    expect(app.texts().some((t) => t.includes('Tobs · / 调用 Skill 里的图层'))).toBe(true);
     await app.screenshot(out(`palette-element-${colorScheme}`));
     // Enter: its composition comes into a tab (it was not one), the playhead goes where it comes in, and it is picked
-    expect(app.shows('id:tab-tsx-compositions/teaser-slash.tsx')).toBe(false);
+    expect(app.shows('id:tab-tsx-compositions/teaser-slash/chip-frame.tsx')).toBe(false);
     await app.keyboard.press('enter');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
-    await app.waitFor('id:tab-tsx-compositions/teaser-slash.tsx', { timeout: 5000 });
+    await app.waitFor('id:tab-tsx-compositions/teaser-slash/chip-frame.tsx', { timeout: 5000 });
     await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     expect(app.texts().some((t) => t.includes('say'))).toBe(true);
-    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === 'element:teaser-slash#say', { timeout: 3000 });
+    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === SAY, { timeout: 3000 });
     await app.screenshot(out(`palette-element-picked-${colorScheme}`));
     // empty, it is among what was opened lately
     await app.keyboard.press('mod+k');
-    await app.waitFor('id:palette-row-element:teaser-slash#say', { timeout: 3000 });
-    expect(before(app, 'composition:teaser-slash', 'element:teaser-slash#say')).toBe(true);
+    await app.waitFor(`id:palette-row-${SAY}`, { timeout: 3000 });
     // Shift+Enter puts the element into the message being written
     await app.type('id:palette-input', '消息一起');
-    await app.waitFor('id:palette-row-element:teaser-slash#say', { timeout: 5000 });
+    await app.waitFor(`id:palette-row-${SAY}`, { timeout: 5000 });
     await app.keyboard.press('shift+enter');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
     await app.waitFor(`${chips} >> text:say`, { timeout: 5000 });
@@ -122,20 +123,19 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:palette', { timeout: 3000 });
 
     // an asset by name: the arrows move, Enter opens it in a preview tab, and it is remembered
-    // (素材 on: the elements that use a card stay out of this list)
     await app.press('id:palette-kind-asset');
-    await app.type('id:palette-input', 'card');
-    await app.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
-    // cardLabel comes first; the arrows take the highlight to botCard (down past it and back up to check both ways)
-    const rows = () => app.texts().filter((t) => t === 'cardLabel' || t === 'botCard');
-    const down = rows()[0] === 'botCard' ? 0 : 1;
+    await app.type('id:palette-input', 'vi');
+    await app.waitFor('id:palette-row-media:media/violet.webp', { timeout: 5000 });
+    // the arrows take the highlight to violet.webp (down past it and back up to check both ways)
+    const rows = () => app.texts().filter((t) => t === 'vignette.webp' || t === 'violet.webp');
+    const down = rows()[0] === 'violet.webp' ? 0 : 1;
     for (let i = 0; i < down + 1; i++) await app.keyboard.press('down');
     await app.keyboard.press('up');
     await app.keyboard.press('enter');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
-    await app.waitFor('id:tab-asset-botCard', { timeout: 5000 });
-    expect(app.shows('id:tab-asset-cardLabel')).toBe(false);
-    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === 'asset:botCard', { timeout: 3000 });
+    await app.waitFor('id:tab-media-media/violet.webp', { timeout: 5000 });
+    expect(app.shows('id:tab-media-media/vignette.webp')).toBe(false);
+    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === 'media:media/violet.webp', { timeout: 3000 });
     await app.screenshot(out(`palette-opened-${colorScheme}`));
 
     // Shift+Enter puts it into the message being written instead

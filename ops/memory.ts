@@ -1,16 +1,9 @@
-// How much memory MOGA may take on this device, and how many drawing pages that leaves room for. The budget is for all
-// of MOGA: the cap a person set (Settings, kept in the MOGA home's settings.json `memory`, in GiB), else half of this
-// machine's memory (in a browser, what it says it has: navigator.deviceMemory, at most 8). The Studio's own window
-// keeps UI_GIB of it, so editing never waits on a bake; the rest goes to drawing pages, at what each kind costs:
-// - a page of a render (headless Chromium): the engine and browser about 0.7 GB, each page 0.1-0.15
-//   GB more at 1080p (measured in the cloud: 3 pages 1.1 GB, 1 page 0.85 GB, on four example projects);
-// - a stage of the web version's bake (a canvas and a video encoder each): 1-1.5 GB (measured in Chrome on a Mac mini:
-//   2, 3 and 4 stages 5.7, 7-8 and 8-9 GB; on a MacBook Air with 8 GB a third stage made it slower);
-// Within one MOGA process every page draws from one pool of this budget (ops/memory-lease.ts), so a render and a bake
-// running at once share it instead of each counting on all of it; across the device's MOGA processes, each pool is the
-// budget less what the others hold (ops/memory-ledger.ts).
-// What a page takes moves with the pictures, videos and size of a film, so while a job runs, every page past its first
-// also waits whenever the device itself runs short (roomFor), and the job goes on with one page until memory is back.
+// How much memory MOGA may take on this device. The budget is for all of MOGA: the cap a person set (Settings, kept in the
+// MOGA home's settings.json `memory`, in GiB), else half of this machine's memory (in a browser, what it says it has:
+// navigator.deviceMemory, at most 8). The Studio's own window keeps UI_GIB of it, so editing never waits on a bake; the
+// rest is lent to the engines and to the work beside them. Within one MOGA process that work borrows from one pool
+// (ops/memory-pool.ts); across the device's MOGA processes, each pool is the budget less what the others hold
+// (ops/memory-ledger.ts). Nothing is lent while the device itself runs short (deviceShort).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,10 +18,6 @@ export const UI_GIB = 1.5;
 export const MIB_PER_GIB = 1024;
 /** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
 export const NOW_RESERVE_GIB = 0.25;
-/** What drawing takes, in GiB: once for the engine and browser, then for each page (a little over what was measured). */
-export const COST = { page: { base: 0.75, each: 0.2 }, stage: { base: 0, each: 1.25 } } as const;
-export type PageKind = keyof typeof COST;
-
 const file = () => path.join(home(), 'settings.json');
 const read = (): { memory?: number } => {
   try {
@@ -65,11 +54,6 @@ export const machineGiB = (): number => {
 /** The GiB MOGA's drawing may take: the person's cap, else half of the machine's. */
 export const memoryBudget = (): number => memoryCap() || machineGiB() / 2;
 
-/** How many drawing pages of a kind may run at once, up to `want`: as many as the budget holds past the Studio's share
- * and the engine's, at least one. */
-export const pagesFor = (want: number, kind: PageKind = 'page', budget = memoryBudget()): number =>
-  Math.max(1, Math.min(want, Math.floor((budget - UI_GIB - COST[kind].base) / COST[kind].each)));
-
 /** GiB this device has free right now (memory the system can hand out without swapping), or undefined where it can't
  * say. macOS counts what it would free under pressure (kern.memorystatus_level, a percent), not just free pages. */
 let seen = { at: 0, gib: undefined as number | undefined };
@@ -89,7 +73,7 @@ export function availableGiB(): number | undefined {
   return gib;
 }
 
-/** GiB of free memory a device keeps before a job's extra pages pause: the Studio's share, or a tenth of the machine. */
+/** GiB of free memory a device keeps before anything more is lent: the Studio's share, or a tenth of the machine. */
 export const reserveGiB = (): number => Math.max(UI_GIB, machineGiB() / 10);
 
 /** Whether lending `gib` more would leave the device less than it keeps free. Nothing MOGA gives back need change that:
@@ -99,25 +83,13 @@ export function deviceShort(gib: number): boolean {
   return free !== undefined && free < reserveGiB() + gib;
 }
 
-/** Waits while the device is short of memory, for any page but a job's first (`page` 0 always goes on), at most
- * `most` ms: a page that has taken a frame hands it on late rather than never. */
-export async function roomFor(page: number, most = 20_000): Promise<void> {
-  for (const until = Date.now() + most; page > 0 && Date.now() < until;) {
-    const gib = availableGiB();
-    if (gib === undefined || gib >= reserveGiB()) return;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-}
-
-/** What the budget is and what it allows, for Settings and the CLI. */
+/** What the budget is and what the device has free, for Settings and the CLI. */
 export const memoryState = () => {
   const budget = memoryBudget();
   return {
     cap: memoryCap(),
     machine: Math.round(machineGiB()),
     budget: Math.round(budget * 10) / 10,
-    render_workers: pagesFor(3, 'page', budget),
-    web_bake_stages: pagesFor(2, 'stage', budget),
     available: availableGiB() === undefined ? undefined : Math.round(availableGiB()! * 10) / 10,
     reserve: Math.round(reserveGiB() * 10) / 10,
   };

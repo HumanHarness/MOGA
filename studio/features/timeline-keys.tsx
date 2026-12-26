@@ -279,7 +279,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   // its keyframes travel with its clip: drawn as far over as the clip while it is dragged
   const by = () => {
     const m = moveDraft();
-    return m?.element === props.row.id || m?.members?.includes(props.row.id) ? moveBy() : 0;
+    return m?.element === props.row.id ? moveBy() : 0;
   };
   const at = (t: number) => props.x(p().start + by() + t);
   const stops = () => props.param.stops ?? [];

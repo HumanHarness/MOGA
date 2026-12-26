@@ -576,6 +576,9 @@ const doc = {
   elements: [...under, ...groups, ...light],
 };
 const name = cfg.composition ?? 'poster';
-await registry.run('put_composition', { name, composition: doc, message: 'M3E motion poster from scripts/m3e-poster.ts' }, ctx);
+// (laid out as MOGA 0.3's JSON and converted, as a project from then is when it opens)
+fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+fs.writeFileSync(path.join(dir, `compositions/${name}.json`), JSON.stringify(doc));
+await registry.run('convert_project', { message: 'M3E motion poster from scripts/m3e-poster.ts' }, ctx);
 const perLevel = groups.map((g) => `${g.id as string} ${(g.elements as El[]).length}`).join(', ');
 console.log(`${name}: ${shapes.length} shapes (${perLevel}, light ${light.length}), palette ${centres.map(hex).join(' ')}`);

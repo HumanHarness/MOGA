@@ -277,20 +277,6 @@ export function RowSwitch(props: { icon: IconName; label: string; on?: boolean; 
   );
 }
 
-/**
- * An M3 Expressive floating toolbar: a pill of standard icon buttons on a raised surface, floating over what it acts on
- * (mounted on a list row while it is hovered or picked). Each button names itself on hover.
- */
-export function FloatingToolbar(props: { items: { icon: IconName; label: string; onPress: () => void; testID?: string }[]; testID?: string }) {
-  return (
-    <View class="flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container p-(--space-1) shadow-lg" testID={props.testID}>
-      {props.items.map((it) => (
-        <IconButton icon={it.icon} label={it.label} size="sm" onPress={it.onPress} testID={it.testID} />
-      ))}
-    </View>
-  );
-}
-
 type Verdict = 'good' | 'bad';
 const VERDICT: Record<Verdict, { hover: string; on: string; hoverIcon: Tone; onIcon: Tone }> = {
   good: { hover: 'bg-good', on: 'bg-good-foreground', hoverIcon: 'good-foreground', onIcon: 'good' },

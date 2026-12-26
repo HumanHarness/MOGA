@@ -6,8 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pickable, referencePreview, sourceFiles } from '../ops/engine-preview.ts';
-import type { Compiled } from '../core/types.ts';
+import { referencePreview, sourceFiles } from '../ops/engine-preview.ts';
 
 test('a converted composition comes with every component it imports, the packs included', () => {
   const main = path.join(import.meta.dirname, '../engine/fixture/projects/sample/moga-promo.tsx');
@@ -19,17 +18,6 @@ test('a converted composition comes with every component it imports, the packs i
   assert.ok(keys.some((k) => k.endsWith('/engine/library/m3e/circle.tsx')));
   // forward slashes and no `..`: the engine joins an import onto its importer's path
   assert.ok(keys.every((k) => !k.includes('\\') && !k.includes('/../')));
-});
-
-test('the engine page can pick each element of a scene, named with its scene', () => {
-  const compiled = {
-    groups: [
-      { id: '', layers: [] },
-      { id: 'opening', layers: [{ id: 'title' }, { id: 'logo' }] },
-      { id: 'close', layers: [{ id: 'end' }] },
-    ],
-  } as unknown as Compiled;
-  assert.deepEqual(pickable(compiled), { title: 'opening', logo: 'opening', end: 'close' });
 });
 
 test('a reference video is a composition of its own size, rate and length that draws it whole, its file named from the project', () => {

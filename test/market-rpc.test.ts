@@ -26,19 +26,22 @@ const ANA = `mh_user_ana.${'0'.repeat(64)}`;
 await seedPerson(env, 'user_ana', 'Ana', null);
 await seedSession(env, 'user_ana', ANA);
 
-const SCHEMA = { title: 'Score tile', type: 'object', properties: { value: { type: 'number', default: 1 } } };
-/** A bundle of a composition and the component it shows, in project `dir`. */
+/** A composition in project `dir` that shows a part of its own. */
 function writeReel(dir: string) {
-  const c = path.join(dir, 'components', 'score-tile');
-  fs.mkdirSync(c, { recursive: true });
-  fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'S ' + p.value; } }\n`);
-  fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
-  const reel = {
-    version: 2,
-    meta: { title: 'Score reel', width: 1920, height: 1080, fps: 30 },
-    elements: [{ id: 'tile', type: 'component', start: 0, end: 3, props: { tag: 'score-tile', x: 960, y: 540, w: 400, h: 200 }, attrs: { value: 3 } }],
-  };
-  fs.writeFileSync(path.join(dir, 'compositions', 'score-reel.json'), JSON.stringify(reel));
+  const c = path.join(dir, 'compositions');
+  fs.mkdirSync(path.join(c, 'score-reel'), { recursive: true });
+  fs.writeFileSync(path.join(c, 'score-reel/tile.tsx'), 'export default () => <Text id="score" text="S 3" x={960} y={540} size={96} color="#ffffff" />;\n');
+  fs.writeFileSync(
+    path.join(c, 'score-reel.tsx'),
+    `import Tile from './score-reel/tile.tsx';
+export const meta = {"title":"Score reel"};
+export default (
+  <Composition id="score-reel" width={1920} height={1080} fps={30} duration={3}>
+    <Tile id="tile" />
+  </Composition>
+);
+`,
+  );
 }
 
 test('the Marketplace searches, opens, previews and keeps favorites through HTTP and Hono', async () => {

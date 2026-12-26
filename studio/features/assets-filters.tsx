@@ -29,14 +29,15 @@ import {
   setView,
   sort,
   tagFilter,
+  type Chip as Shown,
   type Kind,
+  kindsOf,
   type Media,
   view,
 } from './assets-library';
 
 /** How many of a kind the listing holds: 素材 counts the videos, media and codebases under it too. */
-export const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
-  (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) : 0);
+export const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Shown) => kindsOf([k]).reduce((n, x) => n + (c?.[x] ?? 0), 0);
 /** What narrows the list beyond the search: a kind, a kind of 素材 (only while 素材 is on), or other projects. */
 export const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0) + (tagFilter() ? 1 : 0);
 /** The tags to filter by: the view's own, most used first, and the one picked even when nothing here has it now. */
@@ -60,7 +61,7 @@ export function FilterSection(props: { title: string; children: JSX.Element | JS
 /** One button beside the search for everything that narrows the list, its menu in sections: the kinds, what kind of
  * 素材 once 素材 is on, then which projects (this one, every project, what other projects use, or MOGA Hub online).
  * The button is filled while anything is on, so a narrowed list never looks like the whole library. */
-export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | undefined; toggle: (k: Kind) => void }) {
+export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | undefined; toggle: (k: Shown) => void }) {
   const at = spot('library-filter', () => () => filtering.set(!filtering()));
   const on = () => filtersOn() > 0;
   return (
@@ -161,7 +162,7 @@ export function clearFilters() {
 const orderHint = () => tr(order() === 'asc' ? 'library.sort.flip_to_desc' : 'library.sort.flip_to_asc');
 
 /** What the menu has on, under the search while the menu is shut: each a chip whose × takes it off. Nothing on, no row. */
-export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
+export function ActiveFilters(props: { toggle: (k: Shown) => void }) {
   const scoped_ = () => SCOPES.find((x) => x.id === scope() && x.id !== 'here');
   const sorted = () => !onHub() && sort() !== 'default';
   return (

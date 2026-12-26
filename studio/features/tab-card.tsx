@@ -1,5 +1,5 @@
 // A tab's (or a pin's) card on hover, as a browser's tab preview: what it is called and what kind of thing it is, over
-// a picture of it, the same picture the library's card shows (a frame part way into a composition, an asset or a
+// a picture of it, the same picture the library's card shows (a frame part way into a composition or a
 // video; a picture's own file). It takes the place of the tab's tooltip, so its whole name still shows on hover.
 import { Text, untracked, View, type JSX } from 'nsh';
 import { HoverCard, type Placement } from 'nsh/base';
@@ -21,12 +21,12 @@ const CARD_PAD = 'space-3';
 const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
 
 /** The library row a tab's picture is the card's of: a composition (a TSX one opens as its file,
- * compositions/<name>.tsx), an asset or a video. */
+ * compositions/<name>.tsx) or a video. */
 function rowOf(t: Pick<Tab, 'kind' | 'name'>): Row | null {
   const written = t.kind === 'tsx' ? /^compositions\/(.+)\.tsx$/.exec(t.name)?.[1] : undefined;
   const kind = written ? 'composition' : t.kind;
   const name = written ?? t.name;
-  if (kind !== 'composition' && kind !== 'asset' && kind !== 'reference') return null;
+  if (kind !== 'composition' && kind !== 'reference') return null;
   const duration =
     kind === 'composition'
       ? info()?.compositions.find((c) => c.name === name)?.duration

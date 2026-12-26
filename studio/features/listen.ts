@@ -74,13 +74,6 @@ export function playSound(path: string, from: number, onEnd: () => void) {
   p.play().catch(() => sounding.set(null));
 }
 
-/** Moves the sound in hand to `t` seconds (loading it first when it is another). */
-export function seekSound(path: string, t: number) {
-  const p = load(path);
-  p.seek(Math.max(0, t));
-  heard.set({ t, d: heard().d });
-}
-
 /** Stops whatever plays. */
 export function stopSound() {
   whenEnded = null;

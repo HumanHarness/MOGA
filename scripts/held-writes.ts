@@ -373,7 +373,6 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
       // Forwarded callbacks and scoped holders (member calls).
       'tokens:NumberField': 1,
       'tokens:ColorValue': 2,
-      'element-timing:NumberField': 1,
       'units-header:NumberField': 1,
     }),
   );
@@ -382,7 +381,6 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
   const routes = new Map<string, RegExp>([
     ['tokens:NumberField', /\bset\(\w+,\s*false\)/],
     ['tokens:ColorValue', /props\.onMove\(/],
-    ['element-timing:NumberField', /props\.preview\(/],
     ['units-header:NumberField', /^field\.move$/],
     ['extension-panel:Slider', /^move$/],
     ['control-property:NumberField', /^(?:props\.move|set)$/],

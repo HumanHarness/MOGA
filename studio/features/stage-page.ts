@@ -4,23 +4,16 @@
 // asks the Studio for the project's files (#2236, docs/decisions/web.md row 18): a project in JSON is converted to TSX as
 // it opens (convertOnOpen), and what is still in JSON as it is asked for (ops/json-as-tsx.ts).
 import { untracked } from 'nsh';
-import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, asset, composition, info, previewRevision, tell, tsxOpen } from '../store';
+import { activeTab, info, previewRevision, tell, tsxOpen } from '../store';
 import { supportsNativePreview } from './preview-quality';
 import { base, inAppStage, WEB } from '../api';
 import { refusedDomain } from '../../core/page-domains.ts';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
 export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
-/** The file of the composition shown by name (a layer's tab, a tab opened by name) when it is one in TSX. */
-export const namedTsx = scopedComputed(() => {
-  const name = composition();
-  const item = name ? info()?.compositions.find((c) => c.name === name) : undefined;
-  return item && 'format' in item && item.format === 'tsx' ? `compositions/${name}.tsx` : null;
-});
 /** What the preview loads again on: the project's revision, and the TSX file's own, which goes up once it is written. */
 export const loadRevision = scopedComputed(() => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
@@ -55,17 +48,11 @@ export const stageLoads = perScope(() => {
   };
 });
 
-/** What a load names, past a reference: the composition, the asset, or the composition in TSX in front. */
-export const loadWhat = (): Record<string, string> | null =>
-  namedTsx()
-    ? { tsx: namedTsx()! }
-    : composition()
-      ? { composition: composition()! }
-      : asset()
-        ? { asset: asset()! }
-        : tsxShown()
-          ? { tsx: tsxShown()! }
-          : null;
+/** What a load names, past a reference: the composition in front, by its file. */
+export const loadWhat = (): Record<string, string> | null => {
+  const file = tsxShown();
+  return file ? { tsx: file } : null;
+};
 
 /** The engine drawn natively, in place of any page: on a desktop, which fetches what it draws itself. */
 export const nativeStageShown = () => supportsNativePreview;
@@ -154,6 +141,9 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
 }
 
 /** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
+/** Where the whole frame is in a stage that draws only part of it (the Studio's canvas, preview-view.ts): its top left
+ * and size in the stage's viewport, whose size the Studio measured them in. */
+export type PreviewFrame = { x: number; y: number; width: number; height: number; viewportWidth: number; viewportHeight: number };
 export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
 
 /** Keep subpixel layout noise out of the message used to detect a changed view. */

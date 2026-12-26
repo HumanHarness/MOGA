@@ -32,21 +32,19 @@ const SCHEMA = { title: 'Score tile', type: 'object', properties: { value: { typ
 
 test("a bundle's composition is previewed from the Hub, nothing coming into the project", async () => {
   const a = createContext(tmpProject());
-  const c = path.join(a.project.dir, 'components', 'score-tile');
-  fs.mkdirSync(c, { recursive: true });
-  fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'S ' + p.value; } }\n`);
-  fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
-  fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
-  fs.writeFileSync(path.join(a.project.dir, 'media', 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
-  const doc = (title: string, elements: unknown[]) => ({ version: 2, meta: { title, width: 1920, height: 1080, fps: 30 }, elements });
-  const write = (name: string, d: unknown) => fs.writeFileSync(path.join(a.project.dir, 'compositions', `${name}.json`), JSON.stringify(d));
-  write('end-card', doc('End card', [{ id: 'logo', type: 'image', start: 0, end: 2, props: { src: '/media/logo.png', x: 960, y: 540, w: 200, h: 200 } }]));
-  write(
-    'score-reel',
-    doc('Score reel', [
-      { id: 'tile', type: 'component', start: 0, end: 3, props: { tag: 'score-tile', x: 960, y: 540, w: 400, h: 200 }, attrs: { value: 3 } },
-      { id: 'end', type: 'composition', start: 3, end: 5, props: { composition: 'end-card', x: 960, y: 540, w: 1920, h: 1080 } },
-    ]),
+  const put = (rel: string, data: string | Uint8Array) => {
+    fs.mkdirSync(path.dirname(path.join(a.project.dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(a.project.dir, rel), data);
+  };
+  put('media/logo.png', Buffer.from('89504e470d0a1a0a', 'hex'));
+  put('pages/score/index.html', '<!doctype html><script src="score.js"></script>');
+  put('pages/score/score.js', 'moga.onFrame(() => {});');
+  const film = (id: string, inside: string) =>
+    `export default (\n  <Composition id="${id}" width={1920} height={1080} fps={30} duration={5}>\n    ${inside}\n  </Composition>\n);\n`;
+  put('compositions/end-card.tsx', film('end-card', '<Image id="logo" src="media/logo.png" x={960} y={540} w={200} h={200} />'));
+  put(
+    'compositions/score-reel.tsx',
+    `import EndCard from "./end-card.tsx";\n\n${film('score-reel', '<Html id="tile" src="pages/score/index.html" w={400} h={200} x={960} y={540} />\n    <EndCard id="end" start={3} duration={2} />')}`,
   );
   await run(a, 'hub_publish', { items: [{ kind: 'composition', name: 'score-reel' }], version: '1.0.0', name: 'score-reel', preview: false });
 
@@ -57,13 +55,13 @@ test("a bundle's composition is previewed from the Hub, nothing coming into the 
 
   const reel = await marketSource('score-reel', 'composition:score-reel');
   assert.ok(!('skipped' in reel.source), JSON.stringify(reel.source));
-  // what it draws comes with it: its component's page, the nested composition, the picture's file
+  // what it draws comes with it: its page, the nested composition, the picture's file
   const files = (reel.source as { files: Record<string, string> }).files;
   assert.ok(
     Object.keys(files).some((f) => f.endsWith('compositions/end-card.tsx')),
     Object.keys(files).join(', '),
   );
-  assert.ok(fs.existsSync(path.join(reel.dir, 'pages/score-tile/component.js')), 'its component');
+  assert.ok(fs.existsSync(path.join(reel.dir, 'pages/score/score.js')), 'its page');
   assert.ok(fs.existsSync(path.join(reel.dir, 'media/logo.png')), 'its picture');
 
   // nothing of it in the open project, and no download counted
@@ -77,16 +75,15 @@ test("a bundle's composition is previewed from the Hub, nothing coming into the 
   await assert.rejects(marketSource('score-reel', 'skill:x'), /component:<tag> or composition:<name>/);
 });
 
-test('the engine draws a Hub item from its source, converted in the throwaway copy as an older project is', async () => {
+test('the engine draws a Hub item from its source, in a throwaway copy', async () => {
   const a = createContext(tmpProject());
   const c = path.join(a.project.dir, 'components', 'flag-tile');
   fs.mkdirSync(c, { recursive: true });
   fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'F ' + p.value; } }\n`);
   fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify({ ...SCHEMA, title: 'Flag tile' }));
-  const doc = (title: string, elements: unknown[]) => ({ version: 2, meta: { title, width: 1280, height: 720, fps: 30 }, elements });
   fs.writeFileSync(
-    path.join(a.project.dir, 'compositions', 'plain-card.json'),
-    JSON.stringify(doc('Plain card', [{ id: 'card', type: 'rect', start: 0, end: 2, props: { x: 640, y: 360, w: 400, h: 200, fill: '#3366ff' } }])),
+    path.join(a.project.dir, 'compositions', 'plain-card.tsx'),
+    `export default (\n  <Composition id="plain-card" width={1280} height={720} fps={30} duration={2}>\n    <Rect id="card" x={640} y={360} w={400} h={200} fill="#3366ff" />\n  </Composition>\n);\n`,
   );
   await run(a, 'hub_publish', {
     items: [
@@ -104,7 +101,6 @@ test('the engine draws a Hub item from its source, converted in the throwaway co
   const entry = files[(card.source as { entry: string }).entry]!;
   assert.match(entry, /<Composition[^>]*width=\{1280\}/);
   assert.match(entry, /<Rect id="card"/);
-  assert.match(entry, /theme="dark"/);
   // in the cache's copy, never the open project
   assert.ok(card.dir.startsWith(cacheRoot()));
   assert.deepEqual(fs.readdirSync(a.project.dir).sort(), before);

@@ -1,15 +1,16 @@
 // What a change was based on (FR1.10): an agent reads rules, the taste, earlier feedback and earlier changes before it
 // changes something, and names the ones it followed on the change (`basis` on the operation, kept on the commit), so a
 // person sees why the change is the way it is. One address for each thing that can be read, `<kind>:<id>`:
-//   rule:layout/collision   a lint rule, a taste rule (rule:taste/<id>) or the project's own (rule:project/<id>)
+//   rule:media/missing   a lint rule, a taste rule (rule:taste/<id>) or the project's own (rule:project/<id>)
 //   taste                   the project's TASTE.md (its style, overrides and prose)
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
-//   composition:<name>  asset:<name>  template:<name>  reference:<path>  media:<path>  skill:<name>
+//   composition:<name>  reference:<path>  media:<path>  skill:<name>
 //   token:<id>  component:<tag>  codebase:<name>
 //   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
+import { needComposition } from './tsx-target.ts';
 import { tsxDefinition } from './tsx-components.ts';
 import { tsxNames, tsxSummary } from './tsx-list.ts';
 import { compileTsx } from './tsx-compile.ts';
@@ -27,7 +28,6 @@ import { statusOf } from './feedback.ts';
 import { describeRules, readTaste } from './taste.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
-import { elementIds } from '../core/core.ts';
 import { descriptionOf } from './descriptions.ts';
 import * as tokens from './tokens.ts';
 import { codebases, summarize } from './codebases.ts';
@@ -142,24 +142,12 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
         if (!m) throw coded('composition/missing', { name: id }, `no caption of "${id}" then`);
         return one({ title: m.line.text, summary: `${m.said.media.replace('/', ' · ')} · ${clock(m.line.start)}–${clock(m.line.end)}` });
       }
-      if (tsxNames(p).includes(id)) {
-        const s = tsxSummary(p, id);
-        return one({
-          title: s.title,
-          summary: `${s.width}×${s.height} · ${s.fps} fps · ${s.duration} s · ${s.elements} ${s.elements === 1 ? 'element' : 'elements'}`,
-        });
-      }
-      const d = p.get('compositions', id);
-      return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${elementIds(d).length} elements` });
-    }
-    case 'asset': {
-      const a = p.assets()[id];
-      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
-      return one({ title: id, summary: brief(`${a.type} · ${a.description ?? ''}`) });
-    }
-    case 'template': {
-      const t = new Library(p).template(id);
-      return one({ title: id, summary: brief(`${t.kind} · ${t.description}`) });
+      needComposition(p.dir, id);
+      const s = tsxSummary(p, id);
+      return one({
+        title: s.title,
+        summary: `${s.width}×${s.height} · ${s.fps} fps · ${s.duration} s · ${s.elements} ${s.elements === 1 ? 'element' : 'elements'}`,
+      });
     }
     case 'reference': {
       const r = listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, id));
@@ -294,7 +282,6 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
           style: { name: t.style.name, description: t.style.description },
           seed: t.seed,
           variant: t.variant,
-          maxHold: t.maxHold,
           rules: t.rules.map((r) => `rule:taste/${r.id}`),
           prose: cap([t.prose.project, t.prose.style].filter(Boolean).join('\n\n')),
         };
@@ -332,22 +319,7 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
             before: at.before?.text,
             after: at.after?.text,
           };
-        if (tsxNames(p).includes(b.id)) return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
-        return {
-          elements: (p.get('compositions', b.id).elements ?? []).map((l) => ({
-            id: l.id,
-            ...(l.start !== undefined ? { start: l.start } : {}),
-            ...(l.end !== undefined ? { end: l.end } : {}),
-            ...(l.elements ? { elements: l.elements.map((x) => x.id) } : {}),
-          })),
-          read: `get_composition ${b.id}`,
-        };
-      }
-      case 'asset':
-        return p.assets()[b.id];
-      case 'template': {
-        const t = new Library(p).template(b.id);
-        return { kind: t.kind, description: t.description, duration: t.duration, scenes: t.scenes.map((s) => s.id), assets: Object.keys(t.assets) };
+        return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
       }
       case 'reference':
         return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));

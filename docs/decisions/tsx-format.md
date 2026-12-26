@@ -341,7 +341,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   (`"packages": { "@moga/motion": { "name", "version", "hash" } }`; a key that is a component's tag is a 0.x package,
   not imported by name), and the project is the nearest folder up from the file with a `moga.json`. A name that
   `moga.json` does not name and whose copy is not there is `unknown-package`, with the command that adds it
-  (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
+  (`moga hub-import @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
   other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it. A package of an earlier major is here in today's format,
   so its record also says what MOGA wrote (`written`, the hash of the copy as it was imported or converted; left out
@@ -404,9 +404,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
     further, and any case is reproduced from its seed;
   - **invariants checked on every case**: nothing the old format draws is dropped silently (each feature is written,
     or named in what the step reports it cannot carry: `engine/space-check.ts`, a differential of each element
-    against its copy without one feature, every drop then confirmed by the old renderer drawing it), the output
-    compiles, the same input gives the same bytes, and the old renderer and the new one draw the same frames within
-    the step's tolerance;
+    against its copy without one feature), the output compiles, and the same input gives the same bytes. While the
+    old renderer was there, it confirmed every drop, and both drew the same frames within the step's tolerance;
   - **a ratchet**: what a step still drops is listed (`engine/space-known.json`), a test fails on anything new and on
     anything listed that no longer happens, so the list only shrinks, one dimension at a time (an issue each);
   - **monkey walks**: projects made by random sequences of real operations (test/monkey), each converted and held to

@@ -24,21 +24,7 @@ export const LICENSES = [
   'GPL-3.0-or-later',
 ] as const;
 
-export const KINDS = [
-  'composition',
-  'asset',
-  'component',
-  'reference',
-  'media',
-  'codebase',
-  'code',
-  'document',
-  'token',
-  'template',
-  'skill',
-  'rule',
-  'example',
-] as const;
+export const KINDS = ['composition', 'component', 'reference', 'media', 'codebase', 'code', 'document', 'token', 'skill', 'rule', 'example'] as const;
 export type Kind = (typeof KINDS)[number];
 
 export const SORTS = ['default', 'name', 'duration', 'created', 'modified'] as const;
@@ -67,8 +53,8 @@ export type CodebaseSummary = Codebase & { missing?: boolean; branch?: string; f
 /** file: anything else kept as it is, such as a 3D model and its textures, which a code layer loads from /media/. */
 export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'file';
 
-/** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
-export type MissingUse = { composition: string; elements: string[] } | { asset: string };
+/** Where a missing file is used: a composition, with the ids of its elements that show it. */
+export type MissingUse = { composition: string; elements: string[] };
 export type MissingFile = {
   /** How elements name it: "media:<id>", or the path an old document still names it by. */
   src: string;
@@ -258,15 +244,6 @@ export type JudgedExample = Example & { verdict: Verdict };
 export type ListedExample = Example & { address: string; gone?: true };
 export type ExampleSummary = Omit<ListedExample, 'snapshot'>;
 
-export type TemplateKind = 'clip' | 'track' | 'composition';
-export type TemplateSummary = {
-  name: string;
-  kind: TemplateKind;
-  description: string;
-  from?: string;
-  duration: number;
-};
-
 /** A stretch of a video, a sound or a composition and what happens in it. Seconds on its own clock. */
 export type Span = { from: number; to: number; text: string };
 export type Description = {
@@ -303,8 +280,6 @@ export type LibraryRow = {
   duration?: number;
   /** A composition written in TSX: its file (compositions/<name>.tsx), opened in a TSX tab. */
   tsx?: string;
-  /** A composition stored in its owner's document, at its time on the owner's clock. */
-  inline?: { composition: string; parent: string; element: string; start: number };
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
   cloud?: true;
   /** What is said in it has been written down (transcribe). */

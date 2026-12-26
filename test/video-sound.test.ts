@@ -6,8 +6,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
 import { gainAt } from '../core/types.ts';
-import { paramsOf } from '../core/params.ts';
-import { soundTracks } from '../ops/sound-tracks.ts';
 
 const meta = { width: 320, height: 180, fps: 30, theme: 'light', duration: 6 };
 const clip = (id: string, extra: Record<string, unknown> = {}, props: Record<string, unknown> = {}) => ({
@@ -67,47 +65,4 @@ test('a keyframed volume is its level curve, counted from where its sound starts
   assert.ok(Math.abs(gainAt(s!, 0.4) - 1) < 1e-3);
   assert.ok(Math.abs(gainAt(s!, 1) - 0.6) < 0.02, `halfway: ${gainAt(s!, 1)}`);
   assert.ok(Math.abs(gainAt(s!, 2) - 0.2) < 1e-3);
-});
-
-test('the timeline draws it with its video, not as a track of its own', () => {
-  const c = compile({ version: 2, meta, elements: [clip('v'), { id: 'bgm', type: 'audio', props: { src: '/media/bgm.mp3' } }] } as never, {});
-  assert.deepEqual(
-    soundTracks(c).map((t) => t.track),
-    ['bgm'],
-  );
-});
-
-test("a video's params are its sound: volume (keyframed) and muted", () => {
-  assert.deepEqual(
-    paramsOf('video', { volume: 0.5 }).map((p) => [p.name, p.type, p.value, p.keyable]),
-    [
-      ['volume', 'number', 0.5, true],
-      ['muted', 'boolean', false, false],
-    ],
-  );
-  assert.equal(paramsOf('video', {})[0]!.value, 1);
-});
-
-test('an audio element that repeats a video in step with it is flagged: it would be heard twice', async () => {
-  const { lintDoc } = await import('../core/lint.ts');
-  const c = compile(
-    {
-      version: 2,
-      meta,
-      elements: [
-        clip('talk', { start: 1 }, { in: 2 }),
-        // as one had to add it before: the same file, from the same moment of it
-        { id: 'talk-sound', type: 'audio', start: 1, props: { src: '/media/talk.mp4', in: 2 } },
-        // the same file elsewhere in it is another use, not a repeat
-        { id: 'later', type: 'audio', start: 1, props: { src: '/media/talk.mp4', in: 4 } },
-      ],
-    } as never,
-    {},
-  );
-  assert.deepEqual(
-    lintDoc(c, { flight: false })
-      .filter((i) => i.rule === 'sound/twice')
-      .map((i) => i.layer),
-    ['talk-sound'],
-  );
 });

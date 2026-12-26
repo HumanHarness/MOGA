@@ -3,7 +3,7 @@
 // belong to (kept across awaits where the platform can), so an agent's step lines up with every operation it caused.
 // Every process keeps its latest entries in a ring; a sink (ops/log-store.ts in Node) keeps them longer.
 //
-// Names are "part.step", the same scheme as the diagnosis spans (runtime/diag.ts): op.<operation>, agent.turn,
+// Names are "part.step", the same scheme as the diagnosis spans: op.<operation>, agent.turn,
 // agent.tool, agent.ask, http.error. An error gets a short reference (E-7F3A) that the person sees beside the message,
 // and that finds it in the log.
 

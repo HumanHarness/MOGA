@@ -10,8 +10,7 @@ export type ProjectColourSetting = { config: string; working: string; fromBt709:
 
 /** A display of the project's config and one of its views, by the config's own names (docs/decisions/colour.md#views). */
 export type DisplayView = { display: string; view: string };
-/** Why the stage cannot write a frame through a display and view: only the engine runs a config's view. */
-export const NO_VIEW = "a display and view is drawn by MOGA's engine, which draws TSX: convert the project first (convert_project), or ask for view none";
+
 /** The view a render, exported frame or still was written through, and which choice named it (ops/colour-views.ts
  * deliveryFor): the project's delivery view, this computer's monitor view, or the one asked for. */
 export type DeliveredView = DisplayView & { chosen: 'project' | 'monitor' | 'asked' };

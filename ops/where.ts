@@ -4,11 +4,10 @@
 // elements, a track, a region, or the whole frame) and each of those elements with its kind, name, JSON Pointer into
 // the composition file, nesting path and time in the film. Read from the composition as it is now, so an element that
 // moved is found where it is; `version` says what it was said about.
-import { docLayers, findElement, groupAtTime, groupOf, layersOf, migrate } from '../core/core.ts';
-import type { Compiled, Where, WhereElement } from '../core/types.ts';
+import type { Where, WhereElement } from '../core/types.ts';
+import { coded } from '../core/error-code.ts';
 import type { Project } from './project.ts';
-import { elementsAbout } from './feedback.ts';
-import { tsxLive, tsxPlaceOf, tsxWhere, type TsxWhere } from './tsx-where.ts';
+import { tsxLive, tsxPlaceOf, tsxWhere } from './tsx-where.ts';
 export type { Where, WhereElement } from '../core/types.ts';
 
 /** Elements given in full; past that, by id. */
@@ -23,13 +22,6 @@ export type WhereAt = {
   region?: { x: number; y: number; w: number; h: number };
   version?: string;
 };
-
-/** The nested compositions a group sits in, outermost first. */
-function nestingOf(c: Compiled, group: string): string[] {
-  const out: string[] = [];
-  for (let g = groupOf(c, group); g && g.id; g = g.parent !== null ? groupOf(c, g.parent) : undefined) out.unshift(g.id);
-  return out;
-}
 
 /** The part of t..to (or the moment t) an element on screen from start to end is in, on the film's clock; none when it
  * is not on screen then. A moment at its end is past it, as the frame there no longer draws it. */
@@ -53,58 +45,8 @@ function partsOf(span: { start: number; end: number }, t: number, to?: number): 
 
 /** Where feedback at `at` on `composition` points, as the composition is now. */
 export function whereOf(p: Project, composition: string, at: WhereAt): Where {
-  const tsx = tsxWhere(p, composition);
-  if (tsx) return whereOfTsx(tsx, composition, at);
-  const c = p.compiled({ composition });
-  const doc = migrate(p.get('compositions', composition));
-  const fps = c.meta.fps ?? 30;
-  const r3 = (x: number) => +x.toFixed(3);
-  const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
-  // on its whole frame: 5.333 is frame 160, where the next nested composition starts
-  const g = groupAtTime(c, Math.round(at.t * fps) / fps);
-  const { ids, picked } = elementsAbout(p, composition, at);
-  const compiled = new Map(layersOf(c).map((l) => [l.id, l]));
-  const groups = new Map(c.groups.map((x) => [x.id, x]));
-  const kinds = new Map(docLayers(doc).map((x) => [x.layer.id, x.layer.type as string | undefined]));
-  const full = ids.slice(0, WHERE_MAX).flatMap((id): WhereElement[] => {
-    const f = findElement(doc, id);
-    if (!f) return [];
-    const l = compiled.get(id);
-    const nested = groups.get(id);
-    const span = l ?? nested;
-    return [
-      {
-        id,
-        type: l?.type ?? kinds.get(id) ?? (nested ? 'composition' : 'element'),
-        ...(f.el.name ? { name: f.el.name } : {}),
-        pointer: f.path,
-        nesting: l ? nestingOf(c, l.group) : nested && nested.parent !== null ? nestingOf(c, nested.parent) : [],
-        start: r3(span?.start ?? 0),
-        end: r3(span?.end ?? 0),
-        ...(span ? partsOf(span, at.t, to) : {}),
-      },
-    ];
-  });
-  const one = at.layer && !at.layers?.length ? (compiled.get(at.layer) ?? groups.get(at.layer)) : undefined;
-  return {
-    composition,
-    ...(at.version ? { version: at.version } : {}),
-    t: r3(at.t),
-    frame: Math.round(at.t * fps),
-    ...(to !== undefined ? { to: r3(to), toFrame: Math.round(to * fps) } : {}),
-    ...(g?.id ? { in: { composition: g.id, t: r3(Math.max(0, at.t - g.start)) } } : {}),
-    ...(one ? { elementT: r3(Math.max(0, at.t - one.start)) } : {}),
-    about: picked ? (at.track && !at.layer && !at.layers?.length ? 'track' : 'elements') : at.region ? 'region' : 'frame',
-    ...(at.track ? { track: at.track } : {}),
-    ...(at.region ? { region: { x: Math.round(at.region.x), y: Math.round(at.region.y), w: Math.round(at.region.w), h: Math.round(at.region.h) } } : {}),
-    elements: full,
-    ...(ids.length > WHERE_MAX ? { more: ids.slice(WHERE_MAX) } : {}),
-  };
-}
-
-/** whereOf for a composition written in TSX, read from its file: each element by the name edit_tsx takes, its tag as
- * its type, its file and lines as its pointer (`compositions/<name>.tsx#L7-9`), its stretch and its part of the moment. */
-function whereOfTsx(w: TsxWhere, composition: string, at: WhereAt): Where {
+  const w = tsxWhere(p, composition);
+  if (!w) throw coded('composition/missing', { name: composition }, `no composition "${composition}"`);
   const r3 = (x: number) => +x.toFixed(3);
   const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
   const named = [...(at.layer ? [at.layer] : []), ...(at.layers ?? [])];

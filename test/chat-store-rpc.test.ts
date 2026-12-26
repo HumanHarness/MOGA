@@ -79,18 +79,18 @@ test('the chat panel starts, lists, opens, renames, stops and deletes conversati
     assert.deepEqual([badEngine.ok, badEngine.error], [false, 'invalid input for list_agent_models: engine must be one of "api", "claude", "codex"']);
 
     // lint reads the composition of the project the URL names, and names the element each issue is on
-    editFilm(other.project.dir, (s) => s.replace('  </Composition>', '    <Text id="extra" size={32} text="Extra" />\n  </Composition>'));
+    editFilm(other.project.dir, (s) => s.replace('  </Composition>', '    <Image id="extra" src="media/gone.png" />\n  </Composition>'));
     const checked = await (await requestOperation(scoped, 'lint', { composition: 'teaser', render: false })).json();
     assert.ok(checked.ok);
     const extra = checked.result.issues.filter((x) => x.element === 'extra');
     assert.deepEqual(
       extra.map((x) => [x.rule, x.severity, 'layer' in x, typeof x.fix]),
-      [['token/raw-size', 'review', false, 'string']],
+      [['media/missing', 'error', false, 'string']],
     );
     const clean = await (await requestOperation(base, 'lint', { composition: 'teaser', render: false })).json();
     assert.deepEqual(clean.ok ? clean.result.issues.filter((x) => x.element === 'extra') : null, []);
     const nothing = await (await requestOperation(scoped, 'lint', { composition: 'nope', render: false })).json();
-    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "nope" not found. The compositions: teaser');
+    assert.deepEqual(nothing.ok ? null : nothing.error, 'no composition "nope". The compositions: teaser');
     const render = await (await plain(scoped, 'lint', { composition: 'teaser', render: 'no' })).json();
     assert.deepEqual([render.ok, render.error], [false, 'invalid input for lint: render must be boolean (render came as the text "no": send a boolean)']);
   } finally {

@@ -1,3 +1,4 @@
+import { frameRate } from './frame-rate';
 import { previewFormat } from './preview-format';
 // The motion path on the frame (docs/decisions/timeline.md §7.20, TB36), as After Effects draws it: for the one picked
 // element whose x or y has keyframes, the line its anchor travels between its first and last keyframe, a dot at every
@@ -18,8 +19,6 @@ import { DRAG_SLOP } from './double-press';
 import { cancelPath, dropPath, holdPath, movedKeys, type AxisKey, type MotionPath, type PathDrag } from './held-path';
 import { picksOf } from './feedback';
 import { valueAt } from './held-key';
-import { params, paramsSync } from './params';
-import { seqOf } from './params-sync';
 import { paramsVersion } from '../timeline-read';
 import type { ElementParams } from '../../core/params.ts';
 import type { NowStop } from './param-now';
@@ -40,13 +39,10 @@ function pickedBox(): PreviewBox | null {
   return (followed()?.boxes ?? []).find((b) => b.frame && b.layer === picks[0])?.frame ?? null;
 }
 
-/** The picked element's values read for its path, by composition, element and version (the values panel's own read
- * when that element is unfolded there). */
+/** The picked element's values read for its path, by composition, element and version. */
 const read = scoped<{ key: string; p: ElementParams } | null>(null);
 const asked = scoped<string | null>(null);
 function valuesOf(c: string, id: string): ElementParams | null {
-  const own = params();
-  if (own?.element === id) return own;
   const key = JSON.stringify([c, id, paramsVersion()]);
   const r = read();
   if (r?.key !== key && untracked(asked) !== key) {
@@ -71,8 +67,7 @@ function writtenOn(c: string | null, id: string): Written['values'] | null {
   if (!w || w.composition !== c || w.id !== id) return null;
   if (w.settled === null) return w.values;
   if (w.settled !== paramsVersion()) return null;
-  const current = params()?.element === id ? seqOf(paramsSync()) === undefined : read()?.key === JSON.stringify([c, id, paramsVersion()]);
-  return current ? null : w.values;
+  return read()?.key === JSON.stringify([c, id, paramsVersion()]) ? null : w.values;
 }
 
 /** The path of the picked element, or none (not one element, no keyframes on x or y, not flat on the frame). */
@@ -263,7 +258,7 @@ export function MotionPathView(props: { width: number; area?: { x: number; y: nu
           const now = playhead();
           for (const key of path.keys) {
             const [x, y] = moved(key.at, key.t).map((v) => v * s) as Pt;
-            const on = Math.abs(key.t - now) < 0.5 / (params()?.fps ?? 30);
+            const on = Math.abs(key.t - now) < 0.5 / frameRate();
             cx.fillStyle = on ? ink : (token('background') as string);
             cx.fillRect(x - KEY / 2, y - KEY / 2, KEY, KEY);
             cx.lineWidth = 1.5;

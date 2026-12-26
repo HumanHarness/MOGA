@@ -103,12 +103,12 @@ const ok = (result: unknown, delay = 0) => ({ body: { ok: true, result }, delay 
 const replacement = editor.replace('/editor/', '/replacement/');
 const list = (folder: string) => ({ folder, folders: [], items: [], counts: {}, tags: [] });
 
-test('a stale project summary after import cannot open or upgrade the replacement project', async () => {
+test('a stale project summary after import cannot open the replacement project', async () => {
   const app = await open('./file-import-refresh-entry.tsx', {
     platform: 'macos',
     network: {
       ...routes(),
-      ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [], needsCompositionFiles: true }, 850),
+      ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [] }, 850),
       ['POST ' + editor + 'browse']: ok(list('old')),
       ['POST ' + replacement + 'browse']: ok(list('new')),
     },
@@ -118,7 +118,7 @@ test('a stale project summary after import cannot open or upgrade the replacemen
   await app.keyboard.press('f7');
   await app.wait(950);
   expect(app.shows('text:info/')).toBe(true);
-  expect(app.requests().some((r) => r.url.endsWith('separate_compositions') || r.url === replacement + 'info')).toBe(false);
+  expect(app.requests().some((r) => r.url === replacement + 'info')).toBe(false);
 });
 
 test('a slow library reply and an import failure stay with their project', async () => {
@@ -149,7 +149,6 @@ test('the import notice switches a clip to its original colours and back, and th
       ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [] }),
       ['POST ' + editor + 'browse']: ok(list('loaded')),
       ['POST ' + editor + 'list_examples']: ok([]),
-      ['POST ' + editor + 'list_templates']: ok([]),
       ['POST ' + editor + 'list_references']: () => ok([clip]),
       ['POST ' + editor + 'list_media']: () => ok([photo]),
       ['POST ' + editor + 'interpret_media']: ({ body }: StubRequest) => {
@@ -212,7 +211,6 @@ test('a clip that looks like Log is only hinted at, and its notice opens the cur
       ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [] }),
       ['POST ' + editor + 'browse']: ok(list('loaded')),
       ['POST ' + editor + 'list_examples']: ok([]),
-      ['POST ' + editor + 'list_templates']: ok([]),
       ['POST ' + editor + 'list_references']: () => ok([clip]),
       ['POST ' + editor + 'list_media']: ok([]),
       ['POST ' + editor + 'timeline']: ok({ composition: 'parent', duration: 6, fps: 30, compositions: [], tracks: [] }),

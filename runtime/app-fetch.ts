@@ -2,6 +2,20 @@
 // which the tab's service worker never sees, so a file it would fetch (a baked second, its index) is fetched by the app
 // from its own server and sent back as a string, the only thing that frame and the app pass (runtime/engine-stage.ts "fetch",
 // studio/features/preview-stage.ts). A page that can fetch for itself never asks.
+import { fromBase64, toBase64 } from '../core/base64.ts';
+
+/** Whether the page can ask a server for project files. The web version's preview is a sandboxed frame of no origin
+ * (NSH's web view), which the tab's service worker never sees: its clips come inlined as data: URLs, and anything it
+ * asks the site for (/footage, /baked/) is a 404 the browser also blocks across origins, an error in the console each
+ * time it asks. Such a page asks for none of it. A frame of no origin whose base is a stage server (NSH's web target
+ * on `moga serve`) can ask it all the same: it says so by fetching its document itself. The
+ * phone app's stage (`?ask=app`, studio/in-app.ts) has an origin but no way to its engine: it asks the app too. */
+let reached = globalThis.origin !== 'null' && new URLSearchParams(globalThis.location?.search).get('ask') !== 'app';
+export const served = () => reached;
+/** The page fetched its document from its server, so it asks that server for files too. */
+export function reachedServer() {
+  reached = true;
+}
 
 /** How long an answer may take before the ask ends as a 504. */
 const WAIT_MS = 20_000;
@@ -17,7 +31,6 @@ let seq = Math.floor(Math.random() * 2 ** 48);
 export function askVia(to: typeof send) {
   send = to;
 }
-export const canAsk = () => !!send;
 
 /** `url` (relative to the stage page, as ../baked/…) fetched by the app; a range header is passed on. */
 export function askApp(url: string, init?: { headers?: Record<string, string> }): Promise<Response> {
@@ -30,9 +43,7 @@ export function askApp(url: string, init?: { headers?: Record<string, string> })
 export function keepFrame(url: string, bytes: Uint8Array, load: number): Promise<Response> {
   if (bytes.byteLength > 64 * 1024 * 1024 || !/^baked\/(engine|pages)\/[a-f0-9]{32}\.rgba\.z$/.test(url))
     return Promise.resolve(new Response(null, { status: 403 }));
-  let data = '';
-  for (let i = 0; i < bytes.length; i += 24576) data += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-  return request({ type: 'keepFrame', id: ++seq, url, data, seq: load });
+  return request({ type: 'keepFrame', id: ++seq, url, data: toBase64(bytes), seq: load });
 }
 
 /** A request of the page's own, sent through the app. Reads go as they are. The only write is a baked frame of `load`,
@@ -73,6 +84,6 @@ export function answered(m: { id: number; status: number; data?: string; headers
   const ok = waiting.get(m.id);
   if (!ok) return;
   waiting.delete(m.id);
-  const body = m.data ? Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0)) : null;
+  const body = m.data ? fromBase64(m.data) : null;
   ok(new Response(body, { status: m.status, ...(m.headers ? { headers: m.headers } : {}) }));
 }

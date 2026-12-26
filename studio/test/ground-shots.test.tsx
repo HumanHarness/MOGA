@@ -19,11 +19,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.waitFor('id:tab-composition-clear', { timeout: 10000 });
+    await app.waitFor('id:tab-tsx-compositions/clear.tsx', { timeout: 10000 });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.wait(1500);
     await app.screenshot(out(`ground-preview-${colorScheme}`));
-    await app.rightClick('id:tab-composition-clear');
+    await app.rightClick('id:tab-tsx-compositions/clear.tsx');
     await app.press('text:画幅、帧率和背景');
     await app.waitFor('id:format-dialog');
     await app.waitFor('id:format-ground-body', { timeout: 5000 });

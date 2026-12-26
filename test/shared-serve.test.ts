@@ -35,8 +35,10 @@ const hold = (url: string) =>
     req.on('error', fail);
   }).then((req) => (req.on('error', () => {}), req));
 
+// a serve stopped by a signal leaves its serve.json on Windows, where process.kill ends it at once: the file may name one
+// that ended already
 after(() => {
-  if (fs.existsSync(path.join(HOME, 'serve', 'serve.json'))) process.kill(written().pid);
+  if (fs.existsSync(path.join(HOME, 'serve', 'serve.json')) && alive(written().pid)) process.kill(written().pid);
 });
 
 test('programs that want a serve at once share one, which outlives them and is replaced when it dies', async () => {
@@ -112,8 +114,9 @@ test('the address a dead serve left behind is not asked', async (t) => {
   fs.writeFileSync(path.join(HOME, 'serve', 'serve.json'), JSON.stringify(left));
   assert.match(await moga('serve', '--background'), /^MOGA started/);
   assert.deepEqual(asked, []);
-  process.kill(written().pid);
-  await until('the serve ends', () => !fs.existsSync(path.join(HOME, 'serve', 'serve.json')));
+  const { pid } = written();
+  process.kill(pid);
+  await until('the serve ends', () => !alive(pid));
 });
 
 test('a program whose serve cannot start is told why, in one line', async () => {

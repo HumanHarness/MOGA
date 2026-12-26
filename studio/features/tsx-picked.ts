@@ -26,6 +26,9 @@ export const tsxPick = scopedComputed((): TsxPick => {
 /** What was picked on the timeline or the frame when the pick was last made here. */
 const beside = scoped<Selection | null>(null);
 
+/** The pick was let go of on the frame or by Esc or the toolbar's ✕: nothing is picked, though the graph stays on it. */
+export const pickLetGo = () => !selection() && !!beside();
+
 /** The last thing picked, here or on the timeline or the frame, whose clips are the file's layers: what an effect
  * chosen now goes on. */
 export const newestPick = scopedComputed((): TsxPick => {

@@ -5,13 +5,14 @@
 import { computed, Scroll, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { composition, playhead, selection, tell, timeline } from '../store';
+import { playhead, selection, shownComposition, tell } from '../store';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Empty } from '../ui/surface';
 import { canSubmit, draft, picksOf, seek, submit, toggleLayer, writing } from './feedback';
-import { elementIcon } from './labels';
+import { elementIcon, layerName } from './labels';
+import { rows } from './timeline-rows';
 import { RangeBar } from './preview-feedback';
 
 type Element = { scene: string; layer: string; name: string; start: number; end: number };
@@ -19,12 +20,9 @@ type Element = { scene: string; layer: string; name: string; start: number; end:
 export function PhoneFeedback() {
   // each element once, in the order the timeline lists them, with its time in the film
   const elements = computed((): Element[] => {
-    const tl = timeline();
-    if (!tl) return [];
     const seen = new Map<string, Element>();
-    for (const t of tl.tracks)
-      for (const p of t.parts)
-        if (p.layer && !seen.has(p.layer)) seen.set(p.layer, { scene: p.scene, layer: p.layer, name: p.name || p.layer, start: p.start, end: p.end });
+    for (const c of (rows()?.rows ?? []).flatMap((r) => r.clips))
+      if (!seen.has(c.element)) seen.set(c.element, { scene: '', layer: c.element, name: c.name || layerName(c.element), start: c.start, end: c.end });
     return [...seen.values()];
   });
   const picked = computed(() => new Set(picksOf(selection()).map((k) => k.layer)));
@@ -41,7 +39,7 @@ export function PhoneFeedback() {
   };
 
   return (
-    <If when={composition() && timeline()} else={<Empty icon="feedback-pin" title={tr('phone.feedback_empty_title')} body={tr('phone.feedback_empty_body')} />}>
+    <If when={shownComposition()} else={<Empty icon="feedback-pin" title={tr('phone.feedback_empty_title')} body={tr('phone.feedback_empty_body')} />}>
       <View class="flex-1" testID="phone-feedback">
         <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pt-(--space-3) pb-(--space-4)">
           <View class="min-h-8 flex-row items-center justify-between gap-(--space-2)">

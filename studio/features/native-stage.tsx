@@ -162,7 +162,7 @@ type Msg = {
   /** a load's resolution (preview-quality.ts `previewScale`) */
   previewScale?: number;
   motion?: MotionLevel;
-  /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
+  /** a "view" message's frame, in a viewport of the size given (studio/features/stage-page.ts `PreviewFrame`) */
   width?: number;
   height?: number;
   viewportWidth?: number;

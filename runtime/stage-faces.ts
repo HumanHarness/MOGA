@@ -1,7 +1,8 @@
 // The faces the engine draws a stage's words with (runtime/engine-stage.ts): read from the stylesheets of the stage, of
 // the packs and of the project, and handed to the engine once each.
 import type { EngineClient } from './engine-client.ts';
-import { served } from './footage.ts';
+import { fromBase64 } from '../core/base64.ts';
+import { served } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 
 export type PackageFonts = { css: string; files: Record<string, string> };
@@ -48,9 +49,7 @@ export async function addSheet(e: EngineClient, href: string, fonts?: PackageFon
       const data = f.base64 ?? fonts?.files[f.url?.replace(/^\.\//, '') ?? ''];
       if (fonts && (!data || typeof data !== 'string')) return;
       const load = (async () => {
-        const bytes = data
-          ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-          : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
+        const bytes = data ? fromBase64(data) : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
         await e.ask(
           {
             op: 'font',
@@ -78,7 +77,11 @@ export async function addFonts(e: EngineClient, sheets: string[], files: Record<
   if (!stageSheets) {
     const page = new URL('./stage.html', document.baseURI);
     stageSheets = fetch(page)
-      .then((r) => r.text())
+      .then((r) => {
+        // without it every word in a shipped face is missing: said as what stopped the load, never drawn without
+        if (!r.ok) throw new Error(`the list of the shipped faces could not be read (${r.status} ${page.pathname})`);
+        return r.text();
+      })
       .then((html) => stageStyles(html, page));
     stageSheets.catch(() => {
       stageSheets = undefined;

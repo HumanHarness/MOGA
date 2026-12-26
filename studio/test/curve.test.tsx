@@ -32,7 +32,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {
-      await app.waitFor('id:param-row-angle', { timeout: 15000 });
+      await app.waitFor('id:tsx-value-spinner-param:angle', { timeout: 15000 });
       await app.wait(1500);
       // with 全部 the button is there but takes no press, and nothing opens
       expect(app.shows('id:curve-toggle')).toBe(true);
@@ -40,7 +40,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.screenshot(out(`curve-collapsed-${colorScheme}`));
 
       // the angle's chip, then the button: the plot opens under the track, its time lined up with it
-      await app.press('id:key-chip-angle');
+      await app.press('id:key-chip-spinner/param:angle');
       await app.wait(500);
       await app.press('id:curve-toggle');
       await app.waitFor('id:curve-plot', { timeout: 5000 });

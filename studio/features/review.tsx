@@ -9,27 +9,10 @@ import { compositionIcon, elementLook } from './labels';
 import { computed, effect, Storage, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton, SplitButton } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
-import { base, rpc, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
-import {
-  active,
-  activeTab,
-  composition as current,
-  info,
-  launching,
-  loadVersions,
-  openTab,
-  playhead,
-  playing,
-  refresh,
-  reviseProject,
-  tabs,
-  tell,
-  versions,
-  shownNotes,
-} from '../store';
-import { noteFocused, seek } from './feedback';
+import { base, rpc, type Batch, type Changes, type Message, type Turn, type Unit } from '../api';
+import { active, activeTab, launching, loadVersions, playhead, playing, refresh, reviseProject, tabs, tell, versions } from '../store';
+import { openComposition } from './open-composition';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { phone } from './phone-mode';
 import { t as tr } from 'nsh/i18n';
@@ -40,7 +23,7 @@ export const changes = scoped<Record<string, Changes>>({});
 export const keyOf = (from: string, to: string) => `${from}..${to}`;
 export async function loadChanges(from: string, to: string) {
   const w = here();
-  const c = await rpc('changes', { from, to, plays: true }, w).catch(() => null);
+  const c = await rpc('changes', { from, to }, w).catch(() => null);
   if (c) w.run(() => changes.set({ ...changes(), [keyOf(from, to)]: c }));
   return c;
 }
@@ -76,16 +59,6 @@ export function leaf(path: string) {
         .join('.')
         .replace(/^props\.param:/, '');
 }
-/** What it did, in a few words: 新增 / 删除 / 改了 3 处 (props.fontSize). */
-export function unitWhat(u: Unit) {
-  if (u.status === 'added') return tr('review.added');
-  if (u.status === 'removed') return tr('review.removed');
-  if (u.was) return tr('review.moved', { from: u.was.scene, to: u.scene! });
-  const names = u.fields.map((f) => leaf(f.path));
-  return names.length > 2
-    ? tr('review.changed_more', { names: names.slice(0, 2).join(tr('common.list_sep')), n: names.length })
-    : tr('review.changed', { names: names.join(tr('common.list_sep')) });
-}
 /** Where it stands: kept, taken back, changed again since, or waiting for a look. */
 export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neutral' | 'primary'; icon: IconName } | null {
   if (u.decision === 'rolled_back' || u.now === 'before')
@@ -97,7 +70,7 @@ export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neu
 /** An element still waiting for a look: no one kept it or took it back. */
 export const pending = (u: Unit) => !u.decision && u.now === 'after';
 
-// ---- compare mode: a change before and after, on the composition (or asset) an element is in
+// ---- compare mode: a change before and after, on the composition an element is in
 export type CompareTarget = {
   /** Explicit link time takes priority over the default landing on a change. */
   at?: number;
@@ -107,7 +80,6 @@ export type CompareTarget = {
   title: string;
   unit?: Unit;
   composition?: string;
-  asset?: string;
   /** Opened from a reply's frames in the chat: they are drawn there, and 反馈与历史 does not come up. */
   chat?: boolean;
   /** The tab in front's own composition or element as it is now against version `from` (history-popover's diff): it
@@ -146,13 +118,11 @@ export function momentOf(u: Unit) {
   const b = u.before,
     a = u.after;
   if ((u.change === 'retimed' || u.change === 'both') && a && b) {
-    // never inside the transition into the element's composition: there the frame is still the shot going out
-    const clear = (t: number) => Math.min(Math.max(t, a.clear ?? 0, b.clear ?? 0), Math.max(a.at, b.at));
-    if (a.enter > b.at) return clear((b.at + a.enter) / 2);
-    if (b.enter > a.at) return clear((a.at + b.enter) / 2);
+    if (a.enter > b.at) return (b.at + a.enter) / 2;
+    if (b.enter > a.at) return (a.at + b.enter) / 2;
     // the same entrance on both (a transition, a duration): where it has landed, past the start they share
     if (Math.abs(a.enter - b.enter) < 0.001) return u.at ?? a.at;
-    return clear((a.enter + b.enter) / 2);
+    return (a.enter + b.enter) / 2;
   }
   return u.at ?? 0;
 }
@@ -190,20 +160,16 @@ function land(u: Unit) {
 /** Opens a change before and after in the preview, on one element when given: at the moment it has come in. */
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
-  // an asset, the taste or a translation is seen in the composition open now (alone too, for an asset)
-  const composition = c.composition ?? u?.composition ?? tabComposition(activeTab()) ?? (current() || undefined);
-  const asset = c.asset ?? u?.asset;
-  const on = composition ?? asset ?? '';
-  const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat, turn: c.turn, against: c.against };
+  // the taste, a translation, or an asset of an earlier version is seen in the composition open now
+  const composition = c.composition ?? u?.composition ?? tabComposition(activeTab());
+  const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, chat: c.chat, turn: c.turn, against: c.against };
   // compare is a mode of the tab that shows what changed: the tab in front when it shows it (or for `against`, whatever
-  // it is: a layer's tab too), else that composition's or asset's own tab, opened or brought to the front
+  // it is: a layer's tab too), else that composition's own tab, opened or brought to the front
   const t = activeTab();
-  const fits = c.against || (t && (composition ? tabComposition(t) === composition : t.kind === 'asset' && t.name === asset));
+  const fits = c.against || (t && composition && tabComposition(t) === composition);
   if (!fits) {
-    if (!on) return;
-    const item = info()?.compositions.find((x) => x.name === composition);
-    if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${composition}.tsx` });
-    else openTab(composition ? { kind: 'composition', name: composition } : { kind: 'asset', name: asset! });
+    if (!composition) return;
+    openComposition(composition);
   }
   // one compare at a time: any other tab in compare mode goes back to itself
   const i = active();
@@ -291,56 +257,9 @@ export async function accept(from: string, to: string, units: Unit[]) {
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
   if (kept.length && !w.run(launching)) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
 }
-/** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
-export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
-  const w = here();
-  if (!f.composition) return;
-  await rpc('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' }, w);
-  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), refresh()]));
-  w.run(() => tell(tr('review.toast_resolved', { text: clip(f.text) })));
-}
-
 // ---- which feedback a change answers: the agent names it on the change; once the change is kept, the person marks it resolved
 /** Feedback in a few words, for a chip. */
 export const clip = (text: string, n = 18) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
-/** Takes the timeline to a piece of feedback and lights its row. */
-export function showFeedback(f: FeedbackLink) {
-  const n = shownNotes().find((x) => x.id === f.id);
-  if (n) seek(n.t);
-  noteFocused.set(f.id);
-}
-/**
- * Under an element: the feedback its change was made for, 针对「…」. Once the element is kept, each piece of feedback
- * offers 标记已解决, as a kept change can be only part of a fix; 已解决「…」 once the person said so.
- */
-export function ForFeedback(props: { u: Unit; from: string; to: string }) {
-  return (
-    <>
-      {(props.u.feedback ?? []).map((f) => (
-        <>
-          <Chip
-            size="sm"
-            icon={f.status === 'resolved' ? 'check' : 'feedback-pin'}
-            tone={f.status === 'resolved' ? 'good' : 'raised'}
-            label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
-            onPress={() => showFeedback(f)}
-            testID={`for-${props.u.id}-${f.id}`}
-          />
-          {f.status !== 'resolved' && props.u.decision === 'accepted' && f.composition ? (
-            <Chip
-              size="sm"
-              icon="check"
-              tone="primary"
-              label={tr('review.mark_resolved')}
-              onPress={() => void resolveFeedback(props.from, props.to, f)}
-              testID={`resolve-${props.u.id}-${f.id}`}
-            />
-          ) : null}
-        </>
-      ))}
-    </>
-  );
-}
 /** Takes elements of a change back (each field it touched to its value before it, as a version of its own). A field a
  * later edit changed again is left as it is, unless `force`; the notice says how many were. */
 export async function rollback(from: string, to: string, units: Unit[], o: { force?: boolean } = {}) {

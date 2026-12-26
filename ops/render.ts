@@ -8,12 +8,11 @@ import { Cause, Effect, Exit } from 'effect';
 import type { Range } from '../core/types.ts';
 import type { SoundReport } from '../core/sound-track.ts';
 import { stripFrames, type Crop, type Encode } from './encode.ts';
-import { MG, type Project, type Target } from './project.ts';
+import { type Project, type Target } from './project.ts';
 import { connectProxies } from './proxy-service.ts';
 import { JobRunner, RenderError, type Progress } from './render-jobs.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
-import { JSON_NOT_DRAWN } from './tsx-target.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
@@ -23,14 +22,13 @@ export type Theme = 'light' | 'dark';
  * ops/colour-views.ts deliveryFor): the config file, the working space it starts in, and the view's fingerprint. */
 export type EngineView = { config: string; from: string; display: string; view: string; fingerprint: string };
 export type StillOptions = {
-  theme?: Theme;
   outDir: string;
   scale?: number;
   width?: number;
   transparent?: boolean;
   view?: EngineView;
   /** Where a TSX composition's own files are read, when not the project's folder: an earlier version of them
-   * (branch-store.ts versionFolder). Its media stays the project's. */
+   * (engine-history.ts versionFolder). Its media stays the project's. */
   sources?: string;
 };
 export type VideoResult = {
@@ -60,9 +58,7 @@ export type PreviewResult = {
 };
 export type VideoOptions = {
   out: string;
-  workers?: number;
-  theme?: Theme;
-  range?: Range;
+  range: Range;
   scale?: number;
   fast?: boolean;
   encode?: Encode;
@@ -77,6 +73,9 @@ export type VideoOptions = {
   onFrame?: Progress;
 };
 
+/** What a renderer without an engine (the Hub's) answers when it is asked for frames. */
+const NO_ENGINE = 'there is no engine here to draw this';
+
 export class Renderer extends JobRunner {
   project: Project;
   private detachProxies: () => void;
@@ -88,11 +87,7 @@ export class Renderer extends JobRunner {
   // ---------------------------------------------------------------- programs (Effect)
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
   videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
-    // a TSX composition's items give their range: its compiled form is not the renderer's to read
-    const sizes = items.map(({ target, options }) => {
-      const r = options.range ?? MG.frameRange(this.project.compiled(target));
-      return r.toFrame - r.fromFrame;
-    });
+    const sizes = items.map(({ options }) => options.range.toFrame - options.range.fromFrame);
     const total = sizes.reduce((a, b) => a + b, 0);
     return Effect.forEach(
       items,
@@ -106,17 +101,17 @@ export class Renderer extends JobRunner {
 
   /** A video of a range. Drawn by MOGA's engine, on the desktop (ops/engine-draw.ts) and in the tab (web/src/engine-draw.ts). */
   videoE(_target: Target, _o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
-    return Effect.fail(new RenderError({ message: JSON_NOT_DRAWN }));
+    return Effect.fail(new RenderError({ message: NO_ENGINE }));
   }
   /** A PNG per frame number, transparent where the composition paints nothing, drawn as videoE is. */
   stillsE(_target: Target, _frames: number[], _o: StillOptions): Effect.Effect<Still[], RenderError> {
-    return Effect.fail(new RenderError({ message: JSON_NOT_DRAWN }));
+    return Effect.fail(new RenderError({ message: NO_ENGINE }));
   }
 
   // A quick look at a range: a small fast-encoded MP4 plus a strip of frames, side by side in outDir.
   previewE(
     target: Target,
-    o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
+    o: { range: Range; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
   ): Effect.Effect<PreviewResult, RenderError> {
     return Effect.gen({ self: this }, function* () {
       const t0 = Date.now();
@@ -124,8 +119,6 @@ export class Renderer extends JobRunner {
       if (o.video) {
         const v = yield* this.videoE(target, {
           out: path.join(o.outDir, o.name + '.mp4'),
-          workers: 3,
-          theme: o.theme,
           range: o.range,
           scale: o.scale,
           fast: true,
@@ -135,7 +128,7 @@ export class Renderer extends JobRunner {
       }
       if (o.strip) {
         const frames = stripFrames(o.range, o.strip);
-        const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
+        const files = yield* this.stillsE(target, frames, { outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
           try: (signal) => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6), signal),
           catch: (e) => new RenderError({ message: String(e) }),

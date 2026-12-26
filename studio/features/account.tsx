@@ -18,6 +18,7 @@ import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { rpc } from '../api';
 import { here, type Win } from '../scope';
+import { fromBase64, toBase64 } from '../../core/base64.ts';
 import type { HubUser, MyPackage, SignIn } from '../../core/account-rpc.ts';
 import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
@@ -219,11 +220,6 @@ function SignInDialog() {
 export type ChosenCover = { data: string; url: string };
 const MAX_COVER = 2 * 1024 * 1024;
 
-const b64 = (bytes: Uint8Array) => {
-  let bin = '';
-  for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
-  return btoa(bin);
-};
 /** PNG, JPEG or WebP, from the first bytes; '' for anything else. */
 const pictureType = (b: Uint8Array) =>
   b[0] === 0x89 && b[1] === 0x50
@@ -239,7 +235,7 @@ function toCover(bytes: Uint8Array): ChosenCover | string {
   const type = pictureType(bytes);
   if (!type) return tr('account.cover_not_picture');
   if (bytes.length > MAX_COVER) return tr('account.cover_too_big');
-  const data = b64(bytes);
+  const data = toBase64(bytes);
   return { data, url: `data:image/${type};base64,${data}` };
 }
 
@@ -295,7 +291,7 @@ export function CoverPicker(props: {
             // dropped from this computer on the desktop: a path, which MOGA reads
             const p = decodeURIComponent(uri.replace(/^file:\/\//, ''));
             return void rpc('read_picture', { path: p }, here()).then(
-              (r) => take(Uint8Array.from(atob(r.data), (ch) => ch.charCodeAt(0))),
+              (r) => take(fromBase64(r.data)),
               (e: Error) => problem.set(tr(/2 MB/.test(e.message) ? 'account.cover_too_big' : 'account.cover_not_picture')),
             );
           }
@@ -416,9 +412,7 @@ async function choosePicture() {
   }).catch(() => []);
   if (!img?.file) return;
   const bytes = new Uint8Array(await img.file.arrayBuffer());
-  let bin = '';
-  for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
-  profPicture.set(btoa(bin));
+  profPicture.set(toBase64(bytes));
 }
 
 const profileChanged = () => (!!profName().trim() && profName().trim() !== account()?.name) || profPicture() !== undefined;

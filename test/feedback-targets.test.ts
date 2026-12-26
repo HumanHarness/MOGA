@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { Library } from '../ops/library.ts';
-import { feedbackShape, idOfPath, ownClockStart, pathOf, targetPath } from '../core/feedback-targets.ts';
+import { feedbackShape, idOfPath, pathOf, targetPath } from '../core/feedback-targets.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { filmProject } from './helpers.ts';
@@ -46,8 +46,6 @@ test('paths and clocks', () => {
   assert.equal(idOfPath('launch/badge/ring'), 'ring');
   assert.equal(targetPath({ keys: 'launch/hero', value: 'x' }), 'launch/hero');
   assert.equal(targetPath({ region: { x: 0, y: 0, w: 1, h: 1 } }), undefined);
-  assert.equal(ownClockStart(4, { in: 2, rate: 2 }), 3);
-  assert.equal(ownClockStart(4, undefined), 4);
 });
 
 const dir = filmProject();

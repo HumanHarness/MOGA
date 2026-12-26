@@ -4,8 +4,8 @@ import { fileMemo } from './memo.ts';
 
 /** The change to a film's structure is undoable; the reviewer's conversation has its own lifetime. Keep only
  * the address change in project history, so undoing the edit preserves replies added since it. */
-export const ADDRESS_FILE = 'library/composition-note-addresses.json';
-export type NoteAddresses = Record<string, { parent: string; layer: string; owner: string; from: number }>;
+const ADDRESS_FILE = 'library/composition-note-addresses.json';
+type NoteAddresses = Record<string, { parent: string; layer: string; owner: string; from: number }>;
 const cached = fileMemo<NoteAddresses>();
 export function noteAddresses(dir: string): NoteAddresses {
   const file = path.join(dir, ADDRESS_FILE);

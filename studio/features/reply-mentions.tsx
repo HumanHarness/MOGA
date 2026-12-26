@@ -1,5 +1,5 @@
 // A reply's mentions as chips in its text: what the agent changed or means (a version of the history, a composition,
-// an element, an asset, a clip or picture, a reference video, a conversation), each in its kind's icon and colour as
+// an element, a clip or picture, a reference video, a conversation), each in its kind's icon and colour as
 // the chips under a tool call are (call-chips.tsx). Pressed, a version opens before and after in compare mode, an
 // element is picked in its composition's tab, the rest open in a tab or the conversation. What is gone is a muted chip
 // that cannot be pressed. Read in mention-refs.ts.
@@ -55,7 +55,6 @@ function drawn(m: Mention): Drawn {
     case 'element':
       return opened(elementChip({ composition: m.composition, id: m.id, kind: 'read' }));
     case 'composition':
-    case 'asset':
     case 'reference':
       return opened(itemChip({ kind: m.kind, name: m.id, change: 'read' }));
     case 'media': {

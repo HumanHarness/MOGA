@@ -11,8 +11,8 @@ const mid = (r: { x: number; y: number; width: number; height: number }) => ({ x
 for (const colorScheme of ['light', 'dark'] as const)
   test(`library organize ${colorScheme}`, async () => {
     // each run moves its own card: both share one project
-    const name = colorScheme === 'light' ? 'botCard' : 'cardLabel';
-    const card = `id:card-open-asset-${name}`;
+    const name = colorScheme === 'light' ? 'aurora.webp' : 'coffee.webp';
+    const card = `id:card-open-media-media/${name}`;
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,

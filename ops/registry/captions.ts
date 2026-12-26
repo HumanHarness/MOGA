@@ -22,7 +22,7 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { textSource } from '../../core/tsx-values.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { fpsOf } from './tsx-timeline.ts';
 
 const round = (n: number) => +n.toFixed(4);

@@ -12,9 +12,9 @@
 // MOGA runs in a worker of this page, as in the web version's tab (engine-host.ts): a large media file is read from
 // browser storage a range at a time instead of held in the web view's memory, which iOS ends a web view for. A web view
 // without module workers, or ?engine=page, runs it in the page.
+import { fromBase64, toBase64 } from '../../core/base64.ts';
 import { setSource } from '../../core/log.ts';
 import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
-import { answerHere } from './engine-fetch.ts';
 import { appSends, askApp, fetchVia, heardNet, netTo, stopApp } from './app-net.ts';
 
 type Ask = { id: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
@@ -40,13 +40,6 @@ const tell = (m: object) => {
   if (parent !== window) parent.postMessage(s, '*');
 };
 
-const b64 = (b: Uint8Array) => {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
-
 type Request = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 type To = { head(status: number, headers: Record<string, string>): void; chunk(b: Uint8Array): void; end(): void };
 type Answer = (r: Request, to: To, closed: AbortSignal) => void;
@@ -56,9 +49,7 @@ async function engine(): Promise<Answer> {
   if (engineInWorker()) {
     try {
       const worker = await startEngineWorker({ app: true });
-      const answer: Answer = (r, to, closed) => askEngine(worker, r, to, closed);
-      answerHere(answer);
-      return answer;
+      return (r, to, closed) => askEngine(worker, r, to, closed);
     } catch (e) {
       // a web view whose worker cannot run MOGA's script still has the app's engine, in the page as before
       if (!(e instanceof WorkerUnavailable)) throw e;
@@ -78,7 +69,6 @@ async function engine(): Promise<Answer> {
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   const answer: Answer = (r, to, closed) => handle(r, to, closed);
   hearWorker(answer);
-  answerHere(answer);
   return answer;
 }
 
@@ -137,10 +127,10 @@ async function run() {
     const closed = new AbortController();
     open.set(a.id, closed);
     answer(
-      { method: a.method ?? 'GET', url: a.url ?? '/', headers: a.headers ?? {}, body: a.body ? unb64(a.body) : undefined },
+      { method: a.method ?? 'GET', url: a.url ?? '/', headers: a.headers ?? {}, body: a.body ? fromBase64(a.body).buffer : undefined },
       {
         head: (status, headers) => tell({ id: a.id, head: [status, headers] }),
-        chunk: (b) => tell({ id: a.id, chunk: b64(b) }),
+        chunk: (b) => tell({ id: a.id, chunk: toBase64(b) }),
         end: () => {
           open.delete(a.id);
           tell({ id: a.id, end: true });

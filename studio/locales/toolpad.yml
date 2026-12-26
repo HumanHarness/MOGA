@@ -219,16 +219,6 @@ toolpad.compositionControls:
   de: Kompositionsregler
   fr: Contrôles de composition
   pt: Controles da composição
-toolpad.layerControls:
-  en: Layer controls
-  zh: 图层控制
-  zh-Hant: 圖層控制
-  ja: レイヤーの操作
-  ko: 레이어 제어
-  es: Controles de capa
-  de: Ebenenregler
-  fr: Contrôles du calque
-  pt: Controles da camada
 toolpad.overwrite:
   en: Applying replaces %{n} existing keyframes in this interval.
   zh: 应用将替换录制区间内的 %{n} 个关键帧。
@@ -239,16 +229,6 @@ toolpad.overwrite:
   de: Beim Anwenden werden %{n} Keyframes in diesem Zeitraum ersetzt.
   fr: Appliquer remplacera %{n} images clés dans cet intervalle.
   pt: Aplicar substituirá %{n} quadros-chave neste intervalo.
-toolpad.bake:
-  en: Bake
-  zh: 烘焙
-  zh-Hant: 烘焙
-  ja: ベイク
-  ko: 베이크
-  es: Hornear
-  de: Backen
-  fr: Précalculer
-  pt: Converter
 toolpad.bakeOpen:
   en: 'Bake to keys…'
   zh: '烘焙为关键帧…'

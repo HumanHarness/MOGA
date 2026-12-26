@@ -10,8 +10,7 @@ import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tmpProject } from './helpers.ts';
-import { pick } from './monkey/catalogue.ts';
-import { random } from './monkey/project.ts';
+import { pick, random } from './monkey/random.ts';
 
 type Layer = { id: string; start: number; length: number; offset: number };
 const fps = 10;

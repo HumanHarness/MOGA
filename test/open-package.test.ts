@@ -120,8 +120,8 @@ test('a component opens beside a same-named composition with local code and defa
   raw.properties.target.default = 5333;
   fs.writeFileSync(schema, JSON.stringify(raw));
   fs.writeFileSync(
-    path.join(dir, 'compositions', tag + '.json'),
-    JSON.stringify({ version: 2, meta: { title: 'Original', fps: 30, duration: 2, width: 960, height: 540 }, elements: [] }),
+    path.join(dir, 'compositions', tag + '.tsx'),
+    `export const meta = {"title":"Original"};\n\nexport default <Composition id="${tag}" width={960} height={540} fps={30} duration={2} />;\n`,
   );
   const pack = (await registry.run(
     'pack_folder',
@@ -139,7 +139,7 @@ test('a component opens beside a same-named composition with local code and defa
   )) as { file: string };
   const copy = (await registry.run('open_pack', { path: path.resolve(dir, pack.file) }, ctx)) as { dir: string };
   const text = (f: string) => fs.readFileSync(path.join(copy.dir, f), 'utf8');
-  assert.equal(JSON.parse(text('compositions/stat-tile.json')).meta.title, 'Original');
+  assert.match(text('compositions/stat-tile.tsx'), /"title":"Original"/);
   assert.match(text('compositions/stat-tile-2.tsx'), /pages\/stat-tile\/index.html/);
   assert.match(text('pages/stat-tile/component.js'), /EDIT /);
   assert.match(text('pages/stat-tile/index.html'), /5333/);

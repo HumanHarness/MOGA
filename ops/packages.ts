@@ -176,7 +176,7 @@ export function setRecord(p: Project, tag: string, rec: PackageRecord | undefine
 }
 
 /** The hash of what is in components/<tag>/ now (contentHash), or null when the folder is gone. */
-export function folderHash(projectDir: string, tag: string): string | null {
+function folderHash(projectDir: string, tag: string): string | null {
   const dir = path.join(componentsDir(projectDir), tag);
   return fs.existsSync(dir) ? contentHash(hashesOf(folderFiles(dir))) : null;
 }

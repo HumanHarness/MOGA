@@ -81,15 +81,16 @@ test('the agent tags what it makes; the tags follow a rename and go with a delet
   assert.equal(stored.tags?.['composition:tagged-one'], undefined);
 });
 
-test("an asset's tags from put_asset, and a description's tags show on its row and go when taken off", async () => {
-  await run('put_asset', { name: 'tag-card', asset: { type: 'shape', props: { w: 100, h: 100 } }, tags: ['Card'] });
-  await run('describe', { ref: 'asset:tag-card', text: 'A plain card', tags: ['Plain Shape'] });
-  assert.deepEqual(rowOf(await run('browse', {}), 'asset', 'tag-card').tags, ['card', 'plain-shape']);
-  await run('tag', { items: [{ kind: 'asset', name: 'tag-card' }], remove: ['plain-shape'] });
-  assert.deepEqual(rowOf(await run('browse', {}), 'asset', 'tag-card').tags, ['card']);
+test("a composition's tags, and a description's, show on its row and go when taken off", async () => {
+  await run('new_composition', { name: 'tag-card' });
+  await run('tag', { items: [{ kind: 'composition', name: 'tag-card' }], add: ['Card'] });
+  await run('describe', { ref: 'composition:tag-card', text: 'A plain card', tags: ['Plain Shape'] });
+  assert.deepEqual(rowOf(await run('browse', {}), 'composition', 'tag-card').tags, ['card', 'plain-shape']);
+  await run('tag', { items: [{ kind: 'composition', name: 'tag-card' }], remove: ['plain-shape'] });
+  assert.deepEqual(rowOf(await run('browse', {}), 'composition', 'tag-card').tags, ['card']);
   const said = JSON.parse(fs.readFileSync(path.join(dir, 'descriptions.json'), 'utf8'));
-  assert.equal(said['asset:tag-card'].tags, undefined);
-  assert.equal(said['asset:tag-card'].text, 'A plain card', 'the description stays');
+  assert.equal(said['composition:tag-card'].tags, undefined);
+  assert.equal(said['composition:tag-card'].text, 'A plain card', 'the description stays');
 });
 
 test("a package carries its items' tags, outside its hash, and import puts them on what it brings", async () => {

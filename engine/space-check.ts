@@ -3,15 +3,14 @@
 // Differential check (no GPU, no browser): each element under test is written beside copies of itself that each lack
 // one of its features, in one composition, and the composition is converted once. A feature whose element converts to
 // exactly what its copy without it converts to, with nothing more said in convert.json `missing`, was dropped silently:
-// the picture changes in the stage and the TSX does not know. Every such drop is reported by feature and kind, with
+// the picture changes and the TSX does not know. Every such drop is reported by feature and kind, with
 // the seed and features of the smallest element it showed on.
 //
-//   node engine/space-check.ts [--seed 1] [--mode single|pairwise|random] [--n 20] [--stage] [--json] [--keep dir]
-//   node engine/space-check.ts --mode all --stage --write-known
+//   node engine/space-check.ts [--seed 1] [--mode single|pairwise|random] [--n 20] [--json] [--keep dir]
 //
-// --stage paints each drop on the stage to keep only the features it draws. --write-known writes what is known today
-// (engine/space-known.json: each feature and kind dropped, and each the stage does not draw either) for
-// test/convert-space.test.ts, which fails on a drop not in it and on one in it that no longer happens.
+// What is known is in engine/space-known.json: each feature and kind dropped, and each that shows nothing anyway (inert,
+// as the browser stage said before it went). test/convert-space.test.ts fails on a drop not in it and on one in it that
+// no longer happens: take that one out by hand.
 //
 // single: each feature alone on each kind (with what it needs). pairwise: every two features of a kind together at
 // least once. random: --n random sets of features per kind and context.
@@ -94,7 +93,7 @@ export function spaceProject(dir: string) {
 }
 
 export type Case = { kind: Kind; ctx: Context; features: Feature[] };
-/** A drop: a feature the stage draws that the converted element does not show, and does not report. */
+/** A drop: a feature that the converted element does not show, and does not report. */
 export type Drop = {
   feature: string;
   kind: Kind;
@@ -285,177 +284,6 @@ export async function check(batches: { ctx: Context; cases: Case[] }[], o: { kee
   };
 }
 
-/**
- * Whether the stage draws a drop's feature at all where it was dropped: the element with it and without it, each alone
- * in a composition of the same context, painted by the stage (moga still) at its first, middle and last frames, and
- * what it plays (the sounds core hands the stage's mixer). A feature the stage neither shows nor plays differently is
- * no drop, only a value of the generator that shows nothing there (inert).
- */
-export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
-  const dir = o.keep ? path.join(o.keep, 'stage') : fs.mkdtempSync(path.join(os.tmpdir(), 'moga-space-stage-'));
-  fs.rmSync(dir, { recursive: true, force: true });
-  spaceProject(dir);
-  const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(dir);
-  const shown: Drop[] = [],
-    inert: Drop[] = [];
-  try {
-    for (const [k, d] of drops.entries()) {
-      const feats = d.with.map((n) => featuresOf(d.kind).find((f) => f.name === n)!);
-      const it = featuresOf(d.kind).find((f) => f.name === d.feature)!;
-      const pngs: Buffer[][] = [];
-      const heard: string[] = [];
-      for (const [side, fs_] of [
-        ['a', [...feats, it]],
-        ['b', feats],
-      ] as [string, Feature[]][]) {
-        const one: Case = {
-          kind: d.kind,
-          ctx: {
-            ...d.ctx,
-            holder: d.ctx.holder === 'nested' ? 'top' : d.ctx.holder,
-          },
-          features: fs_,
-        };
-        const comps = compositions(`s${k}${side}`, one.ctx, []);
-        const doc = Object.values(comps)[0] as {
-          elements: Layer[];
-          motion: object;
-        };
-        doc.elements = [element('e0', d.kind, fs_)];
-        if (fs_.some((f) => f.field === 'card')) doc.elements.unshift(cardHost());
-        doc.motion = presetsFor(doc.elements);
-        fs.writeFileSync(path.join(dir, 'compositions', `s${k}${side}.json`), JSON.stringify(doc));
-        const last = Math.round(d.ctx.fps) - 1;
-        const files = await ctx.renderer.stills({ composition: `s${k}${side}` } as never, [0, Math.round(last / 2), last], {
-          theme: d.ctx.theme,
-          outDir: path.join(dir, 'out', `s${k}${side}`),
-        });
-        pngs.push(files.map((f) => fs.readFileSync(f.file)));
-        // what it plays: the sounds core hands the stage's mixer (meta.sounds), which stills cannot hear
-        heard.push(JSON.stringify(ctx.project.compiled({ composition: `s${k}${side}` }).meta.sounds ?? []));
-      }
-      // the same picture when no pixel differs by more than anti-aliasing (any channel by 12/255, as engine/compare.ts
-      // counts): Chromium's edges can come out a level or two apart between two paints of one picture
-      const alike = (x: Buffer, y: Buffer) => {
-        if (x.equals(y)) return true;
-        const [a, b] = [PNG.sync.read(x).data, PNG.sync.read(y).data];
-        if (a.length !== b.length) return false;
-        for (let i = 0; i < a.length; i++) if ((i & 3) !== 3 && Math.abs(a[i]! - b[i]!) >= 12) return false;
-        return true;
-      };
-      const same = heard[0] === heard[1] && pngs[0]!.every((b, i) => alike(b, pngs[1]![i]!));
-      (same ? inert : shown).push(d);
-    }
-  } finally {
-    await ctx.renderer.close();
-    if (!o.keep) fs.rmSync(dir, { recursive: true, force: true });
-  }
-  return { shown, inert };
-}
-
-/**
- * The second oracle: each feature alone on each kind, drawn by the stage and by the engine from the converted TSX, at
- * the first, middle and last frames. A case passes when the share of pixels that differ by more than anti-aliasing
- * (any channel by 12/255, as engine/compare.ts counts) stays under `tolerance` on every frame. Kinds drawn by a page
- * (code, html, component) need the outside renderer and are left out unless `outside` names it.
- */
-export async function pixels(
-  o: {
-    keep?: string;
-    tolerance?: number;
-    outside?: string;
-    kinds?: Kind[];
-    only?: string;
-  } = {},
-) {
-  const dir = o.keep ? path.join(o.keep, 'pixels') : fs.mkdtempSync(path.join(os.tmpdir(), 'moga-space-pixels-'));
-  fs.rmSync(dir, { recursive: true, force: true });
-  spaceProject(dir);
-  const bin = path.join(import.meta.dirname, 'target/release/moga-gpu');
-  if (!fs.existsSync(bin)) throw new Error('build the engine first: cargo build --release --manifest-path engine/Cargo.toml');
-  const { createContext } = await import('../ops/context.ts');
-  const ctx = createContext(dir);
-  const pages: Kind[] = ['code', 'html', 'component', 'audio'];
-  const kinds = o.kinds ?? TYPES.filter((k) => o.outside || !pages.includes(k));
-  const ctxt: Context = { fps: 30, theme: 'light', holder: 'top' };
-  const rows: { kind: Kind; feature: string; off: number[]; why?: string }[] = [];
-  const read = (f: string) => PNG.sync.read(fs.readFileSync(f));
-  try {
-    for (const kind of kinds)
-      for (const f of [{ name: '(none)' } as Feature, ...featuresOf(kind)]) {
-        if (o.only && !f.name.startsWith(o.only)) continue;
-        const name = `px-${rows.length}`;
-        const features = f.name === '(none)' ? [] : [f];
-        const doc = Object.values(compositions(name, ctxt, []))[0] as {
-          elements: Layer[];
-          motion: object;
-        };
-        doc.elements = [element('e0', kind, features)];
-        if (f.field === 'card') doc.elements.unshift(cardHost());
-        doc.motion = presetsFor(doc.elements);
-        fs.writeFileSync(path.join(dir, 'compositions', `${name}.json`), JSON.stringify(doc));
-        const ns = [0, 15, 29];
-        const conv = path.join(dir, 'out/conv', name);
-        const c = await run([CONVERT, dir, name, '--out', conv]);
-        if (c.code) {
-          rows.push({
-            kind,
-            feature: f.name,
-            off: [1],
-            why: `convert: ${c.err.split('\n').find((l) => /Error/.test(l))}`,
-          });
-          continue;
-        }
-        const gpu = path.join(dir, 'out/gpu', name);
-        // lavapipe now and then dies on a busy machine with no word: once more before it counts
-        const draw = () =>
-          new Promise<{ code: number; err: string }>((res) => {
-            const p = spawn(
-              bin,
-              ['--source', path.join(conv, `${name}.tsx`), '--from', '0', '--to', '29', '--out', gpu, ...(o.outside ? ['--outside', o.outside] : [])],
-              { stdio: ['ignore', 'pipe', 'pipe'] },
-            );
-            let err = '';
-            p.stderr.on('data', (d) => (err += d));
-            // a source the engine refuses: its diagnostics come on stdout, as JSON
-            p.stdout.on('data', (d) => (err += d));
-            p.on('close', (code, signal) => res({ code: code ?? 1, err: err || String(signal ?? '') }));
-          });
-        let g = await draw();
-        if (g.code) g = await draw();
-        if (g.code) {
-          rows.push({
-            kind,
-            feature: f.name,
-            off: [1],
-            why: `engine: ${/"message": "([^"]*)"/.exec(g.err)?.[1] ?? g.err.trim().split('\n').at(-1)}`,
-          });
-          continue;
-        }
-        const stills = await ctx.renderer.stills({ composition: name } as never, ns, { theme: 'light', outDir: path.join(dir, 'out/stage', name) });
-        const off = stills.map((s, i) => {
-          const a = read(s.file),
-            b = read(path.join(gpu, `${String(ns[i]).padStart(5, '0')}.png`));
-          let n = 0;
-          for (let k = 0; k < a.data.length; k += 4)
-            if (Math.max(Math.abs(a.data[k]! - b.data[k]!), Math.abs(a.data[k + 1]! - b.data[k + 1]!), Math.abs(a.data[k + 2]! - b.data[k + 2]!)) >= 12) n++;
-          return +(n / (a.data.length / 4)).toFixed(5);
-        });
-        rows.push({ kind, feature: f.name, off });
-      }
-  } finally {
-    await ctx.renderer.close();
-    if (!o.keep) fs.rmSync(dir, { recursive: true, force: true });
-  }
-  const tol = o.tolerance ?? 0.005;
-  return {
-    rows,
-    failing: rows.filter((r) => r.why || r.off.some((x) => x > tol)),
-    tolerance: tol,
-  };
-}
-
 /** Drops grouped by feature (its prop and way of moving) and kind: what to fix, one dimension at a time. */
 export function byFeature(drops: Drop[]) {
   const out = new Map<string, { feature: string; kinds: Set<string>; seen: number; smallest: Drop }>();
@@ -517,12 +345,6 @@ export function batchesFor(mode: string, seed: number, n = 10): { ctx: Context; 
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
-      pixels: { type: 'boolean' },
-      only: { type: 'string' },
-      kind: { type: 'string' },
-      outside: { type: 'string' },
-      'write-known': { type: 'boolean' },
-      stage: { type: 'boolean' },
       seed: { type: 'string', default: '1' },
       mode: { type: 'string', default: 'single' },
       n: { type: 'string', default: '10' },
@@ -531,60 +353,15 @@ if (import.meta.main) {
     },
   });
   const t = Date.now();
-  if (values.pixels) {
-    const p = await pixels({
-      keep: values.keep && path.resolve(values.keep),
-      outside: values.outside,
-      only: values.only,
-      kinds: values.kind ? (values.kind.split(',') as Kind[]) : undefined,
-    });
-    if (values.json) console.log(JSON.stringify(p, null, 2));
-    else {
-      console.log(`${p.rows.length} cases, ${p.failing.length} over ${p.tolerance * 100}% of pixels off, ${((Date.now() - t) / 1000).toFixed(1)} s`);
-      for (const r of p.failing)
-        console.log(`  ${r.kind.padEnd(12)} ${r.feature.padEnd(22)} ${r.why ?? r.off.map((x) => (x * 100).toFixed(2) + '%').join(' ')}`);
-    }
-    process.exit(p.failing.length ? 1 : 0);
-  }
   const r = await check(batchesFor(values.mode!, Number(values.seed), Number(values.n)), { keep: values.keep && path.resolve(values.keep) });
-  let drops = r.drops,
-    inert: Drop[] = [];
-  if (values.stage) {
-    // per prop (however it moves) and kind, the three with the fewest other features, checked on the stage: shown when
-    // any of them shows (one of them alone can hide it: a clip box elsewhere, no opacity)
-    const by = new Map<string, Drop[]>();
-    for (const d of drops) by.set(knownKey(d), [...(by.get(knownKey(d)) ?? []), d]);
-    const picked = [...by.values()].flatMap((ds) => ds.sort((a, b) => a.with.length - b.with.length).slice(0, 3));
-    const s = await onStage(picked, { keep: values.keep && path.resolve(values.keep) });
-    const real = new Set(s.shown.map(knownKey));
-    inert = s.inert.filter((d) => !real.has(knownKey(d)));
-    drops = drops.filter((d) => real.has(knownKey(d)));
-  }
+  const drops = r.drops;
   const grouped = byFeature(drops);
-  if (values['write-known']) {
-    if (!values.stage) throw new Error('--write-known needs --stage: only the stage says which drops are real');
-    const keys = (ds: Drop[]) => [...new Set(ds.map(knownKey))].sort();
-    fs.writeFileSync(
-      KNOWN,
-      JSON.stringify(
-        {
-          seed: Number(values.seed),
-          mode: values.mode,
-          dropped: keys(drops),
-          inert: keys(inert),
-        },
-        null,
-        2,
-      ) + '\n',
-    );
-  }
   if (values.json)
     console.log(
       JSON.stringify(
         {
           ...r,
           drops,
-          inert,
           grouped: grouped.map((g) => ({ ...g, kinds: [...g.kinds] })),
         },
         null,
@@ -595,10 +372,6 @@ if (import.meta.main) {
     console.log(`${r.elements} elements, mode ${values.mode}, seed ${values.seed}, ${((Date.now() - t) / 1000).toFixed(1)} s`);
     for (const f of r.failed) console.log(`conversion failed: ${f.batch}: ${f.error}`);
     console.log(`${grouped.length} features dropped silently:`);
-    if (values.stage)
-      console.log(
-        `${inert.length} drop candidates the stage does not draw either (generator values that show nothing there): ${inert.map((d) => `${d.feature}@${d.kind}`).join(', ')}`,
-      );
     for (const g of grouped)
       console.log(
         `  ${g.feature.padEnd(16)} ${String(g.seen).padStart(4)}×  on ${[...g.kinds].join(', ')}  e.g. with [${g.smallest.with.join(', ')}] (${g.smallest.ctx.holder}, ${g.smallest.ctx.fps} fps)`,

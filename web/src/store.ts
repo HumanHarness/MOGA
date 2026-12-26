@@ -788,13 +788,3 @@ export async function reset(): Promise<void> {
   failures.clear();
   unloaded.clear();
 }
-
-/** Adds a file the person dropped in (or one read from a repository) to media/. */
-export async function addMedia(name: string, bytes: Uint8Array): Promise<string> {
-  const safe = name.replace(/[^\w.-]+/g, '-');
-  put(`${PROJECT}/media/${safe}`, bytes);
-  await flush();
-  return `media/${safe}`;
-}
-
-export const readProjectFile = (rel: string) => fs.readFileSync(`${PROJECT}/${rel}`) as Uint8Array;

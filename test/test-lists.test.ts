@@ -14,17 +14,7 @@ const lists = Object.keys(LISTS) as List[];
 
 test('the CI groups run every fast test file exactly once', () => {
   const walks = fastGroup('monkey');
-  for (const file of [
-    'monkey',
-    'monkey-ways',
-    'monkey-sync',
-    'tsx-sync-monkey',
-    'tsx-ops-monkey',
-    'tsx-tracks-monkey',
-    'convert-monkey',
-    'monkey-cloud',
-    'convert-space',
-  ])
+  for (const file of ['tsx-sync-monkey', 'tsx-ops-monkey', 'tsx-tracks-monkey', 'convert-monkey', 'monkey-cloud', 'convert-space'])
     assert.ok(walks.includes(`test/${file}.test.ts`), file);
   const [first, second] = [fastGroup('other-1'), fastGroup('other-2')];
   assert.ok([...first, ...second].includes('test/tsx-move-base.test.ts'));

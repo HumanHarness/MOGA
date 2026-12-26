@@ -2,12 +2,12 @@
 // Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into JavaScript,
 // dist/moga.js and what it loads when used (scripts/bundle.ts); its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
-// styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The converter
-// (engine/convert.ts, a program MOGA runs to turn a JSON composition into TSX) is bundled too, as dist/convert.js, with
-// the engine library and the packs' components it reads (engine/library, examples/<pack>/components). What draws stills
-// and videos, moga-gpu, is a package per platform that this one names as optional (scripts/engine-package.ts). In it is the
-// engine's Wasm build (engine/pkg, built here), which the Studio's preview draws with (runtime/engine-serve.ts). The
-// sample project is not shipped: it is the official project package @moga/sample(-en) on the Marketplace.
+// styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. With them go
+// the engine library and the packs' components that convert_project reads (engine/library, examples/<pack>/components),
+// and the engine's Wasm build (engine/pkg, built here), which the Studio's preview draws with (runtime/engine-serve.ts).
+// What draws stills and videos, moga-gpu, is a package per platform that this one names as optional
+// (scripts/engine-package.ts). The sample project is not shipped: it is the official project package @moga/sample(-en)
+// on the Marketplace.
 //   pnpm npm:package                     builds out/npm/, the folder `npm publish` sends
 //   pnpm npm:package --check             ...then packs it, installs the tarball with this computer's engine package
 //                                        (scripts/engine-package.ts, from out/npm-engines/) in a temporary folder and runs

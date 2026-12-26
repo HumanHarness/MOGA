@@ -195,7 +195,7 @@ export function tsxElementRef(
   return `<${tag} kind="element" composition="${composition}" file="${(e.in ?? w).file}" id="${e.name}"${named} tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
 }
 
-/** What the pictures and clips among these elements show, as described (ops/descriptions.ts shownIn for JSON). */
+/** What the pictures and clips among these elements show, as described. */
 export function tsxShown(p: Project, w: TsxWhere, els: TsxPlace[]): string[] {
   const all = readDescriptions(p);
   return els.flatMap((e) => {

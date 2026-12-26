@@ -2,13 +2,8 @@
 // and renders as it did, and the first edit writes version 2.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { compile, duration, groupOf, layerOf, migrate, migrateDoc, migrateNote } from '../core/core.ts';
 import type { DocV1 } from '../core/types.ts';
-import { registry } from '../ops/registry.ts';
-import { createContext } from '../ops/context.ts';
-import { jsonProject } from './helpers.ts';
 
 const meta = { width: 1920, height: 1080, fps: 30 };
 
@@ -93,26 +88,6 @@ test('several scenes become nested compositions; clashing ids are renamed with w
   );
   assert.equal(layerOf(c, 'pointer')!.group, 'two');
   assert.equal(groupOf(c, 'two')!.transition?.type, 'fade');
-});
-
-test('a project on disk opens as version 2 and the first edit writes version 2', async () => {
-  const ctx = createContext(jsonProject());
-  try {
-    const file = path.join(ctx.project.dir, 'compositions', 'teaser.json');
-    assert.ok(Array.isArray(JSON.parse(fs.readFileSync(file, 'utf8')).scenes), 'the example is still version 1 on disk');
-    const doc = (await registry.run('get_composition', { name: 'teaser' }, ctx)) as { version: number; elements: { id: string }[] };
-    assert.equal(doc.version, 2);
-    assert.deepEqual(
-      doc.elements.map((g: { id: string }) => g.id),
-      ['intro', 'team', 'action', 'endcard'],
-    );
-    await registry.run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 200 } }, ctx);
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.equal(saved.version, 2);
-    assert.equal(saved.scenes, undefined);
-  } finally {
-    ctx.renderer.close();
-  }
 });
 
 test('the sound track becomes audio elements, heard as before', () => {

@@ -4,7 +4,7 @@ import { bring, mediaDownloadHeard, mediaHeard, mediaState, waiting } from '../f
 import { MediaChip } from '../features/preview-media';
 import { dismiss, jobs, status, stopJob } from '../features/imports';
 import { focusScope, newScope, ScopeContext } from '../scope';
-import { composition, reviseProject } from '../store';
+import { reviseProject, tabs } from '../store';
 
 const path = 'media/picture.webp';
 const file = { path, size: 100, kind: 'image' as const };
@@ -26,7 +26,7 @@ keymap.bind(
     },
     f6: () => editor.run(() => void bring([file, { ...file, path: 'media/next.webp' }])),
     f7: () => editor.run(() => projectId.set('new-project')),
-    f8: () => editor.run(() => composition.set('main')),
+    f8: () => editor.run(() => tabs.set([{ kind: 'tsx', name: 'compositions/main.tsx' }])),
     f11: () => editor.run(reviseProject),
     f9: () =>
       editor.run(() => {

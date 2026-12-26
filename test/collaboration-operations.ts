@@ -12,17 +12,16 @@ export const outputs = {
     'import_package hub_import import_item update_original',
   'fonts/fonts.css fonts/card.woff2': 'add_font',
   'compositions/main.json compositions/main.tsx': [
-    'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements add_adjustment add_sound move_element',
+    'put_composition new_composition set_format set_label nest_elements add_adjustment add_sound move_element',
     'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps insert_gap group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
-    'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert restore_whole adopt_branch use_template',
+    'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert restore_whole adopt_branch',
     'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut add_captions apply_look normalize_loudness add_sound_effect add_voice_preset duck_music',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
   'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',
   'tool-panel.json': 'put_tool_panel remove_tool_panel',
-  'assets/card.json': 'put_asset delete_asset',
   'presets/card.layer.tsx': 'save_preset',
   ['.branches/objects/' + sampleHash + '.txt .branches/records/' + sampleHash + '.json']: 'fork_branch set_branch_attr',
   'locales/en.json': 'put_strings',
@@ -32,7 +31,7 @@ export const outputs = {
   'library/folders.json': 'folder make_folder move_to_folder rename_folder remove_folder tag remove rename',
   'library/media.json media/card.mp4':
     'set_media_info interpret_media link_reference move_media clip_height fetch_media relink_reference relink_media refetch_media import_file delete_reference clean',
-  'library/card.png': 'mark_example remove_example guard_example promote_example',
+  'library/card.png': 'mark_example remove_example guard_example',
   'descriptions.json': 'describe',
   'transcripts/card.json': 'transcribe',
   'documents/brief.md': 'delete_document',
@@ -58,7 +57,7 @@ export const other = {
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_sound export_captions export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_layer pack_component pack_project_package pack_media export_logs cut_still clip_stills render export_frame export_sound export_captions create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory empty_caches',
     'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view page_domains_seen open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
@@ -79,19 +78,18 @@ export const remaining = {
   'Other services and model discovery': 'list_models list_agent_models beta beta_tags beta_related_tags curve_presets',
   'Chats and assignments': 'list_chats get_chat chat_context prompt_preview wait_assignments orchestration list_assignments read_assignment',
   'Project history and branches': 'list_branches read_branch history diff changes lookup pending_changes show undo_state',
-  Review:
-    'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
+  Review: 'list_feedback_tags list_notes feedback_state cases recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
     'read_picture media_credits list_references list_media find_media source_uses cached_frames media_state colour_hint media_look upload_part missing_references missing_media',
     'list_codebases read_document reference_frame transcript inspect_colour_config convert_colour project_colour colour_views',
   ].join(' '),
   'Project and library': [
-    'info list_assets get_asset list_compositions get_composition list_fonts list_tokens layer_dependencies folder_bundle package_tags list_packages',
+    'info list_compositions get_composition list_fonts list_tokens layer_dependencies folder_bundle package_tags list_packages',
     'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
     'find_silence',
-    'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig studio_map',
+    'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_skills list_strings camera_rig studio_map',
   ].join(' '),
-  'Inspect and render': 'lint motion elements_at still look sheet preview compare measure_loudness list_sound_effects',
+  'Inspect and render': 'lint elements_at still look sheet preview compare measure_loudness list_sound_effects',
   'Device and settings':
     'doctor list_engines list_providers memory caches usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
 };

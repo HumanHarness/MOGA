@@ -113,21 +113,6 @@ export const LABEL_SOURCE: Record<Label, { seed: string; role: 'primary' | 'tert
   teal: { seed: 'forest-green', role: 'tertiary' },
 };
 
-/** The compositions written inline in a document (groups), at any depth: each may carry its own label and icon. */
-type Nested = { id: string; label?: unknown; icon?: unknown; elements?: Nested[] };
-export function inlineCompositions(doc: { elements?: Nested[] }): Nested[] {
-  const out: Nested[] = [];
-  const walk = (ls: Nested[] | undefined) => {
-    for (const l of ls ?? [])
-      if (Array.isArray(l.elements)) {
-        out.push(l);
-        walk(l.elements);
-      }
-  };
-  walk(doc.elements);
-  return out;
-}
-
 export const isLabel = (v: unknown): v is Label => typeof v === 'string' && (LABELS as readonly string[]).includes(v);
 export const isCompositionIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (COMPOSITION_ICONS as readonly string[]).includes(v);
 
@@ -176,20 +161,6 @@ export function componentLook(schema: { 'x-moga-label'?: unknown; 'x-moga-icon'?
     label: isLabel(own) ? own : at === undefined ? ITEM_LOOK.component.label : PACK_ROUND[at % PACK_ROUND.length]!,
     icon: isComponentIcon(schema?.['x-moga-icon']) ? schema['x-moga-icon'] : 'component',
   };
-}
-
-/** A composition's meta as it draws: without its label and icon, which only the Studio shows, its sounds, which are
- * heard, and where it was copied from (import_item, update_original), so labelling one, putting a sound under it or
- * writing it back to its original renders nothing again (a frame's key reads a nested composition's meta). */
-export function drawnMeta<M extends object>(meta: M): Omit<M, 'label' | 'icon' | 'sounds' | 'from'> {
-  const {
-    label: _label,
-    icon: _icon,
-    sounds: _sounds,
-    from: _from,
-    ...rest
-  } = meta as M & { label?: unknown; icon?: unknown; sounds?: unknown; from?: unknown };
-  return rest;
 }
 
 /** The red a part circled for feedback is drawn in, over a frame or a picture: the same in both themes and every

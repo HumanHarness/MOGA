@@ -6,7 +6,7 @@ async function timelineQueries() {
   overview.tracks.flatMap((track) => track.parts.map((part) => part.element));
   // @ts-expect-error scenes are added by the Studio adapter
   void overview.scenes;
-  const frame = await rpc('timeline', { asset: 'card', t: 0 });
+  const frame = await rpc('timeline', { composition: 'card', t: 0 });
   void frame.elements[0]?.center;
   // @ts-expect-error width on an inspected frame is under size
   void frame.width;
@@ -17,8 +17,7 @@ async function timelineQueries() {
   // @ts-expect-error a stretch has no single frame number
   void stretch.frame;
   const detail = await rpc('timeline', { composition: 'teaser', t: 0, element: 'headline' });
-  if ('at' in detail && 'element' in detail.element) void detail.element.element.props;
-  if ('at' in detail && 'tsx' in detail.element) void detail.element.tsx.attrs;
+  if ('at' in detail) void detail.element.tsx.attrs;
   // @ts-expect-error a clip overview cannot inspect a composition element
   void rpc('timeline', { reference: 'movie.mp4', element: 'headline' });
   // @ts-expect-error misspelled property

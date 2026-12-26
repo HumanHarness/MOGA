@@ -12,10 +12,10 @@ import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/
 import { ffmpegBeside, ffmpeg } from './ffmpeg.ts';
 import { runBeside } from './run-beside.ts';
 import { engineBinary } from './engine-render.ts';
-import { CHANNELS, RATE } from './sound-conform.ts';
+import { RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
 import { srcFile } from './media-ids.ts';
-import { audioArgs, LOSSLESS_SOUND, SOUND_DEFAULTS, soundFileArgs, type AudioCodec, type SoundFile } from './encode.ts';
+import { audioArgs, LOSSLESS_SOUND, SOUND_DEFAULTS, soundFileArgs, type SoundFile } from './encode.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
  * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */
@@ -45,38 +45,6 @@ export async function hasSound(f: string): Promise<boolean> {
     heard.set(key, v);
   }
   return v;
-}
-
-/** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, written with
- * `audio` (AAC, Opus in a WebM, or 24-bit PCM in a .mov) through its master (gain, then its true-peak limiter,
- * docs/decisions/media.md#loudness); answers the mix's loudness, or undefined when nothing sounds in the stretch. */
-export async function mixSounds(
-  dir: string,
-  video: string,
-  sounds: Sound[],
-  from: number,
-  len: number,
-  audio: { codec: Exclude<AudioCodec, 'none'>; kbps: number } = { codec: 'aac', kbps: 192 },
-  master: SoundMaster = {},
-): Promise<Mixed | undefined> {
-  // lossy sound at a low rate peaks higher once decoded: its ceiling comes down a dB
-  const m = audio.codec === 'pcm' ? master : lowered(master, audio.kbps);
-  const args = audioArgs(audio.codec, audio.kbps);
-  if (!fs.existsSync(engineBinary())) {
-    noEffects(sounds);
-    const g = await ffmpegGraph(dir, sounds, from, len, m, 1);
-    if (!g) return undefined;
-    await mux(video, g.inputs, ['-filter_complex', g.graph, '-map', '0:v', '-map', '[mix]'], args);
-    return { loudness: await measureWithFfmpeg(video), limited: 0 };
-  }
-  const mix = await engineMix(dir, sounds, from, len, m, 'f32');
-  if (!mix) return;
-  try {
-    await mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a', ...endAt(len)], args);
-    return mix.mixed;
-  } finally {
-    mix.dispose();
-  }
 }
 
 /** The master with its ceiling a dB lower where lossy sound at `kbps` would peak over it once decoded. */

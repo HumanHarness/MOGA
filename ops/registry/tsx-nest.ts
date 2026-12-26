@@ -36,8 +36,7 @@ export function tsxNestElements(ctx: Context, rel: string, i: { elements: string
   const dir = ctx.project.dir;
   if (!ID.test(i.name)) throw new Error(`"${i.name}" is not a TSX composition's name: a letter first, then letters, digits, - or _`);
   const out = `compositions/${i.name}.tsx`;
-  if (fs.existsSync(path.join(dir, out)) || ctx.project.list('compositions').includes(i.name))
-    throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already: pass another name`);
+  if (fs.existsSync(path.join(dir, out))) throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already: pass another name`);
   const tree = readTsx(dir, rel).tree;
   if (isTrackTree(tree)) return nestClips(ctx, rel, tree, i);
   const root = tree.root[0]!;

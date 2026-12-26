@@ -169,7 +169,6 @@ registry.run = (name, input, c) => {
 // where each camera stands and looks before the Studio touches the focus
 const before = focus ? await poses(ctx) : undefined;
 // A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
-if (agent) await registry.run('separate_compositions', {}, ctx);
 const replyId = agent ? await kikoCameraTurn(ctx) : undefined;
 if (rig) {
   fs.writeFileSync(

@@ -79,6 +79,12 @@ export async function pickOnFrame(app: App, t: number) {
   await app.drag('id:inspector', { x: 0, y: 0 });
   await app.wait(400);
 }
+/** Composition `name` in the only tab: the demo's first composition opens by itself, and goes. */
+export async function onlyTab(app: App & { film(name: string): Promise<void> }, name: string) {
+  await app.film(name);
+  for (const id of ['cut', 'teaser'])
+    if (id !== name && app.shows(`id:close-tsx-compositions/${id}.tsx`)) await app.press(`id:close-tsx-compositions/${id}.tsx`);
+}
 /** Waits out a snack bar shown at launch (a fresh demo's reply, kept, says so for 3 s): it sits over the play bar's
  * clock. */
 export async function quiet(app: App) {

@@ -223,7 +223,7 @@ export async function officialPackage(id: string, argv: string[]) {
   for (const [composition, out] of Object.entries(pack.renders ?? {})) {
     if (fs.existsSync(path.join(scratch, out))) continue;
     console.log(`rendering ${composition} → ${out}`);
-    await registry.run('render', { composition, out, workers: 4, encode: FOOTAGE_ENCODE }, packer);
+    await registry.run('render', { composition, out, encode: FOOTAGE_ENCODE }, packer);
   }
   let file: string;
   if (publish) {

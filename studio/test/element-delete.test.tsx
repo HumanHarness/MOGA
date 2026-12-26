@@ -1,11 +1,10 @@
 // Deleting an element from the preview: a right click on its row in the tab column's element list (or on it on the
 // frame) picks it and offers 删除 last, in the error colour; it takes the element out of the composition in one change,
-// and the snack bar's 撤回 brings it back. Delete (Backspace) does the same to what is picked, and ⌘Z undoes it. A
-// double click on a nested composition's row opens it in a tab of its own, as the menu's 打开 does; on any other
-// element, it isolates the placement. Desktop and iPad sizes,
+// and the snack bar's 撤回 brings it back. Delete (Backspace) does the same to what is picked, and ⌘Z undoes it. Desktop and iPad sizes,
 // light and dark; pictures land in out/studio-nsh/element-delete-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/element-delete.test.tsx
 import { expect, test } from 'nsh/test';
+import { quiet } from './place';
 import { open, THEMES } from './studio';
 
 import { openWords } from './words';
@@ -22,7 +21,7 @@ const SIZES = [
 
 for (const size of SIZES)
   for (const colorScheme of THEMES)
-    test(`delete an element from its right-click menu, and open one with a double click (${size.name}, ${colorScheme})`, async () => {
+    test(`delete an element from its right-click menu (${size.name}, ${colorScheme})`, async () => {
       const app = await open('./elements-entry.tsx', {
         locale: 'zh-CN',
         width: size.width,
@@ -41,31 +40,31 @@ for (const size of SIZES)
       // the project is shared with the other tests: the demo composition goes again whatever happens
       try {
         await app.waitFor('id:tab-tsx-compositions/list-demo.tsx', { timeout: 15000 });
-        await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
+        await app.waitFor('id:tsx-layer-demo-card', { timeout: 10000 });
         await app.wait(1500);
 
         // a right click on a row picks it and offers the preview's menu, 删除 last
-        await app.rightClick('id:element-row-demo-card');
+        await app.rightClick('id:tsx-layer-demo-card');
         await app.waitFor('id:menu-delete', { timeout: 3000 });
-        // the composition menu action is distinct from isolating an element
-        expect(app.shows('id:menu-open')).toBe(false);
+        // an element opens alone too
+        expect(app.shows('id:menu-open')).toBe(true);
         expect(app.shows('id:menu-copy-id')).toBe(true);
-        await openWords(app);
-        expect(app.shows('id:selection-toolbar')).toBe(true);
+        // the row is what is picked, on the frame too
+        expect(app.shows('id:pick-toolbar')).toBe(true);
         await app.wait(300);
         await shot('row-menu');
         await app.press('id:menu-delete');
         // it leaves the composition, the pick with it, and the snack bar offers it back
-        await app.waitUntil(() => !app.shows('id:element-row-demo-card'), { timeout: 5000 });
+        await app.waitUntil(() => !app.shows('id:tsx-layer-demo-card'), { timeout: 5000 });
         await app.waitFor('id:notice-action', { timeout: 3000 });
-        expect(app.shows('id:selection-toolbar')).toBe(false);
+        expect(app.shows('id:pick-toolbar')).toBe(false);
         await app.wait(300);
         await shot('deleted');
         await app.press('id:notice-action');
-        await app.waitFor('id:element-row-demo-card', { timeout: 5000 });
+        await app.waitFor('id:tsx-layer-demo-card', { timeout: 5000 });
 
         // a nested composition's row: the same menu, about it as a whole
-        await app.rightClick('id:element-row-demo-inner');
+        await app.rightClick('id:tsx-layer-demo-inner');
         await app.waitFor('id:menu-delete', { timeout: 3000 });
         expect(app.shows('id:menu-open')).toBe(true);
         await app.keyboard.press('Escape');
@@ -73,72 +72,31 @@ for (const size of SIZES)
         await app.keyboard.press('Escape');
 
         // Delete takes what is picked out; ⌘Z brings it back
-        await app.press('id:element-row-demo-swatch');
+        await app.press('id:tsx-layer-demo-swatch');
         await openWords(app, 3000);
         await app.waitFor('id:selection-toolbar', { timeout: 3000 });
         await app.wait(400);
         await app.keyboard.press('Backspace');
-        await app.waitUntil(() => !app.shows('id:element-row-demo-swatch'), { timeout: 5000 });
+        await app.waitUntil(() => !app.shows('id:tsx-layer-demo-swatch'), { timeout: 5000 });
         await app.keyboard.press('mod+z');
-        await app.waitFor('id:element-row-demo-swatch', { timeout: 5000 });
+        await app.waitFor('id:tsx-layer-demo-swatch', { timeout: 5000 });
 
         // on the frame too: the element under the pointer, right-clicked, has 删除
-        await app.hover('id:inspector');
+        await quiet(app);
+        await app.clear('id:clock');
+        await app.type('id:clock', '2');
+        await app.submit('id:clock');
+        await app.hover('id:stage');
         await app.waitFor('id:hovered-box', { timeout: 5000 });
-        await app.rightClick('id:inspector');
+        await app.rightClick('id:stage');
         await app.waitFor('id:menu-delete', { timeout: 3000 });
         await app.wait(300);
         await shot('frame-menu');
         await app.keyboard.press('Escape');
         await app.wait(300);
         await app.keyboard.press('Escape');
-
-        const opened = 'id:tab-doc-layer:list-demo##demo-inner';
-        for (let i = 0; i < 3 && !app.shows(opened); i++) {
-          await app.wait(600);
-          await app.press('id:element-row-demo-inner');
-          await app.press('id:element-row-demo-inner');
-          await app.wait(1000);
-        }
-        await app.waitFor(opened, { timeout: 5000 });
-        await app.wait(800);
-        await shot('opened');
       } finally {
         await app.keyboard.press('f7');
         await app.wait(1500);
       }
     }, 150000);
-
-test('double press isolates a text placement and returning restores the composition', async () => {
-  const app = await open('./elements-entry.tsx', {
-    locale: 'zh-CN',
-    width: 1440,
-    height: 900,
-    storage: {
-      'moga.settings': ZH,
-      'moga.tabs': JSON.stringify({ width: 240 }),
-    },
-  });
-  await app.staged({ timeout: 30000 });
-  await app.keyboard.press('f6');
-  try {
-    await app.waitFor('id:element-row-demo-caption', { timeout: 15000 });
-    // A text element opens on its parent's clock. Its own tab keeps the parent available.
-    const caption = 'id:tab-doc-layer:list-demo##demo-caption';
-    for (let i = 0; i < 3 && !app.shows(caption); i++) {
-      await app.wait(600);
-      await app.press('id:element-row-demo-caption');
-      await app.press('id:element-row-demo-caption');
-      await app.wait(1000);
-    }
-    await app.waitFor(caption, { timeout: 5000 });
-    await app.waitFor('id:param-list', { timeout: 5000 });
-    await app.press('id:tab-handle-tsx-compositions/list-demo.tsx');
-    await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
-
-    expect(app.shows('id:param-list')).toBe(false);
-  } finally {
-    await app.keyboard.press('f7');
-    await app.wait(1000);
-  }
-}, 90000);

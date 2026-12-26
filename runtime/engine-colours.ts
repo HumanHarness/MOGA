@@ -3,6 +3,8 @@
 // (`interpret`) and hands those clips' frames in as their own planes. A native engine reads the table itself; telling it
 // too says the same thing. Only what changed since an engine last heard is sent, since each change lets go of the clip.
 
+import { fromBase64 } from '../core/base64.ts';
+
 /** What each engine was last told, by file path; dropped with the engine. */
 const told = new WeakMap<object, Map<string, string>>();
 
@@ -54,9 +56,7 @@ export function configChange(
   if ((configTold.get(engine) ?? 'null') === key) return null;
   configTold.set(engine, key);
   if (!b) return { req: { op: 'colourConfig', config: null, working: '', paths: [], lengths: [] }, bytes: new Uint8Array() };
-  const bin = atob(b.data);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const bytes = fromBase64(b.data);
   return { req: { op: 'colourConfig', config: b.config, working: b.working, paths: b.paths, lengths: b.lengths }, bytes };
 }
 

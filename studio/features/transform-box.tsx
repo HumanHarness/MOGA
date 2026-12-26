@@ -15,7 +15,7 @@ import { previewFormat } from './preview-format';
 // Fit to Comp (Ctrl / ⌘ + Alt + F, stretched) and Fit to Comp Width and Height (+ Shift + H, + G, its shape kept).
 import { Canvas, token, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
+import type { PreviewBox, Pt, Quad } from '../../core/preview-boxes.ts';
 import {
   anchorAt,
   centreMove,
@@ -36,7 +36,7 @@ import { resizeCursor, turnCursor, type Cursor } from '../ui/cursors';
 import { picksOf } from './feedback';
 import { cancelTransform, dropTransform, holdTransform, transformShown, type TransformDrag } from './held-transform';
 import { DRAG_SLOP } from './double-press';
-import { drawn, pickAt } from './preview-stage';
+import { drawn } from './preview-stage';
 import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 import { pathCancel, pathMove, pathPress, pathRelease } from './motion-path';
@@ -47,12 +47,6 @@ import { drawGizmo, gizmoCancel, gizmoCursor, gizmoDragging, gizmoMove, gizmoPre
 const HANDLE = 8;
 const REACH = 7;
 const STEM = 24;
-
-/** The WebView stage as a preview renderer: the boxes it follows on the frame shown, and what is under a point. */
-export const webBoxes: PreviewBoxes = {
-  boxes: async (_t, ids) => (untracked(followed)?.boxes ?? []).flatMap((b) => (b.frame && ids.includes(b.layer) ? [b.frame] : [])),
-  hit: async (_t, x, y) => ((await pickAt(x, y))?.layers ?? []).map((l) => l.layer),
-};
 
 /** The picked elements' boxes as the stage draws them now (an element's, with its turned box, on screen). */
 export function pickedBoxes(): PreviewBox[] {

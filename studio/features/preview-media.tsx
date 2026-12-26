@@ -1,4 +1,4 @@
-// What the preview says about media not in the project yet (media-state.ts): over a composition or an asset whose
+// What the preview says about media not in the project yet (media-state.ts): over a composition whose
 // media still come, a chip in the preview's header with how far they have got (what shows them draws once they are in)
 // or which did not come, with a retry; and a file's own tab (a video, a picture, a sound still coming) shows its progress until it is in, then
 // the file. A file's own tab (a picture, a sound) is here too. Split from preview.tsx.
@@ -20,7 +20,7 @@ import { PictureRegion } from './picture-region';
 
 const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 
-/** Over a composition or an asset: the media it uses that are not in yet, as a chip in the preview's header beside the
+/** Over a composition: the media it uses that are not in yet, as a chip in the preview's header beside the
  * refresh ring (stage-refresh.tsx), never a note over the frame, so the frame keeps its place while they come and go.
  * Coming, a ring fills with how far they have got; failed, a press downloads them again (a missing file opens the list
  * of missing files to relink it); only on another device, where. The whole sentence is its hint. */

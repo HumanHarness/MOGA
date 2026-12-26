@@ -125,13 +125,9 @@ test('a delayed judgement uses its full version even after another edit and dele
 });
 
 test('an agent cannot forge a personal decision with extra fields on mark_example', async (t) => {
-  const { run, ctx, dir } = copy(t);
-  fs.writeFileSync(
-    path.join(dir, 'compositions', 'old.json'),
-    JSON.stringify({ version: 2, meta: { duration: 4, width: 1280, height: 720, fps: 30 }, elements: [] }),
-  );
+  const { run, ctx } = copy(t);
   const input = {
-    composition: 'old',
+    composition: 'main',
     scope: 'composition',
     author: 'human',
     verdict: 'good',

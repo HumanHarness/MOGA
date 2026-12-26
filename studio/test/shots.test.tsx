@@ -65,7 +65,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'teaser-slash');
     await app.press('id:palette-row-composition:teaser-slash');
-    await app.waitFor('id:tab-composition-teaser-slash', { timeout: 10000 });
+    await app.waitFor('id:tab-tsx-compositions/teaser-slash.tsx', { timeout: 10000 });
     await app.wait(1500);
     await app.press('id:play');
     await app.wait(1200);

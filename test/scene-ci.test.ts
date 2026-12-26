@@ -23,7 +23,7 @@ test('scene CI renders the example projects a change can reach: its own, none, o
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
   assert.deepEqual(reached(['examples/sample/moga.json']), [], 'an example scene CI does not render');
   assert.deepEqual(reached(['README.md', 'studio/app.tsx', 'hub/worker.ts', 'test/ops.test.ts', 'agent/turn.ts']), []);
-  assert.deepEqual(reached(['examples/tobs/x.json', 'runtime/runtime.ts']), PROJECTS);
+  assert.deepEqual(reached(['examples/tobs/x.json', 'runtime/component-host.ts']), PROJECTS);
   assert.deepEqual(reached(['pnpm-lock.yaml']), PROJECTS);
   assert.deepEqual(reached(['examples/product-ui/moga.json']), [], 'its page needs a browser: the cef job checks it');
 });
@@ -31,7 +31,7 @@ test('scene CI renders the example projects a change can reach: its own, none, o
 test('pnpm check skips the tests a change cannot reach: docs reach none, the Studio no render tests', () => {
   const runs = (files: string[]) => ({ test: reaches(files, SKIP.test), render: reaches(files, SKIP.render) });
   assert.deepEqual(runs(['docs/decisions/hub.md', 'README.md', '.github/workflows/ci.yml']), { test: false, render: false });
-  assert.deepEqual(runs(['skills/brief/SKILL.md']), { test: true, render: true }, 'skills are what the agent reads');
+  assert.deepEqual(runs(['skills/rule/SKILL.md']), { test: true, render: true }, 'skills are what the agent reads');
   assert.deepEqual(runs(['studio/features/online.tsx', 'hub/worker.ts', 'test/ops.test.ts']), { test: true, render: false });
   assert.deepEqual(runs(['web/src/ime.ts']), { test: true, render: true }, 'test/web-ime.test.ts loads it');
   assert.deepEqual(runs(['test/render.test.ts']), { test: true, render: true });
@@ -44,7 +44,7 @@ test('pnpm check skips the tests a change cannot reach: docs reach none, the Stu
 test('CI and the local UI check skip only known unrelated paths', () => {
   for (const files of [
     null,
-    ['runtime/code.ts'],
+    ['runtime/engine-stage.ts'],
     ['tokens/m3e.json'],
     ['examples/tobs/moga.json'],
     ['packages/m3e/button.ts'],
@@ -189,7 +189,7 @@ test('pre-push runs every fast and render file once with either worker plan', ()
     render = testFiles('render');
   assert.deepEqual(testGroups(fast, render, false), { fast, render, walk: [] });
   const groups = testGroups(fast, render, true);
-  assert.deepEqual(groups.walk, ['test/monkey.test.ts']);
+  assert.deepEqual(groups.walk, ['test/tsx-ops-monkey.test.ts']);
   assert.deepEqual([...groups.fast, ...groups.walk].sort(), fast.sort());
   assert.deepEqual([...groups.render].sort(), render.sort());
 });

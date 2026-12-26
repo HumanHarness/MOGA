@@ -2,8 +2,10 @@
 // drag): while held, the bar shows where it goes in and the chip follows the pointer; let go, it lands there and the tab
 // in front stays in front; a press still only switches tabs. With a mouse and on an iPad's touch screen alike: pressed
 // and moved past the rail's small slop, at once (no long press first). The pictures are tab-order.test.tsx's.
-// nsh test test/tab-drag.test.tsx
-import { expect, open, test } from 'nsh/test';
+// node scripts/studio-ui.ts studio/test/tab-drag.test.tsx
+import { expect, test } from 'nsh/test';
+import { onlyTab } from './place';
+import { open } from './studio';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -14,9 +16,9 @@ const mid = (app: App, sel: string) => {
   const r = box(app, sel);
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
-const A = 'composition-teaser';
-const B = 'asset-ctaButton';
-const C = 'composition-teaser-slash';
+const A = 'tsx-compositions/teaser.tsx';
+const B = 'media-media/cyan.webp';
+const C = 'tsx-compositions/teaser-slash.tsx';
 
 async function openFromPalette(app: App, q: string, row: string) {
   await app.keyboard.press('mod+k');
@@ -43,12 +45,11 @@ test('a tab dragged down the column lands where it is let go', async () => {
     locale: 'zh-CN',
     width: 1440,
     height: 900,
-    network: 'live',
     platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
-  await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
-  await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
+  await onlyTab(app, 'teaser');
+  await openFromPalette(app, 'cyan.webp', 'media:media/cyan.webp');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await openFromPalette(app, 'teaser-slash', 'composition:teaser-slash');
   await app.waitFor(`id:tab-${C}`, { timeout: 10000 });
@@ -76,12 +77,11 @@ test('a tab pressed and moved at once is dragged, no long press first; a tap ope
     locale: 'zh-CN',
     width: 1180,
     height: 820,
-    network: 'live',
     platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.settings': ZH },
   });
-  await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
-  await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
+  await onlyTab(app, 'teaser');
+  await openFromPalette(app, 'cyan.webp', 'media:media/cyan.webp');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await openFromPalette(app, 'teaser-slash', 'composition:teaser-slash');
   await app.waitFor(`id:tab-${C}`, { timeout: 10000 });

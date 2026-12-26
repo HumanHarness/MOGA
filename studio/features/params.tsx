@@ -6,16 +6,15 @@
 // where there is none; set_param), so the agent and the person edit the same keyframes.
 import { signal, Storage, untracked } from 'nsh';
 import { base, rpc } from '../api';
-import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, composition, playhead, playing, tell, timeline, tsxOpen, uiLocale } from '../store';
-import { attrLabel, namedParams } from './attr-labels';
+import { here, scoped, scopedComputed } from '../scope';
+import { activeTab, playhead, playing, tell, timelineComposition, tsxOpen, uiLocale } from '../store';
+import { attrLabel } from './attr-labels';
 import { t as tr } from 'nsh/i18n';
-import { paramWrites, paramsVersion } from '../timeline-read';
+import { paramWrites } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { valueFocus } from './adjusted';
 import { aloneIds } from './alone';
 import { tsxParamAt } from './tsx-sample';
 import { colorOf, tokenList } from './choices';
@@ -23,7 +22,6 @@ import { tokenMap } from './curve-maths';
 import { answeredDraft } from './param-draft';
 import { nowOf, sampler } from './param-now';
 import { paramLooks, rowPlan } from './param-looks';
-import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
 import { attributes, editParamKeys, paramsWithin, tsxParams, type KeptParams, type KeyAsk } from './tsx-keys';
@@ -34,133 +32,30 @@ import { errorWords } from './error-words';
 import { inTurn, valuesMoving, valuesNow } from './timeline-rows';
 export type { Param, Params, ParamType, Stop } from '../param-data';
 
-/** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
-const wanted = scopedComputed<Want | null>(
-  () => {
-    const f = valueFocus();
-    return f ? { project: base(), composition: f.composition, element: f.layer, version: JSON.stringify([paramsVersion(), timeline()?.paramsRequest]) } : null;
-  },
-  {
-    equals: (a, b) =>
-      a === b || (!!a && !!b && a.project === b.project && a.composition === b.composition && a.element === b.element && a.version === b.version),
-  },
-);
-
-/** One window's sync of its element's values: the state (params-sync.ts), the number the next request carries, and
- * who waits for the answer in flight. */
-type Holder = {
-  st: ParamsSync<Params>;
-  seq: number;
-  waiting: (() => void)[];
-  version?: string;
-  reads: Map<string, { data?: Params; pending?: Promise<Params> }>;
-};
-const holder = perScope((): Holder => ({ st: IDLE, seq: 0, waiting: [], reads: new Map() }));
-/** Counts what the sync heard (an answer or a failure that moved it), so what reads it reads it again. */
-const heard = scoped(0);
-
-/** A move the sync made on what it heard: kept, and whoever waited for the answer let go once none is in flight. */
-function settle(h: Holder, st: ParamsSync<Params>) {
-  if (st === h.st) return; // an answer for an element or version since left behind
-  h.st = st;
-  if (seqOf(st) === undefined) for (const go of h.waiting.splice(0)) go();
-  heard.update((n) => n + 1);
-}
-/** Aims the sync at what is wanted; a state that waits for a new number sends its one request (the element's stops,
- * no moment: the values at the playhead are worked out here). */
-function drive(w: Want | null): ParamsSync<Params> {
-  const h = holder();
-  let next = aim(h.st, w, h.seq + 1);
-  if (sends(h.st, next) && (next.s === 'loading' || next.s === 'refreshing')) {
-    const { seq, want } = next;
-    h.seq = seq;
-    if (h.version !== paramsVersion()) {
-      h.version = paramsVersion();
-      h.reads.clear();
-    }
-    const key = JSON.stringify([want.composition, want.element]);
-    const tl = timeline();
-    const row = tl?.composition === want.composition && tl.paramsVersion === paramsVersion() ? tl.rowParams?.[want.element] : undefined;
-    const read = h.reads.get(key);
-    const data = row?.element === want.element && row.keys ? { ...row, keys: row.keys } : read?.data;
-    if (data) {
-      next = answer(next, seq, data);
-    } else {
-      const win = here();
-      const entry = read ?? {};
-      h.reads.set(key, entry);
-      const pending = (entry.pending ??= rpc('element_params', { composition: want.composition, element: want.element }, win).then(
-        (result) => {
-          const p = { ...result, keys: result.keys ?? [] };
-          entry.data = p;
-          entry.pending = undefined;
-          return p;
-        },
-        (e: Error) => {
-          entry.pending = undefined;
-          throw e;
-        },
-      ));
-      void pending.then(
-        (a) => win.run(() => settle(h, answer(h.st, seq, a))),
-        (e: Error) => win.run(() => settle(h, fail(h.st, seq, e?.message ?? String(e)))),
-      );
-    }
-  }
-  if (seqOf(next) === undefined) for (const go of h.waiting.splice(0)) go();
-  h.st = next;
-  return next;
-}
-/** The sync of the element in front's values (params-sync.ts): idle, loading, ready, refreshing or error. */
-export const paramsSync = scopedComputed<ParamsSync<Params>>(() => {
-  heard();
-  const w = wanted();
-  return untracked(() => drive(w));
-});
-/** Resolves once no answer is in flight for the element in front (what was set here is shown). */
-function settled(): Promise<void> {
-  const h = holder();
-  paramsSync();
-  return seqOf(h.st) === undefined ? Promise.resolve() : new Promise((go) => h.waiting.push(go));
-}
-
-/** The element in front's values and keyframes: its tab's element, asked again when the document changes. The last
- * answer stays while the next one comes. */
-export const params = scopedComputed<Params | null>(() => {
-  const tsx = tsxFront();
-  if (tsx) return tsx;
-  const p = dataOf(paramsSync());
-  return p ? namedParams(p, uiLocale()) : null;
-});
-
 /** The values of the file's elements as last worked out, named in the Studio's language: another language names them again. */
 const named = scopedComputed((): KeptParams => {
   uiLocale();
   return new WeakMap();
 });
 
-/** A composition in TSX in front (its tab): its node values with keyframes, read from the file's tree as it was last
- * read or written (tsx-keys.ts), the values of the play bar's keyframe row; null in any other tab. Worked out as
- * `params` reads it, which keeps it until the tree changes. */
-const tsxFront = (): Params | null => {
+/** The values and keyframes of the composition in front, read from its file's tree as it was last read or written
+ * (tsx-keys.ts): the values of the play bar's keyframe row. Null in any other tab. */
+export const params = scopedComputed<Params | null>(() => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
   if (!o) return null;
   const all = tsxParams(o.path, o.tree, true, attrLabel, soundKinds(), named());
   // one element looked at alone: its values and those of what it holds
   const own = aloneIds();
   return own ? paramsWithin(all, own) : all;
-};
+});
 
-/** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a
- * composition in TSX in front, by its file. */
+/** What the keyframe row's values belong to and its changes are made on: the composition in front, by its file. */
 export const keysFocus = scopedComputed<Target | null>(
   () => {
-    const f = valueFocus();
-    if (f) return { composition: f.composition, layer: f.layer };
     const path = activeTab()?.kind === 'tsx' ? tsxOpen()?.path : undefined;
     return path ? { composition: '', layer: path, tsx: path } : null;
   },
-  { equals: (a, b) => a === b || (!!a && !!b && a.composition === b.composition && a.layer === b.layer && a.tsx === b.tsx) },
+  { equals: (a, b) => a?.tsx === b?.tsx },
 );
 
 export const frameOf = (t: number, fps: number) => Math.round(t * fps);
@@ -343,7 +238,7 @@ export function stopHere(p: Params, x: Param): Stop | undefined {
   return undefined;
 }
 /** A value as the rows show it: being set, its keyframe here, where it is at the playhead, or where it rests. */
-export const draftName = (p: Params, x: Param) => JSON.stringify([composition(), p.element, x.name]);
+export const draftName = (p: Params, x: Param) => JSON.stringify([p.tsx ?? timelineComposition(), p.element, x.name]);
 export function shown(p: Params, x: Param): unknown {
   const d = draft(),
     key = draftName(p, x);
@@ -389,7 +284,7 @@ export function stored(p: Params, x: Param): unknown {
 /** The element a change is made on: its composition and id; for a composition in TSX, its file (`tsx`, also its id). */
 export type Target = { composition: string; layer: string; tsx?: string };
 export function paramTarget(p: Params): Target {
-  return p.tsx ? { composition: '', layer: p.tsx, tsx: p.tsx } : { composition: composition(), layer: p.element };
+  return p.tsx ? { composition: '', layer: p.tsx, tsx: p.tsx } : { composition: timelineComposition(), layer: p.element };
 }
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
@@ -415,12 +310,8 @@ function change(
     w,
   );
   return sent
-    .then(async (written) => {
-      if (written)
-        await w.run(() => {
-          paramWrites.update((n) => n + 1);
-          return settled();
-        });
+    .then((written) => {
+      if (written) w.run(() => paramWrites.update((n) => n + 1));
       return written;
     })
     .then((written) =>
@@ -506,7 +397,7 @@ export const setStop = (f: Target, name: string, t: number, v: unknown) => chang
 /** Moves one value's keyframe (seconds from the element's start) to another moment. */
 export const moveStop = (name: string, t: number, to: number) => change({ name, t, to }, name);
 /** Sets the curve into one value's keyframe. */
-export const easeStop = (name: string, t: number, ease: unknown, f: Target | null = valueFocus()) => change({ name, t, ease }, name, undefined, f);
+export const easeStop = (name: string, t: number, ease: unknown, f: Target | null = keysFocus()) => change({ name, t, ease }, name, undefined, f);
 /** Takes one value's keyframe (seconds from the element's start) away. */
 export const removeStop = (name: string, t: number) => change({ name, t, remove: true }, name);
 /** Adds a keyframe to one value at a moment (seconds from the element's start), holding the value already there and
@@ -514,8 +405,8 @@ export const removeStop = (name: string, t: number) => change({ name, t, remove:
 export const splitAt = (name: string, t: number) => change({ name, t, split: true }, name);
 /** Sets the same curve into several of one value's keyframes (seconds from the element's start), as one change; done
  * once the new keyframes are in params(). */
-export const easeStops = (name: string, ts: number[], ease: unknown, f: Target | null = valueFocus()) => change({ name, ts, ease }, name, undefined, f);
+export const easeStops = (name: string, ts: number[], ease: unknown, f: Target | null = keysFocus()) => change({ name, ts, ease }, name, undefined, f);
 /** Smooths the run of one value's keyframes from `from` to `to` (seconds from the element's start) into `count`
  * keyframes with fitted speed curves (set_param fit), as one change. */
-export const fitKeys = (name: string, from: number, to: number, count: number, f: Target | null = valueFocus()) =>
+export const fitKeys = (name: string, from: number, to: number, count: number, f: Target | null = keysFocus()) =>
   change({ name, fit: { from, to, count } }, name, undefined, f);

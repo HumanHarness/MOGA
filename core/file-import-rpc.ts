@@ -8,7 +8,7 @@ export type FileSource = { path: string } | { name: string; data: string } | { n
 export type ImportedFile = { name: string; path: string } & (
   | { kind: MediaKind; id: string; src: string; colour?: string; detected?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
-  | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
+  | { kind: 'composition' | 'codebase' | 'skill' | 'component' }
 );
 
 export const fileImportInputs = {

@@ -1,5 +1,5 @@
 // What the Studio's preview through the engine loads (docs/decisions/gpu-engine.md, "The Studio's preview through the
-// engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
+// engine"): a composition's file, as an export draws it, with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
 import { planTrackMove, planTrackTrim, planSlip } from '../core/tsx-clip-edit.ts';
 import { fpsOf, isTrackTree, switchOf } from '../core/tsx-tracks.ts';
@@ -14,11 +14,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tokensFile, withHeld, type HeldToken } from '../core/own-tokens.ts';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import type { Compiled } from '../core/types.ts';
-import { engineSource, type Tune } from './engine-render.ts';
+import type { Tune } from './engine-render.ts';
 import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
-import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
 import { behind } from '../core/format-version.ts';
 import { upgradeProject } from '../core/project-format.ts';
@@ -27,7 +25,7 @@ import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
 import { formatFiles } from './format-files.ts';
 
-export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
+export type EngineFiles = { entry: string; files: Record<string, string> };
 
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
@@ -93,36 +91,6 @@ function inToday(files: Record<string, string>, config: string, root: string, be
   );
   const now = upgradeProject(read, beside());
   return { ...files, ...Object.fromEntries([...now.changed, 'moga.json'].map((f) => [`${root}/${f}`, formatFile(f, now.files[f])])) };
-}
-
-/** A tune as a source can be written with it: a keyframe changed in place (`{ key, still }`, which the native stage sets
- * in the compiled composition: engine/format `Comp::tune`) is written as its `still` value, the value at the playhead,
- * and left out when it has none. */
-export function writtenTune(tune: Tune | null | undefined): Tune | null | undefined {
-  if (!tune) return tune;
-  return Object.fromEntries(
-    Object.entries(tune).map(([id, props]) => [
-      id,
-      Object.fromEntries(
-        Object.entries(props).flatMap(([prop, v]) =>
-          v && typeof v === 'object' && 'key' in v ? ('still' in v ? [[prop, (v as { still: unknown }).still]] : []) : [[prop, v]],
-        ),
-      ),
-    ]),
-  );
-}
-
-/** A composition's engine source, or why the engine cannot draw it exactly (the preview then keeps the DOM stage). */
-export async function enginePreview(
-  dir: string,
-  composition: string,
-  compiled: Compiled,
-  theme?: string,
-  tune?: Tune | null,
-  files?: string,
-): Promise<EngineFiles> {
-  const target: Target = { composition };
-  return engineSource({ dir, target, compiled, theme, tune: writtenTune(tune), files }, (file) => sourceFiles(file));
 }
 
 /** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each
@@ -288,12 +256,6 @@ const findEl = (els: TsxEl[], id: string): TsxEl | undefined => {
 
 /** A value as an attribute's source: a string quoted, anything else (a number, keys, a point) as an expression. */
 export const attrSource = (v: unknown) => (typeof v === 'string' ? JSON.stringify(v) : `{${JSON.stringify(v)}}`);
-
-/** Each element the preview can pick, by id, with the group it is in: what the engine page names when it answers
- * `pick`, `hit` and `follow` (the engine's marks carry every id it drew, its own groups' too). */
-export function pickable(compiled: Compiled): Record<string, string> {
-  return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
-}
 
 /** A reference video as the engine's source (studio/features/native-stage.tsx, #1499): a composition of the video's own
  * size, rate and length that draws it whole, so the native preview plays a reference on the same stage, frame by frame,

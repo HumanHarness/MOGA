@@ -21,16 +21,6 @@ palette.drill_back:
   de: '← zurück'
   fr: '← retour'
   pt: '← voltar'
-palette.title:
-  en: 'Search'
-  zh: '搜索'
-  zh-Hant: '搜尋'
-  ja: '検索'
-  ko: '검색'
-  es: 'Buscar'
-  de: 'Suche'
-  fr: 'Recherche'
-  pt: 'Buscar'
 palette.placeholder:
   en: 'Search the library'
   zh: '搜索素材库'

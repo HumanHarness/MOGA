@@ -4,9 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { COMPONENT_ERRORS, lintDoc } from '../../core/lint.ts';
 import { componentSource } from './component-source.ts';
-import { previewDoc, previewHint } from '../component-build.ts';
+import { faultsIn, previewDoc, previewHint } from '../component-build.ts';
 import { readProjectComponents } from '../components.ts';
 import type { Context } from '../context.ts';
 import { trimRect, trimStills } from '../ink.ts';
@@ -85,7 +84,7 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(file, source);
     try {
-      return await renderPlacement(ctx, file, frames, theme, outDir, o.cover);
+      return await renderPlacement(ctx, file, frames, outDir, o.cover);
     } finally {
       fs.unlinkSync(file);
     }
@@ -100,8 +99,8 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
   }
   const dur = o.dur ?? previewHint(schema).dur ?? 2;
   const doc = previewDoc(name, schema, { dur, attrs: o.attrs, animate: o.animate ?? schema['x-moga-source'] === 'project' });
-  const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components }).filter((x) => COMPONENT_ERRORS.has(x.rule));
-  if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
+  const faults = faultsIn(name, o.attrs ?? previewHint(schema).attrs ?? {}, schema);
+  if (faults.length) throw new Error(faults.join('; '));
   const frames = samples(o, dur);
   await ctx.convertReady?.();
   const dir = path.join(tmp, crypto.randomUUID());
@@ -110,7 +109,7 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
     initProject('Preview', dir);
     const converted = await convertProject({ project: new Project(dir) }, { theme }, new Map([[name, doc]]), ctx);
     const page = converted.pages.length ? path.join(dir, 'pages', name, 'index.html') : undefined;
-    return await renderPlacement(ctx, file, frames, theme, outDir, o.cover, page);
+    return await renderPlacement(ctx, file, frames, outDir, o.cover, page);
   } catch (e) {
     // its script threw: the component's name and what it said, not the page made for it here and the stack in it
     const threw = /: frame \d+: moga\.\w+ failed: (?:Error: )?(.+?)(?: \| |$)/.exec((e as Error).message)?.[1];
@@ -120,7 +119,7 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
   }
 }
 
-async function renderPlacement(ctx: Context, file: string, frames: number[], theme: Theme, outDir: string, cover?: boolean, page?: string) {
+async function renderPlacement(ctx: Context, file: string, frames: number[], outDir: string, cover?: boolean, page?: string) {
   const relative = (file: string) => path.relative(ctx.project.dir, file).split(path.sep).join('/');
   const unique = [...new Set(frames)];
   const tree = parseTsx(fs.readFileSync(file, 'utf8'));
@@ -134,7 +133,7 @@ async function renderPlacement(ctx: Context, file: string, frames: number[], the
     relocate(root);
   }
   fs.writeFileSync(file, printTree(tree));
-  const draw = (film: string, folder: string, scale?: number) => ctx.renderer.stills({ composition: relative(film) }, unique, { theme, outDir: folder, scale });
+  const draw = (film: string, folder: string, scale?: number) => ctx.renderer.stills({ composition: relative(film) }, unique, { outDir: folder, scale });
   const files = await draw(file, outDir);
   if (cover)
     await cutSharp(

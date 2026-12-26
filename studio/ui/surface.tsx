@@ -1,5 +1,5 @@
 // Containers: a pane section, an empty state, a status dot, a picture over its blurred placeholder.
-import { Image, Text, View, type JSX } from 'nsh';
+import { Image, Text, View } from 'nsh';
 import { Icon, type IconName } from './icon';
 import { FADE_MS, placeholderUrl } from './placeholder';
 import { viewable } from '../in-app';
@@ -25,13 +25,4 @@ export function Dot(props: { tone: 'good' | 'bad' | 'muted' | 'primary' }) {
   const bg =
     props.tone === 'good' ? 'bg-good-strong' : props.tone === 'bad' ? 'bg-destructive' : props.tone === 'primary' ? 'bg-primary' : 'bg-muted-foreground';
   return <View class={`h-2 w-2 rounded-(--radius-full) ${bg}`} />;
-}
-
-export function SectionTitle(props: { title: string; trailing?: JSX.Element }) {
-  return (
-    <View class="h-9 flex-row items-center justify-between px-(--space-5)">
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">{props.title}</Text>
-      {props.trailing ?? null}
-    </View>
-  );
 }

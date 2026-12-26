@@ -21,7 +21,7 @@ import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
-import { checked } from './tsx-ops.ts';
+import { checked } from './tsx-run.ts';
 import { levelsFrom } from '../peaks.ts';
 import { ensurePeaks } from '../waveform.ts';
 

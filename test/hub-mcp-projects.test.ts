@@ -274,20 +274,25 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   const before = open.rev;
   const r = (await tool(token, 'new_composition', { project: made.project, name: 'title', duration: 3, format: 'vertical' })).structuredContent;
   assert.ok(r.rev > before, 'the room applied it');
-  const title = JSON.parse((await tool(token, 'read_file', { project: made.project, path: 'compositions/title.json' })).content[0].text);
-  assert.deepEqual([title.meta.width, title.meta.height, title.meta.duration], [1080, 1920, 3]);
+  const title = async () => (await tool(token, 'read_file', { project: made.project, path: 'compositions/title.tsx' })).content[0].text as string;
+  assert.match(await title(), /duration=\{3\} fps=\{30\} height=\{1920\} theme="light" width=\{1080\}/);
   // a read changes nothing
   const got = (await tool(token, 'get_composition', { project: made.project, name: 'title' })).structuredContent;
-  assert.equal(got.meta.duration, 3);
+  assert.equal(got.text, await title());
   assert.equal((await tool(token, 'open_project', { project: made.project })).structuredContent.rev, r.rev);
   // a bad input is the operation's own error, as on a computer
   assert.match((await tool(token, 'new_composition', { project: made.project, name: 'x', duration: 'no' })).content[0].text, /duration must match pattern/);
   // the rest through load_tools and run; what needs a machine says where it runs
   const names = (await tool(token, 'load_tools')).structuredContent.operations as string[];
   assert.ok(names.includes('set_format') && !['render', 'undo', 'doctor', 'show_in_studio', 'cloud_sync'].some((n) => names.includes(n)));
-  assert.ok(names.includes('nest_composition') && names.includes('use_template'));
-  const nested = await tool(token, 'run', { project: made.project, op: 'nest_composition', input: { composition: 'main', nested: 'title' } });
-  assert.equal(nested.structuredContent.element, 'title');
+  assert.ok(names.includes('add_elements') && names.includes('trim_elements'));
+  const nested = await tool(token, 'run', {
+    project: made.project,
+    op: 'add_elements',
+    input: { composition: 'main', items: [{ composition: 'title' }], start: 0 },
+  });
+  assert.ok(!nested.isError, nested.content[0].text);
+  assert.equal(nested.structuredContent.elements.length, 1);
   // lint here draws no frame unless asked (there is no browser), and says so in its schema
   const lint = (await rpc(token, 'tools/list')).body.result.tools.find((t: { name: string }) => t.name === 'lint');
   assert.equal(lint.inputSchema.properties.render.default, false);
@@ -295,7 +300,7 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   const found = await tool(token, 'search', { project: made.project, kind: 'composition' });
   assert.ok(found.structuredContent && !Array.isArray(found.structuredContent), 'structuredContent is an object');
   await tool(token, 'run', { project: made.project, op: 'set_format', input: { composition: 'title', fps: 60 } });
-  assert.equal(JSON.parse((await tool(token, 'read_file', { project: made.project, path: 'compositions/title.json' })).content[0].text).meta.fps, 60);
+  assert.match(await title(), /fps=\{60\}/);
   assert.match((await tool(token, 'run', { project: made.project, op: 'render', input: {} })).content[0].text, /open_in_moga/);
   // someone else's project is none of theirs to change
   assert.equal((await tool(token, 'new_composition', { project: 'pjsomeoneelse00000000001', name: 'x' })).isError, true);
@@ -391,13 +396,9 @@ test('ChatGPT signs in for its own URL and only calls individually listed tools'
     return result.structuredContent;
   };
   const { project } = await invoke('create_project', { name: 'Review demo' });
-  const main = await invoke('get_composition', { project, name: 'main' });
-  await invoke('put_composition', {
-    project,
-    name: 'main',
-    composition: { ...main, elements: [...(main.elements ?? []), { id: 'hello', type: 'text', start: 0, end: 1, props: { text: 'Hello' } }] },
-  });
-  const doc = await invoke('get_composition', { project, name: 'main' });
-  assert.equal(doc.elements[0].props.text, 'Hello');
+  const read = async () => (await invoke('get_composition', { project, name: 'main' })).text as string;
+  const hello = '<Text id="hello" text="Hello" x={960} y={540} size={64} color="#000000" />';
+  await invoke('put_composition', { project, name: 'main', tsx: (await read()).replace(/ \/>(?=\s*\))/, `>${hello}</Composition>`) });
+  assert.match(await read(), /text="Hello"/);
   assert.equal((await invoke('open_in_moga', { project })).web, `https://app.trymoga.app/?project=${project}`);
 });

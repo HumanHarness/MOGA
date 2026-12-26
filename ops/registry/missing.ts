@@ -3,63 +3,39 @@
 // one again from MOGA Hub; missing_references and relink_reference do the same for a linked video moved on disk. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Doc } from '../../core/types.ts';
-import { filePath, forget as forgetMedia, mediaTable, moved, resolveMedia, tsxSrc } from '../media-ids.ts';
+import { filePath, forget as forgetMedia, mediaTable, moved, tsxSrc } from '../media-ids.ts';
 import { followMoves, renameInFilms } from '../media-follow.ts';
 import type { Reference } from '../references.ts';
 import { rpcOperation, runOperation } from '../operation.ts';
 import { reportTo } from '../download.ts';
 import { missingMedia, refetchMedia, relinkMedia, type Replacement } from '../media-missing.ts';
-import { tsxCompositionNames, tsxPlays } from '../media-used.ts';
-import { MG } from '../project.ts';
+import { tsxPlays } from '../media-used.ts';
 import { TsxError } from '../tsx-format-reader.ts';
 import type { Operation } from '../operation.ts';
+import { tsxNames } from '../tsx-where.ts';
+import type { Project } from '../project.ts';
 import type { Context } from '../context.ts';
-import { mutateComposition } from './editing.ts';
 import { takeUpload } from './files.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 
-/** Every composition that still names a file by an old path names it by its new id instead. */
+/** Every composition that names a file by an old path names it where it is now instead. */
 function rewriteIn(ctx: Context) {
   return (from: string, to: string) => {
-    // a TSX file names it by its path
     const now = filePath(ctx.project.dir, to);
     renameInFilms(ctx.project.dir, [from], (name) => (name === from ? tsxSrc(ctx.project.dir, now) : undefined));
-    for (const n of ctx.project.list('compositions')) {
-      const d = ctx.project.get('compositions', n);
-      if (!JSON.stringify(d).includes(JSON.stringify(from))) continue;
-      mutateComposition(ctx, n, (doc) => {
-        const swap = (v: unknown): unknown =>
-          v === from
-            ? to
-            : Array.isArray(v)
-              ? v.map(swap)
-              : v && typeof v === 'object'
-                ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)]))
-                : v;
-        for (const { layer: l } of MG.docLayers(doc, false)) if (l.props) l.props = swap(l.props) as typeof l.props;
-      });
-    }
   };
 }
 
-/** The compositions in TSX that use the linked video at `file`. */
-const filmsUsing = (dir: string, file: string) =>
-  tsxCompositionNames(dir).filter((n) => {
+/** The compositions that use the linked video at `file`. */
+const filmsUsing = (project: Project, file: string) =>
+  tsxNames(project).filter((n) => {
     try {
-      return tsxPlays(dir, n, file);
+      return tsxPlays(project.dir, n, file);
     } catch (e) {
       if (e instanceof TsxError) return false; // it does not parse: lint says so
       throw e;
     }
   });
-
-/** The linked videos (absolute paths) a composition's video layers use. */
-const clipsOf = (dir: string, d: Doc) =>
-  MG.docLayers(resolveMedia(dir, d))
-    .map((x) => x.layer)
-    .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
-    .map((l) => path.resolve(String(l.props!.src)));
 
 export const MISSING_OPERATIONS: Operation[] = [
   {
@@ -75,10 +51,7 @@ export const MISSING_OPERATIONS: Operation[] = [
         .map((f) => ({
           path: f,
           name: path.basename(f),
-          compositions: [
-            ...ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
-            ...filmsUsing(ctx.project.dir, f),
-          ],
+          compositions: filmsUsing(ctx.project, f),
         })),
   },
   {
@@ -111,12 +84,6 @@ export const MISSING_OPERATIONS: Operation[] = [
       cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
       writeFileAtomic(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
-      for (const n of ctx.project.list('compositions'))
-        if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))
-          mutateComposition(ctx, n, (d) => {
-            for (const { layer: l } of MG.docLayers(d, false))
-              if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
-          });
       followMoves(ctx.project.dir);
       return r;
     },

@@ -387,8 +387,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   `studio/features/timeline-split.ts`): it ends there and a copy, `<id>-2` (a part of a part counts on from the first,
   so `a-2` split gives `a-3`), starts there, on the same track or as the row right above, a video's, sound's or nested
   composition's `in` moved on by as much. Each keyframed value gets a keyframe at the cut on both sides (as
-  `set_param split`), and other moments on the copy move back by the cut, so no frame changes
-  (`test/timeline-split.test.ts` compares every frame's props). Refused at or outside its edges, on a locked track or
+  `set_param split`), and other moments on the copy move back by the cut, so no frame changes (`test/tsx-time.test.ts`). Refused at or outside its edges, on a locked track or
   element, in a sequence, or on a composition nested inline, with the operation's words. The monkey's trim entry cuts
   too, a quarter of the time.
 - **Then (TB21).** Delete takes what is picked out through `delete_elements` (one change, one undo; the snack bar's
@@ -419,9 +418,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   in two what it covers in the middle (the part after is `<id>-N`, as a split names it); `{ insert }` pushes what is at
   or after where it lands later by its length, on its track and every track that syncs, cutting in two what it lands
   inside. A locked element in the way refuses either, as does a composition nested inline that would lose its head.
-  The Studio's clip drag overwrote by default until TB29 (see there); it inserts with Ctrl/⌘ held. `test/timeline-land.test.ts`
-  checks that an overwrite leaves every frame outside the span it lands on as it was. The monkey's move entry stays in
-  layer compositions, which have no tracks.
+  The Studio's clip drag overwrote by default until TB29 (see there); it inserts with Ctrl/⌘ held. `test/tsx-tracks-monkey.test.ts`
+  checks what an overwrite leaves beside the span it lands on.
 - **Then (TB26).** A clip on a track is drawn in its own colour with its kind's icon ([§7.4](#clips)), not its track's:
   `timeline_rows` gives each clip its `label` and the composition it shows. The track header's look is being chosen
   between the [E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p).
@@ -520,7 +518,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`; each layer's start
   moves by as much and the group keeps no time of its own, #2427). ⌘ or Ctrl on a clip
   adds it to the pick; ⌘G groups the picked layers, ⌘⇧G ungroups theirs; `studio/test/timeline-group.test.tsx` groups
-  the headline of `intro`, drags the kicker into its row and folds it. Still to come: dragging the group's row up or
+  two layers of `intro`, folds the group and takes it away. Still to come: dragging the group's row up or
   down (its layers together in element order), the label colour picked on the folder icon.
 - **Then (#1864).** A track composition in TSX is drawn as its tracks (`timeline_rows` gives `layout: "tracks"`, its
   `<Track>`s top first, each clip named `<track>/<clip>` as the track operations take it), no longer as layer groups.
@@ -1105,17 +1103,13 @@ as [§6](#held) and written once.
 
 <a id="group-layer"></a>
 
-- **Layer group (图层组).** The folder icon identifies a row that folds adjacent layers in a layer composition.
-  Each layer stays in the same composition with its own timing, keyframes and stacking position. Folding the
-  row changes only this device's view. A [node section](graph-view.md#node-sections) organizes the graph view.
-- **Time and switches.** The bar spans the earliest member start to the latest end. Dragging it shifts each
-  member layer once, even across nested layer groups. The bar has no trim handles. The header offers visibility,
-  solo, lock and mute. Each switch shows mixed values and acts on the applicable members when pressed.
+- **Layer group (图层组).** A `<Group>` is a row of the composition's tree: its layers are under it while it is
+  open, and closing it changes only this device's view. Each layer keeps its own timing, keyframes and stacking
+  position. A [node section](graph-view.md#node-sections) organizes the graph view.
+- **Time and switches.** Its clip spans the earliest member start to the latest end; its header has a row's switches.
 - **TSX contract.** A `<Group>` can hold layers and other layer groups. Its own fields are `id`, `label` and the
   switches `off`, `solo`, `locked` and `muted`. It contributes no time, transform, effect or place in the stack.
   See [layers and nodes](tsx-expressions.md#layers-and-nodes) for what older visual uses became.
-- **JSON documents.** A composition records `layer_groups: [{ id, name, label? }]` and each member records
-  `layer_group: <id>`. Membership is flat in this representation. I9 requires adjacent members.
 - **Operations.** `group_elements { elements, name? }` makes the selected layers adjacent above the topmost
   selection. `ungroup_elements { group }` keeps each layer where it was. `set_group { group, name?, label? }`
   edits the folder. Use ⌘/Ctrl+G to group layers and ⌘/Ctrl+Shift+G to ungroup them.

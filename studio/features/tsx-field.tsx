@@ -17,7 +17,7 @@ import { holdParam, setHeldParam } from './held-param';
 import { Chip } from '../ui/chip';
 import { op } from '../api';
 import { here } from '../scope';
-import { composition, playhead, refresh, tell, timelineComposition } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import { MAX_SPEED } from '../../core/tsx-speed.ts';
 import { Switch } from '../ui/switch';
 import { NumberField, Slider } from '../ui/scrub';
@@ -101,7 +101,7 @@ export function Field(props: {
     const local = () => playhead() - offset;
     const held = numberAt(props.at, v, offset);
     const keys = v.kind === 'keys' ? v.stops : null;
-    const precision = () => numberPrecision(name, props.control().declared?.step);
+    const precision = () => numberPrecision(name, props.control().declared?.step ?? props.control().slider?.step);
     const sampled = () => (props.param && params() ? Number(shown(params()!, props.param)) : null);
     const now = () => (tsxDraft(props.at) as number | undefined) ?? sampled() ?? (keys ? valueAt(keys, local()) : (v as { n: number }).n);
     return (
@@ -153,7 +153,7 @@ export function Field(props: {
     return (
       <ColorValue
         value={now()}
-        color={colorOf(now(), composition())}
+        color={colorOf(now(), timelineComposition())}
         title={/^\{[^{}]+\}$/.test(now()) ? tokenTitle(now()) : now()}
         presets={[]}
         onMove={(c) => {

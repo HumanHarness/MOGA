@@ -23,11 +23,11 @@ import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
-import { answered, askVia, viaApp } from './app-fetch.ts';
+import { answered, askVia, reachedServer, served, viaApp } from './app-fetch.ts';
 import { addFonts, addSheet, type PackageFonts } from './stage-faces.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
-import { reachedServer, served } from './footage.ts';
 import { quietMenu } from './quiet-menu.ts';
+import { clockFrom, ticked } from './page-clock.ts';
 import { stageRoot } from './stage-root.ts';
 
 type Pick = { scene: string; layer: string };
@@ -70,7 +70,7 @@ type Msg = {
   max?: number;
   tune?: Tune | null;
   wants?: { id: string; attr: string }[];
-  /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
+  /** a "view" message's frame, in a viewport of the size given (studio/features/stage-page.ts `PreviewFrame`) */
   width?: number;
   height?: number;
   viewportWidth?: number;
@@ -87,6 +87,9 @@ const reply = (m: unknown) => {
 };
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
+
+// in a frame of the web version, the display frames of the page around it move a play on too
+if (parent !== window) clockFrom(() => reply({ type: 'clock' }));
 
 /** Places the whole frame in this viewport (the Studio's canvas, preview-view.ts), or fits and centres it when not told. */
 function applyView(m: Msg) {
@@ -193,7 +196,7 @@ const drawnAt = async (seconds: number) =>
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
-// The stage page's window contract (runtime/protocol.ts) that the Studio's heavy check drives (scripts/ui-heavy.ts):
+// The stage page's window contract that the Studio's heavy check drives (scripts/ui-heavy.ts):
 // a frame drawn exactly, the frames painted while playing, and the elements the frame shown drew.
 const tally = { frames: 0 };
 Object.assign(window, {
@@ -556,6 +559,7 @@ async function drawLatest(e: EngineClient, gen: number, loaded?: NonNullable<typ
 
 async function handle(m: Msg) {
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string; headers?: Record<string, string> });
+  if (m.type === 'tick') return ticked();
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'view') return applyView(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);

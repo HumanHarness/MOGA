@@ -1,6 +1,5 @@
 // What an undo asks the project for: the composition in front is read beside the project's info, not after it, and once
-// (store.ts loadProject, #2775), and before the values of the element picked (features/undo-step.ts, #2819). A project
-// whose definitions were given files of their own meanwhile has it read again.
+// (store.ts loadProject, #2775), and before the values of the element picked (features/undo-step.ts, #2819).
 import { expect, open, test } from 'nsh/test';
 
 async function undone(before: string[] = []) {
@@ -26,14 +25,6 @@ test('the composition is read while the info is still on its way, and not again 
   await app.waitUntil(() => asked('list_media') > 0, { timeout: 5000 });
   await app.wait(300);
   expect(asked('read_tsx')).toBe(1);
-});
-
-test('definitions given files of their own since are read', async () => {
-  const { app, asked } = await undone(['separate']);
-  await app.press('id:answer');
-  await app.waitUntil(() => asked('info') === 2, { timeout: 5000 });
-  await app.press('id:answer');
-  await app.waitUntil(() => asked('read_tsx') === 2, { timeout: 5000 });
 });
 
 test('the composition is asked for before the values of the picked element', async () => {

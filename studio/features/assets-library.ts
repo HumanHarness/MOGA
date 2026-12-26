@@ -8,7 +8,7 @@ import { mediaColour } from './media-colour';
 import { fileIcon } from './labels';
 import { DEFAULT_ICON, LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
 import { base, rpc, stillInProject, type Ref } from '../api';
-import { examples, templates } from '../store';
+import { examples } from '../store';
 import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
 import { keepSame } from '../keep-same';
@@ -22,14 +22,17 @@ export type { Imported, Kind, Row, Listing };
 /** A local library item in a message. A skill is invoked with / and another project's row is imported first. */
 export const refOf = (r: Row): Ref | null => {
   if (r.project || r.kind === 'skill') return null;
-  if (r.inline) return { kind: 'scene', id: r.inline.element, composition: r.inline.composition, label: r.title };
   return { kind: r.kind, id: r.name, label: r.title };
 };
 
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
-// 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
+// 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; judged examples stay underneath (the agent reads them), out of the browser
 export type Media = NonNullable<Row['media']>;
-export const SHOWN: Kind[] = ['composition', 'asset', 'token', 'skill', 'rule'];
+/** What a chip narrows to: a kind the library lists, or 素材 (`asset`), which stands for these. */
+export type Chip = Kind | 'asset';
+export const MATERIAL: Kind[] = ['component', 'reference', 'media', 'codebase', 'document'];
+export const kindsOf = (chips: Chip[]) => chips.flatMap((k) => (k === 'asset' ? MATERIAL : [k]));
+export const SHOWN: Chip[] = ['composition', 'asset', 'token', 'skill', 'rule'];
 export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
     id: 'motion',
@@ -95,8 +98,8 @@ export const iconOf = (r: Row): IconName =>
 export const inkOf = (r: Row): Tone => (r.label && (LABELS as readonly string[]).includes(r.label) ? LOOK[r.label as Label].ink : 'primary');
 /** A kind in a sentence ("open composition intro"), and as a heading over a list of them. */
 export const KIND_NAME = (k: Kind) => tr(`library.kind.${k}`);
-export const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
-export const KIND_ICON: Record<Kind, IconName> = {
+export const KIND_TITLE = (k: Chip) => tr(`library.kinds.${k}`);
+export const KIND_ICON: Record<Chip, IconName> = {
   composition: DEFAULT_ICON,
   asset: 'shapes',
   component: 'component',
@@ -106,7 +109,6 @@ export const KIND_ICON: Record<Kind, IconName> = {
   code: 'file-code',
   document: 'file-text',
   token: 'swatch-book',
-  template: 'layout-template',
   skill: 'slash',
   rule: 'ruler',
   example: 'quote',
@@ -156,7 +158,7 @@ export const scope = scoped<Scope>('here');
 /** The library lists MOGA Hub's packages, not a project's: 在线 or 云端. */
 export const onHub = () => scope() === 'online' || scope() === 'cloud';
 export const folder = scoped('');
-export const kinds = scoped<Kind[]>([]);
+export const kinds = scoped<Chip[]>([]);
 export const query = scoped('');
 export const listing = scoped<Listing | null>(null);
 /** Rows a panel guide shows for a while, so search, filters and picking have something to work on: drawn here only,
@@ -175,7 +177,7 @@ export function hideDemoRows() {
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
 export const demoShown = () => {
   const q = query().trim().toLowerCase();
-  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'document'] : [k]));
+  const ks = kindsOf(kinds());
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
@@ -252,7 +254,6 @@ export const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材 · 音频/, () => `${tr('chat.asset')} · ${tr('chat.media.audio')}`],
   [/^素材 · 字幕/, () => `${tr('chat.asset')} · ${tr('chat.media.subtitle')}`],
   [/^素材/, () => tr('chat.asset')],
-  [/^模板/, () => tr('library.detail.template')],
   [/^文档 · (\w+) · (\d+) 页/, (_, f, n) => tr('library.detail.document_pages', { f, n })],
   [/^文档/, () => tr('library.detail.document')],
   [/^Token · (\w+)/, (_, t) => `Token · ${tr(`tokens.type_${t}` as 'tokens.type_color')}`],
@@ -326,7 +327,7 @@ export async function browse() {
     folder: folder(),
     scope: localScope,
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
-    kind: (kinds().length ? kinds() : SHOWN).flatMap<Kind>((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'document'] : [k])),
+    kind: kindsOf(kinds().length ? kinds() : SHOWN),
     ...(query().trim() ? { q: query().trim() } : {}),
     ...(tagFilter() ? { tag: tagFilter() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
@@ -345,7 +346,6 @@ scopeEffect(() => {
   sort();
   order();
   examples(); // re-read when anything is judged or changed
-  templates();
   // nothing of a project on a start screen that opened none (store.ts beforeProject)
   if (beforeProject()) return;
   tokenList(); // a token made, changed or copied in

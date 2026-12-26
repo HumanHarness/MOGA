@@ -2,7 +2,7 @@
 // margins) and the elements drawn nearest to some others (core/near.ts, as the Studio offers them). Part of the
 // operation registry (DP6).
 import type { PlacedFrame, PlacedStretch, VisibleFrame, VisibleStretch } from '../../core/timeline-rpc.ts';
-import { nearest, type NearBox } from '../../core/near.ts';
+import { type NearBox } from '../../core/near.ts';
 
 /** Where a box sits in a frame of width × height: its center and four corners, the ninth of the frame it is in (place:
  * top-left … center … bottom-right) and its distance to each edge, so moving it "to the top right" is arithmetic. */
@@ -28,21 +28,4 @@ export function placeFrame(frame: VisibleFrame | VisibleStretch, { width, height
   };
   if ('from' in frame) return { ...frame, elements: frame.elements.map(place) } satisfies PlacedStretch;
   return { ...frame, elements: frame.elements.map(place) } satisfies PlacedFrame;
-}
-
-/** The elements of a frame drawn nearest to the `near` ones, nearest first, each with its gap (composition pixels). */
-export function nearIn<L extends { layer: string; box: { x: number; y: number; w: number; h: number } }>(
-  layers: L[],
-  near: string[],
-  size: { width: number; height: number },
-  max?: number,
-) {
-  const by = new Map(layers.map((l) => [l.layer, l]));
-  const ranked = nearest(
-    layers.map((l) => ({ element: l.layer, box: l.box })),
-    near,
-    { w: size.width, h: size.height },
-    max,
-  );
-  return ranked.map((n) => ({ l: by.get(n.element)!, gap: n.gap }));
 }

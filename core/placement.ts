@@ -47,11 +47,3 @@ export function compilePlacement(
   transform.anim = transform.anim.filter((s) => supported(s.prop));
   return Object.keys(props).length || transform.anim.length ? transform : undefined;
 }
-
-/** A flat composition's sampled placement for frame keys and version comparison. Identity contributes no change. */
-export function placementKey(p: Record<string, unknown>, width: number, height: number): readonly unknown[] {
-  const ax = p.anchorX ?? width / 2;
-  const ay = p.anchorY ?? height / 2;
-  if (p.x === ax && p.y === ay && p.rotate === 0 && p.scale === 1 && p.opacity === 1) return [];
-  return [p.x, p.y, ax, ay, p.rotate, p.scale, p.opacity];
-}

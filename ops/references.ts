@@ -440,12 +440,6 @@ export async function clipIndexAsync(
   const index = decodable(s) ? indexOf(s, packets, fps) : null;
   return { index, frames: index?.frames ?? framesOf(s, packets, fps), samples: packets.length, height: Number(s.height) || 0 };
 }
-/** Source timestamps for engines playing a proxy. Its own packet order and time base may differ. */
-export async function sourceTiming(f: string, cache: string) {
-  const { s, packets } = await probedAsync(f, cache);
-  const { units, endUnits, tb } = timesOf(s, packets);
-  return { times: units.map((u) => (u * tb.num) / tb.den), end: (endUnits * tb.num) / tb.den };
-}
 /** Probe in the job's scope. The original may have B frames, the proxy must already be in presentation order. */
 export async function proxyProbe(f: string, cache: string, signal: AbortSignal, original: boolean) {
   const { s, packets } = await probedAsync(f, cache, signal);

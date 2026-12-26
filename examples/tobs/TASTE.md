@@ -2,7 +2,6 @@
 extends: m3-expressive
 seed: classic-blue
 variant: tonal-spot
-maxHold: 3
 motion:
   presets:
     focus:

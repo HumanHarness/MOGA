@@ -1,5 +1,5 @@
 // What a piece of feedback is on when it is not a composition: any other library item the Studio previews, named as
-// kind:name the way a mention names it (asset:card, reference:media/clip.mp4, media:media/logo.png, skill:storyboard,
+// kind:name the way a mention names it (reference:media/clip.mp4, media:media/logo.png, skill:storyboard,
 // rule:no-tiny-text, code:site/app.tsx, component:stat-tile). A video or a sound has time, so a comment on it keeps t..to
 // in its own seconds; a picture or a video keeps a circled region in its own pixels; anything else is commented on whole.
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 
 /** The kinds of library item a comment can be on besides a composition. */
-export const ON_KINDS = ['asset', 'reference', 'media', 'rule', 'skill', 'code', 'component'] as const;
+export const ON_KINDS = ['reference', 'media', 'rule', 'skill', 'code', 'component'] as const;
 export type OnKind = (typeof ON_KINDS)[number];
 
 /** kind:name split, or an error saying what is accepted. */
@@ -34,7 +34,6 @@ export function onExists(p: Project, on: string): boolean {
   } catch {
     return false;
   }
-  if (o.kind === 'asset') return p.list('assets').includes(o.name);
   if (o.kind === 'reference' || o.kind === 'media') return fileIn(p, o.name);
   if (o.kind === 'component') return fileIn(p, path.join('components', o.name));
   return true;

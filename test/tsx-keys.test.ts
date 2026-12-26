@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { keyEdit, keyCounts, editParamKeys, paramsWithin, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
-import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
+import { sampler as nowSampler } from '../studio/features/param-now.ts';
+import { sourceOf, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
   <Composition id="keys" width={640} height={360} fps={30} duration={4}>
@@ -116,7 +117,7 @@ test('what the list cannot take is refused with why', () => {
     refused: 'no_key',
   });
   assert.deepEqual(keyEdit(W, { t: 0, to: 1 }, 30), { refused: 'taken' });
-  assert.deepEqual(keyEdit(W, { t: 0.5, split: true }, 30), {
+  assert.deepEqual(keyEdit(W.replace("'out'", "'outBack'"), { t: 0.5, split: true }, 30), {
     refused: 'eased_split',
   });
   assert.deepEqual(keyEdit(W, { t: 0, value: 'red' }, 30), {
@@ -133,6 +134,13 @@ test('what the list cannot take is refused with why', () => {
 const SEEDS = Number(process.env.SEEDS ?? 60);
 const ONLY = process.env.SEED === undefined ? undefined : Number(process.env.SEED);
 
+const EASES = ['out', 'in', 'linear', 'hold', 'outBack', 'inOut', [0.2, 0, 0, 1], [0.3, -0.4, 0.6, 1.5]] as Stop['ease'][];
+/** The value a keyframe list draws at a moment, a hold kept until the next keyframe. */
+const drawn = (stops: Stop[]) => {
+  const list = stops.map((s, i) => ({ t: s.at, v: s.value, ...(i ? { ease: s.ease ?? 'linear' } : {}) }));
+  return nowSampler(list, {}, 'light') as (t: number) => number;
+};
+
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => {
@@ -145,6 +153,8 @@ function rng(seed: number) {
 
 test('monkey: refusals change nothing, keyframes stay one per frame, at least one, and split keeps the motion', () => {
   const fps = 30;
+  let splits = 0,
+    fits = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     if (ONLY !== undefined && seed !== ONLY) continue;
     const r = rng(seed);
@@ -157,9 +167,10 @@ test('monkey: refusals change nothing, keyframes stay one per frame, at least on
         { t: frameT(), value: Math.round(r() * 100) },
         { t: pick, value: Math.round(r() * 100) },
         { t: pick, to: frameT() },
-        { t: pick, ease: r() < 0.5 ? 'out' : [0.2, 0, 0, 1] },
+        { t: pick, ease: EASES[Math.floor(r() * EASES.length)] },
         { t: r() < 0.7 ? pick : frameT(), remove: true },
         { t: frameT(), split: true },
+        { fit: { count: 2 + Math.floor(r() * 3) } },
         { ts: [pick], ease: 'linear' },
         { t: pick, ease: 7 },
       ];
@@ -184,11 +195,19 @@ test('monkey: refusals change nothing, keyframes stay one per frame, at least on
         at,
       );
       if (ask.to !== undefined || ask.ease !== undefined) assert.deepEqual(next.map((s) => s.value).sort(), stops.map((s) => s.value).sort(), at);
-      if (ask.split && stops.every((s) => s.ease === undefined))
-        for (let f = 0; f <= 90; f++) assert.ok(Math.abs(valueAt(next, f / fps) - valueAt(stops, f / fps)) < 1e-4, `split moved frame ${f}: ${at}`);
+      if (ask.split) {
+        const [was, is] = [drawn(stops), drawn(next)];
+        for (let f = 0; f <= 90; f++) assert.ok(Math.abs(is(f / fps) - was(f / fps)) < 2e-3, `split moved frame ${f}: ${was(f / fps)} → ${is(f / fps)}: ${at}`);
+        splits++;
+      }
+      if (ask.fit) {
+        assert.ok(next.length <= stops.length && next.every((s) => stops.some((o) => o.at === s.at && o.value === s.value)), at);
+        fits++;
+      }
       stops = next;
     }
   }
+  if (ONLY === undefined) assert.ok(splits > SEEDS && fits > SEEDS / 4, `${splits} splits, ${fits} fits`);
 });
 
 test('layer transforms and numeric node values share one keyframe row', () => {

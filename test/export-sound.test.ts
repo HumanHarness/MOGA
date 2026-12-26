@@ -16,7 +16,6 @@ import { ffmpeg } from '../ops/ffmpeg.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { audioCodecRefusal, soundFileArgs, soundFileRefusal } from '../ops/encode.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
-import { mixSounds } from '../ops/sound-mix.ts';
 
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
@@ -167,45 +166,4 @@ test('a render writes its sound as asked: none leaves it out', engine, async () 
   };
   assert.equal(probe(path.join(dir, aac.out)).streams.find((s) => s.codec_type === 'audio')?.codec_name, 'aac');
   await assert.rejects(registry.run('render', { composition: 'film', encode: { audioCodec: 'opus' } }, ctx), /aac or none/);
-});
-
-test('a JSON composition’s sound goes out by itself, and under a ProRes picture as 24-bit PCM', async () => {
-  const dir = tmpProject();
-  const ctx = createContext(dir);
-  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
-  spawnSync(ffmpeg(), [
-    '-y',
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=440:sample_rate=48000:duration=2',
-    '-ac',
-    '2',
-    path.join(dir, 'media', 'tone.wav'),
-  ]);
-  await registry.run(
-    'put_composition',
-    {
-      name: 'clip',
-      composition: {
-        version: 2,
-        meta: { width: 160, height: 90, fps: 30, duration: 1, background: '#202020' },
-        elements: [{ id: 'tone', type: 'audio', start: 0, end: 1, props: { src: 'media/tone.wav', in: 0 } }],
-      },
-    },
-    ctx,
-  );
-  const flac = (await registry.run('export_sound', { composition: 'clip', format: 'flac', depth: 16, rate: 44100 }, ctx)) as { out: string; depth: number };
-  assert.equal(flac.depth, 16);
-  const f = probe(path.join(dir, flac.out)).streams[0]!;
-  assert.deepEqual([f.codec_name, f.sample_rate], ['flac', '44100']);
-  // the mix under a picture already encoded, as render puts it there
-  const mov = path.join(dir, 'out', 'clip.mov');
-  fs.mkdirSync(path.dirname(mov), { recursive: true });
-  spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:d=1', '-c:v', 'prores_aw', mov]);
-  const sounds = [{ src: 'media/tone.wav', at: 0, dur: 1 }];
-  await mixSounds(dir, mov, sounds, 0, 1, { codec: 'pcm', kbps: 192 });
-  assert.equal(probe(mov).streams.find((s) => s.codec_type === 'audio')?.codec_name, 'pcm_s24le');
 });

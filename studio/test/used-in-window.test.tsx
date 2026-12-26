@@ -2,9 +2,7 @@ import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/p/preview/api/ops/';
 const ok = (result: unknown) => ({ body: { ok: true, result } });
-const lists = Object.fromEntries(
-  ['list_templates', 'list_examples', 'list_media', 'list_references', 'history', 'lint'].map((op) => ['POST ' + base + op, ok([])]),
-);
+const lists = Object.fromEntries(['list_examples', 'list_media', 'list_references', 'history', 'lint'].map((op) => ['POST ' + base + op, ok([])]));
 const timeline = ok({ composition: 'parent', duration: 6, fps: 30, compositions: [], tracks: [] });
 
 for (const mapped of [true, false])
@@ -58,19 +56,3 @@ for (const mapped of [true, false])
       [base + 'used_in', { composition: 'parent' }],
     ]);
   });
-
-test('an inline composition goes up on its parent clock without a timed lookup', async () => {
-  const app = await open('./used-in-entry.tsx', {
-    network: { ...lists, ['POST ' + base + 'timeline']: timeline, ['POST ' + base + 'used_in']: ok([]) },
-  });
-  await app.keyboard.press('f8');
-  await app.waitFor('id:used-in');
-  await app.press('id:used-in');
-  await app.waitFor('text:preview/parent/1.5/0//');
-  expect(
-    app
-      .requests()
-      .filter((r) => r.url.endsWith('/used_in'))
-      .map((r) => JSON.parse(r.body!)),
-  ).toEqual([{ composition: 'parent' }]);
-});

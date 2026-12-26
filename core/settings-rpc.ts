@@ -74,16 +74,14 @@ export const settingsInputs = {
   },
 } as const;
 
-/** The memory MOGA may use on this device, in GiB, and how many pages that lets paint at once. */
+/** The memory MOGA may use on this device, in GiB. */
 export type MemoryState = {
   cap: number;
   machine: number;
   budget: number;
-  render_workers: number;
-  web_bake_stages: number;
   available?: number;
   reserve: number;
-  /** GiB every render page, bake page and Mac capture view of this process draws from, and what they hold now. */
+  /** GiB the work of this process beside the engines borrows from, and what they hold now. */
   pool?: number;
   held?: number;
 };

@@ -66,7 +66,7 @@ test('covers, cards and refs through HTTP and Hono', async () => {
       ['only-there', 'teaser'],
     );
     const here = await (await requestOperation(base, 'lookup', { ref: 'composition:only-there' })).json();
-    assert.deepEqual(here.ok ? null : here.error, 'composition "only-there" not found. The compositions: teaser');
+    assert.deepEqual(here.ok ? null : here.error, 'no composition "only-there". The compositions: teaser');
     const nope = await (await requestOperation(base, 'lookup', { ref: 'nope:x' })).json();
     assert.match(nope.ok ? '' : nope.error, /^"nope:x" is not a ref: <kind>:<id>, kind one of rule, taste, /);
     const none = await (await plain(base, 'lookup', { ref: [] })).json();
@@ -76,7 +76,7 @@ test('covers, cards and refs through HTTP and Hono', async () => {
     const fr = await (await requestOperation(scoped, 'still', { composition: 'only-there', t: [1], lang: 'fr' })).json();
     assert.deepEqual(fr.ok ? null : fr.error, 'no translations for "fr" (add locales/fr.json; languages: zh)');
     const nothing = await (await requestOperation(base, 'still', { composition: 'only-there', t: [1] })).json();
-    assert.deepEqual(nothing.ok ? null : nothing.error, 'composition "only-there" not found. The compositions: teaser');
+    assert.deepEqual(nothing.ok ? null : nothing.error, 'no composition "only-there". The compositions: teaser');
     const noTimes = await (await plain(base, 'still', { composition: 'teaser', t: [] })).json();
     assert.deepEqual([noTimes.ok, noTimes.error], [false, 'invalid input for still: t must NOT have fewer than 1 items']);
     const noRef = await (await requestOperation(scoped, 'reference_frame', {})).json();

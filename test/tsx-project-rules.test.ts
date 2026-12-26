@@ -10,6 +10,7 @@ import { affectedCompositions, changedRules } from '../ops/tsx-rules.ts';
 import { touch, lintReport, type Touched } from '../agent/endlint.ts';
 import os from 'node:os';
 import type { Lint } from '../core/chat-rpc.ts';
+import type { ItemText } from '../core/edit-rpc.ts';
 
 const body = '<Text id="title" text="Hello" size={30} x={50} y={50}/><Rect id="a" w={40} h={40} x={80} y={80}/><Rect id="b" w={20} h={20} x={80} y={80}/>';
 const rule = { id: 'type-floor', tag: 'Text', attr: 'size', min: 40, severity: 'error' };
@@ -97,4 +98,30 @@ test('file and operation edits cover their actual compositions, failed lint is n
     }, touched),
     /unavailable/,
   );
+});
+
+test("a document tab reads a person's rule as a page, an older project's rule as its code, and a skill", async (t) => {
+  const { dir, write } = await fixture(t);
+  const ctx = createContext(dir);
+  const read = (kind: string, name: string) => registry.run('read_item', { kind, name }, ctx) as Promise<ItemText>;
+  await registry.run(
+    'accept_rule',
+    { rule: { id: 'calm-cards', feature: 'color.chroma', max: 0.05, where: { type: 'rect' }, because: 'Keep cards calm' } },
+    ctx,
+  );
+  const page = await read('rule', 'calm-cards');
+  assert.equal(page.format, 'markdown');
+  assert.match(page.text, /^# calm-cards\n\nKeep cards calm/);
+  assert.match(page.text, /`color\.chroma`/);
+
+  write('lint/nothing.ts', "export default { description: 'Checks nothing', check() { return []; } };\n");
+  const code = await read('rule', 'nothing');
+  assert.deepEqual([code.format, code.language, code.path], ['code', 'typescript', 'lint/nothing.ts']);
+  await registry.run('delete_lint_rule', { id: 'nothing' }, ctx);
+  await assert.rejects(read('rule', 'nothing'), /no rule/);
+
+  const skill = await read('skill', 'rule');
+  assert.equal(skill.format, 'markdown');
+  assert.match(skill.text, /lint\/rules\.json/);
+  await assert.rejects(read('skill', 'no-such-skill'), /no skill/);
 });

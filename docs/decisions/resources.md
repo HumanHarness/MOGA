@@ -92,8 +92,8 @@ sweeps at a time; the lock of one that ended is taken over. Between two sweeps e
 under the total, so several filled at once can pass it until the next.
 
 **Room kept free.** 5 % of the volume, 2–10 GiB, stays free (`freeFloor`, `MOGA_DISK_FREE_MB`). A preview's frame that
-would take it is not written, by Node or by the engine (`engine/src/disk_room.rs`), and stays in memory; the sweep lets
-caches go below the total when the volume is short. What a person waits on is written all the same: a render's
+would take it is not written, by Node or by the engine (`engine/src/disk_room.rs`), and stays in memory; the sweep
+keeps the caches at nine tenths of what the volume can hold above that room, so new frames always find some. What a person waits on is written all the same: a render's
 painted frames, a clip's stills and proxies, covers. A write looks, then writes, so writers at the same moment can pass
 the floor by what each was writing.
 
@@ -107,15 +107,7 @@ agent's MCP server and the command line each counted on the whole. Each process 
 home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
 whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
 processes hold (display and core counts cache this for one second). A file whose process is gone is removed by whoever reads it next; display
-and core counts omit reports older than six hours. One emergency first page per shared account keeps work moving when the pool is full.
-An immutable claim with prefix `f-` holds its full estimate, 973 MiB for a Chromium page or
-1280 MiB for a stage. At most one such grant is live across all processes and isolates. Every
-additional page needs ordinary room. Losing contenders withdraw before retry. A video reserves
-its encoder and pages in the same synchronous attempt before starting the child. On refusal it
-returns the encoder reservation. Standalone pages hold their grant until close and only ordinary
-pages may stay warm. A render worker uses its existing grant. Effect callers retry at most 50
-times at 100 ms intervals, interruptibly. A synchronous page request gets `media/memory` immediately. These limits cover cooperating drawing
-pages. They do not cap native first frames, the separate proxy fallback or process RSS.
+and core counts omit reports older than six hours.
 
 Node borrowers and the native account publish an immutable `<pid>.<MiB>.<nonce>.claim` before
 validating an increase. Node uses UUIDs. A nonce starting with `e-` identifies an engine grant and
@@ -130,8 +122,7 @@ only updates local atomics. Existing work can outlive a cap reduction.
 JSON reports name the exact files they cover. Read each marker once, then add any firm usage
 beyond matching markers, including at least the reported `uncovered` portion. A forced charge
 keeps its uncovered bytes until drop, even if a later grant could pay for it. A prepaid child
-uses its caller's permit. A forced first page reports its cost and cannot launch extra pages.
-The first page, a required frame, and emergency work can still exceed admission. This is a bound
+uses its caller's permit. A required frame and the places past the pool can still exceed admission. This is a bound
 on cooperating grants at one fixed cap and one local home, not a bound on RSS.
 
 A dead process's markers and its report are removed on the next scan, by Node and the engine alike. A stale timestamp alone never frees a
@@ -146,8 +137,7 @@ account. The cost is that the other processes do not see what it holds.
 **The window's grant.** While nobody waits the window's frame cache may take the whole pool, in grants of at most
 256 MiB, since one goes back whole. A grant counts in full until its marker goes, even where the frames in it are kept
 for later, so a process refused room says that it waits: it writes `<pid>.want`, which the window looks for every
-250 ms. The window then leaves 2 GiB unclaimed, or a quarter of a smaller budget: an encoder and three pages, or a few
-engines. The room stays 10 seconds after the last request, so work that comes in a row does not empty and fill the
+250 ms. The window then leaves 2 GiB unclaimed, or a quarter of a smaller budget: a few encoders or engines. The room stays 10 seconds after the last request, so work that comes in a row does not empty and fill the
 cache each time. A pool of 2 GiB or less (a 4 GB machine) leaves its quarter at all times: the places past the pool
 weigh most there, and a full cache beside them would pass the memory the machine has. An engine that has less than its
 least grant (128 MiB) asks the same way. A process that waits reads the account while the window is giving grants back,
@@ -191,22 +181,17 @@ Work beside drawing borrows with `holdMemory(gib, { class, giveBack })` (`ops/me
 hold a borrowing, holdings of a lower class that said how to give back are asked to (`giveBack`, once each, the lowest
 class and the largest first); the borrowing is refused this time and tries again later. A `now` borrowing, what a
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
-0.25 GiB) rather than refused. A renderer's pages
-kept for the next still are such a holding (`keepForLater`), and are closed when a job in the process finds no room. A
-job that waits writes `<pid>.want` beside the claims until it stops waiting, and any other refused borrowing writes it
-for three seconds, so what retries by itself is heard too. Upkeep asks for nothing. It grants nothing: a process with
-kept pages looks for one every quarter second and closes them, and the window leaves room (above). Pages and the
-encoder of a Chromium export ask before their number is settled, for at most 1.5 seconds, or a full cache would leave
-the export one page. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
+0.25 GiB) rather than refused. A job that waits writes `<pid>.want` beside the claims until it stops waiting, and any
+other refused borrowing writes it for three seconds, so what retries by itself is heard too, and the window leaves room
+(above). Upkeep asks for nothing. The file grants nothing. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). The Node entry reports budget reservations. Resident memory can differ.
 
 <a id="memory-queue"></a>
 **Who gets what comes free.** The `.want` file also says how much each caller waits for, how pressing it is and since
 when, and that is one queue for the device's processes. A borrowing leaves room for all that is before it: what is more
 pressing, and what is as pressing and waits longer. Before there was a queue, each took what it found as it looked, so
-a render's first page (1 GiB) waited out its five seconds and failed while short ffmpeg runs came and went beside it,
-though their memory came free many times. Only a caller that goes on trying has a place (`retryForMemory`, ffmpeg's
-wait), from its first refusal until it stops: one that was refused and left would hold the others up for nothing. So
+a job of 1 GiB waited out its five seconds and failed while short ffmpeg runs came and went beside it, though their
+memory came free many times. Only a caller that goes on trying has a place (ffmpeg's wait), from its first refusal until it stops: one that was refused and left would hold the others up for nothing. So
 would one larger than the whole pool, which nobody waits for, and one whose process died, whose file goes with the next
 read of the account. A job that holds memory and needs more may stand behind one that waits for that very memory; the
 places past the pool keep it going. The grants of the engines and of the preview's window do not go by the queue: the window leaves its
@@ -219,14 +204,14 @@ FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the
 
 <a id="media-place"></a>
 When the pool has no room, the device has one place for an FFmpeg and one for an ffprobe past it (`reservePlace`,
-claims whose nonce starts with `d-` and `c-`), as it has one emergency page. A 4 GB machine's pool is smaller than one
+claims whose nonce starts with `d-` and `c-`). A 4 GB machine's pool is smaller than one
 FFmpeg, and a device short of free memory grants nothing, yet both encoded before. The ffprobe has its own, so facts
 are still read beside a long encode. Background runs share one more place (`b-`), whichever of the two they are: the
 system may leave them without a core for minutes, and what a person asked for never waits on them. An export that keeps
 its FFmpeg from start to end (`holdFfmpeg`) has one too (`1-`), so a still or a contact sheet asked for meanwhile does not
 wait for the film. The most this takes past the budget is 614 MiB, 512 more while such an export runs and 512 more while a
-background run has its place; with the emergency page (973 MiB) the worst is about 2.55 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
-default, and can be stopped meanwhile. Pages and a Chromium export wait about five seconds. A synchronous call holds up its thread, so it waits at
+background run has its place, about 1.6 GiB at worst. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
+default, and can be stopped meanwhile. A synchronous call holds up its thread, so it waits at
 most two seconds and not at all for a place its own process holds. After that it is refused before spawn with a
 retryable `media/memory`, which is never kept as a fact about the file. An export keeps its encoder's reservation until
 its sound is written (`holdFfmpeg`), and one whose sound is written by a separate FFmpeg takes that memory before it

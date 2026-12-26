@@ -1,11 +1,11 @@
 import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/p/editor/api/ops/';
-const result = { composition: 'main', t: 1.25, cover: { light: 'out/cover/light.webp', dark: 'out/cover/dark.webp' } };
+const result = { composition: 'main', t: 1.25, cover: 'out/cover/cover.webp' };
 const failed = { delay: 800, body: { ok: false, error: 'No cover', ref: 'E-1234' } };
 const reads = (delay: number) =>
   Object.fromEntries(
-    ['list_examples', 'list_templates', 'list_references', 'list_media'].map((op) => [
+    ['list_examples', 'list_references', 'list_media'].map((op) => [
       'POST ' + base + op,
       { delay, body: { ok: true, result: op === 'list_media' ? [{ name: 'editor.png', path: 'media/editor.png', kind: 'image', bytes: 12 }] : [] } },
     ]),

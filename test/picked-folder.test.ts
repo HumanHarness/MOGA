@@ -5,7 +5,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync } from 'fflate';
 import { pickInPage, pickToWrite, writeProjectFolder } from '../studio/features/picked-folder.ts';
-import { random } from './monkey/project.ts';
+import { random } from './monkey/random.ts';
 
 const fail = (name: string) => Object.assign(new Error(name), { name });
 /** A folder as the File System Access API hands it over. `step` hears every change made to what is on disk. */

@@ -20,8 +20,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: 'Comment: The title holds too long and the last half second is dead; start the next move earlier',
-    asset: 'Asset · ctaButton',
-    composition: 'Composition Tobs teaser',
     format: 'Size, frame rate and background',
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
@@ -33,8 +31,6 @@ const LANGS = {
     preview: null,
     chat: '这里按钮按下的时候形状来回变形，看着很晃',
     note: '批注：标题停太久，最后半秒画面是死的，提前接下一个动作',
-    asset: '素材 · ctaButton',
-    composition: '合成 Tobs teaser',
     format: '画幅、帧率和背景',
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
@@ -47,8 +43,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: 'コメント：The title holds too long and the last half second is dead; start the next move earlier',
-    asset: '素材 · ctaButton',
-    composition: 'コンポジション Tobs teaser',
     format: '画面サイズとフレームレート',
     feedback: '押すと形がぐにゃっと変わる',
     version: 'End logo up to 260, readable now',
@@ -60,8 +54,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: '批註：The title holds too long and the last half second is dead; start the next move earlier',
-    asset: '素材 · ctaButton',
-    composition: '合成 Tobs teaser',
     format: '畫幅和幀率',
     feedback: '按下時形狀來回變形',
     version: 'End logo up to 260, readable now',
@@ -73,8 +65,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: '코멘트: The title holds too long and the last half second is dead; start the next move earlier',
-    asset: '소재 · ctaButton',
-    composition: '컴포지션 Tobs teaser',
     format: '화면 크기와 프레임 레이트',
     feedback: '누르면 모양이 찌그러진다',
     version: 'End logo up to 260, readable now',
@@ -86,8 +76,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: 'Comentario: The title holds too long and the last half second is dead; start the next move earlier',
-    asset: 'Recurso · ctaButton',
-    composition: 'Composición Tobs teaser',
     format: 'Tamaño y fotogramas por segundo',
     feedback: 'Se deforma al pulsarlo',
     version: 'End logo up to 260, readable now',
@@ -99,8 +87,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: 'Kommentar: The title holds too long and the last half second is dead; start the next move earlier',
-    asset: 'Medium · ctaButton',
-    composition: 'Komposition Tobs teaser',
     format: 'Größe und Bildrate',
     feedback: 'Verformt sich beim Drücken',
     version: 'End logo up to 260, readable now',
@@ -112,8 +98,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: 'Commentaire : The title holds too long and the last half second is dead; start the next move earlier',
-    asset: 'Média · ctaButton',
-    composition: 'Composition Tobs teaser',
     format: "Taille et fréquence d'images",
     feedback: 'Se déforme quand on appuie',
     version: 'End logo up to 260, readable now',
@@ -125,8 +109,6 @@ const LANGS = {
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
     note: 'Comentário: The title holds too long and the last half second is dead; start the next move earlier',
-    asset: 'Mídia · ctaButton',
-    composition: 'Composição Tobs teaser',
     format: 'Tamanho e taxa de quadros',
     feedback: 'Deforma quando é pressionado',
     version: 'End logo up to 260, readable now',
@@ -289,15 +271,15 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
 
         // the tab column lists the composition's own elements, top to bottom: a row picks its element as a click on
         // the frame does
-        await app.waitFor('id:element-row-action', { timeout: 10000 });
-        await app.press('id:element-row-action');
+        await app.waitFor('id:tsx-layer-action', { timeout: 10000 });
+        await app.press('id:tsx-layer-action');
         await openWords(app, 5000);
         await app.waitFor('id:selection-toolbar', { timeout: 5000 });
         await shot(app, 'elements', lang, scheme, 1500);
         await app.keyboard.press('escape');
 
         // the frame size and rate, from the composition tab's menu
-        await app.rightClick('id:tab-composition-teaser');
+        await app.rightClick('id:tab-tsx-compositions/teaser.tsx');
         await app.press(`text:${L.format}`);
         await app.waitFor('id:format-dialog');
         await shot(app, 'format', lang, scheme, 500);

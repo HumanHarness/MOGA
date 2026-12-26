@@ -22,8 +22,8 @@ what made HTML the right choice for code-to-video?
 - **Browser**: the same crate compiled to Wasm (`wasm-bindgen`, 3.2 MB, 1.0 MB gzipped) draws into a canvas over
   WebGPU.
 
-The document is still read by TypeScript. `engine/display-list.ts` samples a composition at a frame with the same core
-the stage uses (`compile`, `groupsAt`, `layerProps`, `cameraProps`, `project`) and hands the engine a flat list of
+At the time the document was still read by TypeScript: `engine/display-list.ts` (removed with the JSON format, #2420)
+sampled a composition at a frame with the same core the stage used (`compile`, `groupsAt`, `layerProps`, `cameraProps`, `project`) and hands the engine a flat list of
 boxes, paths, texts and pushes with every value resolved. The engine knows nothing of time, keyframes, springs or
 tokens. This is the "paint" fold of the render plan (`render-graph.md`): one plan, a DOM backend and a GPU backend.
 
@@ -54,7 +54,7 @@ The engine draws with the faces the stage loads, read from the stylesheets `runt
 Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex from `runtime/m3e.css`. Each `@font-face` is
 registered with its family, weight, style and unicode-range (`engine/fonts.ts`, Fontique's overrides), so a family
 made of subsets is composed as a browser composes it, and only the subsets the frames use are loaded, as
-`runtime/fonts-load.ts` does for the stage. These shipped faces are the default, so Chinese is drawn the same on every
+the DOM stage did. These shipped faces are the default, so Chinese is drawn the same on every
 machine. A family that no shipped face has is looked up among the device's own fonts (Core Text on macOS, DirectWrite
 on Windows, fontconfig on Linux, through Fontique), with the project's language deciding which CJK forms a fallback
 uses (简体, 繁體, 日本語). The browser build cannot reach device fonts, so there a device family falls back to the
@@ -113,8 +113,7 @@ blank and the adapter stops answering afterwards, so the web Studio's stage was 
 read back and put on the canvas (`engine/src/web.rs`, `Shown::Picture`). The texture is in CPU memory already, so the
 read back costs a copy; on a GPU the canvas is presented as before.
 
-Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
-examples/*`), the engine draws 985 exactly. The rest, by first reason:
+Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, as the prototype drew them), the engine draws 985 exactly. The rest, by first reason:
 
 | Left out                                             | Count |
 | ---------------------------------------------------- | ----: |
@@ -257,8 +256,8 @@ draws natively; the web version and the phone app open one page:
    element's text in `drawn`.
 4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
    id), as dragging a slider needs at 60 fps; any other edit loads the source again. Built first, correct but slow:
-   the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`, `convert.ts --tune`:
-   each value in place of the element's own at every time, its motion gone, as `runtime/props.ts` draws it), about a
+   the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`:
+   each value in place of the element's own at every time, its motion gone), about a
    second each, converted into one `out/engine/<name>-tuned` folder and never kept; the frame shown stays until it
    lands, and tunes that come meanwhile are taken together. A tuned placing number (`x`, `y`, `rotate`, `scale`,
    `opacity`, `z`, `blur`), which the converter writes as the value itself, is instead set in the untuned source at

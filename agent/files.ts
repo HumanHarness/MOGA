@@ -76,7 +76,7 @@ const CHANGE = {
     'Ids of the feedback (notes and marks) this change answers. When the person keeps the change it joins the record of that feedback; when they take it back, the feedback opens again.',
   ),
   basis: ids(
-    'Only when a ref a tool answer gave you shaped the change: rule:<id>, taste, feedback:<id>, commit:<id>, asset:, template:, skill:…; leave it out otherwise. A ref that names nothing fails the write.',
+    'Only when a ref a tool answer gave you shaped the change: rule:<id>, taste, feedback:<id>, commit:<id>, skill:…; leave it out otherwise. A ref that names nothing fails the write.',
   ),
 };
 

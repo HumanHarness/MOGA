@@ -24,13 +24,11 @@ export const keyOf = (d: Draft) => ('quote' in d ? 'q:' + JSON.stringify(d.quote
 export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   media: 'image',
   composition: DEFAULT_ICON,
-  asset: 'shapes',
   component: 'component',
   scene: DEFAULT_ICON,
   track: 'layers',
   example: 'quote',
   note: 'feedback-pin',
-  template: 'layout-template',
   reference: 'video',
   codebase: 'folder-code',
   code: 'file-code',

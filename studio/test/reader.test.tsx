@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(`../out/pr/reader-why-${colorScheme}.png`);
     await app.press('id:read-only-chip');
     // an editing tool still shows: what it asks is refused, said once in the person's words, with the plan
-    const row = app.shows('id:element-row-intro') ? 'id:element-row-intro' : 'id:element-row-rec';
+    const row = app.shows('id:tsx-layer-intro') ? 'id:tsx-layer-intro' : 'id:tsx-layer-rec';
     await app.rightClick(row);
     await app.waitFor('id:menu-delete', { timeout: 3000 });
     await app.press('id:menu-delete');

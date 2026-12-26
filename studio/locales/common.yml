@@ -1,16 +1,6 @@
 # The Studio's words for common, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-common.and_more:
-  en: '%{a}, %{b}'
-  zh: '%{a}，%{b}'
-  zh-Hant: '%{a}，%{b}'
-  ja: '%{a}、%{b}'
-  ko: '%{a}, %{b}'
-  es: '%{a}, %{b}'
-  de: '%{a}, %{b}'
-  fr: '%{a}, %{b}'
-  pt: '%{a}, %{b}'
 common.another_project:
   en: 'another project'
   zh: '别的工程'

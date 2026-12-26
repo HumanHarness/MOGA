@@ -821,13 +821,37 @@ impl FrameCache {
         place: Option<Place>,
         target: impl Into<Target<'t>>,
     ) -> bool {
-        self.clock += 1;
         let target = target.into();
-        let drawn = target.drawn();
-        let fits = |t: &wgpu::Texture| (t.width(), t.height(), t.format()) == drawn;
-        let Some(kept) = self.kept.get_mut(&key).filter(|k| fits(&k.texture)) else {
+        let Some(texture) = self.take_up(gpu, key, place, target.drawn()) else {
             return false;
         };
+        self.copy(gpu, &texture, target.view);
+        true
+    }
+
+    /// As [`FrameCache::show_place`] for a view that shows the frame at `place` already, `drawn` its size and format:
+    /// what the cache does for a frame shown, with nothing drawn.
+    pub fn still_shows(
+        &mut self,
+        gpu: &mut Renderer,
+        place: Place,
+        drawn: (u32, u32, wgpu::TextureFormat),
+    ) -> bool {
+        (self.places.get(&place.at).copied())
+            .is_some_and(|(_, key)| self.take_up(gpu, key, None, drawn).is_some())
+    }
+
+    /// The frame kept under `key`, shown now.
+    fn take_up(
+        &mut self,
+        gpu: &mut Renderer,
+        key: u128,
+        place: Option<Place>,
+        drawn: (u32, u32, wgpu::TextureFormat),
+    ) -> Option<wgpu::Texture> {
+        self.clock += 1;
+        let fits = |t: &wgpu::Texture| (t.width(), t.height(), t.format()) == drawn;
+        let kept = (self.kept.get_mut(&key)).filter(|k| fits(&k.texture))?;
         kept.shown = self.clock;
         kept.edit = self.edit;
         if let Some(place) = place {
@@ -845,7 +869,6 @@ impl FrameCache {
         let film = kept.film;
         self.stats.hits += 1;
         self.showing = Some(drawn);
-        self.copy(gpu, &texture, target.view);
         // a frame kept while the disk tier had no room for its write is written the next time it is shown
         #[cfg(not(target_arch = "wasm32"))]
         if self.worth_writing(film)
@@ -853,7 +876,7 @@ impl FrameCache {
         {
             d.keep(gpu, key, &texture);
         }
-        true
+        Some(texture)
     }
 
     /// Draws `prims` into `target` through a texture of the cache's, and keeps it under `key` when `whole` (nothing the

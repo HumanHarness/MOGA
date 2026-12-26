@@ -10,6 +10,7 @@ import { letGo, unfinished, unsupported, type PagesDrawn, type PageWanted } from
 import { baker, type Quality } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
 import { pageBaker } from './engine-page-bake.ts';
+import { nextFrame } from './page-clock.ts';
 import { atRoot, stageRoot } from './stage-root.ts';
 
 export type { Answered, Ask, ProjectFiles };
@@ -345,6 +346,8 @@ export async function serveEngine(
   let fromDisk: { key: string; frame: number }[] = [];
   let tries = 0;
   const askPages = async (pages: PageWanted[], at: At) => {
+    // one found so by a bake while the preview rested has been said to nobody: said once a frame shown wants it
+    for (const p of pages) if (p.owed && kept?.refuses(p.src)) pageFailed(p.src, unsupported);
     // a page this browser cannot draw is not waited for
     const waits = () => pages.some((p) => p.owed && !kept?.refuses(p.src));
     if (paging || noPages || (!playingNow && !waits())) return;
@@ -563,7 +566,6 @@ export async function serveEngine(
       pageBake?.from(shown, restRate);
     }
   };
-  const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
   const play = (from: number, follow: string[], playId?: number) => {
     const run = ++playing;
     playingNow = true;
@@ -607,7 +609,7 @@ export async function serveEngine(
           if (run !== playing) return;
           emit({ moga: 'time', playId, frame, ...(boxes ? { boxes } : {}), decodedSamples, decodeLate });
         }
-        later(() => void tick());
+        nextFrame(() => void tick());
       };
       void tick();
     });

@@ -9,7 +9,6 @@ import { base, rpc } from '../api';
 import { outPath } from '../file-url';
 import { viewable } from '../in-app';
 import { here, scoped } from '../scope';
-import { mode } from '../store';
 import { Button } from '../ui/button';
 import { Slider } from '../ui/scrub';
 import { Switch } from '../ui/switch';
@@ -52,11 +51,10 @@ function pick(name: string, frame: number) {
   chosenFrame.set(frame);
   clearTimeout(rest);
   const w = here(),
-    theme = mode(),
     project = base();
   rest = setTimeout(() => {
     // perf: at rest (the bar has stopped for 250 ms), one frame
-    rpc('still', { composition: name, theme, t: [`${frame}f`], cover: true, width: 640 }, w)
+    rpc('still', { composition: name, t: [`${frame}f`], cover: true, width: 640 }, w)
       .then((r) => {
         if (r[0] && !w.closed && chosenFrame() === frame) shot.set(`${project}/${outPath(r[0].file)}`);
       })

@@ -224,13 +224,7 @@ const SCENARIOS: Record<string, Q[]> = {
     ['loading', ['component:m3e-loading-indicator']],
     ['输入框', ['component:m3e-text-field']],
     ['chip', ['component:m3e-chip']],
-    ['加音乐', ['skill:sound']],
-    ['音效怎么加', ['skill:sound']],
     ['改评审意见', ['skill:fix-notes']],
-    ['3D', ['skill:three-d']],
-    ['水墨', ['skill:styles']],
-    ['粒子', ['skill:generative']],
-    ['logo reveal', ['skill:promo']],
   ],
   // the agent's words: English in a Chinese project
   'agent-english': [
@@ -289,15 +283,12 @@ const HOLDOUT: Record<string, Q[]> = {
     ['图标按钮', ['component:m3e-icon-button']],
     ['列表', ['component:m3e-list']],
     ['文本框', ['component:m3e-text-field']],
-    ['角色动画', ['skill:characters']],
-    ['做个宣传片', ['skill:promo']],
     ['ending', outro],
     ['intro', intro],
     ['opening', intro],
     ['sfx', ['media:media/launch-sequence.mp3']],
     ['red', ['token:brand.primary']],
     ['text field', ['component:m3e-text-field']],
-    ['particles', ['skill:generative']],
   ],
 };
 const SETS = process.argv.includes('--holdout') ? HOLDOUT : SCENARIOS;

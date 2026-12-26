@@ -10,7 +10,7 @@
 //   dom       on the web, while watched: the DOM changes the UI made, by the testID of the part they happened in (a
 //             part that keeps redrawing while playing, and has nothing to do with playing, is a cascade to cut)
 //   back      values that should only grow but went back (`grow('rail.progress', v)`): the rail's download ring
-//   stage     what the stage drew in the last second while playing (runtime/diag.ts tally): frames, elements painted,
+//   stage     what the stage drew in the last second while playing: frames, elements painted,
 //             and those painted exactly as the frame before (still: work that changed nothing on screen), the
 //             elements the page holds and the playhead
 // The latest 120 seconds stay in memory (`window.__mogaPerf.seconds()`). While anything happens, the last 30 are also

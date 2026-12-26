@@ -4,7 +4,7 @@
 // address:
 //   project=<cloud project id>   the cloud project (pj…): opens on any computer its owner or their organization signs in on
 //   local=<project id>           the project on this computer (p…), tried first, so a reload needs no network
-//   c=<composition> | a=<asset> | r=<reference video>   the tab in front (one of them)
+//   c=<composition> | r=<reference video>   the tab in front (one of them)
 //   diff=<version> | diff=<from>..<to>   a change looked at before and after: a version against the one before it, or two versions
 //   element=<TSX path> & attr=<input>   focus a composition's node or its input
 //   compare=<JSON>                two to four saved compositions in order, pinned to versions
@@ -45,7 +45,7 @@ export const attributeSchema = {
   description: 'A TSX attribute on element. Open its mapping in the graph when driven.',
 } as const;
 
-export type PlaceTab = { kind: 'composition' | 'asset' | 'reference'; name: string };
+export type PlaceTab = { kind: 'composition' | 'reference'; name: string };
 export type Place = {
   project?: string;
   local?: string;
@@ -65,9 +65,9 @@ export const WEB_APP = 'https://app.trymoga.app/';
 const CLOUD = /^pj[a-z2-7]{20}$/;
 const LOCAL = /^p[0-9a-f]{10}$/;
 const VERSION = /^[A-Za-z0-9_-]{1,64}$/;
-const TAB_KEYS = { c: 'composition', a: 'asset', r: 'reference' } as const;
+const TAB_KEYS = { c: 'composition', r: 'reference' } as const;
 const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't', 'element', 'attr', 'compare'];
-/** A name a tab shows: a composition's or asset's name, a reference's path. Never empty, never a line break. */
+/** A name a tab shows: a composition's name, a reference's path. Never empty, never a line break. */
 const fine = (s: string | null): s is string => !!s && s.length <= 512 && ![...s].some((ch) => ch.charCodeAt(0) < 32);
 
 function grid(raw: string | null): ComparisonSource[] | undefined {
@@ -149,7 +149,7 @@ export function placeHref(base: string, p: Place): string {
   for (const k of KEYS) u.searchParams.delete(k);
   if (p.project) u.searchParams.set('project', p.project);
   if (p.local) u.searchParams.set('local', p.local);
-  if (p.tab) u.searchParams.set(p.tab.kind === 'composition' ? 'c' : p.tab.kind === 'asset' ? 'a' : 'r', p.tab.name);
+  if (p.tab) u.searchParams.set(p.tab.kind === 'composition' ? 'c' : 'r', p.tab.name);
   if (p.compare && !p.diff && !p.tab) u.searchParams.set('compare', JSON.stringify(p.compare));
   if (p.element && p.tab?.kind === 'composition' && !p.diff) {
     u.searchParams.set('element', p.element);

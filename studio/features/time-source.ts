@@ -16,7 +16,7 @@ export type TimeSource = {
   fps: () => number;
 };
 
-/** The preview's own: the playhead of the composition or asset its tab shows. */
+/** The preview's own: the playhead of the composition its tab shows. */
 export const previewTime: TimeSource = {
   at: () => playhead(),
   seek: (t) => playhead.set(t),

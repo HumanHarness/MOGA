@@ -5,8 +5,9 @@
 // toolbar's chips.
 import { cleanup, untracked } from 'nsh';
 import { bind, here } from '../scope';
-import { composition, playing, timeline, type Tab } from '../store';
+import { playing, timeline, type Tab, shownComposition } from '../store';
 import { drawn } from './preview-stage';
+import { tabComposition } from './history-list';
 import { beginHover, clearHover, rests, showHover, type HoveredElement } from './element-hover';
 
 export type Peeked = HoveredElement;
@@ -80,15 +81,12 @@ export async function drawnOf(elements: string[]): Promise<Peeked> {
 }
 
 /** The elements of the composition in front that show what a tab shows: a composition nested in it (each element that
- * nests it), or one of its inline nested compositions (a layer's tab, layer:<composition>#<scene>#<element>). None for a
+ * nests it). None for a
  * tab of anything else, or of the composition in front itself. */
 export function tabElements(t: Tab): string[] {
-  const front = untracked(composition);
-  if (t.kind === 'composition' && t.name !== front)
-    return (untracked(timeline)?.tracks ?? []).filter((k) => k.composition === t.name).flatMap((k) => k.parts.map((p) => p.layer));
-  if (t.kind === 'doc' && t.name.startsWith('layer:')) {
-    const [of, , element] = t.name.slice('layer:'.length).split('#');
-    if (of === front && element) return [element];
-  }
+  const front = untracked(shownComposition);
+  const placed = tabComposition(t);
+  if (placed && placed !== front)
+    return (untracked(timeline)?.tracks ?? []).filter((k) => k.composition === placed).flatMap((k) => k.parts.map((p) => p.layer));
   return [];
 }

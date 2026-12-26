@@ -1,6 +1,7 @@
 // Packages and MOGA Hub: pack a component or folder, import a package, and everything a person does on the Hub (search,
 // publish, sign in, favourites, covers, unlist, delete). Part of the operation registry (DP6): ops/registry.ts lists
 // these in OPERATIONS at their place, so the order every surface shows stays the same.
+import { convertItem } from './convert-project.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
@@ -215,6 +216,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           url: fromUrl ? i.url : undefined,
           folder: i.as,
           items: i.items,
+          convert: convertItem(ctx.convertReady),
         });
       if (i.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
       return packages.importPackage(ctx.project, bytes, {
@@ -265,7 +267,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     mutates: true,
     positional: ['name'],
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
-    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items }),
+    run: (ctx, i, fetched: hub.HubFetch) =>
+      hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items, convert: convertItem(ctx.convertReady) }),
   }),
   rpcOperation('open_pack', {
     writes: true,

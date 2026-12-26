@@ -1,6 +1,6 @@
 import { previewFormat } from './preview-format';
 // A pick shows a small toolbar (docs/decisions/feedback.md#pick-toolbar): the actions of that pick and then 批注 (C)
-// and 引用 (⇧C). Elements: hide, focus, centre on the frame, crop, 调整; keyframes: ease, 曲线, copy, delete; a stretch of time alone: loop.
+// and 引用 (⇧C). Elements: hide, focus, centre on the frame; keyframes: ease, 曲线, copy, delete; a stretch of time alone: loop.
 // Nothing else opens on a pick: 批注 opens the words (selection-toolbar.tsx) on what is picked, 引用 puts it in the
 // chat's composer. Picked on the frame, it sits under the picked box (over it when there is no room below), never over
 // a handle, and keeps out of the way while the box is moved, scaled or turned; picked anywhere else, it sits under where
@@ -11,12 +11,9 @@ import { Button, IconButton } from '../ui/button';
 import { TOUCH } from '../ui/touch';
 import { unzoom } from '../ui/zoom';
 import { launching, selection } from '../store';
-import { isFocused, pickedHidden, pickedTracks, sayAboutIt, subject, toggleFocus, toggleHide, workArea, writing } from './feedback';
+import { isFocused, pickedHidden, pickedLayers, sayAboutIt, subject, toggleFocus, toggleHide, workArea, writing } from './feedback';
 import { quoteSelection } from './said-moment';
-import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
-import { inlinePick } from './adjusted';
-import { AdjustToggle } from './adjust';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 import { KeyActions } from './key-actions';
@@ -135,7 +132,7 @@ export function PickToolbar() {
   // a stretch of time picked alone, by I/O, the range bar or Alt and a box on the lanes
   const stretchAlone = () => selection()?.scope === 'range' && !!workArea();
   const shown = () =>
-    ((!!selection() && selection() !== inlinePick()) || keys()) &&
+    (!!selection() || keys()) &&
     !transforming() &&
     // a text edited where it is drawn: its field sits under the box, where the toolbar would (text-edit.tsx)
     !textEdit() &&
@@ -177,17 +174,17 @@ export function PickToolbar() {
               <>
                 {/* a node of a layer's graph: its layer's own actions are the layer's */}
                 <If when={!pickedNode()}>
-                  <If when={pickedTracks().length}>
+                  <If when={pickedLayers().length}>
                     <IconButton
                       icon={pickedHidden() ? 'eye' : 'eye-off'}
-                      label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
+                      label={`${pickedHidden() ? tr('timeline.show', { name: pickedLayers().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedLayers().join(tr('common.list_sep')) })} (H)`}
                       size={SIZE}
                       selected={pickedHidden()}
                       onPress={toggleHide}
                       testID="pick-hide"
                     />
                   </If>
-                  <If when={selection()?.layer || pickedTracks().length}>
+                  <If when={selection()?.layer || pickedLayers().length}>
                     <IconButton
                       icon="scan-eye"
                       label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
@@ -218,8 +215,6 @@ export function PickToolbar() {
                       testID="pick-centre"
                     />
                   </If>
-                  <CropToggle />
-                  <AdjustToggle size={SIZE} />
                 </If>
                 {/* a node: the preview shows the layer only up to it (只看这一步) */}
                 <If when={pickedNode()}>

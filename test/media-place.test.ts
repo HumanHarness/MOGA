@@ -9,10 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { Effect, Fiber } from 'effect';
 import { FfmpegMemoryError, ffmpegSync, holdFfmpeg, runFfmpeg, startFfmpeg } from '../ops/ffmpeg.ts';
-import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
-import { claimMiB, memoryWanted, reservedMiB, wantMemory } from '../ops/memory-ledger.ts';
+import { holdMemory, poolState } from '../ops/memory-lease.ts';
+import { claimMiB, reservedMiB, wantMemory } from '../ops/memory-ledger.ts';
 import { availableGiB, setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { home } from '../ops/projects.ts';
 
@@ -183,17 +182,17 @@ test("an export's sound is written with the encoder's own memory", async (t) => 
   assert.deepEqual(claims(), []);
 });
 
-test('a job that waits says so while it waits, and only then', { timeout: 15000 }, async () => {
-  const { leasePages } = await import('../ops/memory-lease.ts');
+test('a job that waits says so while it waits, and only then', { timeout: 15000 }, async (t) => {
+  cap(t, UI_GIB);
   const wants = () => fs.readdirSync(ledger()).filter((n) => n.endsWith('.want'));
-  const first = holdPages('page', 1, UI_GIB);
+  const first = startFfmpeg('ffmpeg', () => new ChildProcess());
   try {
-    const waiting = Effect.runFork(Effect.scoped(leasePages('page', 1, UI_GIB)));
+    const stop = new AbortController();
+    const waiting = runFfmpeg(node, quick, { signal: stop.signal });
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(wants().length, 1);
-    // its own wait is no reason for this process to give back twice
-    assert.equal(memoryWanted(), false);
-    await Effect.runPromise(Fiber.interrupt(waiting));
+    stop.abort(new Error('moved on'));
+    await assert.rejects(waiting, /moved on/);
     assert.deepEqual(wants(), []);
     const [a, b] = [wantMemory(), wantMemory()];
     a();
@@ -202,7 +201,7 @@ test('a job that waits says so while it waits, and only then', { timeout: 15000 
     b();
     assert.deepEqual(wants(), []);
   } finally {
-    first.release();
+    first.emit('close', 0);
   }
 });
 

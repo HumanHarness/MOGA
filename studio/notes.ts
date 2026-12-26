@@ -60,11 +60,6 @@ export async function addNote(
 // An empty item still goes through the registry's missing-target error when the tab has no feedback.
 const threadTarget = () => noteAt() ?? { on: '' };
 
-export async function resolveNote(id: string) {
-  const w = here();
-  await rpc('resolve_note', { ...threadTarget(), id }, w);
-  await w.run(refresh);
-}
 /** A person marks feedback (a note or a good / bad mark) handled, or open again. */
 export async function settleNote(id: string, status: 'open' | 'resolved', reason?: 'resolved' | 'not_planned') {
   const w = here();

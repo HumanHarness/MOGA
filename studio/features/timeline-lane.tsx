@@ -163,7 +163,7 @@ function Clip(props: {
   /** How far the clip is drawn over (and down) while its body is dragged. */
   const held = () => {
     const m = moveDraft();
-    return m?.element === c().element || m?.members?.includes(c().element) ? m : null;
+    return m?.element === c().element ? m : null;
   };
   const shift = () => (held() ? moveBy() : 0);
   const start = () => {

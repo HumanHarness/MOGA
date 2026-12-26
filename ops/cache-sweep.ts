@@ -5,7 +5,7 @@
 // - `<home>/caches/<hash>.json` { out }: one file a project, written by whichever process opens it, so no two write one.
 // - The sweep is upkeep: a while after `moga serve` starts, then now and then. One process does it at a time; another that
 //   finds it held leaves it, and a holder that ended is found out (the lock of ops/footage-cache.ts claimProxy).
-// - Past the total, or where the volume has less free than its floor, files go: what is cheapest to make again first
+// - Past the total, or where the volume has little free above its floor, files go: what is cheapest to make again first
 //   (KEEP_ORDER), in each kind the one used longest ago, whichever project's, down to nine tenths. A file used in the
 //   last IN_USE_MS stays, looked at again just before it would go. What a writer that ended left behind goes too.
 // A person sees what is held, by project and kind, and empties it all or one project's (Settings › General): the same
@@ -139,8 +139,10 @@ export async function sweepCaches(
       for (const out of here) all.push(...(await held(out, now(), true)));
       const before = all.reduce((n, e) => n + e.size, 0);
       const v = await (o.volume ?? volumeOf)(here[0]);
-      const short = v ? Math.max(0, freeFloor(v.size) - v.free) : 0;
-      const allowed = Math.max(0, Math.min((o.total ?? cacheTotal)(here[0]), before - short));
+      // a write stops short of the volume's floor (leavesRoom), so what the volume can hold is never passed as the total
+      // is: caches near it are at their most, and unless room is made there every new frame is refused for good
+      const most = v ? Math.max(0, before + v.free - freeFloor(v.size)) * DOWN_TO : Infinity;
+      const allowed = Math.min((o.total ?? cacheTotal)(here[0]), most);
       let bytes = before;
       let removed = 0;
       if (before > allowed) {

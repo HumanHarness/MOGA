@@ -7,7 +7,7 @@ const base = 'http://127.0.0.1:8790/p/editor/api/ops/';
 const meta = { width: 1080, height: 1080, fps: 30, duration: 5, theme: 'light', background: '{md.sys.color.surface}' };
 const ok = (result: unknown, delay = 0) => ({ delay, body: { ok: true, result } });
 // some of what a refresh reads after the save
-const reads = Object.fromEntries(['list_examples', 'list_templates', 'list_references', 'list_media'].map((op) => ['POST ' + base + op, ok([])]));
+const reads = Object.fromEntries(['list_examples', 'list_references', 'list_media'].map((op) => ['POST ' + base + op, ok([])]));
 
 test('a format saved while the focus moves keeps to the composition and window it was opened in', async () => {
   const app = await open('./format-window-entry.tsx', {

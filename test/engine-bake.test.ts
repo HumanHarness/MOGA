@@ -20,6 +20,8 @@ function world(files = new Map<string, Uint8Array>(), owed = false, quality?: ()
   const read: Ask[] = [];
   const sizes: unknown[] = [];
   const shown: number[] = [];
+  /** Baked frames read, by number. */
+  const gets: number[] = [];
   const ask = async (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
     asked.push(req.op as string);
     if (req.op === 'meta') return { answer: { width: 2, height: 1, rate, frames: 40, duration: 4 } };
@@ -49,6 +51,7 @@ function world(files = new Map<string, Uint8Array>(), owed = false, quality?: ()
       return new Response(null, { status: 204 });
     }
     const f = files.get(name);
+    gets.push(parseInt(name));
     return f ? new Response(f as BufferSource) : new Response('not baked', { status: 404 });
   }) as typeof fetch;
   const keptOf = async (names: string[]) => {
@@ -56,7 +59,7 @@ function world(files = new Map<string, Uint8Array>(), owed = false, quality?: ()
     await looked();
     return kept;
   };
-  return { files, asked, shown, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality, keptOf) };
+  return { files, asked, shown, gets, read, sizes, b: baker(ask, exactly, 'http://stage/', '', null, quality, keptOf) };
 }
 
 test('a preview bakes at its picked quality, and never shows a frame baked at another', async () => {
@@ -103,6 +106,24 @@ test('a second whose frames the clock skipped is baked while the preview rests, 
   assert.equal(await b.show({ frame: 12, rate }), true);
   assert.deepEqual(shown, [12]);
   assert.equal(await b.show({ frame: 3, rate }), false);
+});
+
+test('the frames before a baked stretch, drawn, have its first files read ahead, and one passed over is let go', async () => {
+  const { gets, b } = world();
+  for (let f = 10; f < 20; f += 3) b.played(f, rate, 2, false);
+  b.rest(25, rate);
+  await sleep(900);
+  // a play starts
+  b.stop();
+  gets.length = 0;
+  assert.equal(await b.show({ frame: 9, rate }), false);
+  assert.ok(gets.includes(10), 'the first baked frame is on its way while the last drawn one shows');
+  assert.equal(await b.show({ frame: 10, rate }), true);
+  assert.equal(gets.filter((f) => f === 10).length, 1);
+  // the clock passes over the frames read ahead: played again, they are read again
+  await b.show({ frame: 18, rate });
+  await b.show({ frame: 11, rate });
+  assert.equal(gets.filter((f) => f === 11).length, 2);
 });
 
 test('pages that came late make a second heavy too, and a play or a draw stops a bake where it is', async () => {

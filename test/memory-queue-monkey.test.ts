@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Effect } from 'effect';
 import { home } from '../ops/home.ts';
-import { holdMemory, leasePages } from '../ops/memory-lease.ts';
-import { reservePlace, tryFor, wantMemory, type Need } from '../ops/memory-ledger.ts';
+import { holdMemory } from '../ops/memory-lease.ts';
+import { tryFor, wantMemory, type Need } from '../ops/memory-ledger.ts';
 import { CLASSES, needOf, type MemoryClass } from '../ops/memory-pool.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
+import { holdInTurn } from './hold-in-turn.ts';
 import { seeded } from './monkey/frame-supply.ts';
 
 const POOL = 1024;
@@ -108,9 +108,7 @@ for (const seed of seeds)
     assert.equal(fs.existsSync(wants(process.pid)), false, 'nobody waits here any more');
   });
 
-test('a page is had while short work comes and goes', async (t) => {
-  // the one page past the pool is somebody else's
-  t.after(reservePlace('page', 1)!);
+test('a large job is had while short work comes and goes', async () => {
   let stop = false;
   const short = Array.from({ length: 12 }, async (_, i) => {
     while (!stop) {
@@ -120,7 +118,7 @@ test('a page is had while short work comes and goes', async (t) => {
     }
   });
   await new Promise((r) => setTimeout(r, 100));
-  const had = await Effect.runPromise(Effect.scoped(leasePages('page', 1))).finally(() => (stop = true));
+  const release = await holdInTurn(0.95).finally(() => (stop = true));
+  release();
   await Promise.all(short);
-  assert.equal(had, 1);
 });

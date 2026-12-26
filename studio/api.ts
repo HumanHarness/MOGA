@@ -2,7 +2,7 @@ import type { Download, FetchedMedia, PendingMedia } from '../core/library.ts';
 import type { DownloadResult } from '../core/download-rpc.ts';
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
-import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
+import type { Accepted, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import type { NotedJob } from '../core/render-rpc.ts';
 import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
@@ -85,19 +85,13 @@ export const opDone: { hear?: (name: string, s: Win) => void } = {};
 /** Told when a window reads the project it opens (the preview's monitor view reads the project's colour views). */
 export const projectRead: { hear?: (s: Win) => void } = {};
 
-/** Open the original film even when the names of its newly independent definitions sort before it. `separated`: the
- * definitions were given files of their own here, so the compositions' files changed. */
+/** Open the original film even when the names of its newly independent definitions sort before it. */
 export async function projectForOpen(s: Win, current = stillInProject(s)) {
-  let info = await rpc('info', {}, s);
+  const info = await rpc('info', {}, s);
   if (current()) projectRead.hear?.(s);
-  const separated = !!info.needsCompositionFiles && current();
-  if (separated) {
-    await rpc('separate_compositions', {}, s);
-    if (current()) info = await rpc('info', {}, s);
-  }
   const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));
   const first = info.compositions.find((c) => c.name === info.openingComposition) ?? info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0];
-  return { info, first, separated };
+  return { info, first };
 }
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
@@ -148,8 +142,6 @@ export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameT
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & TimeStretch, s?: Win, signal?: AbortSignal): Promise<VisibleStretch>;
 export function rpc(name: 'render', input: RpcInput<'render'> & { background: true }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
 export function rpc(name: 'jobs', input: RpcInput<'jobs'> & { job: string }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
-export function rpc(name: 'pin', input: RpcInput<'pin'> & { release: true }, s?: Win, signal?: AbortSignal): Promise<{ released: boolean }>;
-export function rpc(name: 'pin', input: RpcInput<'pin'> & { release?: false }, s?: Win, signal?: AbortSignal): Promise<{ pin: string }>;
 export function rpc(name: 'hub_sign_in', input: RpcInput<'hub_sign_in'> & { redirect_uri: string }, s?: Win, signal?: AbortSignal): Promise<BrowserSignIn>;
 export function rpc(
   name: 'hub_sign_in',
@@ -163,19 +155,9 @@ export function rpc(
   s?: Win,
   signal?: AbortSignal,
 ): Promise<SignIn>;
-export function rpc(
-  name: 'export_item',
-  input: RpcInput<'export_item'> & { kind: 'composition' | 'asset' },
-  s?: Win,
-  signal?: AbortSignal,
-): Promise<ExportedBundle>;
+export function rpc(name: 'export_item', input: RpcInput<'export_item'> & { kind: 'composition' }, s?: Win, signal?: AbortSignal): Promise<ExportedBundle>;
 export function rpc(name: 'get_composition', input: { name: string; element?: undefined }, s?: Win, signal?: AbortSignal): Promise<Doc>;
-export function rpc(
-  name: 'import_item',
-  input: RpcInput<'import_item'> & { kind: 'composition' | 'asset' },
-  s?: Win,
-  signal?: AbortSignal,
-): Promise<ImportedItem>;
+export function rpc(name: 'import_item', input: RpcInput<'import_item'> & { kind: 'composition' }, s?: Win, signal?: AbortSignal): Promise<ImportedItem>;
 export function rpc(name: 'lookup', input: { ref: string }, s?: Win, signal?: AbortSignal): Promise<OpenedRef>;
 export function rpc(name: 'search', input: { kind: 'said'; q: string; limit?: number }, s?: Win, signal?: AbortSignal): Promise<SaidHit[]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
@@ -253,9 +235,6 @@ export type Who = { kind: 'person' | 'agent'; user?: { id: string; name: string 
 export type { Origin } from '../core/types.ts';
 export type Timeline = Omit<TimelineOverview, 'compositions' | 'tracks' | 'notes'> & {
   compositions?: TimelineOverview['compositions'];
-  /** Captured by refresh when this window asked for rowParams. */
-  paramsVersion?: string;
-  paramsRequest?: number;
   notes: Note[];
   scenes: Omit<TimelineOverview['compositions'][number], 'parent'>[];
   tracks: (Omit<TimelineOverview['tracks'][number], 'parts'> & {
@@ -299,7 +278,6 @@ export type Media = RpcResults['list_media'][number];
 export type Reference = RpcResults['list_references'][number];
 /** A product codebase linked to the project (list_codebases). */
 export type Codebase = RpcResults['list_codebases'][number];
-export type Template = RpcResults['list_templates'][number];
 import type { Message } from '../core/chat-rpc.ts';
 export type {
   AgentModel,
@@ -340,24 +318,5 @@ export type CompareView = {
 };
 /** One change in the version history (op history). */
 export type { ListedCommit as Commit } from '../core/history.ts';
-export type FieldChange = { path: string; before?: unknown; after?: unknown };
 export type { Batch, Changes, FeedbackLink, Place, Unit, Basis } from '../core/change-review.ts';
-/** One change an agent made for a piece of feedback, and what the person made of it. */
-export type Attempt = {
-  at: string;
-  outcome: 'accepted' | 'rolled_back';
-  from: string;
-  to: string;
-  commits: string[];
-  message: string;
-  units: { id: string; fields: FieldChange[] }[];
-  why?: string;
-  clip?: string;
-  /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
-  fixed?: boolean;
-};
-/** A ref in full (lookup): its brief, and what it holds. */
-export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
-export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-
 export type ProjectEntry = RpcResults['list_projects'][number];

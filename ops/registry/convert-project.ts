@@ -243,7 +243,7 @@ export async function convertProject(
       // The converter also asks for the raw props when preserving a custom component as a page.
       const raw = posix(path.resolve(source.dir, 'compositions', name + '.json'));
       const r = await convertComposition({
-        compiled: convertible(preview ?? ctx.project.stageDoc(name), preview ? source.tokens() : ctx.project.tokensFor(name)),
+        compiled: convertible(preview ?? ctx.project.stageDoc(name), preview ? source.tokens() : ctx.project.tokens()),
         composition: name,
         dir: posix(source.dir),
         out: posix(dir),
@@ -369,6 +369,13 @@ export async function convertProject(
     throw e;
   }
 }
+
+/** Converts one composition of a project, for what brings a package in (ops/bundle-compositions.ts); `ready` loads the
+ * converter where it is not there from the start (the web version). */
+export const convertItem = (ready?: () => Promise<unknown>) => async (project: Project, only: string) => {
+  await ready?.();
+  return convertProject({ project }, { only });
+};
 
 /** The project's own tokens as the stage reads them: its tokens file's, then those of its style and its TASTE.md. */
 const ownTokens = (p: Project): TokenTree => MG.mergeTokens(readOwn(p), p.taste().tokens);

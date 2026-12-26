@@ -5,7 +5,7 @@ import type { Note, Where } from './types.ts';
 export const noteOnField = {
   type: 'string',
   description:
-    'In place of composition: the library item the note is on, as kind:name: reference:<video path>, media:<picture or sound path>, asset:<name>, component:<tag>, skill:<name>, rule:<id>, code:<id>',
+    'In place of composition: the library item the note is on, as kind:name: reference:<video path>, media:<picture or sound path>, component:<tag>, skill:<name>, rule:<id>, code:<id>',
 } as const;
 
 const subject = { composition: timeFields.composition, on: noteOnField } as const;
@@ -20,7 +20,7 @@ const noteMentions = {
   type: 'array',
   items: { type: 'string' },
   description:
-    "What else it points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path> (a picture is a reference the person attached: look { media } at it and match it), asset:<name>; and skill:<name>, the skill the person asked to work with (a / in the Studio): read it (lookup skill:<name>) and follow it",
+    "What else it points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path> (a picture is a reference the person attached: look { media } at it and match it); and skill:<name>, the skill the person asked to work with (a / in the Studio): read it (lookup skill:<name>) and follow it",
 } as const;
 /** An agent's words on a note: Markdown that cites what it means as the chat's replies do (agent/ref-material.ts
  * CITING), which the Studio draws as chips in the line (studio/features/thread-message.tsx). */

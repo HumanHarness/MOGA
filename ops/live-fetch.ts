@@ -79,13 +79,13 @@ export class Fetches {
               h.writing(true);
               try {
                 if (!arrived.put(f, want, p, bytes)) return void later(0); // the kept bytes went: fetched again
+                h.saw(f); // before the commit: what another program writes from here on is a change here
                 // a file brought on demand changes nothing in the project: no commit
                 if (from !== null) h.commit(from);
               } finally {
                 h.writing(false);
               }
               for (const on of [fetching, received]) on.delete(f);
-              h.saw(f);
             });
             if (here() && placed !== false) h.placed(f);
           } catch {

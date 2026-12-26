@@ -31,7 +31,7 @@ test('a place round-trips through an address, and other keys stay', () => {
   assert.deepEqual(parsePlace(href), p);
   assert.deepEqual(parsePlace(placeHref('moga://open', { local: 'p0123456789', diff: { to: 'mk3x9a' } })), { local: 'p0123456789', diff: { to: 'mk3x9a' } });
   // the same keys after a public share token
-  assert.deepEqual(parsePlace('https://app.trymoga.app/s/tok123?a=botCard&t=3'), { tab: { kind: 'asset', name: 'botCard' }, t: 3 });
+  assert.deepEqual(parsePlace('https://app.trymoga.app/s/tok123?c=botCard&t=3'), { tab: { kind: 'composition', name: 'botCard' }, t: 3 });
   // a place written over another leaves none of the old keys behind
   assert.equal(placeHref(href, {}), 'https://app.trymoga.app/?theme=dark');
 });

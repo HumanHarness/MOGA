@@ -15,11 +15,6 @@ const TUCK = -4;
 /** The others on a composition, whoever has it in front and is not away. */
 export const othersOn = (composition: string): Participant[] => others().filter((p) => p.state !== 'away' && p.where?.composition === composition);
 
-/** The others on a row of a composition's elements: the ones who picked or are changing an element `on` counts as the
- * row's (the element itself, or one inside the group it is). */
-export const othersAt = (composition: string, on: (element: string) => boolean): Participant[] =>
-  othersOn(composition).filter((p) => p.where?.elements?.some(on));
-
 /** A row's faces, and an 在改 tag while one of them edits (unless `bare`: a tab's name keeps the room, and the ring on
  * the face says it); nothing when no one is there. */
 export function RowFaces(props: { who: Participant[]; bare?: boolean; testID: string }) {

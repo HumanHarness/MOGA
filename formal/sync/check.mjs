@@ -217,6 +217,8 @@ const models = [
   },
   { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
   { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
+  // another program writes a file between the steps in which a copy takes the room's change (#2962, sync.md#late)
+  { module: 'Late', expect: { Late: 'pass', LateBefore: 'Kept violated', LateStamp: 'Noticed violated', LateWitness: 'NoLate violated' } },
   // copies of one project in two formats (sync.md#formats): 2.0 where nobody converted it yet, 3.0 where one did
   { module: 'Formats', expect: { Formats: 'pass', FormatsTake: 'Lands violated', FormatsRev: 'Lands violated', FormatsLevel: 'Lands violated' } },
   {

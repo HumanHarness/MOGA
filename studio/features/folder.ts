@@ -8,7 +8,7 @@ import { zipSync } from 'fflate';
 import proc, { run } from 'process';
 import { t as tr } from 'nsh/i18n';
 import { rpc, server, WEB, type ProjectEntry } from '../api';
-import { base64 } from '../file-url';
+import { toBase64 } from '../../core/base64.ts';
 import { powershell } from './engine';
 import { pickInPage } from './picked-folder.ts';
 import { builtFolder, COPY_FILE_MAX, COPY_MAX, hiddenName, MAX_FILES, sourcePath } from '../../core/codebase-files.ts';
@@ -155,7 +155,7 @@ async function pickInBrowser(): Promise<FolderPick> {
   const zip: Record<string, Uint8Array> = {};
   for (const f of files) zip[f.rel] = new Uint8Array(await f.file.arrayBuffer());
   // pictures, video and sound are compressed already: stored, not squeezed again
-  return rpc('open_pack', { data: base64(zipSync(zip, { level: 0 })) });
+  return rpc('open_pack', { data: toBase64(zipSync(zip, { level: 0 })) });
 }
 
 /** A colour configuration's folder picked in the browser (the project settings' 色彩管理): its name and the files a
@@ -165,7 +165,7 @@ export async function pickConfigInBrowser(): Promise<{ name: string; files: { pa
   if (!picked) return null;
   const files = [];
   for (const f of picked.files.filter((f) => COLOUR_CONFIG_EXT.test(f.rel)))
-    files.push({ path: f.rel, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+    files.push({ path: f.rel, data: toBase64(new Uint8Array(await f.file.arrayBuffer())) });
   return { name: picked.name, files };
 }
 
@@ -179,6 +179,6 @@ export async function pickSourceInBrowser(): Promise<{ name: string; files: { pa
   if (source.length > MAX_FILES || source.reduce((n, f) => n + f.file.size, 0) > COPY_MAX)
     throw new Error(tr('library.code_source_large', { name: picked.name, mb: COPY_MAX >> 20 }));
   const files = [];
-  for (const f of source) files.push({ path: f.rel, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+  for (const f of source) files.push({ path: f.rel, data: toBase64(new Uint8Array(await f.file.arrayBuffer())) });
   return { name: picked.name, files };
 }

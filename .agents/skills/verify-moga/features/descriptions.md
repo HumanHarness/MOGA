@@ -3,10 +3,10 @@
 ## Sub-features
 
 - `look --media media/<file>`: a picture as it is, a video as a grid of frames (as `--reference`).
-- `describe <ref> <text> [--spans '[{"from":0,"to":3,"text":"…"}]'] [--tags …]`: what a media file, component, motion preset, asset or composition shows; empty text removes it. Kept in `<project>/descriptions.json` by ref with a fingerprint.
+- `describe <ref> <text> [--spans '[{"from":0,"to":3,"text":"…"}]'] [--tags …]`: what a media file, component, motion preset or composition shows; empty text removes it. Kept in `<project>/descriptions.json` by ref with a fingerprint.
 - `search <words>`: a described thing is found by its text, spans and tags, and its hit's `detail` carries the description (`not described yet` on media with none). A composition is also found by its own element ids, text, media and components.
-- `lookup <ref>` and `look` answer with `described`; `look` on media, a component or an asset with none answers `describe: "nothing describes … yet"`.
-- Stale: a file, component, preset, asset or composition that changed after it was described reads `stale: true` (`(changed since described)` in a hit).
+- `lookup <ref>` and `look` answer with `described`; `look` on media or a component with none answers `describe: "nothing describes … yet"`.
+- Stale: a file, component, preset or composition that changed after it was described reads `stale: true` (`(changed since described)` in a hit).
 - In a MOGA conversation, `<composition-now>` lists `<media-used>` with each file's description.
 
 - Descriptions travel: `pack_component` / `pack_folder` / `hub_publish` carry each item's description (`described`, outside the hash); `import_package` / `hub_import` write it back only where none is; `import_file { description, tags }` describes and tags a media file as it comes in. MOGA Hub searches packages and items by it and a component card carries `described`. Studio: a picked row's tag button opens 标签 and 描述 together; the publish dialog starts its description from it.

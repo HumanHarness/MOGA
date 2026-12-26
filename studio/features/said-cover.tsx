@@ -7,7 +7,6 @@ import { signal, View, type JSX, type Signal } from 'nsh';
 import type { SaidMoment } from '../../core/element-search.ts';
 import { base, rpc, WEB } from '../api';
 import { outPath } from '../file-url';
-import { mode } from '../store';
 import { here, perScope } from '../scope';
 import { ask } from './library-cover';
 import { PICTURE_RADIUS } from './library-tile';
@@ -25,8 +24,7 @@ export const sayingAt = (m: SaidMoment) => +Math.min(m.start + LAND_S, (m.start 
 export const framed = (m: SaidMoment) => m.from === 'caption' || (m.from === 'transcript' && VIDEO.test(m.file));
 
 /** The key a moment's picture is kept under (wantSoon takes it); null for one with no frame. */
-export const saidFrameKey = (m: SaidMoment) =>
-  framed(m) ? JSON.stringify(['said', base(), m.from, m.file, sayingAt(m), m.from === 'caption' ? mode() : null]) : null;
+export const saidFrameKey = (m: SaidMoment) => (framed(m) ? JSON.stringify(['said', base(), m.from, m.file, sayingAt(m)]) : null);
 const shots = perScope(() => new Map<string, Signal<string | null | undefined>>());
 
 /** A moment's frame (asked for the first time this is read): its address, undefined until it is in, null when it has
@@ -47,7 +45,6 @@ export function saidShot(m: SaidMoment): string | null | undefined {
     return shot();
   }
   const w = here();
-  const theme = mode();
   ask(k, async () => {
     if (w.closed || base.of(w)() !== project) {
       cache.delete(k);
@@ -57,7 +54,7 @@ export function saidShot(m: SaidMoment): string | null | undefined {
       const file =
         m.from === 'caption'
           ? // perf: background (ask: the queue, one at a time while the Studio is quiet)
-            (await rpc('still', { composition: m.file, theme, t: [t], cover: true, width: 640 }, w))[0]?.file
+            (await rpc('still', { composition: m.file, t: [t], cover: true, width: 640 }, w))[0]?.file
           : (await rpc('reference_frame', { reference: m.file, t }, w)).file;
       shot.set(file ? `${project}/${outPath(file)}` : null);
     } catch {

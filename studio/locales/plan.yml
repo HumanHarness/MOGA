@@ -101,16 +101,6 @@ plan.interval_monthly:
   de: 'Monatlich'
   fr: 'Mensuel'
   pt: 'Mensal'
-plan.interval_yearly:
-  en: 'Yearly'
-  zh: '按年'
-  zh-Hant: '按年'
-  ja: '年払い'
-  ko: '연간'
-  es: 'Anual'
-  de: 'Jährlich'
-  fr: 'Annuel'
-  pt: 'Anual'
 plan.refresh:
   en: 'Refresh status'
   zh: '刷新状态'

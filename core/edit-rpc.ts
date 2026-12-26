@@ -95,7 +95,6 @@ export const editInputs = {
         },
       } as const),
       t: { ...time, description: 'When align and distribute measure the boxes' },
-      script: { type: 'string', minLength: 1, description: 'A JavaScript body that changes many elements by a rule (see above)' },
     },
   },
   nest_elements: {
@@ -121,7 +120,7 @@ export const editInputs = {
     type: 'object',
     required: ['kind', 'from', 'to'],
     properties: {
-      kind: { enum: ['composition', 'asset', 'component'] },
+      kind: { enum: ['composition', 'component'] },
       from: { type: 'string', minLength: 1, description: 'Its name now (a component by its tag)' },
       to: { type: 'string', minLength: 1, description: 'Its new name' },
     },
@@ -129,7 +128,7 @@ export const editInputs = {
   update_original: {
     type: 'object',
     required: ['kind', 'name'],
-    properties: { kind: { enum: ['composition', 'asset'] }, name: { type: 'string' }, message: { type: 'string' } },
+    properties: { kind: { enum: ['composition'] }, name: { type: 'string' }, message: { type: 'string' } },
   },
   read_item: {
     type: 'object',
@@ -142,13 +141,6 @@ export const editInputs = {
 export type EditedElement =
   | { element: string; props?: Props; anim?: Layer['anim'] }
   | ({ element: string; name?: string; path?: string } & Partial<Pick<Layer, 'props' | 'start' | 'end' | 'motion' | 'anim'>>);
-/** What a script changed, per element, and what it logged (ops/script.ts ScriptResult). */
-export type ScriptRun = {
-  changedIn?: Record<string, number>;
-  changed: Record<string, Record<string, unknown>>;
-  log?: string[];
-  result?: unknown;
-};
 /** A text item as a document tab shows it. */
 export type ItemText = {
   kind: string;
@@ -164,7 +156,7 @@ export type ItemText = {
 };
 
 export type EditResults = {
-  edit_elements: { elements: EditedElement[]; script?: ScriptRun };
+  edit_elements: { elements: EditedElement[] };
   nest_elements: {
     composition: string;
     element: string;
@@ -176,7 +168,7 @@ export type EditResults = {
     track?: string;
     tracks?: string[];
   };
-  rename: { kind: 'composition' | 'asset' | 'component'; from: string; to: string; updated: string[] };
+  rename: { kind: 'composition' | 'component'; from: string; to: string; updated: string[] };
   update_original: { project: string; name: string; version?: string };
   read_item: ItemText;
 };

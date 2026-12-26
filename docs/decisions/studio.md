@@ -91,7 +91,7 @@ Why: picking several elements is the common case (a comment about a title and th
 
 Costs: picking one element in place of several takes a clear first (Esc, ✕, a press on nothing) or Option-click; each card asks for a still of the frame (one per frame and theme, shared by the row); a long row has to be scrolled sideways to reach its last cards.
 
-Enforced by: `toggleLayer` and `elementsOf` in `studio/features/feedback.ts` (the one way a press changes the pick), `studio/features/nearby.tsx`, `tab-elements.tsx` and `preview.tsx`; `studio/test/selection-model.test.tsx` (web target, desktop and iPad sizes, light and dark).
+Enforced by: `toggleLayer` and `elementsOf` in `studio/features/feedback.ts` (the one way a press changes the pick), `studio/features/nearby.tsx`, `tsx-nodes.tsx` and `preview.tsx`; `studio/test/selection-model.test.tsx` (web target, desktop and iPad sizes, light and dark).
 
 ## 6. Floating surfaces are moved by their empty surface, and rise while they can be
 
@@ -126,7 +126,7 @@ It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`)
 
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
-Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
+Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept; the note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
 ## 8. Baked frames: removed with the DOM stage, back in the engine
 
@@ -223,12 +223,12 @@ Costs: the composition's tab cannot be played as it is now while it compares (�
 
 Enforced by: [compare mode](../../studio/test/history-tab.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).
 
-## 13. An element's values are fetched once per version and worked out at the playhead in the Studio
+## 13. An element's values are read once per version and worked out at the playhead in the Studio
 
 <a id="params-sync"></a>
 _Accepted 2026-12-07._
 
-An element's tab asks `element_params` for its values and their keyframes once per element and document version (the files' `revision` and the values set here), never per frame. Fetching is one state machine, `studio/features/params-sync.ts`, built as live sync's link is (`ops/live-link.ts`): named states (idle, loading, ready, refreshing while the last answer still shows, error) and every move checked against its table, `SYNC`. Each request carries the number its state was given, and an answer or failure is heard only by the state still waiting for that number, so a slow answer for an element or version since left behind never overwrites a newer one.
+The values and keyframes of a composition's layers come from its file, read once per version (`read_tsx`, `studio/features/tsx-open.ts` and `tsx-keys.ts`), never per frame. _Changed 2026-12-25: an element's tab asked `element_params` once per element and version, through a state machine of its own; both went with the JSON format's tabs._
 
 The values at the playhead are worked out from the stops in the Studio (`studio/features/param-now.ts`) through core's sampler (`core/sampler.ts`, the one the keyframe row and the curve area read: core's own `easeSpec`, `easeAt` and `mixValue` over the segments `set_param` writes, each curve parsed once and a moment found by binary search), in the composition's theme with the tokens the stops name, which `element_params` now sends (`theme`, `tokens`). They match the operation's own `now` at every frame for speed curves, springs, named curves, linear moves, colours and holds (`test/params-sync.test.ts`). They follow the playhead's frame, not the playhead: a move within a frame recomputes nothing, and the list of values is not asked for again. `element_params` keeps `t` and `now` for agents and takes `stops: false` for a small answer.
 
@@ -238,7 +238,7 @@ Why not a cache keyed by moment (as before): every frame the playhead rested on 
 
 On a scrub across the play bar (2.5 s, 150 moves): `element_params` requests went from 145 / 151 / 106 (baseline / 7.5k stops / 20k stops) to 0, and 0.3 / 77.5 / 153.8 MB to 0. The play bar's keyframe row, which then still blocked the main thread on a baked path, is drawn as a long list is (#634, [dense keyframes](#dense-keyframes)).
 
-Enforced by: [params sync](../../test/params-sync.test.ts), `studio/test/params-sync.test.tsx`.
+Enforced by: `studio/test/params-sync.test.tsx`.
 
 ## 14. A value is written when the hand lets go, never while it moves
 
@@ -295,14 +295,6 @@ The [design lint](../../scripts/held-writes.ts) runs in `pnpm lint`. The [regres
 
 The lint reads the Studio's source. It cannot time the engine's own drawing, which the pixel tests in [studio-preview-transform.test.ts](../../test/studio-preview-transform.test.ts) cover.
 
-### The stage content has a separate lifetime
-
-The stage page being ready is not the same as the next revision being visible. The content load has one current ticket, separate from play/pause: **preparing**, **prepared**, **replacing** (structural loads only), **waiting for first paint**, then **showing** or **failed**. The host invalidates its earlier ticket when it receives a newer load; runtime preparation may finish out of order, but only the latest may install or acknowledge its picture. Preparation leaves the old view alone.
-
-On the same preview target, a saved code-parameter value or its keyframes can replace the compiled inputs of the view already on screen. This keeps the exact sandbox frame and does not start its WebGL scene again; the release still writes once through the held value. A change to the source or structure rebuilds instead. The old code page is retired before the new code page mounts, rather than running two heavy scenes at once. Retiring releases its message and load listeners, reply timeouts and any held picture. A structural load can still show the stage background while the next code page starts. The live first-paint wait is bounded for a slow or unavailable asset.
-
-The stage protocol's hello/ready test is separate from the content model (`formal/stage/StageContent.tla`, `pnpm verify:stage`). The content model checks newest-only publication, compatible frame identity and retired resource release, with a counterexample for each removed guard. The browser tests also persist a keyframe through `set_param`, compare the before and after preview pixels, and exercise frame retirement and delayed document preparation.
-
 ## 15. Presence: who else is on the project on this computer, and what they are doing
 
 <a id="presence"></a>
@@ -350,77 +342,13 @@ A person reviewing a film leaves many notes and wants them read together, as a c
 
 <a id="provider-setup"></a>One module and one table (`studio/features/provider-setup.ts`, `SETUP`): the setup under Settings' model service and the composer's 先接上一个模型 card is `editing`, `checking` (接上 pressed, `set_provider` on its way), `ready`, `missing` (one named piece) or `refused` (the service did not take the key or answer at the address). `set_provider` answers `need` (`key`, `url` or `model`, the first the api engine still lacks, from `active` in `agent/providers.ts`), and the card says that piece: it once said 还差一个 key for anything not ready, so a custom OpenAI-compatible service whose key was kept but which listed no models (its `/models` 404, as some ModelArts MaaS keys answer) said the key was missing. An answer counts only for the last ask while the service it was asked for is still picked; one about a service picked away from never lands on the one picked since. A model id a service takes but does not list is kept by hand (`ProviderSettings.added`, `add_model`, `remove_model`; `set_provider` keeps any model it was given that the service does not list) and listed first with the service's own models everywhere a model is picked (`list_models`, `list_agent_models`, the composer's model menu), so several typed for one service are switched between like any others. A custom service with none kept asks for the model ID in a field of its own in step 3 (no list to pick from); with some kept, the list shows them and the field adds another; Settings shows them as chips to pick or remove. A custom service's list is read at its chat path's `/models`, then at the host's `/v1/models` (ModelArts MaaS chats at `…/openai/v1` and lists at `/v1/models`), without models whose `status` is `disabled` (not opened for the key). Huawei Cloud ModelArts MaaS is also a service of its own (`modelarts`): chat at `https://api.modelarts-maas.com/openai/v1`, list at `/v1/models`, and in the web version through the relay like every service a page cannot call (its relay forwards to the host, `relayPath` says the chat path). A custom address the web version cannot reach (no CORS) is said as that, with the desktop app as the way out (`webBlocked`), instead of the browser's bare "Failed to fetch". `formal/provider-setup/Setup.tla` (`pnpm verify:provider-setup`) checks that what the card says is true of what is saved (`Truthful`), that every move is in the table (`Moves`), and that a person who fills every step is connected (`Connects`), with a config per guard taken out that must fail (`NoReason`, `NoStamp`, `NoTyped`) and `Before`, the code before.
 
-## 19. Many shapes draw into one canvas while the preview plays, redrawn only when one of them changed
+## 19. Many shapes in the preview
 
 <a id="batched-shapes"></a>
-_Decided 2026-12-09. Measured in the cloud (headless Chromium, no GPU) on the 1,349-shape poster `pnpm ui:heavy`
-makes: 300 frames one after another (`renderFrameIndex(n)` then two animation frames), 10 s of play on the stage page
-alone, and 6 s of play in the Studio (`play.stageFps`)._
-
-**Need.** A poster of over a thousand animated shapes plays smoothly in the preview, and a frame of it costs about
-the same whether 50 or 1,200 of its shapes move.
-
-**What the time goes to.** Not to working out values: every element's props for a frame take 2 ms. Skipping the
-elements whose props did not change since the frame before saves nothing (9.6 → 9.7 fps): an unchanged shape already
-writes nothing (m3e-shape sets an attribute only when it changes), and in the busy seconds 1,100–1,200 of the 1,349
-shapes do change every frame. What costs is each shape that changes: its path rebuilt as a string in JS (about a
-quarter), then the browser restyling, repainting and compositing 1,350 SVG nodes, each its own compositing layer
-(about 60 %).
-
-| poster, 1,349 shapes                   | frame median / worst | busy second | frame by frame | play, stage alone | play, Studio  |
-| -------------------------------------- | -------------------- | ----------- | -------------- | ----------------- | ------------- |
-| an SVG node per shape, a layer each    | 80 / 337 ms          | ~190 ms     | 9.6 fps        | 15.1 fps          | 8.8–9 fps     |
-| skip unchanged elements                | 77 / 310 ms          | ~190 ms     | 9.7 fps        |                   |               |
-| no `will-change` (one painted stage)   | 50 / 237 ms          | ~130 ms     | 13.6 fps       | 17.8 fps          |               |
-| one canvas per run, redrawn when dirty | 55 / 92 ms           | ~60 ms      | 18.4 fps       | 21–24 fps         | 12.6–13.9 fps |
-
-The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the frame's pixels differ by more than
-60 of 255. On a GPU, canvas 2D is accelerated; to be measured on the Mac. What is left is the canvas's raster (about
-half) and, in JS, the geometry and the key.
-
-**How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
-live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the engine's frame cache and the web preview's
-baked frames, [8](#baked-frames)).
-
-**The decision.**
-
-1. A component may also draw into a canvas the stage hands it: `paint(g, t, props, ctx)`, `g` a
-   `CanvasRenderingContext2D` already placed at the element's box (its top left at 0,0, turned and scaled as the
-   element is), its opacity set. It answers `false` when it cannot draw these props there (m3e-shape with an icon or a
-   partly drawn outline). `renderAt` stays the contract every host keeps; `paint` is optional
-   ([motion spec](../motion-spec.md)).
-2. In each group's world, a run of at least 16 consecutive component elements (`RUN_MIN`; a nested group or any other
-   element ends it) gets one canvas, placed where the run starts, so stacking order holds. Element order is the
-   document's; an element in a depth space is ordered by its depth, so a run under a lens is always nodes.
-3. Only while the preview plays (a live load, not an export with `flat`). Paused, scrubbed, rendered or checked, every
-   element is its node, so a pick, the drawn boxes, inspect, the render rules and the frame cache see what they always
-   did, and renders keep their pixels.
-4. A run is drawn into its canvas only when every element of it on screen can be: its component has `paint`, it has
-   a box (`w`, `h`) and none of what only the page draws (a clip, a blur, depth: `z`, tilt or the camera's aperture,
-   motion blur, a card, an idle bob), it is not followed by the Studio (its outline reads its node), and `paint` does
-   not answer `false`. Otherwise the whole run is nodes for that frame.
-5. The canvas has as many pixels as it takes on screen: the device's pixel ratio, the host's fit of the stage and the
-   camera's zoom (at most 8,192 a side). A canvas scaled down by the compositor loses its smooth edges.
-6. An element shown alone or hidden in the Studio is left out of the canvas, as the same set leaves out its grade.
-
-**A run's state, each frame.** The stage keeps, per run, the key its canvas was last drawn with: the theme, the
-canvas's scale, and each element on screen with its props (numbers to 1/1000). m3e-shape keeps its outline (a
-`Path2D`) and builds it again only when its shape, size or turn changed.
-
-| state | when                                                                                          | this frame                                             |
-| ----- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| nodes | not playing, or an element on screen cannot be drawn there                                    | every element its node; the canvas hidden, key cleared |
-| clean | playing, all paintable, the key is the one the canvas holds                                   | nothing drawn; the nodes stay out of the page          |
-| dirty | playing, all paintable, the key changed (a value, an element on or off, the theme, the scale) | cleared and drawn whole; nodes out of the page         |
-
-`formal/batch/Batch.tla` (`pnpm verify:batch`) checks the promise: whatever changes between two frames (a value, an
-element on or off, paintable or not, the theme, play and pause, what is followed), after the frame each element on
-screen is shown once and as it is now, by its node or by the canvas, and one off by neither (`Shown`). A config per
-guard taken out must fail: a key without the theme (`NoTheme`), a key of every element's value whether on or not
-(`NoMembers`), a canvas left up when play stops (`NoHide`).
-
-**Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
-measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.
+_Decided 2026-12-09, replaced by the engine in 1.0 (#2807). The page that drew a composition in the DOM put a run of many
+components into one canvas while it played, because a thousand live SVG nodes were too slow. MOGA's engine draws every
+element on the GPU, so nothing is batched by hand. `paint` stays an optional part of a component's contract
+([motion spec](../motion-spec.md)); the measurements are in this file's history._
 
 ## 20. Previewing a source and editing an element
 
@@ -431,13 +359,10 @@ A media tab previews the source. Its list of direct uses (`source_uses`) leads t
 its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
 not expressions, and skips files that cannot be read.
 
-The default is to adjust values in the composition ([21](#adjust-in-composition)). In a JSON composition, double
-pressing a nested composition opens it. Double pressing any other element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
-same element on its parent's clock, with a flat list of values and just one set of property chips above the
-play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
-tree edits values in place. To reuse an animation, nest the composition that owns it.
+The default is to adjust values in the composition ([21](#adjust-in-composition)): the node tree edits them in place.
+Double pressing an element isolates it. To reuse an animation, nest the composition that owns it.
 
-In a composition written in TSX (2026-12-24) the element's tab is the same file's, naming the element it shows
+The element's tab (2026-12-24) is the same file's, naming the element it shows
 (`studio/features/alone.ts`), so its tree, edits, history, clock and comments are the composition's. The stage draws
 only that element, over its own stretch, and plays only what it holds; the tab column lists it and what it holds. What
 only acts on a picture (a grade, an adjustment, an effect, a camera, a null) keeps the whole picture. A line over the
@@ -458,29 +383,24 @@ tab is open leaves the composition in that tab, and undoing the delete brings it
 asked of its session, and an edit starts a new one, so the new session takes over what the last was asked
 (`formal/look-alone`).
 
-## 21. An element's values and keyframes are tuned in its composition (调整)
+## 21. An element's values and keyframes are tuned in its composition
 
 <a id="adjust-in-composition"></a>
 _Accepted 2026-12-09._
 
-An element’s disclosure button opens its values and keyframes under its row: the composition, then the element, then a value
-(its chip), then a keyframe (its diamond, then its popover).
+An element's disclosure button opens its values and keyframes under its row in the tab column's tree (`LayerValues` in
+`studio/features/tsx-nodes.tsx`): the composition, then the element, then a value, then a keyframe.
 
-- **Under its row, not under the list.** Its values open right after its row in the tab column's element list
-  (`ElementValues` in `studio/features/param-rows.tsx`), so with 25 elements the third one's values are under the third
-  one, not a scroll away in a section after all of them. The column has no section of its own for them.
+- **Under its row, not under the list**, so with 25 elements the third one's values are under the third one, not a
+  scroll away in a section after all of them.
 - **Over the play bar.** The values with keyframes are chips in one line that scrolls sideways, and their keyframes a row
-  of diamonds, over the play bar's track on the composition's clock (`KeyChipLine`, `KeyRow`), as an element's tab
-  showed them; a diamond opens its popover and the curve area.
-- **Every value, the keyed ones first.** All of an element's values are listed: its own (a shape's, a component's
-  props, a code element's params) and, on every element drawn in the frame, its place and look as an After Effects
-  layer's transform: x, y, scale, rotation, opacity (`element_params`, group `transform`), and a nested composition's
-  timing in the one it is placed in: in and speed (group `timing`, set where they rest). A composition element's own
-  keyframes there are its own, apart from those inside the composition it shows. By default only the values with
-  keyframes are listed while it has any; a chip shows all of them, and back. A value without keyframes changed sets
-  where it rests; its ◇ starts its keyframes at the playhead. Editing a value or keyframe keeps the property order. Extra numeric tracks without a declared position follow the declared properties in property-name order.
-- **Selection and disclosure.** Clicking a row selects it. Its chevron opens or closes its values independently. The toolbar's 调整 operates on the selected element. Start and end use the containing composition's clock. Each endpoint can be trimmed independently. Moving the time position shifts both endpoints by the same number of frames in one edit. Duration displays their difference in frames. The containing composition's document order gives the rows their stable order while trimming. Timing has no keyframes. A sequence places its parts consecutively, so the start of an unattached part follows the preceding part. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
-- Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.
+  of diamonds over the play bar's track on the composition's clock; a diamond opens its popover and the curve area.
+- **Every value.** An element's own and its place and look as a layer's transform. The diamond count lists only those
+  with keyframes. A value without keyframes changed sets where it rests; its ◇ starts its keyframes at the playhead.
+- **Selection and disclosure are apart.** Clicking a row selects it; its chevron opens or closes its values.
+
+_Changed 2026-12-25: the selection toolbar's 调整 button and the element list it opened went with the JSON format; the
+tree in the tab column is the one place._
 
 ## 22. A timeline panel: tracks for a film, one row per element for a shot
 

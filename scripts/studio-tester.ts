@@ -56,8 +56,7 @@ const TASKS: Task[] = [
     id: 'bad-component',
     goal: '6.2 秒左右，画面下方的按钮按下时形状来回变形。把这个按钮标为「不好」，写上原因：按下时形状来回变形。',
     optimal: 5,
-    done: (a, b) =>
-      added(a.examples, b.examples).some((e) => e.verdict === 'bad' && (e.layer === 'cta' || e.layers?.includes('cta') || e.track === 'ctaButton')),
+    done: (a, b) => added(a.examples, b.examples).some((e) => e.verdict === 'bad' && (e.layer === 'cta' || e.layers?.includes('cta'))),
   },
   {
     id: 'comment-stretch',
@@ -66,14 +65,14 @@ const TASKS: Task[] = [
     done: (a, b) => added(a.notes, b.notes).some((n) => n.to !== undefined && n.to > n.t && n.text.includes('太慢')),
   },
   {
-    id: 'good-asset',
-    goal: '单独打开素材 botCard 看一看，然后把这个素材整体标为「好」，写上：圆角和阴影刚好。',
+    id: 'good-element',
+    goal: '把 5 秒处画面上那段标题标为「好」，写上：字号和行距刚好。',
     optimal: 6,
-    done: (a, b) => added(a.examples, b.examples).some((e) => e.verdict === 'good' && (e.asset === 'botCard' || e.track === 'botCard')),
+    done: (a, b) => added(a.examples, b.examples).some((e) => e.verdict === 'good' && (!!e.layer || !!e.layers?.length)),
   },
   {
-    id: 'ask-about-asset',
-    goal: '在对话里 @ 素材 ctaButton，问 agent：这个素材被评价过几次好、几次不好？发出去。',
+    id: 'ask-about-component',
+    goal: '在对话里 @ 组件 m3e-button，问 agent：这个组件被评价过几次好、几次不好？发出去。',
     optimal: 4,
     done: (a, b) => b.chats.some((c) => c.count > (a.chats.find((x) => x.id === c.id)?.count ?? 0)),
   },
