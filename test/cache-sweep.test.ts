@@ -23,7 +23,7 @@ const list = () => path.join(process.env.MOGA_HOME!, 'caches');
 const gone = spawnSync(process.execPath, ['-e', '']).pid;
 
 function project(name: string) {
-  const dir = path.join(base, name);
+  const dir = path.resolve(base, name);
   fs.mkdirSync(path.join(dir, 'out'), { recursive: true });
   noteCaches(dir);
   return dir;
@@ -103,6 +103,24 @@ test('a file read while the sweep is at work stays', async () => {
   };
   await sweepCaches({ now, total: () => 50, volume: roomy });
   assert.ok(!fs.existsSync(first) && fs.existsSync(read));
+});
+
+test('each volume has its own total: one that is over gives up its own files and none on another', async (t) => {
+  reset();
+  const shm = '/dev/shm';
+  if (!fs.existsSync(shm) || fs.statSync(shm).dev === fs.statSync(base).dev) return t.skip('one volume here');
+  const second = fs.mkdtempSync(path.join(shm, 'moga-cache-sweep-'));
+  t.after(() => fs.rmSync(second, { recursive: true, force: true }));
+  const now = Date.now();
+  const [here, there] = [project('here'), project(path.join(second, 'there'))];
+  // the longest unused of all is on the volume with room
+  const old = [1, 2, 3].map((i) => file(here, `baked/engine/${i}.rgba.z`, 100, now - (20 + i) * HOUR));
+  const [first, last] = [file(there, 'baked/engine/1.rgba.z', 100, now - 9 * HOUR), file(there, 'baked/engine/2.rgba.z', 100, now - 2 * HOUR)];
+  const swept = (await sweepCaches({ total: (out) => (out.startsWith(second) ? 120 : 1000), volume: roomy }))!;
+  assert.equal(swept.length, 2);
+  assert.ok(old.every((f) => fs.existsSync(f)));
+  assert.ok(!fs.existsSync(first));
+  assert.ok(fs.existsSync(last));
 });
 
 test('a volume short of room gets it back, from what is not in use, and a preview keeps no frame there', async (t) => {
@@ -221,7 +239,7 @@ for (const seed of process.env.SEED ? [Number(process.env.SEED)] : [2380, 2105, 
     await sweep();
     for (const f of files) if (!fs.existsSync(f)) files.delete(f);
     assert.ok(files.size * UNIT <= total, `${files.size} files past the total`);
-    assert.ok(free() >= floor || files.size === 0, 'the floor is still taken');
+    assert.ok(leavesRoom(path.join(projects[0], 'out'), UNIT) || files.size === 0, 'a new frame finds no room');
     const left = projects.flatMap((p) => fs.readdirSync(p, { recursive: true }).map(String)).filter((n) => n.endsWith('.part'));
     assert.deepEqual(left, []);
   });

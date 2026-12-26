@@ -92,8 +92,8 @@ sweeps at a time; the lock of one that ended is taken over. Between two sweeps e
 under the total, so several filled at once can pass it until the next.
 
 **Room kept free.** 5 % of the volume, 2–10 GiB, stays free (`freeFloor`, `MOGA_DISK_FREE_MB`). A preview's frame that
-would take it is not written, by Node or by the engine (`engine/src/disk_room.rs`), and stays in memory; the sweep lets
-caches go below the total when the volume is short. What a person waits on is written all the same: a render's
+would take it is not written, by Node or by the engine (`engine/src/disk_room.rs`), and stays in memory; the sweep
+keeps the caches at nine tenths of what the volume can hold above that room, so new frames always find some. What a person waits on is written all the same: a render's
 painted frames, a clip's stills and proxies, covers. A write looks, then writes, so writers at the same moment can pass
 the floor by what each was writing.
 
