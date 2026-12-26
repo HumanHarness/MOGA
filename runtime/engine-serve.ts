@@ -10,6 +10,7 @@ import { letGo, unfinished, unsupported, type PagesDrawn, type PageWanted } from
 import { baker, type Quality } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
 import { pageBaker } from './engine-page-bake.ts';
+import { nextFrame } from './page-clock.ts';
 import { atRoot, stageRoot } from './stage-root.ts';
 
 export type { Answered, Ask, ProjectFiles };
@@ -565,7 +566,6 @@ export async function serveEngine(
       pageBake?.from(shown, restRate);
     }
   };
-  const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
   const play = (from: number, follow: string[], playId?: number) => {
     const run = ++playing;
     playingNow = true;
@@ -609,7 +609,7 @@ export async function serveEngine(
           if (run !== playing) return;
           emit({ moga: 'time', playId, frame, ...(boxes ? { boxes } : {}), decodedSamples, decodeLate });
         }
-        later(() => void tick());
+        nextFrame(() => void tick());
       };
       void tick();
     });

@@ -90,6 +90,7 @@
     "verify:feedback": "node formal/feedback/check.mjs",
     "verify:note-frames": "node formal/note-frames/check.mjs",
     "verify:notifications": "node formal/notifications/check.mjs",
+    "verify:page-clock": "node formal/page-clock/check.mjs",
     "verify:stage-asks": "node formal/stage-asks/check.mjs",
     "verify:stage-lost": "node formal/stage-lost/check.mjs",
     "verify:site-frames": "node formal/site-frames/check.mjs",
