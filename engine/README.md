@@ -34,7 +34,7 @@ decision](../docs/decisions/gpu-engine.md).
 | `convert.ts`           | The converter on the command line: the core over this computer's files, bakes drawn        |
 | `convert-pages.ts`     | The pages a code or html element becomes, with what the stage gives them (#1358)           |
 | `space.ts`             | The JSON format's space: every prop and way of moving, as dimensions to combine (#1345)    |
-| `space-check.ts`       | The converter over that space: silent drops (differential), the stage's word, pixels       |
+| `space-check.ts`       | The converter over that space: silent drops (differential)                                 |
 | `space-known.json`     | The drops known today; `test/convert-space.test.ts` lets the list only shrink              |
 | `web/`                 | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)                |
 | `fixture/`             | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                    |
@@ -67,8 +67,6 @@ The converter and the browser build:
 ```sh
 # the converter over the JSON format's space, not over samples (docs/decisions/tsx-format.md#versions)
 node engine/space-check.ts --mode pairwise              # silent drops, every two features together, 30 s
-node engine/space-check.ts --mode all --stage --write-known   # each drop confirmed on the stage, the known list
-node engine/space-check.ts --pixels --kind rect,text    # each feature alone: the engine against the stage
 
 # the browser build (rust-toolchain.toml at the repository's root pins Rust and adds wasm32; CI's `engine` job runs
 # all of this on every PR that touches the engine)

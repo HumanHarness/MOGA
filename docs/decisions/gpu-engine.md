@@ -256,7 +256,7 @@ draws natively; the web version and the phone app open one page:
    element's text in `drawn`.
 4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
    id), as dragging a slider needs at 60 fps; any other edit loads the source again. Built first, correct but slow:
-   the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`, `convert.ts --tune`:
+   the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`:
    each value in place of the element's own at every time, its motion gone), about a
    second each, converted into one `out/engine/<name>-tuned` folder and never kept; the frame shown stays until it
    lands, and tunes that come meanwhile are taken together. A tuned placing number (`x`, `y`, `rotate`, `scale`,
