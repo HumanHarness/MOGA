@@ -438,8 +438,9 @@ written. The server confirms a PUT with 204 only after pruning. If Windows preve
 file must match byte for byte. A failed copy or write leaves the frame eligible for another attempt on its next showing
 (`formal/frame-disk/FrameWrite.tla`). `moga-play` and tests keep them in a folder of their own (`disk::Folder`). While the preview rests, the stage
 fills the frames of the seconds that played slow, nearest the playhead first, as the web version bakes them
-(`playback::Heavy`): a second is heavy when more than a tenth of its frames took longer than their time (exact) or
-were skipped by the clock (real time). It waits 0.6 s of rest (`REST`), draws one frame a draw into the cache, not
+(`playback::Heavy`): a second is heavy when more than a tenth of its frames took longer than their time or were
+played at a slowed pace (exact: once the whole film is slowed, no frame falls behind by itself, #3017), or were skipped
+by the clock (real time). It waits 0.6 s of rest (`REST`), draws one frame a draw into the cache, not
 the view (`FrameCache::fill`), and so to disk, and stops when anything is asked of the preview, when the cache has no
 room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
 clips away from a frame still to be drawn. A draw that answers what the Studio asked for (the frame a pause or a seek ends
