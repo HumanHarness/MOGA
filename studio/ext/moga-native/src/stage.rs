@@ -54,7 +54,7 @@ use std::time::{Duration, Instant};
 use moga_gpu::changed::{Files, Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
-use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
+use moga_gpu::frame_cache::{FrameCache, Place, Target, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::media::files_read;
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
@@ -116,11 +116,11 @@ impl Sizes {
 }
 
 /// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size,
-/// the pixels drawn and whether still, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
-/// cameras'). What the composition is, the cache's edits count.
-fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen: u64) -> Place {
+/// the pixels drawn and whether still, where the Studio puts the frame in it, and the viewpoint it is drawn from ([`Seen::from`]). What
+/// the composition is, the cache's edits count.
+fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen_from: u64) -> Place {
     let mut h = DefaultHasher::new();
-    (film, sizes, seen).hash(&mut h);
+    (film, sizes, seen_from).hash(&mut h);
     placed
         .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
         .hash(&mut h);
@@ -1235,6 +1235,9 @@ pub struct Stage {
     seen: Option<Seen>,
     /// the number of the last viewpoint taken (0: none yet), said with each answer
     seen_n: u64,
+    /// where that is ([`Seen::from`]), for the names of the frames kept: the Studio counts viewpoints from 1 each time
+    /// it opens, so a number names another one the next time (#2399)
+    seen_from: u64,
     /// the viewpoint last drawn from, told with `viewpoint` once a frame is drawn from a new one
     seen_told: u64,
     /// the `<Html>` pages the frames drawn want, asked of the server's page server (made with the first that has any)
@@ -1250,6 +1253,17 @@ pub struct Stage {
 struct Seen {
     n: u64,
     view: Option<format::Viewpoint>,
+}
+
+impl Seen {
+    /// One number for where the frame is seen from, the same in every session. 0: the composition's cameras.
+    fn from(&self) -> u64 {
+        self.view.map_or(0, |v| {
+            let mut h = DefaultHasher::new();
+            json!(v).to_string().hash(&mut h);
+            h.finish()
+        })
+    }
 }
 
 /// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
@@ -2182,6 +2196,7 @@ impl GpuRenderer for Stage {
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
                 if seen != self.seen {
                     self.seen_n = seen.map_or(0, |s| s.n);
+                    self.seen_from = seen.map_or(0, |s| s.from());
                     self.seen = seen;
                     self.see();
                     self.last = None;
@@ -2451,7 +2466,7 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
-        let (placed, seen) = (self.placed, self.seen_n);
+        let (placed, seen) = (self.placed, self.seen_from);
         if let Some(pages) = &mut self.pages {
             let more = pages.follow(film, self.playback.playing());
             // a frame shown from the cache is whole: nothing takes a late picture there, and it would be drawn again
@@ -2497,7 +2512,7 @@ impl GpuRenderer for Stage {
                         }
                         (None, Some(cache)) => cache.show_place(
                             gpu,
-                            place_of(film, sizes, self.placed, self.seen_n),
+                            place_of(film, sizes, self.placed, self.seen_from),
                             target,
                         ),
                         (_, None) => false,
@@ -2545,7 +2560,7 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
-        let place = place_of(film, sizes, self.placed, self.seen_n);
+        let place = place_of(film, sizes, self.placed, self.seen_from);
         if let Some(waker) = self.waker.clone() {
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             cache.pause_reads(paused, move || waker.wake());
@@ -2588,13 +2603,9 @@ impl GpuRenderer for Stage {
                 }
             };
             lay_out(&mut drawn, sizes, self.placed);
-            // playing, a frame is kept by its place alone: hashing a heavy frame can take longer than drawing it
-            let key = if self.playback.playing() {
-                Some(cache.place_key(place))
-            } else {
-                content_key(&drawn, &self.content, &mut session.painter)
-            };
-            if key.is_some_and(|key| cache.show(gpu, key, Some(place), target)) {
+            // the one name a play and a fill look for it by, in memory and on disk
+            let key = cache.place_key(place);
+            if cache.show(gpu, key, Some(place), target) {
                 None
             } else {
                 session.painter.draws_with(gpu);
@@ -2605,8 +2616,7 @@ impl GpuRenderer for Stage {
                     pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
                 });
                 let complete = prims.outside.is_empty() || (installed && persistent);
-                let whole = key.is_some() && painted_whole(&session.painter, &prims) && complete;
-                let key = key.unwrap_or_default();
+                let whole = painted_whole(&session.painter, &prims) && complete;
                 // what it costs decides whether it is worth a file
                 if self.playback.playing() && whole {
                     cache.time_redraw(redraw);
@@ -2708,7 +2718,7 @@ impl GpuRenderer for Stage {
             for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
                     gpu,
-                    place_of(f, sizes, self.placed, self.seen_n),
+                    place_of(f, sizes, self.placed, self.seen_from),
                     (width, height, format),
                 );
             }
@@ -2720,11 +2730,13 @@ impl GpuRenderer for Stage {
                 let gap = begun.saturating_duration_since(at).as_secs_f64();
                 let cost = if self.behind { took.max(gap) } else { took };
                 self.costs.observe(kept, cost, fps);
-                // a frame that took longer than its time played slow
-                self.heavy.played(was, fps, cost > 1.0 / fps);
+                // a frame that took longer than its time played slow, and so did one the whole film was slowed for: then
+                // none falls behind, and the CPU's part says nothing of the GPU's
+                let slow = self.slowed || cost > 1.0 / fps;
+                self.heavy.played(was, fps, slow);
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
-            let (placed, seen) = (self.placed, self.seen_n);
+            let (placed, seen) = (self.placed, self.seen_from);
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
                 .map(|f| {
@@ -2784,7 +2796,7 @@ impl GpuRenderer for Stage {
         {
             let size = (width, height, frame.target().texture().format());
             let placed = self.placed;
-            let seen = self.seen_n;
+            let seen = self.seen_from;
             let held = |c: &FrameCache, f: i64| c.holds_place(place_of(f, sizes, placed, seen));
             let rested = *self.rested.get_or_insert(begun);
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
@@ -2952,7 +2964,7 @@ impl GpuRenderer for Stage {
             let mut memory = Vec::new();
             let mut names = Vec::new();
             for f in window {
-                let p = place_of(f, sizes, self.placed, self.seen_n);
+                let p = place_of(f, sizes, self.placed, self.seen_from);
                 if !self.files.is_empty() && cache.holds_place(p) {
                     memory.push(f);
                 }
@@ -3053,6 +3065,8 @@ fn clear(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::Ordering;
 
     /// While its renderer is being made, a film's `<Html>` page is asked for already, as the renderer would ask.
     #[test]
@@ -3731,7 +3745,7 @@ mod tests {
             let sizes = Sizes::of(film, self.size, self.stage.placed, self.stage.scale);
             let shelf = open(&self.stage.shelf);
             let cache = shelf.frames.as_ref().unwrap();
-            let place = |f| place_of(f, sizes, self.stage.placed, self.stage.seen_n);
+            let place = |f| place_of(f, sizes, self.stage.placed, self.stage.seen_from);
             (0..30).filter(|&f| cache.holds_place(place(f))).count()
         }
 
@@ -3895,6 +3909,244 @@ mod tests {
                 view.stage.set_prop("request", Some(&json!(99)));
             }
             assert_eq!(view.fills(), 30, "seed {seed}");
+        }
+    }
+
+    /// A film of 30 frames with a page, each kept in a file of a folder, opened and closed as a project is.
+    struct Shelved {
+        dir: std::path::PathBuf,
+        origin: String,
+        /// how long the pages of a frame take
+        pages: Arc<std::sync::atomic::AtomicU64>,
+        /// the files' names by film frame, and what they hold as first written
+        names: Vec<String>,
+        whole: BTreeMap<String, Vec<u8>>,
+    }
+
+    impl Shelved {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("moga-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let pages = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let wait = pages.clone();
+            let origin = crate::pages::serving(move |_| {
+                std::thread::sleep(Duration::from_millis(wait.load(Ordering::SeqCst)));
+            });
+            let mut film = Self {
+                dir,
+                origin,
+                pages,
+                names: vec![],
+                whole: BTreeMap::new(),
+            };
+            let mut view = film.open();
+            film.names = {
+                let shelf = open(&view.stage.shelf);
+                let cache = shelf.frames.as_ref().unwrap();
+                let sizes = Sizes::of((64., 32.), view.size, view.stage.placed, view.stage.scale);
+                let name = |f| {
+                    let place = place_of(f, sizes, view.stage.placed, view.stage.seen_from);
+                    let key = cache.place_key(place);
+                    moga_gpu::frame_cache::disk::name(key, "film", 64, 32, Woken::FORMAT)
+                };
+                (0..30).map(name).collect()
+            };
+            film.rest(&mut view, |files| files.len() == 30);
+            film.whole = film.files();
+            let mut names = film.names.clone();
+            names.sort();
+            assert!(film.whole.keys().eq(&names), "files no play looks for");
+            film
+        }
+
+        fn open(&self) -> Woken {
+            let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+            let mut view = with_a_page(self.origin.clone(), "", ledger);
+            view.stage.stamp = "film".into();
+            let folder = moga_gpu::frame_cache::disk::Folder::new(&self.dir, 1 << 30);
+            (open(&view.stage.shelf).frames.as_mut().unwrap())
+                .keep_on_disk(Arc::new(folder), "film");
+            view
+        }
+
+        fn files(&self) -> BTreeMap<String, Vec<u8>> {
+            let all = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+            all.filter_map(|f| {
+                let name = f.file_name().into_string().unwrap();
+                // one on its way has a name of its own until it is whole
+                (!name.ends_with(".part")).then(|| Some((name, std::fs::read(f.path()).ok()?)))?
+            })
+            .collect()
+        }
+
+        /// The file of `frame` cut to half, or all zeros.
+        fn damage(&self, frame: usize, cut: bool) {
+            let name = &self.names[frame];
+            let whole = &self.whole[name];
+            let bad = match cut {
+                true => whole[..whole.len() / 2].to_vec(),
+                false => vec![0; whole.len()],
+            };
+            std::fs::write(self.dir.join(name), bad).unwrap();
+        }
+
+        /// Draws `view` as it is woken until the files are `enough` or nothing wakes it for two seconds.
+        fn rest(&self, view: &mut Woken, enough: impl Fn(&BTreeMap<String, Vec<u8>>) -> bool) {
+            loop {
+                view.draw(Duration::ZERO);
+                if enough(&self.files()) || view.wakes.recv_timeout(Duration::from_secs(2)).is_err()
+                {
+                    return;
+                }
+                while view.wakes.try_recv().is_ok() {}
+            }
+        }
+
+        /// The files not as they were first written, by film frame; a name of no frame counts as one past the film.
+        fn wrong(&self) -> Vec<usize> {
+            let files = self.files();
+            let lost = (self.names.iter().enumerate())
+                .filter(|(_, n)| files.get(*n) != self.whole.get(*n))
+                .map(|(f, _)| f);
+            let strange = files.keys().filter(|n| !self.names.contains(n)).map(|_| 30);
+            lost.chain(strange).collect()
+        }
+    }
+
+    impl Drop for Shelved {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// #2897: damaged frame files among good ones, in a film whose page comes later than its frames are shown. Played,
+    /// such a frame is drawn without its page and not kept; the pause after it draws it whole and writes its file again.
+    /// So does a view paused on one, which wrote it under a name nothing looked for.
+    #[test]
+    fn damaged_files_among_good_ones_are_written_again() {
+        let _account = give_back::account();
+        let film = Shelved::new("damaged");
+        film.damage(0, true);
+        film.damage(3, true);
+        film.damage(6, false);
+        film.pages.store(150, Ordering::SeqCst);
+        let mut view = film.open();
+        view.stage.set_prop("playing", Some(&json!(true)));
+        let began = Instant::now();
+        while !(view.draw(began.elapsed()).iter()).any(|e| e == "ended") {
+            assert!(began.elapsed() < Duration::from_secs(20), "never ended");
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert_eq!(film.wrong(), [0, 3, 6], "written without its page");
+        film.pages.store(0, Ordering::SeqCst);
+        // as the player pauses: it asks for the frame it stopped at
+        while view.wakes.try_recv().is_ok() {}
+        view.stage.set_prop("playing", Some(&json!(false)));
+        view.stage.set_prop("request", Some(&json!(1)));
+        film.rest(&mut view, |files| *files == film.whole);
+        assert_eq!(film.wrong(), [0_usize; 0]);
+        // writes begun: the last one's file is there before the cache hears of it
+        assert_eq!(view.stats().disk.readbacks, 3, "good files written again");
+        drop(view);
+
+        film.damage(12, true);
+        let mut view = film.open();
+        view.stage.set_prop("t", Some(&json!(12.5 / 30.)));
+        film.rest(&mut view, |files| *files == film.whole);
+        assert_eq!(film.wrong(), [0_usize; 0]);
+    }
+
+    /// #2399: the Studio counts its viewpoints from 1 each time it opens. A frame kept from one is found again from that
+    /// one alone, whatever its number is now.
+    #[test]
+    fn a_frame_is_kept_for_its_viewpoint_and_not_for_its_number() {
+        let _account = give_back::account();
+        let film = Shelved::new("viewpoints");
+        let written = |n: u64, x: f64| {
+            let mut view = film.open();
+            let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., -1.]];
+            let from =
+                json!({ "n": n, "view": { "eye": [x, 16., 100.], "axes": axes, "lens": 100. } });
+            view.stage.set_prop("viewpoint", Some(&from));
+            film.rest(&mut view, |_| false);
+            view.stats().disk.readbacks
+        };
+        assert_eq!(written(1, 20.), 30);
+        assert_eq!(written(1, 40.), 30, "taken for the view from elsewhere");
+        assert_eq!(written(2, 20.), 0, "drawn again for its new number");
+    }
+
+    /// Whatever is damaged while the project is closed, and however it is then played, paused and sought, a preview left
+    /// paused has every frame's file whole again, and no file but those.
+    #[test]
+    fn a_monkey_leaves_no_file_damaged() {
+        let _account = give_back::account();
+        let film = Shelved::new("damaged-monkey");
+        for seed in 1..=12u64 {
+            let mut state = seed;
+            let mut roll = move |n: u64| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (state >> 33) % n
+            };
+            for _ in 0..=roll(8) {
+                film.damage(roll(30) as usize, roll(2) == 0);
+            }
+            film.pages.store(roll(3) * 20, Ordering::SeqCst);
+            let mut view = film.open();
+            for step in 0..roll(40) {
+                match roll(6) {
+                    0 => view.stage.set_prop("playing", Some(&json!(true))),
+                    1 => view.stage.set_prop("playing", Some(&json!(false))),
+                    2 => {
+                        let t = (roll(30) as f64 + 0.5) / 30.;
+                        view.stage.set_prop("t", Some(&json!(t)));
+                    }
+                    3 => view.stage.set_prop("request", Some(&json!(step))),
+                    _ => {
+                        view.draw(Duration::ZERO);
+                        std::thread::sleep(Duration::from_millis(roll(12)));
+                    }
+                }
+            }
+            film.pages.store(0, Ordering::SeqCst);
+            view.stage.set_prop("playing", Some(&json!(false)));
+            view.stage.set_prop("request", Some(&json!(99)));
+            film.rest(&mut view, |files| *files == film.whole);
+            assert_eq!(film.wrong(), [0_usize; 0], "seed {seed}");
+        }
+    }
+
+    /// #3017: frames that cost the GPU more than their time slow the whole film, so that none of them falls behind, and the
+    /// CPU's part of each is short. Such a second played slow all the same, and is filled at the next rest.
+    #[test]
+    fn a_second_played_at_a_slowed_pace_is_filled() {
+        let _account = give_back::account();
+        for seed in 1..=4u64 {
+            let roll = seed.wrapping_mul(6364136223846793005) >> 33;
+            // from half again a frame's time to nine times it
+            let cost = 0.05 + (roll % 250) as f64 / 1000.;
+            let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+            let mut view = Woken::new((64, 32), ledger);
+            view.stage.real_time = Some(false);
+            view.stage.set_prop("playing", Some(&json!(true)));
+            let (mut clock, mut held_up) = (Duration::ZERO, 0);
+            loop {
+                for _ in 0..20 {
+                    view.stage.costs.observe(false, cost, 30.0);
+                }
+                if view.draw(clock).iter().any(|e| e == "ended") {
+                    break;
+                }
+                held_up += usize::from(view.stage.behind);
+                clock += Duration::from_millis(16);
+                assert!(clock < Duration::from_secs(60), "never ended");
+            }
+            assert_eq!(held_up, 0, "a frame fell behind by itself");
+            view.stage.set_prop("playing", Some(&json!(false)));
+            // what was played is let go, as when the window changes size
+            open(&view.stage.shelf).frames.as_mut().unwrap().clear();
+            view.stage.set_prop("request", Some(&json!(1)));
+            assert_eq!(view.fills(), 30, "at a cost of {cost}");
         }
     }
 

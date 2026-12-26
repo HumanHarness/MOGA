@@ -2,18 +2,13 @@
 //! (docs/decisions/media.md#frame-cache): a stretch played once plays again at the film's rate however heavy its
 //! layers or its clips are.
 //!
-//! Two keys find a frame:
-//!
-//! - its place: the composition as it stands ([`crate::changed::Fingerprint::identity`]), the film frame and where it
-//!   is in the view ([`Place`], [`FrameCache::show_place`]). Found so, nothing is sampled, hashed or painted. A host
-//!   tells the cache the composition's identity whenever an edit could change what it draws, with the film frames
-//!   the edit changed ([`FrameCache::set_edit`]): the places of every other frame carry over, so an edit to one clip
-//!   plays the rest from the cache; an undo, or solo or hide turned off again, gives back an identity seen before,
-//!   and its places with it.
-//! - its content ([`content_key`]): everything the frame draws, the engine's version and the host's stamp for the
-//!   project's files. A frame that does not change (a hold) keeps its key and is kept once; after an edit, a frame it
-//!   did not change is found again by its content. Hashing a heavy frame can take longer than drawing it, so a host
-//!   playing keeps frames under their place alone ([`FrameCache::place_key`]) and hashes content only paused.
+//! A frame is found by its place: the composition as it stands ([`crate::changed::Fingerprint::identity`]), the film frame
+//! and where it is in the view ([`Place`], [`FrameCache::show_place`]). Found so, nothing is sampled, hashed or painted. A
+//! host tells the cache the composition's identity whenever an edit could change what it draws, with the film frames the
+//! edit changed ([`FrameCache::set_edit`]): the places of every other frame carry over, so an edit to one clip plays the
+//! rest from the cache; an undo, or solo or hide turned off again, gives back an identity seen before, and its places with
+//! it. A frame drawn is kept under its place's key ([`FrameCache::place_key`]), played, paused or filled alike: the same
+//! names its file, and a file under any other name would be read by nobody (#2897).
 //!
 //! Only a frame drawn whole is kept: every clip at its own frame, every picture there, every page at its time
 //! ([`FrameCache::draw`]).
@@ -43,28 +38,14 @@ use crate::memory::{Charge, Class, Ledger};
 
 pub use crate::memory::HEADROOM;
 
-/// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
-const KEY_VERSION: &str = "moga-frame-cache-3";
-
 /// Compositions shown before whose places are kept ([`FrameCache::set_edit`]): a run of undos, or solo and hide
 /// turned on and off, finds them. Each holds one key per place found (a few dozen bytes a frame).
 const PAST_EDITS: usize = 32;
 
-/// A frame's content key: what it draws (`frame`, the composition's frame laid out in the view), the engine that draws
-/// it, the host's `stamp` for the project's files, and what `painter` draws it with: the faces its words can be drawn
-/// with and the working space. None when part of the frame does not
-/// serialize: such a frame is drawn and never kept, since a key that stopped short would name other frames too.
-pub fn content_key(
-    frame: &crate::scene::Frame,
-    stamp: &str,
-    painter: &mut crate::Painter,
-) -> Option<u128> {
-    let mut h = xxhash_rust::xxh3::Xxh3Default::new();
-    describe(&mut h, KEY_VERSION, frame, stamp, painter)?;
-    Some(h.digest128())
-}
-
-/// Feeds `h` what a frame's key covers ([`content_key`]), under the `version` of what keeps it.
+/// Feeds `h` what `frame` draws, for a key of its content ([`crate::protocol::frame_key`]): the engine that draws it, the
+/// host's `stamp` for the project's files, and what `painter` draws it with, the faces its words can be drawn with and the
+/// working space. Under the `version` of what keeps it. None when part of the frame does not serialize: a key that stopped
+/// short would name other frames too.
 pub(crate) fn describe(
     h: &mut xxhash_rust::xxh3::Xxh3Default,
     version: &str,
@@ -182,7 +163,7 @@ pub struct DiskStats {
     pub deferred: usize,
 }
 
-/// Film frames and content keys by place ([`Place::at`]).
+/// Film frames and the keys they are kept under, by place ([`Place::at`]).
 type Places = HashMap<u64, (i64, u128)>;
 
 pub struct FrameCache {
@@ -192,7 +173,7 @@ pub struct FrameCache {
     spare: Option<wgpu::Texture>,
     /// counts the frames looked up: when each kept one was last shown
     clock: u64,
-    /// film frames and their content keys by place ([`FrameCache::show_place`]), for the edit they were found in
+    /// film frames and their keys by place ([`FrameCache::show_place`]), for the edit they were found in
     places: Places,
     /// the composition as it stands ([`FrameCache::set_edit`]): what decides what each place draws
     edit: u128,
@@ -769,8 +750,8 @@ impl FrameCache {
         self.edit = edit;
     }
 
-    /// Draws the frame found at `place` into `target` and answers true, or answers false (look it up by its content).
-    /// A miss here is not counted: the lookup by content follows.
+    /// Draws the frame found at `place` into `target` and answers true, or answers false. A miss here
+    /// is not counted: the lookup by its key follows ([`FrameCache::show`]).
     pub fn show_place<'t>(
         &mut self,
         gpu: &mut Renderer,
@@ -787,11 +768,10 @@ impl FrameCache {
         false
     }
 
-    /// A key for a frame by its place alone, for a host that cannot spare the time to hash what it draws (playing):
-    /// found again at the same place while the composition stands as it does ([`FrameCache::set_edit`]), never by
-    /// its content. Hashing a frame of 56,320 stars took
-    /// 65 ms against 33 ms to sample it and 46 ms to draw it (BEAR-PC), so the first round of a heavy composition
-    /// played at less than half its rate with the content key.
+    /// The key of the frame at `place`, by its place alone: found again there while the composition stands as it does
+    /// ([`FrameCache::set_edit`]), never by its content. Hashing a frame of 56,320 stars took 65 ms against 33 ms to
+    /// sample it and 46 ms to draw it (BEAR-PC), so the first round of a heavy composition played at less than half its
+    /// rate when its frames were hashed.
     pub fn place_key(&self, place: Place) -> u128 {
         let mut h = xxhash_rust::xxh3::Xxh3Default::new();
         h.update(b"place\0");
@@ -1406,7 +1386,6 @@ pub fn painted_whole(painter: &crate::Painter, prims: &Prims) -> bool {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     const SEVEN: Place = Place { at: 7, film: 0 };
-    use super::content_key;
     use super::*;
     use crate::gpu::device;
     use crate::protocol::Copy;
@@ -1418,6 +1397,12 @@ mod tests {
     pub(super) fn renderer() -> Renderer {
         let (_, device, queue) = pollster::block_on(device(None)).unwrap();
         Renderer::new(device, queue)
+    }
+
+    /// A key for `frame` by what it draws.
+    fn key_of(frame: &Frame, painter: &mut crate::Painter) -> u128 {
+        let key = crate::protocol::frame_key(frame, "", painter, &Default::default()).unwrap();
+        xxhash_rust::xxh3::xxh3_128(key.as_bytes())
     }
 
     fn frame(colour: &str, picture: Option<&str>) -> Frame {
@@ -1437,7 +1422,7 @@ mod tests {
         painter: &mut crate::Painter,
         frame: &Frame,
     ) -> (bool, Vec<u8>) {
-        let key = content_key(frame, "", painter).unwrap();
+        let key = key_of(frame, painter);
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
         let hit = cache.show(gpu, key, None, &view);
@@ -1556,14 +1541,14 @@ mod tests {
     }
 
     /// A frame found by its place is drawn with nothing hashed; an edit forgets places, and the frame is found again
-    /// by its content.
+    /// by its key.
     #[test]
     fn a_place_finds_its_frame_until_an_edit() {
         let mut gpu = renderer();
         let mut painter = crate::Painter::new(false);
         let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
         let red = frame("#ff0000", None);
-        let key = content_key(&red, "", &mut painter).unwrap();
+        let key = key_of(&red, &mut painter);
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
         assert!(!cache.show_place(&mut gpu, SEVEN, &view));
@@ -2129,11 +2114,11 @@ mod tests {
     }
 }
 
-/// The content key covers all a frame draws: two frames get the same key exactly when their whole description is the
+/// A key by content covers all a frame draws: two frames get the same key exactly when their whole description is the
 /// same. The fixtures draw every kind of item, the stdlib's shapes (`Item::Geometry`, built in Rust) included.
 #[cfg(test)]
 mod key_tests {
-    use super::content_key;
+    use crate::protocol::frame_key;
 
     #[test]
     fn frames_share_a_key_exactly_when_they_draw_the_same() {
@@ -2156,7 +2141,8 @@ mod key_tests {
                 let frame = comp.frame(k as f64 * 0.37);
                 let text = format!("{frame:?}");
                 geometry += text.matches("Geometry {").count();
-                let key = content_key(&frame, "", &mut painter).expect("every item keys");
+                let key = frame_key(&frame, "", &mut painter, &Default::default())
+                    .expect("every item keys");
                 let same = by_key.entry(key).or_insert_with(|| text.clone());
                 assert!(*same == text, "two different frames share a key");
             }

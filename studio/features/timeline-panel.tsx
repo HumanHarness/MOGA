@@ -29,6 +29,7 @@ import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
 import { clipPicked } from './timeline-pick';
+import { clipsWith, idsOf } from './timeline-clip-menu';
 import './timeline-follow';
 import { PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
@@ -50,6 +51,8 @@ import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { Lane } from './timeline-lane';
 import { TREE_STEP, type TreeRow } from './timeline-tree';
 import { TimelineFoot } from './timeline-foot';
+import { ComparePane } from './timeline-compare';
+import { timelineCompares } from './compare-rows';
 import { columnShown } from './timeline-columns';
 import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWheel, viewFrom, zoomBy } from './timeline-view';
 import { errorWords } from './error-words';
@@ -83,7 +86,16 @@ onScope(() => {
 /** A row's name as the header shows it and the search matches it. */
 const nameOf = (r: TimelineRow) => r.name ?? r.label;
 
+/** The open composition's rows to edit, or the two versions its tab compares. */
 function TimelinePane() {
+  return (
+    <If when={timelineCompares()} else={<EditPane />}>
+      <ComparePane />
+    </If>
+  );
+}
+
+function EditPane() {
   const tall = signal(0);
   // time on the lanes (timeline-view.ts): their content is the whole composition at the zoom, `width` points wide, and
   // is scrolled `scrollPx` points left inside the lanes' window, so a point inside it is a moment at any zoom
@@ -261,7 +273,9 @@ function RowHeader(props: { row: TreeRow; slots: () => Slot[] }) {
   };
   const pick = (l: Label | null) => {
     labelling.set(null);
-    write('set_layers', { elements: [r.id], label: l });
+    // every picked layer when this row is one of them, as a clip's menu
+    const own = r.clips.find((c) => c.element === r.id);
+    write('set_layers', { elements: own ? idsOf(clipsWith(own)) : [r.id], label: l });
   };
   const rename = () => {
     const name = newName().trim();

@@ -77,7 +77,8 @@ export type TsxBox = {
   spills?: boolean;
 };
 
-function files(dir: string, at: string, lang?: string) {
+/** The composition at `at` as its files are now, with those it imports and the pages they name. */
+export function tsxSources(dir: string, at: string, lang?: string) {
   const file = path.resolve(dir, at);
   // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
   const rel = at.split(path.sep).join('/');
@@ -108,7 +109,7 @@ function pagesOf(dir: string, files: Record<string, string>): Record<string, str
  * lang to compile it in another language (`locales/<lang>.json`). */
 export async function compileTsx(dir: string, rel: string, proposed?: string, lang?: string): Promise<TsxSummary> {
   const m = await load();
-  const got = files(dir, rel, lang);
+  const got = tsxSources(dir, rel, lang);
   if (proposed !== undefined) got.files[got.entry] = proposed;
   return JSON.parse(m.compile(got.entry, JSON.stringify(got.files), lang)) as TsxSummary;
 }
@@ -119,11 +120,18 @@ export async function compileTsxSources(entry: string, sources: Record<string, s
   return JSON.parse(m.compile(entry, JSON.stringify(sources))) as TsxSummary;
 }
 
+/** The composition at `rel` as a version has it (`read`: ops/engine-history.ts versionSource), with the files it imports there and the
+ * pages it names as they are now, for compileTsxSources and camerasIn. */
+export function tsxSourcesAt(dir: string, rel: string, read: (rel: string) => string): { entry: string; files: Record<string, string> } {
+  const got = sourceFiles(path.resolve(dir, rel), { root: dir, read });
+  return { entry: got.entry, files: { ...pagesOf(dir, got.files), ...got.files } };
+}
+
 /** At each time (seconds), every element drawn then and where, in drawing order; the diagnostics instead when the
  * composition does not compile. */
 export async function tsxBoxesAt(dir: string, rel: string, times: number[], lang?: string): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
   const m = await load();
-  const got = files(dir, rel, lang);
+  const got = tsxSources(dir, rel, lang);
   return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times), lang)) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
 }
 
@@ -135,7 +143,7 @@ export type TsxProp = { name: string; kind: string; value?: number | string | bo
  * no such element, the diagnostics when the composition does not compile. */
 export async function tsxProps(dir: string, rel: string, id: string, t: number): Promise<TsxProp[] | null | { diagnostics: TsxDiagnostic[] }> {
   const m = await load();
-  const got = files(dir, rel);
+  const got = tsxSources(dir, rel);
   return JSON.parse(m.props(got.entry, JSON.stringify(got.files), id, t)) as TsxProp[] | null | { diagnostics: TsxDiagnostic[] };
 }
 
@@ -170,7 +178,7 @@ function refusing(run: () => string) {
 
 async function sampledTracks(dir: string, rel: string, expected: string, sample: (m: Full, entry: string, sources: string) => string) {
   const m = await load();
-  const got = files(dir, rel);
+  const got = tsxSources(dir, rel);
   if (got.files[got.entry] !== expected) throw coded('bake/changed', {}, 'Bake target changed since its preview');
   const sources = JSON.stringify(got.files);
   const { fps, tracks } = JSON.parse(refusing(() => sample(m, got.entry, sources))) as { fps: number; tracks: ControlTrack[] };
@@ -184,15 +192,17 @@ async function sampledTracks(dir: string, rel: string, expected: string, sample:
       return JSON.parse(refusing(() => m.baked_tracks(got.entry, candidate, requests))) as ControlTrack[];
     },
     checkCurrent() {
-      if (JSON.stringify(files(dir, rel).files) !== sources) throw coded('bake/changed', {}, 'Bake target changed since its preview');
+      if (JSON.stringify(tsxSources(dir, rel).files) !== sources) throw coded('bake/changed', {}, 'Bake target changed since its preview');
     },
   };
 }
 
 export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<import('../core/parent-space.ts').CameraPlan> {
-  const m = await load();
-  const got = files(dir, rel);
-  return JSON.parse(m.cameras(got.entry, JSON.stringify(got.files), frame));
+  const got = tsxSources(dir, rel);
+  return camerasIn(got.entry, got.files, frame);
+}
+export async function camerasIn(entry: string, sources: Record<string, string>, frame = 0): Promise<import('../core/parent-space.ts').CameraPlan> {
+  return JSON.parse((await load()).cameras(entry, JSON.stringify(sources), frame));
 }
 
 /** The effects a sound may hold (engine/format/src/sound_effects.rs `KINDS`): each tag with its values' names,

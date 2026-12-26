@@ -25,7 +25,7 @@ import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import { lanes, overlapIn, type Lane } from '../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
-import { tsxTimelineRows } from '../ops/registry/tsx-read.ts';
+import { tsxTimelineRows } from '../ops/registry/tsx-rows.ts';
 import { laneEnd, pageFrom } from '../studio/features/timeline-zoom.ts';
 import { valueOf } from '../core/tsx-values.ts';
 

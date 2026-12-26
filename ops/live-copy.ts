@@ -8,7 +8,7 @@ import path from 'node:path';
 import { applyAll, diffFiles, isBytes, same } from '../core/sync-patch.ts';
 import type { Applied, Ask, Bytes, Change, Device, Files, FromRoom, Kept, Origin, Over, RoomPresence, ToRoom } from '../core/sync-patch.ts';
 import { tsxIntent, followMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
-import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { keepView, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import type { Cached } from './cloud.ts';
@@ -38,6 +38,7 @@ import { LiveSession } from './live-session.ts';
 import { SyncSteps } from './live-steps.ts';
 import { Fetches } from './live-fetch.ts';
 import { Late, planned } from './live-late.ts';
+import { startingBase } from './live-taken.ts';
 import * as lazy from './live-lazy.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -47,7 +48,8 @@ export class LiveSync {
   readonly room: string;
   private o: LiveSyncOptions;
   /** The project as the room has it, at `rev`; null until the room first answered. */ private shadow: Files | null = null;
-  /** The documents as this copy started, until it agreed on a project with the room: kept under what changes here. */ private base: Files | null = null;
+  /** The documents as this folder last had them from the cloud, until it agreed on a project with the room (live-taken.ts). */ private base: Files | null =
+    null;
   private snapshot = new SnapshotJoin();
   private rev = 0;
   /** This copy's id and numbers, kept across a restart where the host keeps them (live-keep.ts). */ private readonly kept: CopyKeep;
@@ -151,7 +153,7 @@ export class LiveSync {
       const sent = this.kept.restored?.changes.map((c) => c.file) ?? []; // made by it and gone here since: a removal
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow), ...sent]) this.dirty.add(f);
     }
-    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => (!syncedBytes(f) || needsProjectFiles(f)) && !branchHash(f)));
+    if (!this.shadow) this.base ??= startingBase(dir, room, this.localPaths(), (files) => this.read(files), o.share ? undefined : this.carries);
     // A first upload can be unsure too. A forgot answer must preserve it before replacing local files.
     if (this.kept.restored) this.link = { s: 'connecting', unsure: this.kept.restored };
   }
@@ -481,7 +483,7 @@ export class LiveSync {
         // The room's project with local edits since startup on top (formal/system, KeepBase).
         if (this.base && Object.keys(m.files).length && !Object.keys(this.shadow ?? {}).length) {
           this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m);
-          for (const f of this.localPaths()) this.dirty.add(f);
+          for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
         }
         if (this.snapshot.upgrading && this.shadow) this.shadow = this.snapshot.base(this.dir, this.room, this.shadow, m);
         if (!this.shadow) {

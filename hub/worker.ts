@@ -237,6 +237,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     return fail(400, (e as Error).message);
   }
   const m = pkg.manifest;
+  // what the Marketplace lists of a source package is its layers (itemsOf): one of presets alone would be a card of none
+  if (m.kind === 'source' && !m.components.length)
+    return fail(400, `${m.name} holds only presets, which the Marketplace does not list yet: share the file itself, imported with import_package`);
   try {
     checkLicense(m.license);
   } catch (e) {

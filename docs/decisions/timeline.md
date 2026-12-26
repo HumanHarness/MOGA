@@ -5,7 +5,7 @@ operations behind them, and the rules the monkey test and TLC check. The directi
 the data is [document model: tracks](document-model.md#tracks). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
 _Proposed 2026-12-11. Settled question by question with the requester (Q1–Q42 in the project thread); phase 1 only.
-Feedback from the timeline (phase 2), effects (phase 3) and a diff view of changes over time come later._
+Feedback from the timeline (phase 2) and effects (phase 3) come later._
 
 ## 1. Two kinds of composition
 
@@ -623,7 +623,8 @@ an element moved on the frame ([§7.19](#transform-box)).
   On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
   small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
   picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform
-  goes there too. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
+  goes there too. Picked, the strip and what is under it are the label's solid colour together (#2998), so the words
+  and the waveform, in the background colour, read on it. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
   a thin line of stills under it, large (64 px, a track's own unless sized) stills 44 px high, where they read
   (_decided 2026-12-19_). Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for
   a Retina screen), so dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the
@@ -650,6 +651,10 @@ an element moved on the frame ([§7.19](#transform-box)).
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
   there, or 定格 with `hold`, or a mark at each repeat with `loop`.
+  _Decided 2026-12-26 (#2981):_ a nested composition's edge stops at its first and last frame, as in After Effects, on
+  a layer and on a track, by hand and through `trim_elements`, which refuses to go further (`core/tsx-source.ts`). One
+  whose `speed` or `time` is keyed is not held. A film that already runs past the end draws as before, and its edge can
+  only come back.
 - **Track compositions (Premiere).** Only the part played; while an edge is dragged, the rest of the source shows
   translucent to say how far it can go.
 - **Colour and icon.** A layer's bar is its row's layer label colour, with its type icon before its name, as on the row
@@ -669,8 +674,8 @@ an element moved on the frame ([§7.19](#transform-box)).
   (`studio/features/timeline-follow.ts`, #2460). Closed, a clip shows small diamonds along its foot. Keyframes left
   outside a trimmed clip are drawn faded outside it.
 - **Agent changes.** When an agent's turn ends, the elements and stretches it changed light up for a few seconds
-  (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. A diff view along time
-  (added, removed, changed, before and after) comes later.
+  (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. Compared before and
+  after, a change is drawn along time ([§7.21](#compare)).
 
 ### 7.4.1 A video clip's stills
 
@@ -1043,7 +1048,11 @@ A track composition has the layer timeline's tools too (issue 2168). A press on 
 unless set), from its menu or by dragging its header's bottom edge; it is a view setting kept on this device per
 composition and track, not in the project. A clip's right-click menu has split at the playhead, trim the head or tail
 to the playhead, copy, duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its
-sound entries, ripple delete and delete, each acting on that clip as the matching key does. Search keeps every track
+sound entries, ripple delete and delete, each acting on that clip as the matching key does. With several clips picked
+and the menu opened on one of them, what does the same to each acts on all of them in one change: copy, duplicate, the
+label, hide or show, its own sound off or on, separate audio, ripple delete and delete (#2998); a locked clip among them
+keeps its label and switches. The label pressed on a layer's own row goes to the picked layers the same way, and to that
+row's layer even when it is locked. Search keeps every track
 and dims the clips it does not find, as it dims hidden clips; a clip's source span shows only while its edge is
 dragged.
 
@@ -1217,6 +1226,48 @@ The path is worked out from the element's values over time, mapped into the fram
 playhead. Not yet: a path for a value moved by a preset, several picked elements at once, and curved paths with their
 own handles (spatial tangents, [§7.18](#interpolation)), which come with the wgpu position model (`position` keys with
 `path: { in, out }`).
+
+### 7.21 Comparing two versions
+
+<a id="compare"></a>
+_Accepted 2026-12-26 (#2983)._
+
+While its tab compares two versions ([studio §12](studio.md#compare-mode)), the panel shows the rows of the version
+after the change, with what the change took out at its old place (`timeline_rows` at both versions,
+`studio/features/compare-rows.ts`). It only reads: no lane drag, switch or add, and a key that edits says why it does
+not. Leaving the comparison brings the project's rows back.
+
+- **What is marked.** Each layer row or clip has a badge, its icon and colour the kind of change: 改动, 新增, 删除 or 顺延.
+  The bar keeps its label colour, so a change never hides which element it is, and says after its name what changed
+  (`入点 −0.6s`, `字号 120→168`, `里面 3 处改动`, `轨道 文字→标识`). What was taken out is red, hatched and struck through. A
+  clip put on another track is one change, though the file has it deleted on one track and added on the other.
+- **Shifted (顺延).** Time put in or cut out moves everything after it. Those clips did not change by themselves, so they
+  are counted apart, are not stepped through and are not marked until 顺延 is pressed. The shifts are read off the two
+  versions' clips (`core/time-shift.ts`): what stands after a moment moved by one amount, no later clip on the same tracks stayed, and something accounts for the
+  amount: a clip added, taken out or trimmed there, the composition's length, or on tracks two clips that moved together. `changes` says them too (`shifts`, and `follows` on a
+  unit), so an agent tells the same story.
+- **Two drawings**, picked in the header and kept for each kind of composition on the device: one row, with the old place
+  as a thin rail over the bar (layers at first: they are many rows), or two rows, before over after (tracks at first:
+  a track holds several clips, whose old places would run into each other on a rail).
+- **Only changes (只看改动)**, on at first. Layers leave the other rows out and say how many; tracks stay whole and dim the
+  other clips, as a search does, since a clip is read by its neighbours.
+- **Stepping.** ‹ and › (and the keys that go from clip to clip) go through the changes in time order. The playhead
+  goes where the two sides differ, and playing can repeat that stretch.
+- **By content (按内容对齐)**, on when time was put in or cut out. The before frame waits while the after frame plays what was
+  put in, and skips what was cut out, so both sides show the same content under one playhead; old places are drawn
+  where that content is now. Off, both sides play at the same clock time. _Replaces 对齐改动段, which moved the whole before
+  side by one amount and lined up only one place._
+- **Both ways.** The row under the pointer or picked is outlined on both frames, a shifted or unchanged one too. A press on
+  something drawn on either frame picks its row and scrolls to it.
+- **Values.** A row's chevron lists only the values that changed, before struck through and after, with the keyframes of
+  both sides (hollow before, solid after). 撤回此改动 at its end takes back that change alone. A composition placed here
+  whose inside changed opens in its own tab under the same comparison.
+
+Why the panel and not a list beside the frames: when a change moves things in time, where it was and where it is can only be
+seen on the clock both frames play by.
+
+Enforced by: [the panel](../../studio/test/compare-timeline.test.tsx), [the marks](../../test/compare-marks.test.ts),
+[the shifts](../../test/time-shift.test.ts).
 
 ## 8. Checking it
 

@@ -12,6 +12,7 @@ import { AloneHeader } from './alone-header';
 import { compositionIcon } from './labels';
 import { groupKey, opened, remember, reveal, toggle } from './tsx-opened';
 import { openLayer, sourceComposition } from './open-layer';
+import { OpenSource } from './open-source';
 import { secondPress } from './double-press';
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -57,7 +58,8 @@ import { pickedLayer, pickedNode } from './tsx-pick';
 import { pickForMenu, pickRows, rowsPicked } from './pick-rows';
 import { howOf, nextSel } from './graph-gesture';
 import { DIFF_LOOK, diffStatus, type DiffStatus } from './diff-status';
-import { RevertConflicts, RevertRow, rowUnits } from './element-revert';
+import { RevertRow, rowUnits } from './element-revert';
+import { revealMark } from './compare-timeline';
 import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { engineValueAt } from './tsx-engine-values';
@@ -156,7 +158,6 @@ export function TsxNodes() {
     <If when={tsxShown()}>
       <>
         <TsxRows />
-        <RevertConflicts />
       </>
     </If>
   );
@@ -502,7 +503,7 @@ function LayerRow(props: { layer: TsxEl }) {
   // what the preview's own menu has for the element, and what only its row does
   const menu = () =>
     previewMenu([
-      ...layerMenu(props.layer.id),
+      ...layerMenu(props.layer),
       ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
     ]);
   return (
@@ -511,6 +512,7 @@ function LayerRow(props: { layer: TsxEl }) {
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : source() ? compositionIcon(source()) : nodeIcon(props.layer)}
           tone={change() ? `label-${DIFF_LOOK[change()!]}` : props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
+          element={props.layer.id}
           keys={keyed()}
           only={keys()}
           onKeys={() => showKeys(props.layer.id)}
@@ -531,6 +533,9 @@ function LayerRow(props: { layer: TsxEl }) {
                   testID={'tsx-depth-' + props.layer.id}
                   onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
                 />
+              </If>
+              <If when={source()}>
+                {(name) => <OpenSource composition={name()} layer={props.layer.id} title={displayNameOf(props.layer) || props.layer.id} />}
               </If>
             </>
           }
@@ -568,6 +573,7 @@ function LayerRow(props: { layer: TsxEl }) {
             if ((sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id) && !opened().has(groupKey(props.layer.id)))
               toggle(groupKey(props.layer.id));
             pickRows([props.layer.id]);
+            revealMark(props.layer.id);
           }}
           testID={`tsx-layer-${props.layer.id}`}
         />

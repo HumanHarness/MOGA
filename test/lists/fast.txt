@@ -88,6 +88,7 @@ test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
 test/colour-config.test.ts
 test/colour-views.test.ts
+test/compare-marks.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
@@ -305,6 +306,7 @@ test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync-weak.test.ts
 test/live-sync.test.ts
+test/live-taken.test.ts
 test/live-told.test.ts
 test/live-turn-left.test.ts
 test/live-twin.test.ts
@@ -397,6 +399,7 @@ test/pr-evidence.test.ts
 test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
+test/preset-package.test.ts
 test/presets.test.ts
 test/preview-canvas-monkey.test.ts
 test/preview-framing.test.ts
@@ -507,6 +510,7 @@ test/test-temp.test.ts
 test/text-animation-two-copies.test.ts
 test/text-animator.test.ts
 test/text-effects-monkey.test.ts
+test/time-shift.test.ts
 test/time-view.test.ts
 test/timeline-cache.test.ts
 test/timeline-new-track.test.ts
@@ -574,6 +578,7 @@ test/tsx-review.test.ts
 test/tsx-shared-monkey.test.ts
 test/tsx-shared.test.ts
 test/tsx-sheet.test.ts
+test/tsx-source.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts

@@ -318,14 +318,6 @@ if (process.argv.includes('--said')) {
       .join('\n'),
   );
 }
-// The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
-if (process.argv.includes('--review-changes')) {
-  for (const [size, message] of [
-    [220, L('缩小结尾标志', 'Reduce the end logo')],
-    [280, L('再放大结尾标志', 'Enlarge the end logo again')],
-  ] as const)
-    await setInTeaser(outsider, 'logo', 'size', `{${size}}`, { message });
-}
 // Always create the test content here in the disposable project, never through a running Studio.
 if (process.argv.includes('--version-grid')) {
   const name = 'version-grid-demo';

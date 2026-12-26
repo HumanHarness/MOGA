@@ -386,8 +386,8 @@ pub const HEAVY: f64 = 0.1;
 /// How long a preview rests before it fills the frames of heavy seconds ([`Heavy::to_fill`]), as the web's bake waits.
 pub const REST: f64 = 0.6;
 
-/// The seconds of a film that played slow: frames drawn later than their time (exact) or skipped by the clock (real
-/// time). While the preview rests, a host fills their frames into its frame cache, the second nearest the playhead
+/// The seconds of a film that played slow: frames drawn later than their time or at a slowed pace ([`Now::slowed`], exact), or
+/// skipped by the clock (real time). While the preview rests, a host fills their frames into its frame cache, the second nearest the playhead
 /// first, so they play at the film's rate the next time.
 #[derive(Clone, Debug, Default)]
 pub struct Heavy {

@@ -158,13 +158,20 @@ export function applyPreset(layer: TsxEl, preset: TsxEl, bind: Record<string, st
  * nothing takes, or anything that would break a layer it is applied to (tried on a layer standing in for its ports).
  * Empty when it is sound. */
 export function presetBroken(preset: TsxEl): string[] {
-  if (preset.tag !== 'Layer') return [`preset-root: a preset is one <Layer>, not <${preset.tag}>`];
+  const s = standIn(preset);
+  return 'layer' in s ? [] : s.problems;
+}
+
+/** The preset applied to a layer made to stand in for what it takes, as a composition would hold it; what is wrong with
+ * it when it cannot be. */
+export function standIn(preset: TsxEl): { layer: TsxEl } | { problems: string[] } {
+  if (preset.tag !== 'Layer') return { problems: [`preset-root: a preset is one <Layer>, not <${preset.tag}>`] };
   const t = takesOf(preset);
-  if ('why' in t) return [`preset-takes: ${t.why}`];
+  if ('why' in t) return { problems: [`preset-takes: ${t.why}`] };
   const out: string[] = [];
   const ids = new Set(preset.children.map((c) => c.id));
   for (const p of Object.keys(t.ports)) if (ids.has(p)) out.push(`preset-port: \`${p}\` is both a port and an element`);
-  if (out.length) return out;
+  if (out.length) return { problems: out };
   // a port nothing in the preset takes is declared for nothing (a note or a section naming it takes nothing)
   const named = new Set(
     preset.children
@@ -172,7 +179,7 @@ export function presetBroken(preset: TsxEl): string[] {
       .flatMap((c) => Object.values(c.attrs).flatMap((v) => [...v.matchAll(/ref\(\s*["']([^"']*)["']\s*\)/g)].map((m) => m[1]!))),
   );
   for (const p of Object.keys(t.ports)) if (!named.has(p)) out.push(`preset-port: nothing takes port \`${p}\``);
-  if (out.length) return out;
+  if (out.length) return { problems: out };
   // a layer to stand in: a shape drawn (the picture), and a node of each port's type, drawn unless particles
   const stands: TsxEl[] = [{ ...STAND_IN.Path, id: 'picture' }];
   const bind: Record<string, string> = {};
@@ -190,7 +197,7 @@ export function presetBroken(preset: TsxEl): string[] {
     ],
   };
   const a = applyPreset(stand, preset, bind);
-  return a.ok ? [] : [`preset-apply: ${a.why}`];
+  return a.ok ? { layer: a.layer } : { problems: [`preset-apply: ${a.why}`] };
 }
 
 /** The port type a node of kind `tag` stands for when it is cut out of a layer saved as a preset. */

@@ -47,11 +47,6 @@ studio/test/comment-frame.test.tsx
 studio/test/comment-previewed.test.tsx
 studio/test/comment.test.tsx
 studio/test/community.test.tsx
-studio/test/compare-edits.test.tsx
-studio/test/compare-ranges.test.tsx
-studio/test/compare-settings.test.tsx
-studio/test/compare-step.test.tsx
-studio/test/compare-tap-play.test.tsx
 studio/test/composer-enter.test.tsx
 studio/test/composer-ime.test.tsx
 studio/test/consent.test.tsx
@@ -73,7 +68,6 @@ studio/test/drag-chip-edge.test.tsx
 studio/test/drag-hold.test.tsx
 studio/test/edge-follow.test.tsx
 studio/test/element-delete.test.tsx
-studio/test/element-revert.test.tsx
 studio/test/error-words.test.tsx
 studio/test/export-any-frame.test.tsx
 studio/test/export-files-window.test.tsx
@@ -122,7 +116,6 @@ studio/test/guide-panels.test.tsx
 studio/test/guide.test.tsx
 studio/test/history-compact.test.tsx
 studio/test/history-rows.test.tsx
-studio/test/history-tab.test.tsx
 studio/test/history.test.tsx
 studio/test/home-account.test.tsx
 studio/test/home-activity.test.tsx
@@ -268,9 +261,11 @@ studio/test/reply-mentions.test.tsx
 studio/test/retired-panel.test.tsx
 studio/test/review-verdict.test.tsx
 studio/test/review.test.tsx
+studio/test/row-outline.test.tsx
 studio/test/rule-shots.test.tsx
 studio/test/said-card-drag.test.tsx
 studio/test/said-card-width.test.tsx
+studio/test/save-preset-shots.test.tsx
 studio/test/scrub.test.tsx
 studio/test/selection-model.test.tsx
 studio/test/selection-toolbar.test.tsx
@@ -332,7 +327,6 @@ studio/test/tsx-history-grid.test.tsx
 studio/test/tsx-keys.test.tsx
 studio/test/tsx-kinds.test.tsx
 studio/test/tsx-nodes.test.tsx
-studio/test/turn-frames.test.tsx
 studio/test/ui-zoom.test.tsx
 studio/test/units-order.test.tsx
 studio/test/units-presets.test.tsx

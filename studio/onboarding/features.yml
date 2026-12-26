@@ -250,7 +250,28 @@ features:
     panel: preview
     en: { title: 'Compare versions', what: 'Lay two versions side by side and see every change together.' }
     zh: { title: '版本对比', what: '把两个版本并排对比，一起看所有改动。' }
-    controls: [compare-edit-all]
+    controls: [compare-edit-all, align-content]
+  - id: timeline-compare
+    panel: timeline
+    en:
+      {
+        title: 'Changes on the timeline',
+        what: 'While two versions are compared, the timeline shows what changed, where it was and by how much. Step through the changes, hide a kind, or take one back.',
+      }
+    zh: { title: '时间线上的改动', what: '对比两个版本时，时间线会标出改了什么、原来在哪、改了多少。可以逐处查看、隐藏某一类改动，或撤回其中一处。' }
+    controls:
+      [
+        timeline-compare-prev,
+        timeline-compare-next,
+        timeline-compare-loop,
+        timeline-compare-only,
+        'timeline-compare-count-*',
+        'timeline-compare-inside-*',
+        'timeline-compare-open-*',
+        'timeline-compare-nested-*',
+        'timeline-compare-revert-*',
+      ]
+    keywords: [对比, 改动, 顺延, compare, diff]
   - id: preview-follow
     panel: preview
     en: { title: 'Follow the agent', what: 'Let the preview follow what the agent works on.' }
@@ -287,9 +308,14 @@ features:
     controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout, pick-look, graph-look-end, preview-look]
   - id: graph-presets
     panel: graph
-    en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
-    zh: { title: '预设', what: '把一个图层的节点存成预设，或套用一个预设。' }
-    controls: [graph-presets-*, graph-preset-save, graph-preset-apply-**]
+    en:
+      {
+        title: 'Presets',
+        what: "Save a layer's nodes as a preset, apply one, or export one as a file for another project. A layer's right-click menu saves and exports one too.",
+      }
+    zh: { title: '预设', what: '把一个图层的节点存成预设，套用一个预设，或导出成文件给别的工程用。右键图层也能存和导出。' }
+    controls: [graph-presets-*, graph-preset-save, graph-preset-apply-**, graph-preset-export-*, preset-name, preset-cancel]
+    keywords: [导出预设, 存成预设, export preset, mogapkg]
   - id: graph-controls
     panel: graph
     en: { title: 'Controls and mapping', what: 'Map a control to a value with a range or an expression, and trace what drives what.' }

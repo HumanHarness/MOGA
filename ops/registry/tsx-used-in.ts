@@ -9,7 +9,7 @@ import type { Context } from '../context.ts';
 import { partsFolder, tsxCompositions } from '../tsx-files.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { tsxElements, tsxWhere } from '../tsx-where.ts';
-import { tsxTimelineRows } from './tsx-read.ts';
+import { tsxTimelineRows } from './tsx-rows.ts';
 
 export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
 

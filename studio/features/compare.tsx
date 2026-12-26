@@ -4,7 +4,7 @@ import { previewFormat } from './preview-format';
 import { ARROW } from '../ui/cursors';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName } from './labels';
-import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
+import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type GestureResponderEvent, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, type Region } from '../api';
 import { tsxAt } from './history-list';
 import { answerAsk, answerClock } from './stage-asks';
@@ -17,7 +17,7 @@ import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Segmented } from '../ui/tabs';
 import { IconButton } from '../ui/button';
-import { changedSpan, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
+import { focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
 import { clock, moved } from './compare-words';
 import { t as tr } from 'nsh/i18n';
@@ -25,6 +25,12 @@ import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
+import { shiftedFrom, shiftedTo } from '../../core/time-shift.ts';
+import { landed, type Under } from '../../core/pick-under.ts';
+import { inContent } from '../ui/zoom';
+import { align, compareLayout, shifts } from './compare-rows';
+import { look, lookedLoop, markNamed, markOf } from './compare-timeline';
+import { drawnId } from './stage-follow';
 import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
 import { gridSoundRoute } from './version-grid-sound';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
@@ -38,26 +44,21 @@ export { comparing, target, units };
  * engine's page (its Wasm build), which asks this side for the version's source and files. */
 const native = supportsNativePreview;
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
-/** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
-export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
 const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
 
 /** The whole frame, or only the element looked at. */
 const scope = scoped<'frame' | 'solo'>('frame');
-/** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
- * step from the start of each side's changes (span), so a stretch that moved or grew starts together on both. */
-const align = scoped<'element' | 'clock' | 'span'>('clock');
 const applied = perScope(() => ({ key: '' }));
 scopeEffect(() => {
   const u = unit();
   const t = target();
-  // the whole step: side by side, at the same clock time, once per step looked at
+  // the whole step: side by side, on the same content, once per step looked at
   if (whole()) {
     const key = t ? `${t.from}..${t.to}:${t.composition ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
-    align.set('clock');
+    align.set('content');
     if (scope() === 'solo') scope.set('frame');
     return;
   }
@@ -65,10 +66,13 @@ scopeEffect(() => {
   if (!u || u.id === applied().key) return;
   applied().key = u.id;
   // a move in time is seen at one moment where one side has it and the other not yet (or no more)
-  align.set('clock');
+  align.set('content');
 });
-/** The stretch that plays over and over: the element looked at in 反馈与历史, while looping is on (review.tsx loopOf). */
+/** The stretch that plays over and over: the change looked at on the timeline, while its header repeats it, or the
+ * element looked at in 反馈与历史, while looping is on (review.tsx loopOf). */
 export const loopSpan = () => {
+  const l = lookedLoop();
+  if (l) return l;
   const u = unit();
   return inline() && looping() && u ? loopOf(u) : null;
 };
@@ -81,48 +85,61 @@ const scrub = (e: Wheel, width: number) => {
   playhead.set(t);
 };
 // Keep presses on the frame so they don't start playback or scrubbing in the space around it.
-// The stage page would otherwise take the wheel.
-function FrameInput(props: { width: number }) {
+// The stage page would otherwise take the wheel. A press on something drawn looks at its row on the timeline.
+function FrameInput(props: { side: 'before' | 'after'; width: number }) {
+  let down = { x: 0, y: 0 };
+  const at = (e: GestureResponderEvent) => ({ x: inContent(e).pageX, y: inContent(e).pageY });
   return (
     <View
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
       onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        down = at(e);
+      }}
+      onResponderRelease={bind((e: GestureResponderEvent) => {
+        const up = at(e);
+        if (Math.hypot(up.x - down.x, up.y - down.y) > 4) return;
+        const k = props.width / (previewFormat()?.width ?? 1920);
+        stagePosts()[props.side]?.({ type: 'pick', x: e.locationX / k, y: e.locationY / k, hover: false });
+      })}
       style={{ cursor: ARROW }}
       testID="compare-frame-input"
     />
   );
 }
-/** How much earlier or later the before side plays than the after side. */
+/** What each side's stage page is told through, to ask what is under a press on its frame. */
+const stagePosts = perScope((): { before?: (m: object) => void; after?: (m: object) => void } => ({}));
+/** How much earlier or later the before side's entrance of the element looked at is, when the two are lined up by it. */
 const delta = () => {
   const u = unit();
-  const s = spans();
-  if (whole()) return align() === 'span' && s.before && s.after ? s.before.from - s.after.from : 0;
   return align() === 'element' && moved(u) ? u!.before!.enter - u!.after!.enter : 0;
 };
-/** The changes start at different times on the two sides: lining them up is worth offering. */
-const shifted = () => {
-  const s = spans();
-  return !!s.before && !!s.after && Math.abs(s.before.from - s.after.from) > 0.001;
-};
+/** Where the before side plays while the after side is at `t`: on the same content, it waits while the after side goes
+ * through time the change put in, and skips the time it cut out (core/time-shift.ts). */
+const beforeAt = (t: number) => (align() === 'content' ? shiftedFrom(shifts(), t) : { t: t + delta(), waiting: false });
+/** Where a moment of the before side is on the playhead's time. */
+const beforeOn = (t: number, end = false) => (align() === 'content' ? shiftedTo(shifts(), t, end) : t - delta());
 /** Each side's length: past it, a side holds its last frame (a scene deleted makes the video shorter). */
 const lengths = { before: scoped(Infinity), after: scoped(Infinity) };
-// the playhead runs to the end of the longer side (the before side shifted by how it is lined up), so a step that made
+// the playhead runs to the end of the longer side (the before side's end where it is lined up), so a step that made
 // the video longer or shorter is seen to its end on both
 scopeEffect(() => {
   if (!target()) return compareLength.set(0);
   if (grid()) return compareLength.set({ grid: gridDuration() });
   const b = lengths.before(),
     a = lengths.after();
-  const ends = [b - delta(), a].filter((x) => Number.isFinite(x) && x > 0);
+  const ends = [Number.isFinite(b) ? beforeOn(b, true) : b, a].filter((x) => Number.isFinite(x) && x > 0);
   compareLength.set(ends.length ? Math.max(...ends) : 0);
 });
 /** The words in a frame's corner: which side, at what time, or that it is not there. */
 const sideLabel = (side: 'before' | 'after') => {
   const u = unit();
   const name = side === 'before' ? tr('compare.before') : tr('compare.after');
-  const t = Math.max(0, playhead() + (side === 'before' ? delta() : 0));
+  const here = side === 'before' ? beforeAt(playhead()) : { t: playhead(), waiting: false };
+  const t = Math.max(0, here.t);
   const end = lengths[side]();
+  if (here.waiting) return `${name} · ${clock(t)} · ${tr('compare.waiting')}`;
   const at = t >= end ? `${name} · ${clock(end)} · ${tr('compare.ended')}` : `${name} · ${clock(t)}`;
   if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
   if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
@@ -157,8 +174,15 @@ const soloLayers = () => {
 const soundRoute = perScope(() => gridSoundRoute(typeof document !== 'undefined' && typeof AudioContext !== 'undefined', stopStageSound));
 
 /** One version on its own stage page. */
-function Stage(props: { composition?: string; branch?: string; version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
-  const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, playhead() + (props.delta ?? 0)));
+function Stage(props: {
+  composition?: string;
+  branch?: string;
+  version: string;
+  side: 'before' | 'after' | number;
+  testID: string;
+  clock?: (t: number) => number;
+}) {
+  const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, props.clock ? props.clock(playhead()) : playhead()));
   const name = () => props.composition ?? target()?.composition;
   const tsx = computed(() => {
     // Local branches retain TSX sources outside the project's linear history.
@@ -187,6 +211,11 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     web = null;
   });
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
+  if (typeof props.side !== 'number') {
+    const posts = stagePosts();
+    posts[props.side] = post;
+    cleanup(() => posts[props.side as 'before' | 'after'] === post && delete posts[props.side as 'before' | 'after']);
+  }
   const invalidate = () => {
     ready.set(false);
     length.set(Infinity);
@@ -252,7 +281,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
     const picks = marked(props.side);
     if (!picks.length) markBoxes[props.side].set([]);
-    if (ready()) post({ type: 'follow', picks });
+    if (ready()) post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
   });
   const message = (data: string) => {
     if (disposed) return;
@@ -269,7 +298,8 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
       fps?: number;
       duration?: number;
       message?: string;
-      boxes?: Mark[];
+      boxes?: MarkBox[];
+      under?: Under[];
     };
     try {
       m = JSON.parse(data);
@@ -293,8 +323,14 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
       ready.set(true);
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
-    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes && typeof props.side !== 'number') markBoxes[props.side].set(m.boxes);
-    else if (m.type === 'error') {
+    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes && typeof props.side !== 'number') {
+      // under the names they were asked for: the stage draws an element inside groups or on a track by its own id
+      const asked = marked(props.side);
+      markBoxes[props.side].set(m.boxes.flatMap((b) => asked.filter((p) => drawnId(p.layer) === b.layer).map((p) => ({ ...b, layer: p.layer }))));
+    } else if (m.type === 'pick') {
+      const mark = markNamed(landed(m.under ?? [])?.ids ?? []);
+      if (mark) look(mark, true);
+    } else if (m.type === 'error') {
       invalidate();
       why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
     }
@@ -349,14 +385,20 @@ function toggleMarks() {
 /** The element list's row resting under the pointer, or picked: outlined even with outlining off, and over the rest. */
 const stressed = () => new Set([...picksOf(selection()).map((k) => k.layer), ...(diffHovered() ? [diffHovered()!] : [])]);
 /** The changed elements to outline on a side: the one looked at, or every element the step changed (with outlining off,
- * only the list's row stressed). A changed one is outlined on both sides, one added only after, one removed only before. */
-const marked = (side: 'before' | 'after') =>
-  (whole() ? stepUnits() : unit() ? [unit()!] : [])
-    .filter((u) => u.kind === 'layer' && u.layer && u.status !== (side === 'before' ? 'added' : 'removed') && (marks() || stressed().has(u.layer)))
+ * only the row stressed). A changed one is outlined on both sides, one added only after, one removed only before. A row
+ * of the timeline stressed is outlined wherever it is drawn, also one that only moved along or did not change. */
+const marked = (side: 'before' | 'after') => {
+  const changed = (whole() ? stepUnits() : unit() ? [unit()!] : [])
+    .filter(
+      (u) => u.kind === 'layer' && u.layer && u.status !== (side === 'before' ? 'added' : 'removed') && ((marks() && !u.follows) || stressed().has(u.layer)),
+    )
     .map((u) => ({ scene: u.scene ?? '', layer: u.layer! }));
+  const rows = [...stressed()].filter((id) => !changed.some((c) => c.layer === id) && markOf(id)?.[side]).map((layer) => ({ scene: '', layer }));
+  return [...changed, ...rows];
+};
 /** Where each side's stage draws them on the frame shown (it answers as the frame changes). */
-type Mark = { layer: string; box: Region };
-const markBoxes = { before: scoped<Mark[]>([]), after: scoped<Mark[]>([]) };
+type MarkBox = { layer: string; box: Region };
+const markBoxes = { before: scoped<MarkBox[]>([]), after: scoped<MarkBox[]>([]) };
 function Marks(props: { side: 'before' | 'after'; width: number }) {
   const W = () => previewFormat()?.width ?? 1920,
     H = () => previewFormat()?.height ?? 1080;
@@ -364,7 +406,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
   const on = () => new Set(marked(props.side).map((m) => m.layer));
   // a layer over (nearly) the whole frame, a background or a grain, would only tint it all: those are not outlined
   // unless the list's row stresses it
-  const big = (b: Mark) => !stressed().has(b.layer) && b.box.w * b.box.h >= 0.8 * W() * H();
+  const big = (b: MarkBox) => !stressed().has(b.layer) && b.box.w * b.box.h >= 0.8 * W() * H();
   const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && !big(b));
   // the after side: an element outlined before that it no longer draws (removed) is a dashed ghost where it was
   const ghosts = () => {
@@ -375,8 +417,12 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
     return markBoxes.before().filter((b) => before.has(b.layer) && !here.has(b.layer) && gone(b.layer) && !big(b));
   };
   // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)
+  const status = (layer: string) => {
+    const k = markOf(layer)?.kind;
+    return k && k !== 'follows' ? k : diffStatus().get(layer);
+  };
   const label = (layer: string) => {
-    const s = diffStatus().get(layer);
+    const s = status(layer);
     return s ? DIFF_LOOK[s] : elementLabel(layer);
   };
   return (
@@ -391,7 +437,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
           k={k()}
           frame={{ w: W(), h: H() }}
           label={label(b.layer)}
-          testID={`compare-mark-${props.side}-${diffStatus().get(b.layer) ?? 'changed'}`}
+          testID={`compare-mark-${props.side}-${status(b.layer) ?? 'same'}`}
         />
       ))}
       {ghosts().map((b) => (
@@ -415,8 +461,13 @@ function Frame(props: { side: 'before' | 'after'; width: number; height: number 
   const before = props.side === 'before';
   return (
     <View style={{ width: props.width, height: props.height }}>
-      <Stage version={before ? target()!.from : target()!.to} side={props.side} testID={`stage-${props.side}`} delta={before ? delta() : 0} />
-      <FrameInput width={props.width} />
+      <Stage
+        version={before ? target()!.from : target()!.to}
+        side={props.side}
+        testID={`stage-${props.side}`}
+        clock={before ? (t) => beforeAt(t).t : undefined}
+      />
+      <FrameInput side={props.side} width={props.width} />
       <Marks side={props.side} width={props.width} />
       <If when={labels()}>
         <View
@@ -489,7 +540,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
                   icon="clock"
                   selected={align() === 'element'}
                   onPress={() => {
-                    if (align() === 'element') return align.set('clock');
+                    if (align() === 'element') return align.set('content');
                     align.set('element');
                     // lined up by entrance: early in it, where the two ways of coming in still differ
                     const a = unit()?.after;
@@ -500,22 +551,15 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
                   testID="align-element"
                 />
               </If>
-              <If when={whole() && shifted()}>
+              {/* time put in or cut out: the before side waits for it, or skips it, so both play the same content */}
+              <If when={shifts().length}>
                 <Chip
-                  label={tr('compare.align_span')}
+                  label={tr('compare.align_content')}
                   size="md"
                   icon="clock"
-                  selected={align() === 'span'}
-                  onPress={() => {
-                    if (align() === 'span') return align.set('clock');
-                    align.set('span');
-                    // lined up by the changes: from where they start
-                    const a = spans().after;
-                    if (!a) return;
-                    playing.set(false);
-                    playhead.set(a.from);
-                  }}
-                  testID="align-span"
+                  selected={align() === 'content'}
+                  onPress={() => align.set(align() === 'content' ? 'clock' : 'content')}
+                  testID="align-content"
                 />
               </If>
               <If when={whole() && touched().length > 1}>
@@ -544,12 +588,17 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
 }
 
 /** Where the change looked at plays differently on the playhead's time (the element looked at, or every element of the
- * step), for the play bar to light up in each status's colour (change-ranges.ts): where the before side plays shifted,
- * its stretches moved by how it is lined up. */
+ * step), for the play bar to light up in each status's colour (change-ranges.ts), the before side's stretches where they
+ * are lined up. */
 export const changedRanges = () => {
   if (!comparing()) return [];
   const list = whole() ? stepUnits() : unit() ? [unit()!] : [];
-  return changeRanges(list, delta()).map((r) => ({ from: r.from, to: r.to, look: DIFF_LOOK[r.status], dashed: r.status === 'removed' }));
+  return changeRanges(list, beforeOn, compareLayout() === 'tracks').map((r) => ({
+    from: r.from,
+    to: r.to,
+    look: DIFF_LOOK[r.status],
+    dashed: r.status === 'removed',
+  }));
 };
 
 /** What the preview shows in compare mode, in the room the stage would have: the frames get all of it. */

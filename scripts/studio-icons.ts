@@ -194,6 +194,7 @@ export const ICONS = [
   'droplet',
   'contrast',
   'rows-3',
+  'rows-2',
   'frame',
   'maximize',
   'network',

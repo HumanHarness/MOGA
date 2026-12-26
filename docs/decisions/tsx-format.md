@@ -304,6 +304,17 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   before it is shared rather than when someone applies it.
 - Saving one (`save_preset`): a layer's graph as it is; with `cut`, nodes taken out and made ports of their type
   (each must be taken by a node, not drawn itself); with `effects`, only the layer's effects, taking the picture.
+- The files it uses come with it: `apply_preset` imports each shader file or component the preset names into the
+  composition, by the name the composition has for that file already, else the preset's, else that name written free
+  (`Duotone2`). One that is not in the project is refused by its path, with nothing written.
+- **It is shared as a file, a source package (2026-12-26, [#2978](https://github.com/HumanHarness/MOGA/issues/2978)).**
+  `pack_preset` writes a project's preset, or a layer's taken without saving it first, as one `.mogapkg`:
+  `<name>.layer.tsx`, named in the manifest's `presets`, with the files it uses under `deps/`, gathered as a layer
+  package's are ([hub.md](hub.md)). It is tried on a layer standing in for its ports first, and one that would not draw
+  is refused. `import_package` and `import_file` keep it whole in `packages/<name>/`, pinned by its hash;
+  `list_presets` lists it with the project's own and `apply_preset` takes its path there. The Marketplace's package of
+  a preset is to be this same file, by this same code, so both have one hash. Enforced by
+  [preset packages](../../test/preset-package.test.ts).
 - The engine never compiles a preset file alone: what it checks is the layer after it is applied, as it checks any
   layer.
 

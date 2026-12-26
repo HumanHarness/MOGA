@@ -3,7 +3,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Layer } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 import { readTsx, editTsx } from './tsx-run.ts';
-import { tsxTimelineRows } from './tsx-read.ts';
+import { tsxTimelineRows } from './tsx-rows.ts';
 import { tsxTrim, tsxMove, tsxDelete, tsxSplit } from './tsx-tracks.ts';
 import { tsxSetLayers } from './tsx-layers.ts';
 import { tsxMoveKeyframes, tsxDeleteKeyframes, tsxEaseKeyframes } from './tsx-timeline.ts';
@@ -30,13 +30,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('timeline_rows', {
     fr: 'FR1',
     description:
-      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync and keyframe counts per clip); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
+      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync and keyframe counts per clip); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends. With version, the rows an earlier version had: read both sides of `changes` to lay a change out along time.",
     run: readTsx(tsxTimelineRows),
   }),
   rpcOperation('trim_elements', {
     fr: 'FR1',
     description:
-      'Trim elements as on a timeline: move where they start (edge head) or end (edge tail), by an amount (by, signed: seconds, "12f") or to a composition time (to). A head trim keeps everything at its time: what a video, sound or nested composition shows from (in) moves by as much, and keyframes stay where they were on the clock (those outside the element are kept, not played). In a track composition an element may not run into the next one on its track, unless ripple: then (one element) everything after it on the tracks that sync moves by as much, closing or opening the gap, and a head trim keeps where it starts. Refused past the end of what a nested composition can show (unless it loops or holds), onto a locked track, or past the other edge. base: the version it was worked out on, as every timeline operation takes. Answers each element\'s new window (and with ripple the ones it moved).',
+      'Trim elements as on a timeline: move where they start (edge head) or end (edge tail), by an amount (by, signed: seconds, "12f") or to a composition time (to). A head trim keeps everything at its time: what a video, sound or nested composition shows from (in) moves by as much, and keyframes stay where they were on the clock (those outside the element are kept, not played). In a track composition an element may not run into the next one on its track, unless ripple: then (one element) everything after it on the tracks that sync moves by as much, closing or opening the gap, and a head trim keeps where it starts. Refused past the first or last frame of a nested composition (unless its speed or time is keyed), onto a locked track, or past the other edge. base: the version it was worked out on, as every timeline operation takes. Answers each element\'s new window (and with ripple the ones it moved).',
     mutates: true,
     run: editTsx(tsxTrim),
   }),

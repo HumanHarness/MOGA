@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
-import { tsxTimelineRows } from '../ops/registry/tsx-read.ts';
+import { tsxTimelineRows } from '../ops/registry/tsx-rows.ts';
 import { tmpProject } from './helpers.ts';
 
 test('a clip past the end of its file, and one at speed 0, hold a frame on the timeline', async () => {

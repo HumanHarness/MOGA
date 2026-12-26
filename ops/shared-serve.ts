@@ -9,12 +9,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { parseServe, sameServe, SERVE_ANSWER_MS, serveArgs, serves, speaks, type ServeInfo } from '../core/serve-info.ts';
+import { parseServe, sameServe, SERVE_ANSWER_MS, SERVE_ASK_MS, serveArgs, serves, speaks, type ServeInfo } from '../core/serve-info.ts';
 import { home } from './home.ts';
 import { holdFile } from './process-lock.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-// a folder of its own, since the desktop app may read all of it: beside it lie what it may not, the Hub's session among them
 const file = (name: string) => path.join(home(), 'serve', name);
 const infoFile = () => file('serve.json');
 const logFile = () => file('serve.log');
@@ -49,7 +48,7 @@ function noneLives(): boolean {
 }
 
 /** A request to the serve at `url`, straight to this computer: a proxy named in the environment is not asked. */
-export function askServe(method: 'GET' | 'POST', url: string, body?: object, timeout = 5000): Promise<{ status: number; text: string }> {
+export function askServe(method: 'GET' | 'POST', url: string, body?: object, timeout = SERVE_ASK_MS): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(url, { method, agent: new http.Agent(), timeout, headers: body ? { 'content-type': 'application/json' } : {} }, (res) => {
       let text = '';

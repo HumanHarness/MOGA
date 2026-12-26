@@ -75,14 +75,16 @@ function TimeScrollbar() {
 }
 
 /** The bar along the panel's bottom: the column switches under the row headers, the scrollbar and the zoom under the
- * lanes. */
-export function TimelineFoot() {
+ * lanes. `columns` false: no column switches, for compare mode's rows, which have none. */
+export function TimelineFoot(props: { columns?: boolean }) {
   const tsx = () => rows()?.rows.some((r) => !!r.tsx) ?? false;
   return (
     <View class="flex-row items-center pt-(--space-1)" style={{ height: FOOT }} testID="timeline-foot">
       <View class="flex-row items-center gap-(--space-1)" style={{ width: headWidth() }}>
-        <ColumnPicker side="states" icon="panel-left" label={tr('timeline.columns_states')} />
-        <If when={tsx()}>
+        <If when={props.columns !== false}>
+          <ColumnPicker side="states" icon="panel-left" label={tr('timeline.columns_states')} />
+        </If>
+        <If when={props.columns !== false && tsx()}>
           <ColumnPicker side="props" icon="panel-right" label={tr('timeline.columns_props')} />
         </If>
       </View>
