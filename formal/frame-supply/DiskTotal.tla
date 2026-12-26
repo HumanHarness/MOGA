@@ -23,6 +23,7 @@ CONSTANTS
   LooksAgain,  \* a file is looked at again before it goes
   Breaks,      \* a lock whose holder is gone is taken over
   Locks,       \* one sweep at a time
+  MakesRoom,   \* a sweep leaves the room to be left, and room for a write too
   f1, f2, f3, f4, p1, p2
 
 TwoEach == [f \in {f1, f2, f3, f4} |-> IF f \in {f1, f2} THEN p1 ELSE p2]
@@ -95,7 +96,8 @@ Others ==
 
 (* What the caches may hold: the total, or less where the volume is short. *)
 Allowed ==
-  LET short == IF Taken + Free > Disk THEN Taken + Free - Disk ELSE 0
+  LET keep == Free + (IF MakesRoom THEN 1 ELSE 0)
+      short == IF Taken + keep > Disk THEN Taken + keep - Disk ELSE 0
       held == Cardinality(on)
       room == IF held > short THEN held - short ELSE 0
   IN IF room < Total THEN room ELSE Total
@@ -179,4 +181,7 @@ OneSweep == Cardinality({s \in Sweepers : state[s] = "sweeping"}) <= 1
 (* Once people stop reading and writing, the caches come down to what they may hold. *)
 Quiet == part = {} /\ used = {}
 Settles == <>[]Quiet => []<>~Over
+(* And a new file has room again while the caches hold one nobody uses: writes stop short of the room to be left, so a
+   sweep that waits for it to be taken never comes. *)
+KeepsTaking == <>[]Quiet => []<>(on = {} \/ Taken + 1 + Free <= Disk)
 =============================================================================

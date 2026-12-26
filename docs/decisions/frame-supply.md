@@ -433,7 +433,9 @@ names who does it.
    it and see it. (After Effects: 10 % of the volume up to 100 GB; Premiere's option: 10 %; EffectCraft: 20 GB; Nuke:
    10 GB.)
 2. **And room kept free** (D5b), in two ways: a floor of free space that is never eaten, and cleaning down to
-   nine tenths (rule 5), so that a burst of writes lands in room already there, not on a full disk. Today 256 MiB. Others keep far more: After Effects 10 GB
+   nine tenths (rule 5), so that a burst of writes lands in room already there, not on a full disk. That goes for the floor too: a write stops short
+   of it, so a sweep that waited for it to be crossed would never come, and a volume full of old frames would refuse every
+   new one (`KeepsTaking`). Today 256 MiB. Others keep far more: After Effects 10 GB
    above its cache, EffectCraft 5 % of the disk between 2 and 10 GB, Docker 20 GB. **Recommended: 5 % of the
    volume, at least 2 GiB and at most 10 GiB.** A write that would cross it is refused before any work is done.
 3. **Last use is kept by the cache itself**: a hit sets the file's modified time (Bazel, ccache, EffectCraft), never
@@ -1059,16 +1061,18 @@ ahead) under weak fairness of reading ahead.
 
 **`DiskTotal`** ([§2.5](#disk-total)): two projects of two files each on a volume of six, a total of two, two sweepers, a
 person's own files that grow. Safety `TypeOK`, `RoomLeft` (no write of ours takes the room to be left), `UseSpared`,
-`OneSweep`; liveness `Settles` (once nobody reads or writes, the caches come down to what they may hold).
+`OneSweep`; liveness `Settles` (once nobody reads or writes, the caches come down to what they may hold) and `KeepsTaking` (a new file
+then has room again while the caches hold one nobody uses).
 
-| Configuration | Switch off   | Result                     | States |
-| ------------- | ------------ | -------------------------- | ------ |
-| `DiskTotal`   | none         | no error                   | 10,872 |
-| `BlindWrite`  | `ReadsFloor` | `RoomLeft` violated        | 278    |
-| `OwnOnly`     | `SeesAll`    | temporal property violated | 4,856  |
-| `OldLook`     | `LooksAgain` | `UseSpared` violated       | 942    |
-| `DeadLock`    | `Breaks`     | temporal property violated | 5,820  |
-| `TwoSweeps`   | `Locks`      | `OneSweep` violated        | 619    |
+| Configuration   | Switch off   | Result                     | States |
+| --------------- | ------------ | -------------------------- | ------ |
+| `DiskTotal`     | none         | no error                   | 22,951 |
+| `BlindWrite`    | `ReadsFloor` | `RoomLeft` violated        | 426    |
+| `OwnOnly`       | `SeesAll`    | temporal property violated | 19,392 |
+| `OldLook`       | `LooksAgain` | `UseSpared` violated       | 310    |
+| `DeadLock`      | `Breaks`     | temporal property violated | 10,080 |
+| `TwoSweeps`     | `Locks`      | `OneSweep` violated        | 151    |
+| `WaitsForFloor` | `MakesRoom`  | temporal property violated | 22,951 |
 
 It leaves out the order between kinds, sizes, and two writers that look at the room at the same moment. Its monkey is in
 `test/cache-sweep.test.ts`: the same actions on real files, with the lock of a dead process and half-written files.
@@ -1219,7 +1223,7 @@ bounds.
 | FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`; `OneBroker`, `BookCovers`, `Spoken`                            | `Lending`; `ReadThenTake`, `UnsaidFirst`; `Broker`; `TwoBrokers`, `LendUnheard`, `LateGrant`, `AloneTakesAll` | `Told`; guard `said`; broker monkey: guards `oneLock`, `rebuild`, `fenced`, `offline`, `counted`, `versions` | bound is on what is said, not measured (F9); old and new processes side by side is in neither                           |
 | FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`; `Served`                                                | `Lending`; `NoGiveBack`, `NoCourtesy`; `Broker`; `LendBeforeGiven`                                            | `LaterGivesWay`; guard `giveBack`; broker monkey: guard `yieldFirst`                                         | the idle tick's timing is a measurement (A7)                                                                            |
 | FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`; `Served`                                               | `Lending`; `NoSweep`; `Broker`; `NoHangup`                                                                    | `DeadHolding`; guard `sweep`; broker monkey: guard `hangup`                                                  | half-written files: monkey only (`atomic`)                                                                              |
-| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | `DiskTotal`; `BlindWrite`, `OwnOnly`, `OldLook`, `DeadLock`, `TwoSweeps`                                                |
+| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | `DiskTotal`; `BlindWrite`, `OwnOnly`, `OldLook`, `DeadLock`, `TwoSweeps`, `WaitsForFloor`                               |
 | FR18.7 pressure said        | DP18.7    | a refusal carries a reason                                                           | —                                                                                                             | —                                                                                                            | **nothing checks it**; a product test when built                                                                        |
 | FR18.8 the window looked at | DP18.8    | `ShownKept`, `FocusServed`, `GoneHoldsNothing`, `KeptUntilNeeded`, `MinReadsNothing` | `Windows`; `NoFloor`, `EqualShare`, `KeepOnUnload`, `ThrowOnMinimise`, `ReadsMinimised`                       | guards `floor`, `focus`, `release`, `lazy`, `quiet`                                                          | sound while minimised, the decoder's places, a holding carrying its project: **checked by nothing**                     |
 | FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                                                               | `Lending`, `FrameSupply`                                                                                      | `Settles`                                                                                                    | no wait on the drawing thread (F17) is checked by nothing                                                               |

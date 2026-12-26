@@ -148,6 +148,9 @@ const DISK_TOTAL = {
   DeadLock: 'temporal',
   // no lock: two sweeps each let go of all that is over
   TwoSweeps: 'OneSweep violated',
+  // a sweep only where the room to be left is taken, which no write of ours does: the volume full of old files, every
+  // new one is refused for good
+  WaitsForFloor: 'temporal',
 };
 
 const TURNS = {
