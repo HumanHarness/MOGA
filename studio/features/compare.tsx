@@ -7,7 +7,7 @@ import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type GestureResponderEvent, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, type Region } from '../api';
 import { tsxAt } from './history-list';
-import { answerAsk } from './stage-asks';
+import { answerAsk, answerClock } from './stage-asks';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
@@ -308,6 +308,7 @@ function Stage(props: {
     }
     if ((m.type === 'loaded' || m.type === 'error') && m.seq !== tries) return;
     if (m.type === 'fetch') answerAsk(m, post);
+    else if (m.type === 'clock') answerClock(post);
     // a version is only looked at: its frames are not kept, and the page is told so rather than left waiting
     else if (m.type === 'keepFrame') post({ type: 'fetched', id: m.id, status: 403 });
     else if (m.type === 'compare-sound' && sound.accepts(post, m.request)) onStageSound(m);

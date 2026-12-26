@@ -61,6 +61,9 @@ const INSTEAD: Record<string, string> = {
 /** What an agent is told when it names an operation it does not get. */
 export function notForAgents(name: string): string {
   const instead = INSTEAD[name];
+  // what is on the Hub (an organization, its payments, packages shared there) is in no file an agent could edit
+  if (!instead && name.startsWith('hub_'))
+    return `${name} is the person's, in the Studio or on the command line: tell them what it would do and why, and leave it to them`;
   return instead
     ? `${name} is not an agent's tool: use ${instead}`
     : `${name} is the person's, in the Studio or on the command line: change the composition's file instead (read it, edit it, write it; a new file is a new composition)`;

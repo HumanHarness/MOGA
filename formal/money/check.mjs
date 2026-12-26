@@ -12,7 +12,7 @@ const money = {
   MoneyBack: 'pass',
   // before: a payment lost to an outage left nothing to see
   MoneyLost: 'Traced violated',
-  // known not to hold yet: two checkouts opened before either was paid can both go on charging
+  // before: two checkouts opened before either was paid could both go on charging
   MoneyBeside: 'Single violated',
   // before: a payment that did not apply was stale, and nobody heard of it
   MoneyDrop: 'Paid violated',

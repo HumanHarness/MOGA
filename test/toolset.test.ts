@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { AGENT_OPS, CORE, LOAD, RUN, lean, toolset } from '../agent/toolset.ts';
+import { AGENT_OPS, CORE, LOAD, RUN, lean, notForAgents, toolset } from '../agent/toolset.ts';
 import { modeOf, modeSystem } from '../agent/modes.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -66,6 +66,9 @@ test('the first message cannot grow the schema; tools are read with load_tools a
   // the next turn of the conversation sends exactly what the first one did, whatever its message names
   const next = toolset(all, 'now describe', s.loaded());
   assert.equal(JSON.stringify(next.functions()), before);
+  const pay = notForAgents('hub_org_checkout');
+  assert.match(pay, /hub_org_checkout is the person's/);
+  assert.doesNotMatch(pay, /composition's file/);
 });
 
 test('tool answers go in as compact JSON, and a long one is cut with how to ask for less', () => {

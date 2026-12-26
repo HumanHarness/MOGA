@@ -315,6 +315,24 @@ export async function waffo<T>(
   return { ok: true, data: resp.data };
 }
 
+/** Why Waffo refuses a change for now, by its own words (its create-checkout-session page, read 2026-12-26), and what to
+ * do about it. */
+const CHANGE_REFUSED = [
+  [
+    'at least 24 hours before the next charge',
+    'the next charge is less than 24 hours away, and nothing can be added to the subscription until then; try again once it has renewed',
+  ],
+  [
+    'at least 1 hour before the period ends',
+    'the period ends in less than an hour, and the subscription cannot be changed until then; try again once it has renewed',
+  ],
+  ['already has a confirmed plan change', 'a change is on its way already; try again once it takes effect, at the latest when the next period starts'],
+  [
+    'Only an active subscription can change plan',
+    'the payment provider says the subscription is not active (a charge failed, or it is ending); try again once a charge goes through',
+  ],
+] as const;
+
 /** Cancels a subscription order at Waffo: it renews no more and ends with its paid period, or at once when a charge
  * failed (Waffo's canceling, then canceled by its webhook). No refund. `over`: Waffo says it has ended already. Waffo
  * refuses to cancel one twice, so when it refuses, or says nothing of the order, it is asked how the order stands:
@@ -405,6 +423,10 @@ export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, l
   const r = await waffo<{ sessionId?: string; checkoutUrl?: string; expiresAt?: string }>(cfg, CREATE_SESSION_PATH, payload);
   const sessionId = r.ok ? r.data.sessionId : undefined;
   const checkoutUrl = r.ok ? r.data.checkoutUrl : undefined;
+  if (!r.ok && change && r.status < 500) {
+    const why = CHANGE_REFUSED.find(([said]) => r.message.includes(said));
+    if (why) return fail(409, why[1]);
+  }
   if (!r.ok || typeof sessionId !== 'string' || !sessionId || typeof checkoutUrl !== 'string' || !/^https?:\/\//.test(checkoutUrl))
     return fail(502, `checkout session failed (${r.ok ? 'no session' : r.status})`);
   const expiresAt = r.data.expiresAt ?? null;

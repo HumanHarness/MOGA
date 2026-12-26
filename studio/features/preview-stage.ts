@@ -3,7 +3,7 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
-import { answerAsk } from './stage-asks';
+import { answerAsk, answerClock } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
 export type { LoadStep, LoadTrace } from './stage-trace';
@@ -481,6 +481,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     playhead.set(t);
   } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
   else if (m.type === 'keepFrame' && WEB && source) keepFrameFor(st(), m, source, base());
+  else if (m.type === 'clock') answerClock(post);
   else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
   else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });

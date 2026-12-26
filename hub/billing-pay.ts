@@ -222,13 +222,12 @@ export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<
     await env.DB.prepare("UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status != 'review'")
       .bind(t, sub.orderId)
       .run();
-  } else if (stopped)
-    // news that came meanwhile knows better
-    await orgAsk(env, id, { op: 'org', expected: org, change: { sub: { ...sub, stopping: t } } });
-  else if (await changeDropped(env, id, sub.orderId))
+  } else if (!stopped && (await changeDropped(env, id, sub.orderId)))
     // Waffo was ending this order for the change already, so it says nothing of the cancel
     await heard('subscription.canceling', `asked:canceling:${sub.orderId}:${t}`);
-  // one that works waits for the webhook: a change of plan ends the old order too, and the new one's news is on its way
+  // One that works waits for the webhook: a change of plan ends the old order too, and the new one's news is on its way.
+  // That it was asked is kept: a charge may have failed untold. News that came meanwhile knows better.
+  else await orgAsk(env, id, { op: 'org', expected: org, change: { sub: { ...sub, stopping: t } } });
   return json({ id, canceling: !(r.over && stopped), until: sub.periodEnd }, 200, 'no-store');
 }
 

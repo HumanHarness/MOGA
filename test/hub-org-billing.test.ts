@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { devicesOf, planOf } from '../hub/plans.ts';
 import { orgAsk } from '../hub/space.ts';
 import { prepaidUsd, prorateUsd } from '../hub/billing.ts';
-import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths, owner, buyers } from './hub-pay.ts';
+import { GB, PRODUCTS, asked, orgs, inviting, env, url, person, deliver, lastSession, inMonths, owner, buyers, standing } from './hub-pay.ts';
 
 test('an organization opens once its subscription is paid, follows its events, and changes its seats', async () => {
   const ana = await person('user_ana');
@@ -585,4 +585,51 @@ test('a change of seats is confirmed as its buyer, and nobody else is given the 
   buyers.set('buyer_sub', 'before@example.com');
   const before = tokens();
   assert.deepEqual([(await link()).hash, tokens()], ['', before]);
+});
+
+test('a prepaid renewal paid before the end and told after it goes on from that end, once', async () => {
+  const o = await owner('toldlate', 'prepaid');
+  const pay = (order: string, checkout: string, id: string, at: number) =>
+    deliver('order.completed', { orderId: order, orderMerchantExternalId: checkout }, id, new Date(at).toISOString());
+  await pay('ORD_late1', o.first, 'late1', Date.now());
+  const next = await o.checkout({ months: 1 });
+  const end = new Date(Date.now() - 86_400_000).toISOString();
+  const { sub } = await o.org();
+  await o.sub({ periodEnd: end, periods: [{ ...sub!.periods![0]!, until: end }] });
+  const told = await pay('ORD_late2', next, 'late2', Date.parse(end) - 3_600_000);
+  assert.deepEqual([told.body.outcome, (await o.org()).sub!.periodEnd], ['applied', addMonths(end, 1)]);
+  assert.equal((await pay('ORD_late2', next, 'late2again', Date.now())).body.outcome, 'duplicate');
+  assert.deepEqual([orgStateOf(await o.org()), await o.flagged()], ['active', false]);
+});
+
+test("a person's prepaid order told under two event ids gives one period", async () => {
+  const fay = await person('user_fay');
+  const buy = async () => (await fay('/v1/billing/test/checkout', { body: { plan: 'pro', months: 1 } })).body.checkout_id as string;
+  const told = (order: string, checkout: string, id: string) => deliver('order.completed', { orderId: order, orderMerchantExternalId: checkout }, id);
+  const [one, two] = [await buy(), await buy()];
+  const first = (await told('ORD_fay1', one, 'fay1')).body;
+  const second = (await told('ORD_fay2', two, 'fay2')).body;
+  assert.ok(second.until > first.until);
+  for (const [order, checkout] of [
+    ['ORD_fay1', one],
+    ['ORD_fay2', two],
+  ] as const) {
+    const again = (await told(order, checkout, `${order}_again`)).body;
+    assert.deepEqual([again.outcome, again.until], ['duplicate', second.until]);
+  }
+});
+
+test('a change of seats Waffo refuses for now says why, and when to try again', async () => {
+  const o = await owner('soon');
+  await o.send('subscription.activated', 'sub', o.first, 0, 1);
+  for (const [said, seats, answer] of [
+    ['Immediate plan change requires at least 24 hours before the next charge', 3, /less than 24 hours.*once it has renewed/],
+    ['Next-period plan change requires at least 1 hour before the period ends', 3, /less than an hour.*once it has renewed/],
+  ] as const) {
+    standing.refusal = said;
+    const r = await o.client(`/v1/orgs/${o.id}/checkout`, { body: { seats } }).finally(() => void (standing.refusal = ''));
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, answer);
+  }
+  assert.equal((await o.client(`/v1/orgs/${o.id}/checkout`, { body: { seats: 3 } })).status, 201);
 });
