@@ -97,7 +97,8 @@ function clipFiles(dir: string, el: TsxEl): string[] {
  * time is not written as a number runs from its parent's start to its end. */
 export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: string } = {}): Promise<TimelineRows> {
   const at = i.version ? history.get(ctx.project, i.version).id : null;
-  const source = at ? tsxSourcesAt(ctx.project.dir, rel, versionSource(ctx.project, at)) : tsxSources(ctx.project.dir, rel);
+  const read = at ? versionSource(ctx.project, at) : undefined;
+  const source = read ? tsxSourcesAt(ctx.project.dir, rel, read) : tsxSources(ctx.project.dir, rel);
   const c = compositionOf(rel, await compileTsxSources(source.entry, source.files)).composition;
   const tree = parseTsx(source.files[source.entry]!);
   const root = tree.root[0]!;
@@ -141,7 +142,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: 
         e?.children?.find((x) => x.id === k.id),
       ),
     );
-  const lengthOf = compositionLength(ctx.project.dir);
+  const lengthOf = compositionLength(ctx.project.dir, read);
   const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
     const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
     for (const el of [...drawn].reverse()) {

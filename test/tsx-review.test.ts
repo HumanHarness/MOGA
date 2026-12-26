@@ -131,3 +131,34 @@ test('time cut out of a track composition: the rest follows, and either side can
   assert.deepEqual(await starts(from), { 'v2/title': 5, 'v1/a': 0, 'v1/b': 4, 'v1/c': 7 });
   assert.deepEqual(await starts(), { 'v2/title': 4, 'v1/a': 0, 'v1/b': 3, 'v1/c': 6 });
 });
+
+test("a version's rows give a placed composition the length it had then", async () => {
+  const { ctx, run } = project();
+  const write = (name: string, text: string) => fs.writeFileSync(path.join(ctx.project.dir, 'compositions', `${name}.tsx`), text);
+  const badge = (seconds: number) => `export default (
+  <Composition id="badge" width={640} height={360} fps={30} duration={${seconds}}>
+    <Rect id="r" w={100} h={100} x={0} y={0} fill="#6b4f8a" />
+  </Composition>
+);
+`;
+  write(
+    'host',
+    `import Badge from './badge.tsx';
+
+export default (
+  <Composition id="host" width={1280} height={720} fps={30} duration={10}>
+    <Badge id="nest" start={2} duration={2} offset={1} />
+  </Composition>
+);
+`,
+  );
+  write('badge', badge(4));
+  const before = (await run('snapshot', { name: 'before' })).id;
+  write('badge', badge(6));
+  const after = (await run('snapshot', { name: 'after' })).id;
+  write('badge', badge(3));
+  const source = async (version?: string) => (await run('timeline_rows', { composition: 'host', ...(version ? { version } : {}) })).rows[0].clips[0].source;
+  assert.deepEqual(await source(before), { start: 1, end: 5 });
+  assert.deepEqual(await source(after), { start: 1, end: 7 });
+  assert.deepEqual(await source(), { start: 1, end: 4 });
+});
