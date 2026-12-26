@@ -246,7 +246,8 @@ cut and those known to come after it will be met at the pace it has, and while s
 from one cut to the next; from then on it hurries (`engine/src/media/pace.rs`). With cuts closer than that the reads live
 on the time gained before them, and a clip that gave it away made cuts late that nobody knew of yet. The pace leaves out
 the start of a read: the first frame takes some 40 ms to come through the decoder, and counted to every frame left it
-made every read hurry.
+made every read hurry. Before a clip has a pace of its own it goes by what reads of its size took lately, those that
+hurried too.
 Which clip decodes next is not changed by it (`formal/frame-supply/DecodeTurns.tla`).
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with

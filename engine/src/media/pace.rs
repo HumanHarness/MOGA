@@ -18,6 +18,14 @@ pub(crate) const QUEUED: usize = 4;
 /// long again as those after them.
 const START: usize = 2 * QUEUED;
 
+/// What the reads of clips of one size took lately, in seconds: their first [`START`] frames, and each one after them.
+/// Every read tells it as it ends, one that hurried too, so it follows what else the engine has to do.
+#[derive(Clone, Copy)]
+pub(crate) struct Lately {
+    start: f64,
+    frame: f64,
+}
+
 /// One read of a coming cut's frame, by the frames it passes over.
 #[derive(Default)]
 pub(crate) struct Pace {
@@ -37,15 +45,15 @@ impl Pace {
     ///
     /// It may while each of them will be met, and while such a read takes no longer than there is from one cut to the
     /// next. With cuts closer than that the reads live on the time gained before them, and giving that away made the
-    /// cuts late that were not known yet. Its pace is known once as many frames as it has in the engine at once have come
-    /// after the start; until then it goes by the `best` pace, in seconds a frame, of the reads before it, so a
-    /// read that could not make it even so gives nothing away. Once it has no time to give it never gives way again: it would fill the engine by turns.
+    /// cuts late that were not known yet. It goes by what reads took `lately`, which counts as [`START`] frames of its own,
+    /// so a few quick or slow ones do not decide; the first read of all goes by its own once it has some. Once it has no
+    /// time to give it never gives way again: it would fill the engine by turns.
     pub(crate) fn gives_way(
         &mut self,
         now: Instant,
         done: usize,
         left: usize,
-        best: &mut Option<f64>,
+        lately: Option<Lately>,
         cuts: impl IntoIterator<Item = Instant>,
     ) -> bool {
         if self.hurries {
@@ -55,21 +63,26 @@ impl Pace {
         if done >= START {
             self.since.get_or_insert((now, done));
         }
-        let timed = self.since.map(|(since, start)| (since, done - start));
-        let (frame, read) = match timed.filter(|&(_, timed)| timed >= QUEUED) {
-            Some((since, timed)) => {
-                let frame = (now - since).as_secs_f64() / timed as f64;
-                *best = Some(best.map_or(frame, |best| best.min(frame)));
-                let start = (since - began).as_secs_f64();
-                (frame, start + frame * (timed + left) as f64)
+        let after = (done + left).saturating_sub(START) as f64;
+        let (needs, read) = match (self.since, lately) {
+            (None, None) => return true,
+            (None, Some(l)) => {
+                let read = l.start + l.frame * after;
+                (read - (now - began).as_secs_f64(), read)
             }
-            None => match *best {
-                Some(best) => (best, best * (done + left) as f64),
-                None => return true,
-            },
+            (Some((since, start)), _) => {
+                let (took, timed) = ((now - since).as_secs_f64(), done - start);
+                let frame = match lately {
+                    Some(l) => (took + l.frame * START as f64) / (timed + START) as f64,
+                    None if timed < QUEUED => return true,
+                    None => took / timed as f64,
+                };
+                let read = (since - began).as_secs_f64() + frame * after;
+                (frame * left as f64, read)
+            }
         };
         let read = Duration::from_secs_f64(read);
-        let mut there = now + Duration::from_secs_f64(frame * left as f64);
+        let mut there = now + Duration::from_secs_f64(needs.max(0.0));
         let mut last = None;
         self.hurries = cuts.into_iter().any(|cut| {
             let late = there > cut || last.is_some_and(|last| last + read > cut);
@@ -78,6 +91,30 @@ impl Pace {
             late
         });
         !self.hurries
+    }
+
+    /// Its frame is there, the last of `frames`.
+    pub(crate) fn ends(&self, now: Instant, frames: usize, lately: &mut Option<Lately>) {
+        let Some(began) = self.began.filter(|_| frames >= START + QUEUED) else {
+            return;
+        };
+        let (start, frame) = match (self.since, *lately) {
+            (Some((since, done)), _) => (
+                (since - began).as_secs_f64(),
+                (now - since).as_secs_f64() / (frames - done) as f64,
+            ),
+            // one that hurried from the beginning was not told when its start was over
+            (None, Some(l)) => (
+                l.start,
+                ((now - began).as_secs_f64() - l.start).max(0.0) / (frames - START) as f64,
+            ),
+            (None, None) => return,
+        };
+        let was = lately.unwrap_or(Lately { start, frame });
+        *lately = Some(Lately {
+            start: 0.8 * was.start + 0.2 * start,
+            frame: 0.8 * was.frame + 0.2 * frame,
+        });
     }
 }
 
@@ -113,7 +150,7 @@ mod tests {
         let mut last = 0.0f64;
         // when each of its frames in the engine is done, how many it has asked for, and its pace
         let mut queue = VecDeque::<f64>::new();
-        let (mut sent, mut pace, mut best) = (0, Pace::default(), None);
+        let (mut sent, mut pace, mut lately) = (0, Pace::default(), None);
         while reading.peek().is_some() || (shown as f64) * 33.3 < end {
             if asked.is_some_and(|there| there <= t) {
                 late += usize::from(asked.take().unwrap() > shown as f64 * 33.3 + 133.0);
@@ -123,7 +160,8 @@ mod tests {
                 free = free.max(t) + frame;
                 asked = Some(free);
             }
-            while queue.front().is_some_and(|&there| there <= t) {
+            // it hears of several frames at once now and then
+            while t % 20.0 < 10.0 && queue.front().is_some_and(|&there| there <= t) {
                 queue.pop_front();
             }
             if let Some(&(k, &(cut, needs))) = reading.peek()
@@ -132,6 +170,7 @@ mod tests {
                 if sent == needs {
                     if queue.is_empty() {
                         missed += usize::from(t > cut);
+                        pace.ends(at(t), needs, &mut lately);
                         reading.next();
                         (sent, pace) = (0, Pace::default());
                     }
@@ -145,7 +184,7 @@ mod tests {
                             at(t),
                             done,
                             needs - done,
-                            &mut best,
+                            lately,
                             known.map(|c| at(c.0)),
                         ),
                     };
@@ -182,9 +221,19 @@ mod tests {
                 x ^= x << 17;
                 x % n
             };
-            let every = [250.0, 500.0, 1000.0][random(3) as usize];
+            // the last kind has far cuts first, then close ones
+            let (every, then) = [
+                (250.0, 250.0),
+                (500.0, 500.0),
+                (1000.0, 1000.0),
+                (500.0, 250.0),
+            ][random(4) as usize];
+            let mut at = 1000.0;
             let cuts: Vec<_> = (1..=12)
-                .map(|k| (1000.0 + f64::from(k) * every, 20 + random(40) as usize))
+                .map(|k| {
+                    at += if k <= 6 { every } else { then };
+                    (at, 20 + random(40) as usize)
+                })
                 .collect();
             let frame = 4.0 + random(30) as f64 / 10.0;
             for (k, gives) in [Gives::Never, Gives::Always, Gives::InTime]

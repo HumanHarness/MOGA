@@ -22,7 +22,7 @@
 //!
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
-use super::pace::{Pace, QUEUED};
+use super::pace::{Lately, Pace, QUEUED};
 use super::{
     Backend, Decoder, Error, Layout, Picture, Pool, Timing, Way, YuvMatrix, err, timing_of,
 };
@@ -91,8 +91,8 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 /// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
 const KEPT: u64 = 12;
 
-/// The best pace clips of a size had, in seconds a frame, while they gave way ([`Pace::gives_way`]).
-static BEST: Mutex<BTreeMap<(u32, u32), Option<f64>>> = Mutex::new(BTreeMap::new());
+/// What reads of clips of a size took lately ([`Pace::ends`]).
+static LATELY: Mutex<BTreeMap<(u32, u32), Lately>> = Mutex::new(BTreeMap::new());
 
 pub struct MediaFoundation;
 
@@ -1383,7 +1383,17 @@ impl Clip {
                 self.keep_short(&sample, index - shown)?;
                 continue;
             }
-            return self.copy_out(&sample).map(Some);
+            // waits until the frame is decoded
+            let picture = self.copy_out(&sample)?;
+            if self.passed > 0 {
+                let mut all = LATELY.lock().unwrap();
+                let mut lately = all.get(&self.size).copied();
+                self.pace.ends(Instant::now(), self.passed + 1, &mut lately);
+                if let Some(lately) = lately {
+                    all.insert(self.size, lately);
+                }
+            }
+            return Ok(Some(picture));
         }
     }
 
@@ -1397,17 +1407,23 @@ impl Clip {
             return Ok(());
         };
         let Some(cuts) = self.way.as_ref().and_then(Way::cuts) else {
+            // the playhead waits on it, or no cut does: it says nothing of the pace either
+            (self.pace, self.passed) = (Pace::default(), 0);
             return Ok(());
         };
         self.passed += 1;
+        // SAFETY: a read of the fence's count
+        let counted = unsafe { fence.fence.GetCompletedValue() };
+        while self.queued.front().is_some_and(|&v| v <= counted) {
+            self.queued.pop_front();
+        }
         let done = self.passed.saturating_sub(self.queued.len() + 1);
         let left = left + self.passed - done;
-        let gives = {
-            let mut best = BEST.lock().unwrap();
-            let best = best.entry(self.size).or_default();
-            self.pace.gives_way(Instant::now(), done, left, best, cuts)
-        };
-        if !gives {
+        let lately = LATELY.lock().unwrap().get(&self.size).copied();
+        if !self
+            .pace
+            .gives_way(Instant::now(), done, left, lately, cuts)
+        {
             return Ok(());
         }
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;
