@@ -364,7 +364,11 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     play: async () => true,
   };
   let pause = async () => 57;
+  let askClock: (() => void) | undefined;
+  let ticks = 0;
   const imports = {
+    clockFrom: (to: () => void) => void (askClock = to),
+    ticked: () => void ticks++,
     addFonts: async () => {},
     addSheet: async () => {},
     quietMenu() {},
@@ -396,7 +400,9 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     require: () => imports,
     URL,
     URLSearchParams,
+    // as in the web version: a page of its own in the Studio's page, spoken with through NSH's bridge
     window: { origin: 'null', nsh: { postMessage: send } },
+    parent: {},
     document: { baseURI: 'https://example.test/runtime/engine-stage.html', getElementById: () => ({}) },
     fetch: async () => ({ text: async () => '', json: async () => ({ entry: 'cards', files: {} }) }),
     addEventListener: (event: string, cb: typeof receive) => {
@@ -417,6 +423,10 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   await flush();
   assert.equal(replies.filter((r) => r.type === 'loaded').length, 2);
   assert.deepEqual(frames, [0, 57]);
+  // the play asks for the Studio's display frames (runtime/page-clock.ts), and is told of each it asked for
+  assert.ok(askClock, 'a frame knows where to ask');
+  askClock();
+  assert.equal(ticks, 1);
   assert.ok(ids[1]! > ids[0]!);
   const count = replies.length;
   report({ moga: 'time', frame: 99, playId: ids[0] });

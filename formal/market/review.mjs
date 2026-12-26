@@ -505,7 +505,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
   assert.deepEqual(calls, [fs.readFileSync(path.join(root, 'saira.woff2'))]);
 });
 test('Home and an open project forward the same package query under their own base', async () => {
-  const bridge = fragment('studio/features/stage-asks.ts', 'const kept').replace('export function', 'function');
+  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', "/** Answers the stage's `clock`").replace('export function', 'function');
   for (const prefix of ['', '/p/open']) {
     let url;
     const ask = runInNewContext(bridge + 'answerAsk', {
