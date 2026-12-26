@@ -54,7 +54,7 @@ use std::time::{Duration, Instant};
 use moga_gpu::changed::{Files, Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
-use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
+use moga_gpu::frame_cache::{FrameCache, Place, Target, painted_whole};
 use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::media::files_read;
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
@@ -2588,13 +2588,9 @@ impl GpuRenderer for Stage {
                 }
             };
             lay_out(&mut drawn, sizes, self.placed);
-            // playing, a frame is kept by its place alone: hashing a heavy frame can take longer than drawing it
-            let key = if self.playback.playing() {
-                Some(cache.place_key(place))
-            } else {
-                content_key(&drawn, &self.content, &mut session.painter)
-            };
-            if key.is_some_and(|key| cache.show(gpu, key, Some(place), target)) {
+            // the one name a play and a fill look for it by, in memory and on disk
+            let key = cache.place_key(place);
+            if cache.show(gpu, key, Some(place), target) {
                 None
             } else {
                 session.painter.draws_with(gpu);
@@ -2605,8 +2601,7 @@ impl GpuRenderer for Stage {
                     pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
                 });
                 let complete = prims.outside.is_empty() || (installed && persistent);
-                let whole = key.is_some() && painted_whole(&session.painter, &prims) && complete;
-                let key = key.unwrap_or_default();
+                let whole = painted_whole(&session.painter, &prims) && complete;
                 // what it costs decides whether it is worth a file
                 if self.playback.playing() && whole {
                     cache.time_redraw(redraw);
@@ -3053,6 +3048,8 @@ fn clear(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::Ordering;
 
     /// While its renderer is being made, a film's `<Html>` page is asked for already, as the renderer would ask.
     #[test]
@@ -3895,6 +3892,189 @@ mod tests {
                 view.stage.set_prop("request", Some(&json!(99)));
             }
             assert_eq!(view.fills(), 30, "seed {seed}");
+        }
+    }
+
+    /// A film of 30 frames with a page, each kept in a file of a folder, opened and closed as a project is.
+    struct Shelved {
+        dir: std::path::PathBuf,
+        origin: String,
+        /// how long the pages of a frame take
+        pages: Arc<std::sync::atomic::AtomicU64>,
+        /// the files' names by film frame, and what they hold as first written
+        names: Vec<String>,
+        whole: BTreeMap<String, Vec<u8>>,
+    }
+
+    impl Shelved {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("moga-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let pages = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let wait = pages.clone();
+            let origin = crate::pages::serving(move |_| {
+                std::thread::sleep(Duration::from_millis(wait.load(Ordering::SeqCst)));
+            });
+            let mut film = Self {
+                dir,
+                origin,
+                pages,
+                names: vec![],
+                whole: BTreeMap::new(),
+            };
+            let mut view = film.open();
+            film.names = {
+                let shelf = open(&view.stage.shelf);
+                let cache = shelf.frames.as_ref().unwrap();
+                let sizes = Sizes::of((64., 32.), view.size, view.stage.placed, view.stage.scale);
+                let name = |f| {
+                    let place = place_of(f, sizes, view.stage.placed, view.stage.seen_n);
+                    let key = cache.place_key(place);
+                    moga_gpu::frame_cache::disk::name(key, "film", 64, 32, Woken::FORMAT)
+                };
+                (0..30).map(name).collect()
+            };
+            film.rest(&mut view, |files| files.len() == 30);
+            film.whole = film.files();
+            let mut names = film.names.clone();
+            names.sort();
+            assert!(film.whole.keys().eq(&names), "files no play looks for");
+            film
+        }
+
+        fn open(&self) -> Woken {
+            let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+            let mut view = with_a_page(self.origin.clone(), "", ledger);
+            view.stage.stamp = "film".into();
+            let folder = moga_gpu::frame_cache::disk::Folder::new(&self.dir, 1 << 30);
+            (open(&view.stage.shelf).frames.as_mut().unwrap())
+                .keep_on_disk(Arc::new(folder), "film");
+            view
+        }
+
+        fn files(&self) -> BTreeMap<String, Vec<u8>> {
+            let all = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+            all.filter_map(|f| {
+                let name = f.file_name().into_string().unwrap();
+                // one on its way has a name of its own until it is whole
+                (!name.ends_with(".part")).then(|| Some((name, std::fs::read(f.path()).ok()?)))?
+            })
+            .collect()
+        }
+
+        /// The file of `frame` cut to half, or all zeros.
+        fn damage(&self, frame: usize, cut: bool) {
+            let name = &self.names[frame];
+            let whole = &self.whole[name];
+            let bad = match cut {
+                true => whole[..whole.len() / 2].to_vec(),
+                false => vec![0; whole.len()],
+            };
+            std::fs::write(self.dir.join(name), bad).unwrap();
+        }
+
+        /// Draws `view` as it is woken until the files are `enough` or nothing wakes it for two seconds.
+        fn rest(&self, view: &mut Woken, enough: impl Fn(&BTreeMap<String, Vec<u8>>) -> bool) {
+            loop {
+                view.draw(Duration::ZERO);
+                if enough(&self.files()) || view.wakes.recv_timeout(Duration::from_secs(2)).is_err()
+                {
+                    return;
+                }
+                while view.wakes.try_recv().is_ok() {}
+            }
+        }
+
+        /// The files not as they were first written, by film frame; a name of no frame counts as one past the film.
+        fn wrong(&self) -> Vec<usize> {
+            let files = self.files();
+            let lost = (self.names.iter().enumerate())
+                .filter(|(_, n)| files.get(*n) != self.whole.get(*n))
+                .map(|(f, _)| f);
+            let strange = files.keys().filter(|n| !self.names.contains(n)).map(|_| 30);
+            lost.chain(strange).collect()
+        }
+    }
+
+    impl Drop for Shelved {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// #2897: damaged frame files among good ones, in a film whose page comes later than its frames are shown. Played,
+    /// such a frame is drawn without its page and not kept; the pause after it draws it whole and writes its file again.
+    /// So does a view paused on one, which wrote it under a name nothing looked for.
+    #[test]
+    fn damaged_files_among_good_ones_are_written_again() {
+        let _account = give_back::account();
+        let film = Shelved::new("damaged");
+        film.damage(0, true);
+        film.damage(3, true);
+        film.damage(6, false);
+        film.pages.store(150, Ordering::SeqCst);
+        let mut view = film.open();
+        view.stage.set_prop("playing", Some(&json!(true)));
+        let began = Instant::now();
+        while !(view.draw(began.elapsed()).iter()).any(|e| e == "ended") {
+            assert!(began.elapsed() < Duration::from_secs(20), "never ended");
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert_eq!(film.wrong(), [0, 3, 6], "written without its page");
+        film.pages.store(0, Ordering::SeqCst);
+        // as the player pauses: it asks for the frame it stopped at
+        while view.wakes.try_recv().is_ok() {}
+        view.stage.set_prop("playing", Some(&json!(false)));
+        view.stage.set_prop("request", Some(&json!(1)));
+        film.rest(&mut view, |files| *files == film.whole);
+        assert_eq!(film.wrong(), [0_usize; 0]);
+        assert_eq!(view.stats().disk.written, 3, "good files written again");
+        drop(view);
+
+        film.damage(12, true);
+        let mut view = film.open();
+        view.stage.set_prop("t", Some(&json!(12.5 / 30.)));
+        film.rest(&mut view, |files| *files == film.whole);
+        assert_eq!(film.wrong(), [0_usize; 0]);
+    }
+
+    /// Whatever is damaged while the project is closed, and however it is then played, paused and sought, a preview left
+    /// paused has every frame's file whole again, and no file but those.
+    #[test]
+    fn a_monkey_leaves_no_file_damaged() {
+        let _account = give_back::account();
+        let film = Shelved::new("damaged-monkey");
+        for seed in 1..=12u64 {
+            let mut state = seed;
+            let mut roll = move |n: u64| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (state >> 33) % n
+            };
+            for _ in 0..=roll(8) {
+                film.damage(roll(30) as usize, roll(2) == 0);
+            }
+            film.pages.store(roll(3) * 20, Ordering::SeqCst);
+            let mut view = film.open();
+            for step in 0..roll(40) {
+                match roll(6) {
+                    0 => view.stage.set_prop("playing", Some(&json!(true))),
+                    1 => view.stage.set_prop("playing", Some(&json!(false))),
+                    2 => {
+                        let t = (roll(30) as f64 + 0.5) / 30.;
+                        view.stage.set_prop("t", Some(&json!(t)));
+                    }
+                    3 => view.stage.set_prop("request", Some(&json!(step))),
+                    _ => {
+                        view.draw(Duration::ZERO);
+                        std::thread::sleep(Duration::from_millis(roll(12)));
+                    }
+                }
+            }
+            film.pages.store(0, Ordering::SeqCst);
+            view.stage.set_prop("playing", Some(&json!(false)));
+            view.stage.set_prop("request", Some(&json!(99)));
+            film.rest(&mut view, |files| *files == film.whole);
+            assert_eq!(film.wrong(), [0_usize; 0], "seed {seed}");
         }
     }
 

@@ -267,23 +267,19 @@ solo), elements put in another order or a camera changes them all. On BEAR-PC, m
 element drawn the whole 120 frames drew all 120 again, 60 of them exactly as before; now those 60 come from the cache. Playing keeps frames by their place alone, so before this an edit to
 one clip of a track composition drew the whole film again, every other clip's frames included (0 of the frames
 outside the edit found again, BEAR-PC). A test edits each number of the fixtures in turn and checks every frame
-outside those an edit changed draws exactly as before it (`changed::tests`). Else it is found by its content (`content_key`: the frame
-laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
-server's stamp for the project's fonts and pages, `/api/baked-stamp`, fetched with each load; a different stamp lets
-every frame go). The clips and pictures the composition names (`changed::files_named`) come with the stamp, each with a
-version of its own, and are part of the fingerprint: one replaced is an edit to the elements that name it, so the frames
+outside those an edit changed draws exactly as before it (`changed::tests`). Another stamp from the
+server for the project's fonts and pages (`/api/baked-stamp`, fetched with each load) lets every frame go. The clips and
+pictures the composition names (`changed::files_named`) come with the stamp, each with a version of its own, and are part of the fingerprint: one replaced is an edit to the elements that name it, so the frames
 that do not show it stay, and with the old file put back the old frames are found again (#2885; one stamp for every
 file let them all go before). The stage takes the versions with the session that opens the files, never before it, or a
 picture of the old file would be kept as the new one's (`formal/frame-disk/FileVersions.tla`). A file the composition
 does not name changes nothing. The server's file watch tells the Studio of a file in `media/` changed from outside
 MOGA, which draws again what uses it and so fetches the versions again: before, a clip replaced under its name went on
-showing the old one, cache or not, until the next edit. The faces the frame's words can be drawn with are in the content
-key too (`Painter::faces_of`), and no others: a font added for another composition renames nothing (#2899). Hashing a
-frame through its `Debug` text took 155 ms on 56,320 stars against
-30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
-took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
-(`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;
-after an edit a frame it did not change is found again by its content. A frame found
+showing the old one, cache or not, until the next edit. A frame is kept
+under its place's key (`place_key`), played, paused or filled alike, and nothing of it is hashed: on 56,320 stars that took 65 ms on BEAR-PC, against 46 ms to draw the whole
+frame. A paused frame used to be kept by its content, and its file was named so too, while a play and the filling at
+rest look for files by place: the frame a preview rested on was written where nothing read it, and a damaged file of it
+stayed damaged however often the frame was drawn again (#2897, `formal/frame-disk/OneName.tla`). A frame found
 is copied into the view, texel for texel; one not found is painted into a texture of the view's size and format,
 copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
 frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
