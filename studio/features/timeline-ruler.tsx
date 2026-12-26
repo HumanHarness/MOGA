@@ -3,7 +3,7 @@
 // puts the playhead on the frame under the pointer, and on along while held. The range bar picks the work area
 // (timeline-range.tsx). The playhead's head is a short cap and a pentagon.
 // Design: docs/decisions/timeline.md#playhead, §7.5.
-import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
+import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type GestureResponderEvent, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { playhead } from '../store';
 import { inContent } from '../ui/zoom';
@@ -48,9 +48,16 @@ function drawHead(cx: CanvasRenderingContext2D) {
   cx.closePath();
   cx.fill();
 }
-/** The ruler and the range bar over the lanes: `width` points for the whole composition (at the lanes' zoom), scrolled
- * `scroll` points left as the lanes are (timeline-view.ts). */
-export function TimeRuler(props: { length: () => number; fps: () => number; width: () => number; x: (t: number) => number; scroll: () => number }) {
+/** The ruler and the range bar (or `bar` in its place: compare mode's strip of changes) over the lanes: `width` points
+ * for the whole composition (at the lanes' zoom), scrolled `scroll` points left as the lanes are (timeline-view.ts). */
+export function TimeRuler(props: {
+  length: () => number;
+  fps: () => number;
+  width: () => number;
+  x: (t: number) => number;
+  scroll: () => number;
+  bar?: JSX.Element;
+}) {
   const ticks = () => {
     const step = tickStep(props.length(), props.width());
     const out: number[] = [];
@@ -129,7 +136,7 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
             testID="timeline-playhead-head"
           />
         </View>
-        <RangeBar length={props.length} fps={props.fps} width={props.width} x={props.x} />
+        {props.bar ?? <RangeBar length={props.length} fps={props.fps} width={props.width} x={props.x} />}
       </View>
     </View>
   );

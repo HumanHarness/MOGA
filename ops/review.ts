@@ -140,7 +140,9 @@ function clipsOf(p: Project, version: Version, file: string, worlds: Worlds): { 
   const world = root && worldOf(p, version, file, worlds);
   if (!world) return null;
   const tracks = isTrackTree(tree as TsxTree);
-  const at = tracks ? root.children.flatMap((t) => t.children.map((c) => ({ lane: t.id, id: `${t.id}/${c.id}` }))) : root.children.map((c) => ({ lane: '', id: c.id }));
+  const at = tracks
+    ? root.children.flatMap((t) => t.children.map((c) => ({ lane: t.id, id: `${t.id}/${c.id}` })))
+    : root.children.map((c) => ({ lane: '', id: c.id }));
   const clips = at.flatMap(({ lane, id }) => {
     const e = world.element(id);
     return e && !UNTIMED.has(e.kind) ? [{ id, lane, start: e.start, end: e.end }] : [];
@@ -156,7 +158,14 @@ function shiftsOf(p: Project, from: Version, to: Version, file: string, worlds: 
 }
 /** Whether nothing of an element changed but when it plays, and time put in or cut out before it accounts for that. */
 function onlyFollows(u: Unit, before: Place | undefined, after: Place | undefined, shifts: Shift[]): boolean {
-  return u.status === 'changed' && !u.was && !!before && !!after && u.fields.every((f) => /\/attrs\/(start|duration)$/.test(f.path)) && follows(shifts, before, after);
+  return (
+    u.status === 'changed' &&
+    !u.was &&
+    !!before &&
+    !!after &&
+    u.fields.every((f) => /\/attrs\/(start|duration)$/.test(f.path)) &&
+    follows(shifts, before, after)
+  );
 }
 
 /** A field that says when, not how it looks. */

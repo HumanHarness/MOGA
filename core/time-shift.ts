@@ -74,12 +74,7 @@ function causes(before: Map<string, ClipPlace>, after: Map<string, ClipPlace>): 
  *   or on tracks two clips that moved together (a gap put in or closed), and
  * - no later clip on the same lanes stayed: one clip moved by hand leaves its neighbours where they are.
  */
-export function shiftsBetween(
-  before: readonly ClipPlace[],
-  after: readonly ClipPlace[],
-  length: { before: number; after: number },
-  tracks: boolean,
-): Shift[] {
+export function shiftsBetween(before: readonly ClipPlace[], after: readonly ClipPlace[], length: { before: number; after: number }, tracks: boolean): Shift[] {
   const was = new Map(before.map((c) => [c.id, c]));
   const is = new Map(after.map((c) => [c.id, c]));
   const kept = before

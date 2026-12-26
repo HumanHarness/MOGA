@@ -42,7 +42,15 @@ test('time put in at one place and cut out at another', () => {
     { at: 4, by: 1 },
     { at: 7, by: -2 },
   ]);
-  for (const id of ['b', 'title', 'd']) assert.ok(follows(s, before.find((c) => c.id === id)!, after.find((c) => c.id === id)!), id);
+  for (const id of ['b', 'title', 'd'])
+    assert.ok(
+      follows(
+        s,
+        before.find((c) => c.id === id)!,
+        after.find((c) => c.id === id)!,
+      ),
+      id,
+    );
   for (const t of [0, 2, 3.9, 5.5, 7.5, 8.5, 10]) assert.ok(Math.abs(shiftedTo(s, shiftedFrom(s, t).t) - t) < 1e-6, `${t} there and back`);
 });
 
@@ -57,7 +65,13 @@ test('music under the whole of it follows, longer by what was put in and shorter
 
 test('one clip moved by hand is a change, not time put in', () => {
   // the last one, with nothing after it to have stayed
-  assert.deepEqual(between([...FILM, clip('end', 20, 21, 'v2')], [clip('a', 0, 4), clip('b', 4, 7), clip('c', 7.5, 9.5), clip('title', 5, 6, 'v2'), clip('end', 20, 21, 'v2')]), []);
+  assert.deepEqual(
+    between(
+      [...FILM, clip('end', 20, 21, 'v2')],
+      [clip('a', 0, 4), clip('b', 4, 7), clip('c', 7.5, 9.5), clip('title', 5, 6, 'v2'), clip('end', 20, 21, 'v2')],
+    ),
+    [],
+  );
   // one whose later neighbour stayed
   assert.deepEqual(between(FILM, [clip('a', 0, 4), clip('b', 4.5, 7.5), clip('c', 7, 9), clip('title', 5, 6, 'v2')]), []);
 });

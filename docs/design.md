@@ -261,6 +261,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/open-link.ts`
   - `ops/review.ts`
   - `core/change-review.ts`
+  - `core/time-shift.ts`
   - `ops/change-conflicts.ts`
   - `ops/search-text.ts`
   - `ops/search-index.ts`

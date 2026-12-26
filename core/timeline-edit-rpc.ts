@@ -62,7 +62,11 @@ export const timelineEditInputs = {
     required: ['composition'],
     properties: {
       composition: timeFields.composition,
-      version: { type: 'string', minLength: 1, description: 'Its rows as this history commit has them (as `changes` answers from and to); not given, as the file is now' },
+      version: {
+        type: 'string',
+        minLength: 1,
+        description: 'Its rows as this history commit has them (as `changes` answers from and to); not given, as the file is now',
+      },
     },
   },
   clip_stills: {

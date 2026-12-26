@@ -181,6 +181,7 @@ import monitor from '../icons/monitor.svg';
 import droplet from '../icons/droplet.svg';
 import contrast from '../icons/contrast.svg';
 import rows3 from '../icons/rows-3.svg';
+import rows2 from '../icons/rows-2.svg';
 import frame from '../icons/frame.svg';
 import maximize from '../icons/maximize.svg';
 import network from '../icons/network.svg';
@@ -435,6 +436,7 @@ export const ICONS = {
   droplet: droplet,
   contrast: contrast,
   'rows-3': rows3,
+  'rows-2': rows2,
   frame: frame,
   maximize: maximize,
   network: network,

@@ -531,7 +531,31 @@
         "title": "版本对比",
         "what": "把两个版本并排对比，一起看所有改动。"
       },
-      "controls": ["compare-edit-all"]
+      "controls": ["compare-edit-all", "align-content"]
+    },
+    {
+      "id": "timeline-compare",
+      "panel": "timeline",
+      "en": {
+        "title": "Changes on the timeline",
+        "what": "While two versions are compared, the timeline shows what changed, where it was and by how much. Step through the changes, hide a kind, or take one back."
+      },
+      "zh": {
+        "title": "时间线上的改动",
+        "what": "对比两个版本时，时间线会标出改了什么、原来在哪、改了多少。可以逐处查看、隐藏某一类改动，或撤回其中一处。"
+      },
+      "controls": [
+        "timeline-compare-prev",
+        "timeline-compare-next",
+        "timeline-compare-loop",
+        "timeline-compare-only",
+        "timeline-compare-count-*",
+        "timeline-compare-inside-*",
+        "timeline-compare-open-*",
+        "timeline-compare-nested-*",
+        "timeline-compare-revert-*"
+      ],
+      "keywords": ["对比", "改动", "顺延", "compare", "diff"]
     },
     {
       "id": "preview-follow",
@@ -1636,6 +1660,18 @@
       "file": "studio/features/assets-filters.tsx"
     },
     {
+      "id": "align-content",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
+      "kind": "Chip",
+      "label": {
+        "en": "Align by content",
+        "zh": "按内容对齐"
+      },
+      "file": "studio/features/compare.tsx",
+      "features": ["preview-compare"]
+    },
+    {
       "id": "align-element",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -1643,17 +1679,6 @@
       "label": {
         "en": "Align by entrance",
         "zh": "按入场对齐"
-      },
-      "file": "studio/features/compare.tsx"
-    },
-    {
-      "id": "align-span",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "Chip",
-      "label": {
-        "en": "Align the changes",
-        "zh": "对齐改动段"
       },
       "file": "studio/features/compare.tsx"
     },
@@ -16307,6 +16332,237 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-columns.tsx"
+    },
+    {
+      "id": "timeline-compare",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-*-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-at",
+      "panel": "timeline",
+      "kind": "Text",
+      "file": "studio/features/timeline-compare-header.tsx"
+    },
+    {
+      "id": "timeline-compare-badge-*-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-count-*",
+      "panel": "timeline",
+      "kind": "Chip",
+      "label": {
+        "en": "Show “%{kind}”",
+        "zh": "显示「%{kind}」"
+      },
+      "file": "studio/features/timeline-compare-header.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-counts",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare-header.tsx"
+    },
+    {
+      "id": "timeline-compare-drawing",
+      "panel": "timeline",
+      "kind": "Segmented",
+      "file": "studio/features/timeline-compare-header.tsx"
+    },
+    {
+      "id": "timeline-compare-inside-*",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Hide what is inside",
+        "zh": "收起里面的图层"
+      },
+      "file": "studio/features/timeline-compare.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-key-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-lane-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-lanes",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-left-out",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-loop",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Loop this change",
+        "zh": "循环播放这一处"
+      },
+      "file": "studio/features/timeline-compare-header.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-name-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-nested-*",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Compare inside this composition",
+        "zh": "在这个合成里继续对比"
+      },
+      "file": "studio/features/timeline-compare.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-next",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Next change",
+        "zh": "下一处改动"
+      },
+      "file": "studio/features/timeline-compare-header.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-only",
+      "panel": "timeline",
+      "kind": "Chip",
+      "label": {
+        "en": "Only changes",
+        "zh": "只看改动"
+      },
+      "file": "studio/features/timeline-compare-header.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-open-*",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Hide its values",
+        "zh": "收起属性"
+      },
+      "file": "studio/features/timeline-compare.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-past-end",
+      "panel": "timeline",
+      "kind": "PastEndBand",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-playhead",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-press-*-*",
+      "panel": "timeline",
+      "kind": "Text",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-prev",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Previous change",
+        "zh": "上一处改动"
+      },
+      "file": "studio/features/timeline-compare-header.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-rail-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-revert-*",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Revert this change to %{name}",
+        "zh": "撤回这次对 %{name} 的改动"
+      },
+      "file": "studio/features/timeline-compare.tsx",
+      "features": ["timeline-compare"]
+    },
+    {
+      "id": "timeline-compare-reverted-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-row-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-scroll",
+      "panel": "timeline",
+      "kind": "Scroll",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-stepper",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare-header.tsx"
+    },
+    {
+      "id": "timeline-compare-strip",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-strip-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-compare.tsx"
+    },
+    {
+      "id": "timeline-compare-value-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-compare.tsx"
     },
     {
       "id": "timeline-covered-*-*",

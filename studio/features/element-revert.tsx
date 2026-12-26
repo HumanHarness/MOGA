@@ -1,4 +1,4 @@
-// Taking back one element's part of the change compare mode shows: under each layer's row the change touched,
+// Taking back one element's part of the change compare mode shows: on each layer's row the change touched,
 // 撤回此改动 puts the fields the change set on that layer and on what is inside it
 // back to their values before it, as a version of its own (review_change rollback, the operation agents call too), so
 // undo takes it back like any edit. A field a later edit changed again is kept as it is: the press first lists those
@@ -19,15 +19,16 @@ import { rollback, unitName } from './review';
 /** A row's part of the change: its layer's own unit and those of the elements inside the layer, by their path of ids. */
 export const rowUnits = (id: string): Unit[] => [...diffUnits()].flatMap(([at, u]) => (at === id || at.startsWith(id + '/') ? [u] : []));
 /** Every unit of the row is as it was before the change. */
-const back = (us: Unit[]) => us.length > 0 && us.every((u) => u.now === 'before');
+export const takenBack = (us: readonly Unit[]) => us.length > 0 && us.every((u) => u.now === 'before');
 
 type Ask = { from: string; to: string; units: Unit[] };
 /** A revert waiting on the person: some of its fields were changed again since. */
 const asking = scoped<Ask | null>(null);
 
-function revertRow(id: string) {
+/** Takes those units back, asking first about fields changed again since. */
+export function revertUnits(all: readonly Unit[]) {
   const t = target();
-  const units = rowUnits(id).filter((u) => u.now !== 'before');
+  const units = all.filter((u) => u.now !== 'before');
   if (!t || !units.length) return;
   const ask = { from: t.from, to: t.to, units };
   if (units.some((u) => u.conflicts?.length)) return asking.set(ask);
@@ -41,10 +42,10 @@ export function RevertRow(props: { id: string; name: string }) {
     <If when={units().length}>
       <View class="flex-row pl-(--space-6)">
         <If
-          when={back(units())}
+          when={takenBack(units())}
           else={
             <Press
-              onPress={() => revertRow(props.id)}
+              onPress={() => revertUnits(units())}
               accessibilityLabel={tr('review.revert_element_to', { name: props.name })}
               class="h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) hover:bg-accent"
               testID={`element-revert-${props.id}`}

@@ -66,7 +66,7 @@ test('the compare view joins the stretches of one status, and draws removals whe
     { from: 5, to: 6, status: 'removed' },
   ]);
   // the old version played a second later: only what it alone shows moves
-  assert.deepEqual(changeRanges(units, 1).at(-1), { from: 4, to: 5, status: 'removed' });
+  assert.deepEqual(changeRanges(units, (t) => t - 1).at(-1), { from: 4, to: 5, status: 'removed' });
 });
 
 test('review_change takes back one element of an agent change in a TSX composition, edit_change tunes another', async () => {
