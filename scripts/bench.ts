@@ -166,8 +166,8 @@ const accuracy: string[] = [];
 
 // ---- render and accuracy
 for (const name of COMPOSITIONS) {
-  const cold = await sampled(`render.${name}.cold`, () => run('render', { composition: name, theme: 'light', out: `out/${name}.mp4` }));
-  const warm = await sampled(`render.${name}.warm`, () => run('render', { composition: name, theme: 'light', out: `out/${name}-warm.mp4` }));
+  const cold = await sampled(`render.${name}.cold`, () => run('render', { composition: name, out: `out/${name}.mp4` }));
+  const warm = await sampled(`render.${name}.warm`, () => run('render', { composition: name, out: `out/${name}-warm.mp4` }));
   const frames = cold.value.frames as number;
   if (!cold.refused) {
     results[`render.${name}.cold.seconds`] = cold.seconds;

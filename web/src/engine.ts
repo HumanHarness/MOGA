@@ -14,7 +14,6 @@
 // without module workers, or ?engine=page, runs it in the page.
 import { setSource } from '../../core/log.ts';
 import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
-import { answerHere } from './engine-fetch.ts';
 import { appSends, askApp, fetchVia, heardNet, netTo, stopApp } from './app-net.ts';
 
 type Ask = { id: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
@@ -56,9 +55,7 @@ async function engine(): Promise<Answer> {
   if (engineInWorker()) {
     try {
       const worker = await startEngineWorker({ app: true });
-      const answer: Answer = (r, to, closed) => askEngine(worker, r, to, closed);
-      answerHere(answer);
-      return answer;
+      return (r, to, closed) => askEngine(worker, r, to, closed);
     } catch (e) {
       // a web view whose worker cannot run MOGA's script still has the app's engine, in the page as before
       if (!(e instanceof WorkerUnavailable)) throw e;
@@ -78,7 +75,6 @@ async function engine(): Promise<Answer> {
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   const answer: Answer = (r, to, closed) => handle(r, to, closed);
   hearWorker(answer);
-  answerHere(answer);
   return answer;
 }
 

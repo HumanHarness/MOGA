@@ -112,7 +112,6 @@ function coverFrame(r: Row): CoverFrame | undefined {
   // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
   if (r.kind === 'reference' && WEB && !r.project && !interpreted)
     return { url: `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}` };
-  // a composition in the Studio's own light or dark, as the preview shows it
   const k = frameKey(r);
   if (r.project || (!picture && r.kind !== 'composition' && r.kind !== 'reference' && r.kind !== 'component')) return;
   const cache = frames();

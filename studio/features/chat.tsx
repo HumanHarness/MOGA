@@ -649,7 +649,6 @@ function Composer() {
 /** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
 const stills = perScope(() => new Map<string, Signal<string | undefined>>());
 function stillOf(composition: string, t: number): string | undefined {
-  // in the Studio's own light or dark, as the preview shows it
   const k = JSON.stringify([base(), composition, t]);
   const cache = stills();
   const got = cache.get(k);
