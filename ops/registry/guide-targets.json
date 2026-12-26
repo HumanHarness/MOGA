@@ -531,7 +531,7 @@
         "title": "版本对比",
         "what": "把两个版本并排对比，一起看所有改动。"
       },
-      "controls": ["compare-edit-all", "align-content"]
+      "controls": ["compare-edit-all", "compare-composition", "align-content"]
     },
     {
       "id": "timeline-compare",
@@ -3290,6 +3290,18 @@
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/compare.tsx"
+    },
+    {
+      "id": "compare-composition",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Composition to compare",
+        "zh": "对比哪个合成"
+      },
+      "file": "studio/features/compare.tsx",
+      "features": ["preview-compare"]
     },
     {
       "id": "compare-composition-*",
