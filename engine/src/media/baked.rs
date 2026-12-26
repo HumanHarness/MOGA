@@ -103,6 +103,10 @@ impl Decoder for Reader {
         &self.timing
     }
 
+    fn frame_bytes(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height) * 4
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let (name, bytes) = self.read(index)?;
         let mut px = self

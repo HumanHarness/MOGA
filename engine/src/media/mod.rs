@@ -459,6 +459,11 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
+    /// Bytes a frame it puts out takes in memory; 0 when that is not known before one is decoded (AVFoundation). A
+    /// reader that knows none asks for all it wants, room or not.
+    fn frame_bytes(&self) -> u64 {
+        0
+    }
     /// Whether it decodes on the computer's video engine beside others, one frame after another ([`Turns`]). Not said on
     /// macOS, where it was not measured.
     fn on_engine(&self) -> bool {
@@ -2530,6 +2535,9 @@ mod tests {
     impl Decoder for CountedClip {
         fn timing(&self) -> &Timing {
             &self.0
+        }
+        fn frame_bytes(&self) -> u64 {
+            4
         }
         fn frame(&mut self, i: usize) -> Result<Picture, Error> {
             std::thread::sleep(std::time::Duration::from_millis(self.1));
