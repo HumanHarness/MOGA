@@ -96,6 +96,8 @@ struct State {
     roomy: u32,
     /// the fewest more clips any of those had room for
     fits: usize,
+    /// how many clips more each of the last two samples had room for, at what each held one cost then
+    room: [usize; 2],
 }
 
 impl State {
@@ -158,6 +160,7 @@ impl Places {
                 full: 0,
                 roomy: 0,
                 fits: usize::MAX,
+                room: [0; 2],
             }),
         }
     }
@@ -167,7 +170,7 @@ impl Places {
     /// to let go of theirs.
     pub fn take(&'static self, extra: usize) -> Option<Place> {
         let mut s = self.state.lock().unwrap();
-        if s.held >= s.cap + extra {
+        if s.held >= s.cap.saturating_add(extra) {
             // a clip opening, not one asking at each draw: all such count as one
             s.turned_away(0);
             return None;
@@ -177,14 +180,25 @@ impl Places {
     }
 
     /// A place for a clip about to be opened for a coming cut, beside the clips it replaces: up to
-    /// [`super::PREROLL_STEPS`] past the cap, which those are about to give back. Taken before the thread that opens it
+    /// [`super::PREROLL_STEPS`] past the cap, which those are about to give back, or as many as the decoder has room
+    /// for. (Eight 720p clips that took over from eight others at one cut keep it 15 % busy, and with three at most the
+    /// last four opened only once the cut had come.) Taken before the thread that opens it
     /// starts: of clips opened at once for one free place, any could have come first there, and the others opened in
     /// software (#2986).
     pub fn take_ahead(&'static self) -> Option<Place> {
         // looked at first: a clip that waits asks at every draw, and is no clip turned away each time
-        self.room(super::PREROLL_STEPS)
-            .then(|| self.take(super::PREROLL_STEPS))
-            .flatten()
+        self.room_ahead().then(|| self.take(self.ahead())).flatten()
+    }
+
+    /// Whether [`Places::take_ahead`] would give a place now.
+    pub fn room_ahead(&self) -> bool {
+        self.room(self.ahead())
+    }
+
+    /// How many places past the cap clips opened for a coming cut may take now.
+    fn ahead(&self) -> usize {
+        let [a, b] = self.state.lock().unwrap().room;
+        super::PREROLL_STEPS.max(a.min(b))
     }
 
     /// A place whatever the cap: for a clip let in by [`Places::offer`] a moment before, which a clip opening at the
@@ -197,7 +211,7 @@ impl Places {
     /// Whether a place would be given now (asked before anything is opened for one).
     pub fn room(&self, extra: usize) -> bool {
         let s = self.state.lock().unwrap();
-        s.held < s.cap + extra
+        s.held < s.cap.saturating_add(extra)
     }
 
     /// Whether a clip about to open would get a place now; if not, it counts as turned away, so the cap may rise.
@@ -221,6 +235,17 @@ impl Places {
     /// at most one per clip turned away; saturated for [`FULL_FOR`] samples, it falls by one.
     pub fn busy(&self, share: f64) {
         let mut s = self.state.lock().unwrap();
+        if s.held > 0 && share <= 0.0 {
+            // none of the clips held decoded: that says nothing of what they cost
+            s.full = 0;
+            return;
+        }
+        let fits = if s.held > 0 {
+            ((ROOM - share).max(0.0) / (share / s.held as f64)) as usize
+        } else {
+            usize::from(share < ROOM)
+        };
+        s.room = [s.room[1], fits];
         if share >= FULL {
             s.settle();
             s.full += 1;
@@ -232,15 +257,6 @@ impl Places {
             return;
         }
         s.full = 0;
-        if s.held > 0 && share <= 0.0 {
-            // none of the clips held decoded: that says nothing of what they cost
-            return;
-        }
-        let fits = if s.held > 0 {
-            ((ROOM - share).max(0.0) / (share / s.held as f64)) as usize
-        } else {
-            usize::from(share < ROOM)
-        };
         if fits == 0 || s.refused.is_empty() {
             s.settle();
             return;
@@ -371,6 +387,21 @@ mod tests {
             p.busy(next);
             assert_eq!(p.cap(), START);
         }
+    }
+
+    /// #2986: eight cheap clips that take over from eight others are all open before the cut; dear ones wait for the
+    /// places those give back.
+    #[test]
+    fn clips_for_a_coming_cut_take_what_the_decoder_has_room_for() {
+        let opened = |share| {
+            let p = leaked();
+            let _held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
+            settled(p, share);
+            let ahead: Vec<_> = std::iter::from_fn(|| p.take_ahead()).take(8).collect();
+            ahead.len()
+        };
+        assert_eq!(opened(0.15), 8);
+        assert_eq!(opened(0.95), super::super::PREROLL_STEPS);
     }
 
     #[test]

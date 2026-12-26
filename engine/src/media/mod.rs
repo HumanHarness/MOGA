@@ -1849,7 +1849,7 @@ impl Media {
     /// a clip there may move onto the GPU).
     fn has_room(&self, key: &Stream, ahead: bool) -> bool {
         if ahead && let Some(places) = self.backend.places() {
-            return places.room(PREROLL_STEPS) || places::software().room(0);
+            return places.room_ahead() || places::software().room(0);
         }
         let software = self.clips.iter().any(|(k, c)| {
             k.src == key.src
