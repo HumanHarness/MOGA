@@ -46,7 +46,26 @@ export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light')
   const nums = Float64Array.from(s, (x) => Number(resolve(x.v, tokens, theme)));
   // the ease into stop i, over the exact time between the two: a move across two frames would show a rounded one
   const segs = n > 1 ? segmentsOf('v', s as Stop[]).map((g, i) => ({ ...g, dur: ts[i + 1]! - ts[i]! })) : [];
-  const specs: (EaseSpec | null)[] = [null, ...segs.map((g) => easeSpec(asDrawn(g), tokens))];
+  // the slope a smooth move passes stop i at: flat at the first and last stop and where the value turns, else the slope
+  // between its neighbours, held to what never swings past them (engine/format/src/eval/keys.rs `auto_slope`)
+  const slope = (i: number) => {
+    if (i === 0 || i === n - 1) return 0;
+    const left = (nums[i]! - nums[i - 1]!) / Math.max(1e-9, ts[i]! - ts[i - 1]!);
+    const right = (nums[i + 1]! - nums[i]!) / Math.max(1e-9, ts[i + 1]! - ts[i]!);
+    if (!(left * right > 0)) return 0;
+    const between = (nums[i + 1]! - nums[i - 1]!) / Math.max(1e-9, ts[i + 1]! - ts[i - 1]!);
+    return Math.sign(between) * Math.min(Math.abs(between), 3 * Math.min(Math.abs(left), Math.abs(right)));
+  };
+  // its handles are a third of the move long, so as a speed curve they sit at 1/3 and 2/3. A `bezier` stop that says
+  // nothing of its handles is drawn the same way.
+  const smooth = (i: number): EaseSpec | null => {
+    const d = ts[i]! - ts[i - 1]!;
+    if (!(d > 0)) return null;
+    const third = d / 3 / (nums[i]! - nums[i - 1]!);
+    const [out, into] = Number.isFinite(third) ? [slope(i - 1) * third, slope(i) * third] : [0, 0];
+    return { kind: 'bezier', p: [1 / 3, out, 2 / 3, 1 - into], d, settle: d };
+  };
+  const specs: (EaseSpec | null)[] = [null, ...segs.map((g, i) => (g.ease === 'smooth' || g.ease === 'bezier' ? smooth(i + 1) : easeSpec(asDrawn(g), tokens)))];
 
   const before = (t: number) => {
     let lo = 0,

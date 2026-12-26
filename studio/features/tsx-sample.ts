@@ -1,4 +1,5 @@
 import { bezier, easeSpec, namedEase, spring } from '../../core/core.ts';
+import { sampler, type Sampler } from '../../core/sampler.ts';
 import { blendOutline, readOutline, writeOutline } from '../../core/pen-edit.ts';
 import type { Stop } from '../../core/tsx-values.ts';
 import type { Tokens } from '../../core/types.ts';
@@ -65,6 +66,7 @@ export function mixPaint(left: string, right: string, u: number, resolve: (s: st
 // TSX has linear segments by default. The legacy sampler defaults to a spring.
 // Keep keyframe times in the caller's clock (layer time or composition time).
 const sorted = new WeakMap<ParamStop[], ParamStop[]>();
+const smooth = new WeakMap<ParamStop[], Sampler>();
 export function tsxParamAt(
   x: Pick<Param, 'type' | 'prop' | 'value'> & { stops?: ParamStop[] },
   t: number,
@@ -91,6 +93,12 @@ export function tsxParamAt(
   if (!lo || Math.round(b.t * fps) === frame) return b.v;
   const a = stops[lo - 1]!;
   if (x.type !== 'number' && x.type !== 'color' && x.prop !== 'd') return a.v;
+  // a smooth move leaves and arrives at a speed its neighbours set
+  if (typeof a.v === 'number' && typeof b.v === 'number' && (b.ease === 'smooth' || b.ease === 'bezier')) {
+    let whole = smooth.get(x.stops);
+    if (!whole) smooth.set(x.stops, (whole = sampler(stops, tokens())));
+    return whole.numberAt(frame / fps);
+  }
   const u = progress(b.ease as Stop['ease'], (frame / fps - a.t) / (b.t - a.t), tokens);
   if (!Number.isFinite(u)) return undefined;
   if (!u || a.v === b.v) return a.v;
