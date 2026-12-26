@@ -1,7 +1,7 @@
 // What a change was based on (FR1.10): an agent reads rules, the taste, earlier feedback and earlier changes before it
 // changes something, and names the ones it followed on the change (`basis` on the operation, kept on the commit), so a
 // person sees why the change is the way it is. One address for each thing that can be read, `<kind>:<id>`:
-//   rule:layout/collision   a lint rule, a taste rule (rule:taste/<id>) or the project's own (rule:project/<id>)
+//   rule:media/missing   a lint rule, a taste rule (rule:taste/<id>) or the project's own (rule:project/<id>)
 //   taste                   the project's TASTE.md (its style, overrides and prose)
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
@@ -282,7 +282,6 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
           style: { name: t.style.name, description: t.style.description },
           seed: t.seed,
           variant: t.variant,
-          maxHold: t.maxHold,
           rules: t.rules.map((r) => `rule:taste/${r.id}`),
           prose: cap([t.prose.project, t.prose.style].filter(Boolean).join('\n\n')),
         };

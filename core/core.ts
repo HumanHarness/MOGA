@@ -14,7 +14,6 @@ import type {
   Layer,
   LayerType,
   Live,
-  MotionLimits,
   MotionPreset,
   MotionUse,
   OffFrame,
@@ -95,13 +94,6 @@ export function settleTime(k: number, z: number, eps = 0.001): number {
   return out;
 }
 
-/** Motion limits when no style gives any. */
-export const BASE_LIMITS: MotionLimits = {
-  overshoot: { enter: 0.12, exit: 0.02, emphasis: 0.12, hold: 0.02, progress: 0 },
-  settle: { enter: 1, exit: 0.5, emphasis: 1, hold: 4, progress: 30 },
-  maxSpeed: 1800,
-  minStagger: 0.03,
-};
 // The shape of a spring's unit step: how far past the target it swings (fraction of the move), how long until it
 // settles, and its peak speed in moves per second (multiply by the distance for px/s). Memoised.
 export type CurveStats = { overshoot: number; settle: number; peak: number };

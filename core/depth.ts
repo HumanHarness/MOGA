@@ -3,7 +3,7 @@
 // sets how big it is drawn,
 // where it sits, what is in front of it and how far out of focus it is. A group marked `space: "shared"` puts its
 // elements into the space it is in, so an element of the outer composition can pass between them.
-import { keyedAt, layerProps, layersOf, clamp, layerLive, duration, resolve } from './core.ts';
+import { keyedAt, layerProps, layersOf, clamp, resolve } from './core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
@@ -19,25 +19,6 @@ export function project(x: number, y: number, z: number, cam: Cam, W: number, H:
     dx = (x - cam.x) * s,
     dy = (y - cam.y) * s;
   return { d, s, sx: W / 2 + dx * Math.cos(a) - dy * Math.sin(a), sy: H / 2 + dx * Math.sin(a) + dy * Math.cos(a) };
-}
-
-/** Nearer than this share of the lens an element has passed the camera and is not drawn; it fades out on the way. */
-const NEAR = 0.05,
-  FADE = 0.25;
-/** How much of an element still shows at distance d (0: passed the camera). */
-const nearFade = (d: number, lens: number): number => clamp((d - NEAR * lens) / ((FADE - NEAR) * lens));
-
-/** The largest depth-of-field blur, px on screen: past it a filter costs more than it shows. */
-const MAX_BLUR = 120;
-/**
- * Depth-of-field blur in screen px, as a lens draws it (the circle of confusion grows with |1/d − 1/d_focus|):
- * aperture is the blur of something infinitely far when the focus is at life size (z = camera z), so a thing rushing
- * past the camera melts into a large soft shape and the far ground softens a little.
- */
-function lensBlur(d: number, cam: Cam): number {
-  const dF = cam.lens + cam.z - cam.focus;
-  if (d <= 0 || dF <= 0) return MAX_BLUR;
-  return Math.min(MAX_BLUR, cam.aperture * cam.lens * Math.abs(1 / d - 1 / dF));
 }
 
 /** A focus that names an element ("@hero") follows that element's z. */
@@ -103,184 +84,6 @@ export function spaceOf(c: Compiled, g: CompiledGroup): CompiledGroup {
   let s = g;
   while (s.shared && s.parent !== null) s = c.groups.find((x) => x.id === s.parent)!;
   return s;
-}
-
-/** What the data rules say about a depth space: a focus on an element that is not there, a card that is not there,
- * and a shared group that asks for what only a frame of its own draws (its camera, ground, transition or an adjustment). */
-export function depthIssues(c: Compiled): { rule: string; layer?: string; message: string; fix: string }[] {
-  const out: { rule: string; layer?: string; message: string; fix: string }[] = [];
-  const ids = new Set(layersOf(c).flatMap((l) => [l.id, ...(l.name ? [l.name] : [])]));
-  for (const g of c.groups) {
-    for (const r of g.camera ? focusRefs(g.camera) : [])
-      if (!ids.has(r.id))
-        out.push({
-          rule: 'depth/focus-unknown',
-          ...(g.id ? { layer: g.id } : {}),
-          message: `camera ${r.field} follows "@${r.id}", which is no element here`,
-          fix: 'Name an element of this composition (its id or name), or give focus a z.',
-        });
-    const here = new Map(g.layers.map((l) => [l.id, l]));
-    for (const l of g.layers)
-      if (l.card && (l.card === l.id || !here.has(l.card) || here.get(l.card)!.card))
-        out.push({
-          rule: 'depth/card-unknown',
-          layer: l.id,
-          message: `is on card "${l.card}", which ${l.card === l.id ? 'is itself' : here.has(l.card) ? 'is on a card itself' : 'is no other element of its group'}`,
-          fix: 'Name the element that is the card (its background, most often), in the same group and on no card itself.',
-        });
-    if (!g.shared) continue;
-    const lost = [
-      g.camera && 'camera',
-      g.background && 'background',
-      g.transition && 'transition',
-      g.layers.some((l) => l.type === 'adjustment') && 'adjustment element',
-    ].filter(Boolean);
-    if (lost.length)
-      out.push({
-        rule: 'depth/shared-look',
-        layer: g.id,
-        message: `shares the space it is in, so its ${lost.join(', ')} ${lost.length > 1 ? 'are' : 'is'} not drawn`,
-        fix: 'Move it to the composition whose space it shares, or give this one a frame of its own again (edit_elements space "flat").',
-      });
-  }
-  return out;
-}
-
-/** The share of the frame an element must cover to count as content a viewer looks for, and the blur (screen px) past
- * which it no longer reads. */
-const CONTENT_AREA = 0.02,
-  READABLE_BLUR = 4;
-/**
- * Spans of a depth space with an aperture where everything on screen is out of focus: something large enough to be the
- * subject is in the frame, and none of it is near the focus (a focus left on an element that has gone, or on one far
- * from the shot). Sampled every quarter second, on the top-level camera.
- */
-export function focusIssues(c: Compiled): { from: number; to: number; focus: number }[] {
-  const out: { from: number; to: number; focus: number }[] = [];
-  const W = c.meta.width,
-    H = c.meta.height,
-    len = duration(c);
-  for (const g of c.groups) {
-    if (!g.camera || g.parent !== null) continue;
-    let from = -1,
-      focus = 0;
-    const flush = (t: number) => {
-      if (from >= 0 && t - from >= 0.25) out.push({ from, to: t, focus });
-      from = -1;
-    };
-    for (let t = 0; t < len; t += 0.25) {
-      const cam = camOf(cameraProps(g.camera, t, t, c));
-      let seen = 0,
-        sharp = 0;
-      if (cam.lens && cam.aperture)
-        for (const l of g.layers) {
-          if (l.fixed || !layerLive(l, g, t)) continue;
-          const p = layerProps(l, t - l.start, c);
-          if (Number(p.opacity ?? 1) < 0.05 || p.points || !(Number(p.w) > 0)) continue;
-          const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
-          if (q.d <= cam.lens * 0.25) continue;
-          const k = q.s * (Number(p.scale) || 1),
-            w = Number(p.w) * k,
-            h = (Number(p.h) || 0) * k;
-          if (q.sx + w / 2 < 0 || q.sx - w / 2 > W || q.sy + h / 2 < 0 || q.sy - h / 2 > H) continue;
-          // anything sharp counts (the small thing the camera follows); only content of some size makes a shot to read
-          if (lensBlur(q.d, cam) <= READABLE_BLUR) sharp++;
-          if (w * h >= W * H * CONTENT_AREA) seen++;
-        }
-      if (seen && !sharp) {
-        if (from < 0) [from, focus] = [t, cam.focus];
-      } else flush(t);
-    }
-    flush(len);
-  }
-  return out;
-}
-
-/** A layer passing this close to the camera (share of the lens) while it covers this much of the frame sweeps the lens. */
-const SWEEP_NEAR = 0.6,
-  SWEEP_COVER = 0.5;
-/**
- * Spans where a layer the camera is about to pass still shows and fills much of the frame: it sweeps across the lens
- * as one huge defocused blur and vanishes (a shot the camera flies through instead of leaving behind).
- */
-export function lensSweeps(c: Compiled): { layer: string; from: number; to: number }[] {
-  const out: { layer: string; from: number; to: number }[] = [];
-  const W = c.meta.width,
-    H = c.meta.height,
-    len = duration(c),
-    dt = 1 / 30;
-  for (const g of c.groups) {
-    if (!g.camera || g.parent !== null) continue;
-    const open = new Map<string, number>();
-    const close = (id: string, t: number) => {
-      const from = open.get(id)!;
-      if (t - from >= 2 * dt - 1e-9) out.push({ layer: id, from, to: t });
-      open.delete(id);
-    };
-    for (let t = 0; t < len; t += dt) {
-      const cam = camOf(cameraProps(g.camera, t, t, c));
-      const now = new Set<string>();
-      if (cam.lens)
-        for (const l of g.layers) {
-          if (l.fixed || l.allow?.lens || !layerLive(l, g, t)) continue;
-          const p = layerProps(l, t - l.start, c);
-          if (Number(p.opacity ?? 1) < 0.3 || p.points || !(Number(p.w) > 0)) continue;
-          const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
-          if (q.d <= NEAR * cam.lens || q.d > SWEEP_NEAR * cam.lens) continue;
-          const k = q.s * (Number(p.scale) || 1),
-            w = Number(p.w) * k,
-            h = (Number(p.h) || 0) * k;
-          const ix = Math.max(0, Math.min(W, q.sx + w / 2) - Math.max(0, q.sx - w / 2)),
-            iy = Math.max(0, Math.min(H, q.sy + h / 2) - Math.max(0, q.sy - h / 2));
-          if (ix * iy * nearFade(q.d, cam.lens) < W * H * SWEEP_COVER) continue;
-          now.add(l.id);
-          if (!open.has(l.id)) open.set(l.id, t);
-        }
-      for (const id of open.keys()) if (!now.has(id)) close(id, t);
-    }
-    for (const id of open.keys()) close(id, len);
-  }
-  return out;
-}
-
-/**
- * Spans where the element the camera follows (its focus names it, "@id") is visible and yet out of the frame, or past
- * the camera: a follow that lags or pushes in too far loses its subject. A deliberate rush at the lens is allowed
- * (allow.lens).
- */
-export function subjectLost(c: Compiled): { layer: string; from: number; to: number }[] {
-  const out: { layer: string; from: number; to: number }[] = [];
-  const W = c.meta.width,
-    H = c.meta.height,
-    len = duration(c),
-    dt = 1 / 30;
-  for (const g of c.groups) {
-    if (!g.camera || g.parent !== null) continue;
-    for (const id of new Set(focusRefs(g.camera).map((r) => r.id))) {
-      const l = g.layers.find((m) => m.id === id || m.name === id);
-      if (!l || l.fixed || l.allow?.lens) continue;
-      let from = -1;
-      const close = (t: number) => {
-        if (from >= 0 && t - from >= 2 * dt - 1e-9) out.push({ layer: l.id, from, to: t });
-        from = -1;
-      };
-      for (let t = 0; t < len; t += dt) {
-        let lost = false;
-        if (layerLive(l, g, t)) {
-          const p = layerProps(l, t - l.start, c);
-          if (Number(p.opacity ?? 1) >= 0.5) {
-            const cam = camOf(cameraProps(g.camera, t, t, c));
-            const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
-            lost = q.d <= NEAR * cam.lens || q.sx < 0 || q.sx > W || q.sy < 0 || q.sy > H;
-          }
-        }
-        if (lost && from < 0) from = t;
-        if (!lost) close(t);
-      }
-      close(len);
-    }
-  }
-  return out;
 }
 
 // Cards: an element whose `card` names another element of its group turns and travels with it as one plane.

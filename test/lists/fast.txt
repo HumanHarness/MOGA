@@ -87,7 +87,6 @@ test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
 test/colour-config.test.ts
 test/colour-views.test.ts
-test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
@@ -115,7 +114,6 @@ test/curve-zoom.test.ts
 test/data-motion.test.ts
 test/depth.test.ts
 test/descriptions-travel.test.ts
-test/design-lint.test.ts
 test/design.test.ts
 test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
@@ -180,7 +178,6 @@ test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts
 test/file-paths.test.ts
 test/files.test.ts
-test/film-allow.test.ts
 test/fit-keys.test.ts
 test/follow-plan.test.ts
 test/footage-cache.test.ts
@@ -252,7 +249,6 @@ test/import-job.test.ts
 test/import.test.ts
 test/inbox.test.ts
 test/industrial-ui.test.ts
-test/inertia.test.ts
 test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/json-as-tsx-pages.test.ts

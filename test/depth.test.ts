@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
 import { cameraProps, camOf, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
-import { lintDoc } from '../core/lint.ts';
 import type { Doc } from '../core/types.ts';
 import { readDoc } from '../core/collapse.ts';
 
@@ -67,16 +66,6 @@ test('a camera without a lens compiles as before: flat, z 0', () => {
   assert.deepEqual(camOf(cameraProps(c.groups[0].camera!, 0, 0, c)), { x: 960, y: 540, zoom: 1.2, focus: 0, aperture: 0, z: 0, lens: 0 });
 });
 
-test('lint: a focus on a missing element is an error, a shared group with its own look a warning', () => {
-  const d = doc();
-  d.camera!.props!.focus = '@nobody';
-  d.elements![0].background = '{md.sys.color.surface}';
-  const issues = lintDoc(MG.compile(d, {}));
-  assert.ok(issues.some((i) => i.rule === 'depth/focus-unknown' && /nobody/.test(i.message)));
-  assert.ok(issues.some((i) => i.rule === 'depth/shared-look' && i.layer === 'shot'));
-  assert.ok(!lintDoc(MG.compile(doc(), {})).some((i) => i.rule.startsWith('depth/')));
-});
-
 test('a shared composition element stands its shot where it is placed: x and y move its centre there, z sets it back', () => {
   const shot = {
     version: 2,
@@ -128,41 +117,4 @@ test('a camera rolled clockwise sees the world turned the other way about the fr
   const q = project(100, 0, 0, cam, 1920, 1080);
   assert.ok(Math.abs(q.sx - 960) < 1e-6 && Math.abs(q.sy - (540 - 100)) < 1e-6, `a point right of centre is seen above it (${q.sx}, ${q.sy})`);
   assert.equal(camOf({ x: 0, y: 0, roll: 12 }).roll, 12);
-});
-
-test('lint: a focus left far from everything on screen is out of focus; on the card it is not', () => {
-  const at = (focus: number) => {
-    const d: Doc = {
-      version: 2,
-      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
-      camera: { props: { lens: 1600, aperture: 5, focus } },
-      elements: [{ id: 'card', type: 'shape', props: { x: 960, y: 540, w: 1200, h: 700, z: 0 } }],
-    };
-    return lintDoc(MG.compile(d, {})).filter((i) => i.rule === 'depth/out-of-focus');
-  };
-  assert.equal(at(0).length, 0);
-  const far = at(2400);
-  assert.equal(far.length, 1);
-  assert.match(far[0].message, /0\.00–2\.00 s/);
-});
-
-test('lint: a card the camera flies right past while it fills the frame sweeps the lens; one that fades first does not', () => {
-  const at = (fade: boolean) => {
-    const d: Doc = {
-      version: 2,
-      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
-      camera: { props: { lens: 1600, z: 0 }, anim: [{ prop: 'z', at: 0, dur: 2, to: -3000, ease: 'linear' }] },
-      elements: [
-        {
-          id: 'card',
-          type: 'shape',
-          props: { x: 960, y: 540, w: 1600, h: 900, z: -2000, fill: '#eee', opacity: 1 },
-          ...(fade ? { anim: [{ prop: 'opacity', at: 0.2, dur: 0.3, to: 0, ease: 'linear' }] } : {}),
-        },
-      ],
-    };
-    return lintDoc(MG.compile(d, {})).filter((i) => i.rule === 'depth/lens-sweep');
-  };
-  assert.equal(at(false).length, 1);
-  assert.equal(at(true).length, 0);
 });

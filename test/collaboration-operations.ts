@@ -78,8 +78,7 @@ export const remaining = {
   'Other services and model discovery': 'list_models list_agent_models beta beta_tags beta_related_tags curve_presets',
   'Chats and assignments': 'list_chats get_chat chat_context prompt_preview wait_assignments orchestration list_assignments read_assignment',
   'Project history and branches': 'list_branches read_branch history diff changes lookup pending_changes show undo_state',
-  Review:
-    'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
+  Review: 'list_feedback_tags list_notes feedback_state cases recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
     'read_picture media_credits list_references list_media find_media source_uses cached_frames media_state colour_hint media_look upload_part missing_references missing_media',
     'list_codebases read_document reference_frame transcript inspect_colour_config convert_colour project_colour colour_views',
@@ -90,7 +89,7 @@ export const remaining = {
     'find_silence',
     'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_skills list_strings camera_rig studio_map',
   ].join(' '),
-  'Inspect and render': 'lint motion elements_at still look sheet preview compare measure_loudness list_sound_effects',
+  'Inspect and render': 'lint elements_at still look sheet preview compare measure_loudness list_sound_effects',
   'Device and settings':
     'doctor list_engines list_providers memory caches usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
 };

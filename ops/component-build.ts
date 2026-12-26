@@ -125,6 +125,25 @@ export const PREVIEW_SECONDS = 3;
 /** The frame a component is shown alone in: 1080p, the size its px props are written for. */
 export const PREVIEW_FRAME = { width: 1920, height: 1080 } as const;
 
+/** What of the values given a component is not its own: a param its schema does not have, or a value of the wrong kind. */
+export function faultsIn(tag: string, attrs: Record<string, unknown>, schema: ComponentSchema): string[] {
+  return Object.entries(attrs).flatMap(([name, v]) => {
+    const p = schema.properties[name];
+    if (!p) return [`<${tag}> has no prop "${name}"; its props: ${Object.keys(schema.properties).join(', ')}`];
+    const why =
+      p.type === 'number' && !(typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))))
+        ? 'is not a number'
+        : p.type === 'boolean' && typeof v !== 'boolean' && v !== 'true' && v !== 'false'
+          ? 'is not true or false'
+          : p.type === 'array' && !Array.isArray(v) && typeof v !== 'string'
+            ? 'is not a list'
+            : p.enum && !p.enum.includes(String(v))
+              ? `is not one of ${p.enum.join(', ')}`
+              : undefined;
+    return why ? [`<${tag}> ${name}: ${JSON.stringify(v)} ${why}`] : [];
+  });
+}
+
 /**
  * A component shown on its own (look, the Hub's live preview): one element in a 1080p frame for `dur`
  * seconds. Placed as its schema's x-moga-preview says (how its publisher shows it: box, props, keyframes, length),

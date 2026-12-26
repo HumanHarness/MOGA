@@ -67,5 +67,3 @@ Pick the mark by what the word does: **highlight** what to remember, **underline
 Change the attrs and keys, not the layout: "make the point clearer" is a mark or an arrow, not more words; "too busy" is fewer marks or items; "the arrow covers it" is a bigger `bend` or the note moved; "the step lit too early" is `every` or keying `active`. Look at the moment again with `look` after each change.
 
 ## Lint
-
-`lint` checks what these draw (safe area, text size, contrast) like any layer. Two review notes are expected and need no fix: `motion/hand-keyed` on the keys above, and `motion/dead-hold` across a component's hold, since lint cannot see the motion inside it.

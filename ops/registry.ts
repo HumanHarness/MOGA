@@ -60,7 +60,6 @@ import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { SHEET } from './registry/sheet.ts';
 import { CI } from './registry/ci.ts';
-import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, type Example } from './library.ts';
 import { codebases, findCode, inside, linkCodebase, splitCodeId, summarize, unlinkCodebase } from './codebases.ts';
 import { notesOf, worldIn } from './feedback.ts';
@@ -72,9 +71,8 @@ import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
 import { reveal } from './reveal.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
-import { layerMoves } from '../core/lint.ts';
-import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
-import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
+import { boundOf, checkRule, describeRules, listStyles, ruleFile, writeRule } from './taste.ts';
+import { casesOf, regressions, type Case } from '../core/taste-rules.ts';
 import { compareSeries, measure, MEASURED, type FrameStats } from './compare.ts';
 import { pictureGrey, videoGreys, type Greys } from './media-read.ts';
 import type { Context } from './context.ts';
@@ -98,7 +96,7 @@ import { followFile } from './file-moved.ts';
 import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
-import { TRANSITIONS, type Compiled, type Note } from '../core/types.ts';
+import { TRANSITIONS, type Note } from '../core/types.ts';
 import { joinPhrases } from './search-words.ts';
 import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
@@ -139,7 +137,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   code: { op: () => 'browse', fixed: { kind: ['code'], deep: true }, rows: (r) => r.items },
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
-  feature: { op: () => 'list_features', rows: (r) => r.features },
   computer_file: { op: () => 'find_media' },
   hub_package: { op: () => 'hub_search' },
   example: { op: () => 'list_examples' },
@@ -394,7 +391,7 @@ function filterRows(ctx: Context, kind: string, i: In, rows: Record<string, unkn
 }
 
 function allCases(ctx: Context): Case[] {
-  // what was said at an element with a verdict: comments, findings and marks alike. Measuring one waits for issue #2847
+  // what was said at an element with a verdict: comments, findings and marks alike
   return tsxNames(ctx.project).flatMap((n) => casesOf(n, notesOf(ctx.project, n), worldIn(ctx.project, n)));
 }
 
@@ -527,15 +524,6 @@ const REMOVE = {
   rule: ['delete_lint_rule', 'id'],
 } as const;
 
-/** Features of the elements of a compiled composition: one element, every element of a nested composition, or all. */
-function measuredOf(c: Compiled, element?: string): { in: string; element: string; features: Record<string, number | string> }[] {
-  const g = element !== undefined ? MG.groupOf(c, element) : undefined;
-  if (element && !g && !MG.layerOf(c, element)) throw new Error(`element "${element}" not found`);
-  return c.groups
-    .filter((x) => !g || x === g)
-    .flatMap((x) => x.layers.filter((l) => g || !element || l.id === element).map((l) => ({ in: x.id, element: l.id, features: features(c, x, l) })));
-}
-
 // import_item, export_item and update_original copy a TSX composition their own way
 useTsxExchange(TSX_EXCHANGE);
 
@@ -660,7 +648,7 @@ const LISTED: Operation[] = [
     name: 'list_motion',
     fr: 'FR1',
     description:
-      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, feel { bounce, dur }, overshoot, settle seconds, peak speed per unit of travel). Elements use them with motion: [{ use, at, by }].',
+      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, feel { bounce, dur }, overshoot, settle seconds, peak speed per unit of travel). Write the steps as keyframes of the attributes they name.',
     input: {
       type: 'object',
       properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } },
@@ -672,86 +660,12 @@ const LISTED: Operation[] = [
   ...ELEMENT_OPERATIONS,
   ...NOTE_OPERATIONS,
   {
-    name: 'features',
-    fr: 'FR3',
-    description:
-      "What can be measured about an element (or every element of a composition nested in this one): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and the composition it is in (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; search kind feature explains the colour and layout ones.",
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, element: S.element } },
-    positional: ['composition'],
-    run: (ctx, i) => {
-      const c = ctx.project.compiled({ composition: i.composition });
-      return measuredOf(c, i.element);
-    },
-  },
-  {
-    name: 'list_features',
-    fr: 'FR3',
-    description:
-      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, mark the one picked good and the others bad (mark_example), and after a few picks propose the rule distill finds. With composition (and element), each listed feature carries its current values there.',
-    input: {
-      type: 'object',
-      properties: {
-        words: { type: 'string', description: "The person's feedback, in their words" },
-        composition: S.composition,
-        element: S.element,
-      },
-    },
-    positional: ['words'],
-    run: (ctx, i) => {
-      const measured = i.composition ? measuredOf(ctx.project.compiled({ composition: i.composition }), i.element) : [];
-      const known = [...new Set([...DESIGN_FEATURES.map((f) => f.name), ...measured.flatMap((m) => Object.keys(m.features))])];
-      const now = (name: string) => {
-        const at = measured.filter((m) => m.features[name] !== undefined);
-        if (!at.length) return {};
-        // a feature of the composition once per composition, an element's per element
-        const whole = name.startsWith('composition.');
-        const seen = new Set<string>();
-        return {
-          now: at
-            .filter((m) => {
-              const k = whole ? m.in : `${m.in}/${m.element}`;
-              return !seen.has(k) && !!seen.add(k);
-            })
-            .map((m) => (whole ? { in: m.in, value: m.features[name] } : { element: m.element, value: m.features[name] })),
-        };
-      };
-      const info = (name: string) => {
-        const f = DESIGN_FEATURES.find((x) => x.name === name);
-        if (!f) return {};
-        const { name: _, ...rest } = f;
-        return rest;
-      };
-      return {
-        ...(i.words
-          ? {
-              pointedAt: suggestFeatures(i.words, known).map((x) => ({ ...x, ...info(x.feature), ...now(x.feature) })),
-            }
-          : {}),
-        features: DESIGN_FEATURES.map((f) => ({ ...f, ...now(f.name) })),
-      };
-    },
-  },
-  {
     name: 'cases',
     fr: 'FR3',
     description:
-      "Every good and bad case in the project (notes with a verdict, and the library's marks), each measured at its element in the features taste rules use. distill proposes rules from these same cases; read cases to see the evidence behind one.",
+      "Every good and bad case in the project (notes with a verdict, and the library's marks), with its words and the kind of element it is on. Read them before proposing a rule to the person.",
     input: { type: 'object', properties: {} },
     run: (ctx) => allCases(ctx),
-  },
-  {
-    name: 'distill',
-    fr: 'FR3',
-    description:
-      'Propose taste rules from the good and bad cases: for each measured feature, a bound every bad case breaks and no good case does (a max or min halfway between, or the names to avoid), ranked by how many cases back it. Proposals are not applied; accept_rule writes one into TASTE.md. Rules TASTE.md already has for a feature are not proposed again.',
-    input: { type: 'object', properties: { min_support: { type: 'integer', minimum: 2, default: 2 }, limit: { type: 'integer', minimum: 1, default: 10 } } },
-    run: (ctx, i) => {
-      const cases = allCases(ctx);
-      return {
-        cases: { good: cases.filter((x) => x.verdict === 'good').length, bad: cases.filter((x) => x.verdict === 'bad').length },
-        proposals: distill(cases, ctx.project.taste().rules, i.min_support || 2).slice(0, i.limit || 10),
-      };
-    },
   },
   {
     name: 'accept_rule',
@@ -759,7 +673,7 @@ const LISTED: Operation[] = [
     fr: 'FR3',
     mutates: true,
     description:
-      'Write a taste rule into TASTE.md (rules:), replacing one with the same id: usually a proposal from distill, as is or adjusted. It must still hold for its own cases (each bad value breaks it, no good one does); CI keeps checking that.',
+      'Write a taste rule into TASTE.md (rules:), replacing one with the same id, once the person agrees to it. It is kept and shown; lint does not check it. A rule lint checks goes in lint/rules.json. It must hold for its own cases (each bad value breaks it, no good one does).',
     input: {
       type: 'object',
       required: ['rule'],
@@ -775,49 +689,11 @@ const LISTED: Operation[] = [
     },
   },
   {
-    name: 'check_lint_rule',
-    fr: 'FR3',
-    description:
-      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between elements, a pixel measure). check gets x.doc (the compiled composition), x.groups (the composition itself, with an empty id, and the compositions nested in it, each with its elements), x.features(element) (every feature taste rules use; a nested composition's id gives its own), x.box(element), x.color (oklch, deltaE, contrast, family; a colour is a hex string or a pixel [r, g, b] from at) and, with frames: true, x.frames: the middle frame of each shot painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, element?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
-    input: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$', description: 'Rule id: lint/<id>.ts' },
-        render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
-      },
-    },
-    positional: ['id'],
-    run: async (ctx, i) => {
-      if (!i.id)
-        return (await codeRules(ctx.project)).map((r) =>
-          'error' in r ? { id: r.id, error: r.error } : { id: r.id, description: r.description, severity: r.severity, frames: r.frames },
-        );
-      const file = ruleFile(ctx.project, i.id);
-      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}": write lint/${i.id}.ts first`);
-      try {
-        const rule = await loadRule(file);
-        const found: Record<string, unknown[]> = {};
-        for (const n of ctx.project.list('compositions')) {
-          if (n.startsWith('zz-example-')) continue;
-          const tg = { composition: n };
-          const hits = await runCodeRules(ctx, tg, ctx.project.compiled(tg), !!i.render, [rule]);
-          const broken = hits.find((h) => / failed: /.test(h.message));
-          if (broken) throw new Error(`${broken.message} (on ${n})`);
-          found[n] = hits;
-        }
-        return { id: rule.id, file: rel(ctx, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
-      } catch (e) {
-        throw new Error(`lint/${i.id}.ts does not work yet: ${(e as Error).message.split('\n')[0]}`);
-      }
-    },
-  },
-  {
     name: 'delete_lint_rule',
     destructive: true,
     fr: 'FR3',
     mutates: true,
-    description:
-      'Delete a code rule: lint/<id>.ts goes, so lint and ci stop reporting project/<id>. Bad examples it guarded become open lessons again (check_examples lists them) and need another guard. The deletion is a commit: restore brings it back.',
+    description: 'Delete a rule an older project wrote as code (lint/<id>.ts), which nothing runs any more. The deletion is a commit: restore brings it back.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'The rule id (lint/<id>.ts)' } } },
     positional: ['id'],
     run: (ctx, i) => {
@@ -831,7 +707,7 @@ const LISTED: Operation[] = [
   rpcOperation('read_item', {
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by name from search, the exact TSX import or a 0.x tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why and its cases; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by name from search, the exact TSX import or a 0.x tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     positional: ['kind', 'name'],
     run: async (ctx, i): Promise<ItemText> => {
       const LANG: Record<string, string> = {
@@ -902,7 +778,7 @@ const LISTED: Operation[] = [
       const taste = ctx.project.taste();
       const r = taste.rules.find((x) => x.id === i.name.replace(/^(rule:)?(taste|project)\//, ''));
       if (!r) {
-        // a built-in lint rule (layout/collision) is not a library item: lookup opens its doc
+        // a built-in lint rule (media/missing) is not a library item: lookup opens its doc
         if (i.name.includes('/') && !/^(rule:)?(taste|project)\//.test(i.name))
           throw new Error(
             `"${i.name}" is one of MOGA's built-in lint rules, not the project's: open it with search { ref: "rule:${i.name.replace(/^rule:/, '')}" }`,
@@ -919,7 +795,7 @@ const LISTED: Operation[] = [
           path: rel(ctx, file),
         };
       }
-      // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
+      // a taste rule as a page: what it wants, why, and the cases it must keep telling apart
       const cell = (v: unknown) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       const lines = [
         `# ${r.id}`,
@@ -929,7 +805,6 @@ const LISTED: Operation[] = [
         `- **边界**：${boundOf(r).slice(r.feature.length).trim()}`,
         `- **严重程度**：${r.severity}`,
         `- **写在**：${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : 'TASTE.md'}`,
-        `- **lint**：\`taste/${r.id}\``,
         '',
       ];
       const cs = r.cases ?? [];
@@ -942,17 +817,6 @@ const LISTED: Operation[] = [
           ...cs.map((k) => `| ${cell(k.id)} | ${k.verdict === 'good' ? '好' : '不好'} | ${cell(k.value)} |`),
           '',
         );
-      const hits: string[] = [];
-      for (const n of ctx.project.list('compositions')) {
-        if (n.startsWith('zz-example-')) continue;
-        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r])) hits.push(`| ${cell(n)} | ${cell(x.layer ?? '')} | ${cell(x.message)} |`);
-      }
-      lines.push(
-        '## 现在在哪里报问题',
-        '',
-        ...(hits.length ? ['| 合成 | 元素 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
-        '',
-      );
       return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
   }),
@@ -1587,7 +1451,7 @@ const LISTED: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves search kind example and the cases distill and check_examples read. The deletion is a commit: restore brings it back.',
+      'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves search kind example and the cases check_examples reads. The deletion is a commit: restore brings it back.',
     mutates: true,
     positional: ['id'],
     run: (ctx, i) => {
@@ -1607,7 +1471,7 @@ const LISTED: Operation[] = [
       required: ['id', 'rule'],
       properties: {
         id: { type: 'string' },
-        rule: { type: 'string', description: 'Rule id: built-in (layout/collision), taste/<id> or project/<id> (a code rule)' },
+        rule: { type: 'string', description: 'Rule id: built-in (media/missing), taste/<id> or project/<id> (a code rule)' },
         how: { type: 'string' },
       },
     },
@@ -1695,41 +1559,6 @@ const LISTED: Operation[] = [
     positional: ['composition'],
     run: readTsx(tsxLint),
   }),
-  {
-    name: 'motion',
-    fr: 'FR3',
-    description:
-      'Motion table of a composition: every keyframed move with its element, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. search kind preset lists the presets to move with; features measures one element.',
-    input: { type: 'object', properties: { composition: S.composition, element: S.element } },
-    positional: ['composition'],
-    run: (ctx, i) => {
-      needTarget(i);
-      const c = ctx.project.compiled(target(i));
-      const only = i.element ? MG.groupOf(c, i.element) : undefined;
-      return c.groups
-        .filter((g) => !only || g === only)
-        .flatMap((g) =>
-          [...g.layers.filter((l) => only || !i.element || l.id === i.element), ...(g.camera && (only || !i.element) ? [g.camera] : [])].flatMap((l) =>
-            layerMoves(c, l, l.id === '@camera' ? g.start : l.start).map(({ curve, ...m }) => ({
-              ...(g.id ? { in: g.id } : {}),
-              element: l.id,
-              ...m,
-              ...(curve
-                ? {
-                    ...(curve.bezier
-                      ? { bezier: curve.bezier }
-                      : curve.curve
-                        ? { curve: curve.curve, dur: curve.dur }
-                        : { stiffness: curve.stiffness, damping: curve.damping, bounce: curve.bounce, dur: curve.dur }),
-                    overshoot: curve.overshoot,
-                    settle: curve.settle,
-                  }
-                : { unresolved: true }),
-            })),
-          ),
-        );
-    },
-  },
   rpcOperation('elements_at', {
     fr: 'FR4',
     description:

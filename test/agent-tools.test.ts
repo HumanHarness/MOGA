@@ -8,7 +8,6 @@ import path from 'node:path';
 import { registry, unquoteJson } from '../ops/registry.ts';
 import { Project } from '../ops/project.ts';
 import { needComposition } from '../ops/tsx-target.ts';
-import { hexOf } from '../ops/code-rules.ts';
 
 test('a 429 or 5xx from the model service is retried before the turn fails', async (t) => {
   const was = RETRY.ms;
@@ -211,12 +210,6 @@ test('a value of the wrong type is refused naming the type wanted and what came'
     registry.runOp('look', { composition: 'main', max_edge: 'big' }, ctx),
     /max_edge must be integer.*max_edge came as the text "big": send an integer/,
   );
-});
-
-test("a code rule's colour helpers take a pixel as frames give it", () => {
-  assert.equal(hexOf([26, 115, 232, 255]), '#1a73e8');
-  assert.equal(hexOf('#ffffff'), '#ffffff');
-  assert.throws(() => hexOf(42 as unknown as string), /hex string .* or a pixel/);
 });
 
 test('an invalid input says each field once, with the values an enum allows', async () => {

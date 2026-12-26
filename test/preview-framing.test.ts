@@ -6,10 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MG, REPO } from '../ops/project.ts';
+import { REPO } from '../ops/project.ts';
 import { createContext } from '../ops/context.ts';
-import { COMPONENT_ERRORS, lintDoc } from '../core/lint.ts';
-import { PREVIEW_FRAME, previewDoc, previewHint } from '../ops/component-build.ts';
+import { faultsIn, PREVIEW_FRAME, previewDoc, previewHint } from '../ops/component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 
 const PROJECTS = [
@@ -35,12 +34,7 @@ test('every official component is framed for its preview, and the framing is val
       // nothing in it is dropped as the wrong kind
       assert.deepEqual(Object.keys(previewHint(schema)).sort(), Object.keys(raw).sort(), `${tag}: every field of its x-moga-preview is used`);
       const doc = previewDoc(tag, schema, {});
-      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components }).filter((x) => COMPONENT_ERRORS.has(x.rule));
-      assert.deepEqual(
-        lint.map((x) => x.message),
-        [],
-        `${tag}: its preview's props are its own`,
-      );
+      assert.deepEqual(faultsIn(tag, previewHint(schema).attrs ?? {}, schema), [], `${tag}: its preview's props are its own`);
       const p = el(doc).props;
       // its box lies inside the frame
       assert.ok(p.x - p.w / 2 >= 0 && p.x + p.w / 2 <= PREVIEW_FRAME.width, `${tag} fits across`);

@@ -348,8 +348,8 @@ export const reviewed = {
 export const prior = {
   person: [
     'export_sound export_item downloads curve_presets list_branches lookup',
-    'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
-    'tool_panel motion compare cut_still proxy_demand waveform export_project pack_project open_project',
+    'list_feedback_tags cases media_credits source_uses missing_media taste',
+    'tool_panel compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',
@@ -365,7 +365,7 @@ export const prior = {
     'cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan hub_org_give hub_payments doctor pack_folder',
     'pack_component pack_project_package pack_media create_proxy proxy_settings cloud_sync_status',
     'cloud_projects cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info',
-    'hub_outdated diff changes show list_notes list_features recall_feedback list_examples get_example',
+    'hub_outdated diff changes show list_notes recall_feedback list_examples get_example',
     'check_examples list_references list_media find_media missing_references list_codebases',
     'reference_frame list_compositions get_composition list_tokens folder_bundle',
     'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',

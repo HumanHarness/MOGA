@@ -46,19 +46,19 @@ test('a turn starts with the core operations, the file tools that edit a composi
 });
 
 test('the first message cannot grow the schema; tools are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… split_element, then undo; list_features is search now …</skill>');
+  const s = toolset(all, '<skill name="rule">… split_element, then undo; list_styles is search now …</skill>');
   // what is no agent's tool (undo: the person's) is not sent even when named
   assert.ok(!names(s).includes('split_element') && !names(s).includes('undo'));
   // an operation another covers is not sent even when named: the one that covers it is
-  assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
+  assert.ok(!names(s).includes('list_styles') && names(s).includes('search'));
   assert.ok(!names(s).includes('describe'));
   const before = JSON.stringify(s.functions());
-  const said = s.load(['describe', 'nope', 'edit_elements', 'list_features', 'look']);
+  const said = s.load(['describe', 'nope', 'edit_elements', 'list_styles', 'look']);
   assert.match(said, /^describe: /);
   assert.match(said, /input: \{"type":"object"/);
   assert.match(said, /look \(one of your functions: call it directly\)/);
   assert.match(said, /edit_elements is the person's, in the Studio or on the command line: change the composition's file instead/);
-  assert.match(said, /list_features is not an agent's tool: use search/);
+  assert.match(said, /list_styles is not an agent's tool: use search/);
   assert.match(said, /no such operation: nope/);
   // loading sends nothing new: the request's prefix, tools first, stays the same and the provider's cache holds
   assert.equal(JSON.stringify(s.functions()), before);

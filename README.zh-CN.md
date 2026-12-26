@@ -31,7 +31,7 @@
 
 每条宣传视频都从零开始。同样的话要说一遍又一遍（「卡片弹得太厉害」「这里落得太早」），AI 这条改好了，下一条又犯同样的错。
 
-MOGA 把视频当代码：一条视频是一份文本文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
+MOGA 把视频当代码：一条视频是一份文本文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例；你认可的界限会变成 lint 规则，之后的每条视频都要过。**代码有 lint，现在品味也有了。**
 
 ## 下载
 
@@ -89,7 +89,7 @@ MOGA 把视频当代码：一条视频是一份文本文档，渲染是纯函数
 
 ### 把感觉变成规则
 
-一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
+「标题太小」变成一条你认可的界限（`Text size ≥ 40`），跟着工程存在 `lint/rules.json` 里。
 
 ### 之后每条视频都检查
 
@@ -110,13 +110,13 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## 你只说一次哪里不好
 
-带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
+带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。Agent 随时能查到这些案例；你标过「不好」的元素原样回来，就是错误。你认可的界限写进 `lint/rules.json`，之后每条视频 `moga lint` 都会检查。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
 ## 为什么靠得住
 
 - **视频是文档。** 合成是 TSX 文件，可复用的素材是 JSON；颜色、圆角、弹簧都是设计 token（M3 Expressive），视频不会偏离设计系统。
 - **逐帧精确、无头运行。** 笔记本上和 CI 里渲染出来的每一帧都一样，不需要显示器和 GPU。
-- **给动效的 lint。** 数据级和渲染级规则逐帧检查，浅色深色都查：太快、没站稳、字太小、出安全区、对比度不足、布局重叠、指针没点中按钮。
+- **规则是你的，不是我们的。** `moga lint` 检查视频能不能照写的那样画出来（语法、缺素材、缺翻译），以及你定的规则。画面该长什么样，MOGA 不预设。
 - **品味是量出来的。** 好和不好的标记都是回归用例：标过「不好」的东西原样回来，就是错误而不是见仁见智。仿一条参考片？`compare` 会告诉你每个元素比参考片早到还是晚到、落得稳不稳。
 - **一个注册表，三个入口。** 每个操作在 `ops/registry.ts` 里带 JSON Schema，CLI、MCP server 和 Studio 的 HTTP API 都由它生成，人能做的 Agent 都能做。
 - **多语言。** 一份合成出多种语言，每种语言对照自己的 golden 帧检查。
@@ -465,9 +465,9 @@ pnpm studio                       # 原生桌面 Studio（先跑 pnpm serve）
 
 ```bash
 moga help                          # 列出所有操作
-moga lint teaser                   # 场景 lint（数据级 + 渲染级，浅色 + 深色）
+moga lint teaser                   # 编译器拒绝的写法、缺失的文件、你自己的规则
 moga add-note --composition teaser --t 6.4 --element cta --verdict bad --text "按钮按下太快，晚半拍"
-moga distill                       # 从好坏意见里提炼规则
+moga cases                         # 列出标过好和不好的地方
 moga still teaser 4.4 --theme dark # 无头渲染一帧
 moga render teaser                 # MP4
 moga ci                            # 每个 composition：lint + golden 帧比对 + contact sheet
