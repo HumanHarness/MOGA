@@ -99,3 +99,35 @@ test('a fix kept for a note on a TSX composition keeps its values, and the trail
   await run('set_param', { composition: 'film', element: 'plate', name: 'x', value: 100 });
   assert.match((await run('trail', { composition: 'film' })).kept, /BROKEN/);
 });
+
+const cut = `export default (
+  <Composition id="cut" width={1280} height={720} fps={30} duration={9} timeline="tracks">
+    <Track id="v1">
+      <Rect id="a" start={0} duration={4} w={200} h={100} fill="#6b4f8a" />
+      <Rect id="b" start={4} duration={3} w={200} h={100} fill="#6b4f8a" />
+      <Rect id="c" start={7} duration={2} w={200} h={100} fill="#6b4f8a" />
+    </Track>
+    <Track id="v2">
+      <Text id="title" start={5} duration={1} text="Hi" size={80} />
+    </Track>
+  </Composition>
+);
+`;
+
+test('time cut out of a track composition: the rest follows, and either side can be laid out along time', async () => {
+  const { ctx, run } = project();
+  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'cut.tsx'), cut);
+  const from = (await run('snapshot', { name: 'before' })).id;
+  await run('trim_elements', { composition: 'cut', elements: ['a'], edge: 'tail', by: -1, ripple: true });
+  await run('set_param', { composition: 'cut', element: 'title', name: 'size', value: 120 });
+  const ch = await run('changes', { from });
+  assert.deepEqual(ch.shifts, { cut: [{ at: 3, by: -1 }] });
+  const follows = (id: string) => ch.units.find((u: { layer?: string }) => u.layer === id)?.follows ?? false;
+  assert.deepEqual(['v1/a', 'v1/b', 'v1/c', 'v2/title'].map(follows), [false, true, true, false], 'the title also changed size');
+  const starts = async (version?: string) => {
+    const r = await run('timeline_rows', { composition: 'cut', ...(version ? { version } : {}) });
+    return Object.fromEntries(r.rows.flatMap((x: { clips: { element: string; start: number }[] }) => x.clips.map((c) => [c.element, c.start])));
+  };
+  assert.deepEqual(await starts(from), { 'v2/title': 5, 'v1/a': 0, 'v1/b': 4, 'v1/c': 7 });
+  assert.deepEqual(await starts(), { 'v2/title': 4, 'v1/a': 0, 'v1/b': 3, 'v1/c': 6 });
+});

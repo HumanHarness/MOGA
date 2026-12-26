@@ -19,6 +19,7 @@ import { nearest, type NearBox } from '../../core/near.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
+import { versionSource } from '../engine-history.ts';
 import { importedFile, isTsxPath, printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
 import { drawnLang } from '../tsx-target.ts';
@@ -35,7 +36,11 @@ import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
 import {
   tsxCameras,
+  camerasIn,
   compileTsx,
+  compileTsxSources,
+  tsxSources,
+  tsxSourcesAt,
   soundEffectKinds,
   tsxBoxesAt,
   tsxProps,
@@ -43,6 +48,7 @@ import {
   type TsxBox,
   type TsxDiagnostic,
   type TsxElement,
+  type TsxSummary,
 } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { withPageParams } from './page-params.ts';
@@ -74,8 +80,8 @@ export function tsxOf(ctx: Context, i: { composition?: string }): string | null 
 
 const where = (d: TsxDiagnostic) => `${d.file ? `${d.file}:` : ''}${d.line}:${d.column}`;
 
-async function compiled(ctx: Context, rel: string) {
-  const s = await compileTsx(ctx.project.dir, rel);
+const compiled = async (ctx: Context, rel: string) => compositionOf(rel, await compileTsx(ctx.project.dir, rel));
+function compositionOf(rel: string, s: TsxSummary) {
   if (!s.composition) {
     const errors = s.diagnostics.filter((d) => d.severity === 'error');
     throw new Error(`${rel} does not compile: ${errors.map((d) => `${where(d)} ${d.message}`).join('; ') || 'no composition'}`);
@@ -604,11 +610,13 @@ function clipFiles(dir: string, el: TsxEl): string[] {
   return [...(src?.kind === 'text' ? [path.resolve(dir, videoPath(dir, src.text))] : []), ...el.children.flatMap((k) => clipFiles(dir, k))];
 }
 
-export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
-  const c = (await compiled(ctx, rel)).composition;
-  const tree = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'));
+export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: string } = {}): Promise<TimelineRows> {
+  const at = i.version ? history.get(ctx.project, i.version).id : null;
+  const source = at ? tsxSourcesAt(ctx.project.dir, rel, versionSource(ctx.project, at)) : tsxSources(ctx.project.dir, rel);
+  const c = compositionOf(rel, await compileTsxSources(source.entry, source.files)).composition;
+  const tree = parseTsx(source.files[source.entry]!);
   const root = tree.root[0]!;
-  const plan = root.children.some((el) => el.tag === 'Camera') ? await tsxCameras(ctx.project.dir, rel) : null;
+  const plan = root.children.some((el) => el.tag === 'Camera') ? await camerasIn(source.entry, source.files) : null;
   await readAhead(clipFiles(ctx.project.dir, root));
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
@@ -740,7 +748,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const markers = root.children
     .filter((el) => el.tag === 'Marker' && typeof text(el, 'at') === 'number')
     .map((el) => ({ id: el.id, at: text(el, 'at') as number, text: String(text(el, 'text') ?? '') }));
-  const version = history.head(ctx.project)?.id ?? null;
+  const version = at ?? history.head(ctx.project)?.id ?? null;
   // a track's clip's nodes, in the order written (RowClip nodes)
   const nodesOf = (r: TimelineRow): Pick<RowClip, 'nodes'> => {
     const order = r.tsx?.children ?? [];

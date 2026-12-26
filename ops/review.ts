@@ -19,8 +19,10 @@ import { type Project } from './project.ts';
 import { conflictsIn } from './change-conflicts.ts';
 import { versionFile } from './version-files.ts';
 import { parseFile } from '../core/sync-patch.ts';
-import { isTree, isTsxPath, printTree } from '../core/tsx-tree.ts';
+import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
+import { isTrackTree } from '../core/tsx-time.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
+import { follows, shiftsBetween, type ClipPlace, type Shift } from '../core/time-shift.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
@@ -115,19 +117,48 @@ function decide(p: Project, d: Omit<Decision, 'at'>) {
 /** Compositions read as they were in a version, kept for one request: every unit of a change, and every change of a
  * list of them, asks where it sits in the same few. */
 type Worlds = Map<string, ReturnType<typeof tsxWorld>>;
+function worldOf(p: Project, version: Version, file: string, worlds: Worlds) {
+  const key = `${version}\0${file}`;
+  if (!worlds.has(key)) {
+    const read = (rel: string) => ((t) => (isTree(t) ? t : undefined))(fileAt(p, version, rel));
+    worlds.set(key, tsxWorld(read, file));
+  }
+  return worlds.get(key);
+}
 /** Where an element is on the timeline of a composition in a version; none for a version from before TSX. */
 function placeOf(p: Project, version: Version, u: Unit, worlds: Worlds): Place | undefined {
   if (!u.layer || !isTsxPath(u.file)) return undefined;
-  const key = `${version}\0${u.file}`;
-  if (!worlds.has(key)) {
-    const read = (rel: string) => ((t) => (isTree(t) ? t : undefined))(fileAt(p, version, rel));
-    worlds.set(key, tsxWorld(read, u.file));
-  }
-  const e = worlds.get(key)?.element(u.layer);
+  const e = worldOf(p, version, u.file, worlds)?.element(u.layer);
   if (!e) return undefined;
   const r = (x: number) => +x.toFixed(3);
   return { start: r(e.start), end: r(e.end), enter: r(e.start), at: r(Math.min(e.end, e.start + Math.min(0.8, (e.end - e.start) / 2))) };
 }
+/** The composition's clips where they stand in a version: a track composition's, by track, or its layers. */
+function clipsOf(p: Project, version: Version, file: string, worlds: Worlds): { clips: ClipPlace[]; length: number; tracks: boolean } | null {
+  const tree = fileAt(p, version, file);
+  const root = isTree(tree) ? tree.root.find((e) => e.tag === 'Composition') : undefined;
+  const world = root && worldOf(p, version, file, worlds);
+  if (!world) return null;
+  const tracks = isTrackTree(tree as TsxTree);
+  const at = tracks ? root.children.flatMap((t) => t.children.map((c) => ({ lane: t.id, id: `${t.id}/${c.id}` }))) : root.children.map((c) => ({ lane: '', id: c.id }));
+  const clips = at.flatMap(({ lane, id }) => {
+    const e = world.element(id);
+    return e && !UNTIMED.has(e.kind) ? [{ id, lane, start: e.start, end: e.end }] : [];
+  });
+  return { clips, length: world.duration, tracks };
+}
+const UNTIMED = new Set(['Note', 'Section', 'Marker', 'Track']);
+/** The time a change put in and cut out of a composition; none where one side has no such composition. */
+function shiftsOf(p: Project, from: Version, to: Version, file: string, worlds: Worlds): Shift[] {
+  const a = clipsOf(p, from, file, worlds);
+  const b = clipsOf(p, to, file, worlds);
+  return a && b ? shiftsBetween(a.clips, b.clips, { before: a.length, after: b.length }, b.tracks) : [];
+}
+/** Whether nothing of an element changed but when it plays, and time put in or cut out before it accounts for that. */
+function onlyFollows(u: Unit, before: Place | undefined, after: Place | undefined, shifts: Shift[]): boolean {
+  return u.status === 'changed' && !u.was && !!before && !!after && u.fields.every((f) => /\/attrs\/(start|duration)$/.test(f.path)) && follows(shifts, before, after);
+}
+
 /** A field that says when, not how it looks. */
 const TIMING = /\/(start|end|at|dur|duration|delay|stagger|transition|by|offset|to)(\/|$)/;
 /** Every leaf that differs between two values, arrays by position (to tell a moved step from a changed one). */
@@ -216,6 +247,8 @@ export function changes(p: Project, from: string, to: Version = 'now', worlds: W
     return nowFiles.get(file);
   };
   const order = { composition: 0, layer: 2, asset: 3, file: 4 };
+  const files = new Map([...units.values()].flatMap((u) => (u.kind === 'layer' && isTsxPath(u.file) ? [[u.composition!, u.file] as const] : [])));
+  const shifts = new Map([...files].map(([name, file]) => [name, shiftsOf(p, fromId, toId, file, worlds)] as const).filter(([, s]) => s.length));
   return {
     from: fromId,
     to: toId,
@@ -235,6 +268,7 @@ export function changes(p: Project, from: string, to: Version = 'now', worlds: W
           change: kindOf(u, before, after),
           ...(before ? { before } : {}),
           ...(after ? { after } : {}),
+          ...(onlyFollows(u, before, after, shifts.get(u.composition ?? '') ?? []) ? { follows: true as const } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(conflicts.length ? { conflicts } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
@@ -247,6 +281,7 @@ export function changes(p: Project, from: string, to: Version = 'now', worlds: W
           order[a.kind] - order[b.kind] ||
           (a.start ?? 0) - (b.start ?? 0),
       ),
+    ...(shifts.size ? { shifts: Object.fromEntries(shifts) } : {}),
     ...(basis.length ? { basis } : {}),
   };
 }

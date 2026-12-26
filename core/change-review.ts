@@ -1,4 +1,5 @@
 import type { Attempt, Tuned } from './types.ts';
+import type { Shift } from './time-shift.ts';
 
 export const REF_KINDS = [
   'rule',
@@ -19,7 +20,14 @@ export type RefKind = (typeof REF_KINDS)[number];
 export type RefBrief = { ref: string; kind: RefKind; id: string; title: string; summary?: string; tags?: string[] };
 
 export type Basis = RefBrief & { units: string[]; commits: string[]; gone?: true };
-export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
+export type Changes = {
+  from: string;
+  to: string;
+  units: Unit[];
+  /** The time the change put in and cut out, by composition (core/time-shift.ts), in order. */
+  shifts?: Record<string, Shift[]>;
+  basis?: Basis[];
+};
 export type Conflict = { path: string; before?: unknown; after?: unknown; now?: unknown };
 
 /** Where an element is on a version's timeline: shown from start to end, coming in at enter, landed at at. */
@@ -50,6 +58,8 @@ export type Unit = {
   /** Where it is in each version: the scene's span, when it comes in, and a moment it has landed. */
   before?: Place;
   after?: Place;
+  /** It only moved along because time was put in or cut out before it (Changes.shifts): nothing to look at. */
+  follows?: true;
   /** Where it is on the timeline (seconds), in the version that shows it (after, or before for a removal). */
   start?: number;
   end?: number;
