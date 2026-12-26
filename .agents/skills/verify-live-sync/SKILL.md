@@ -60,6 +60,15 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `RejoinForget.cfg` | the refusal forgot the change on its way and marked its files changed here | `NoReplay` broken: sent again over the other member's later edit |
 | `RejoinWitness.cfg` | the code | `NoUnsureRefused` broken: B is turned away holding a change the room had applied |
 
+**Another program writes while a copy takes the room's change** (`formal/sync/Late.tla`, alone with `node formal/sync/check.mjs Late`; `test/live-late.test.ts`): `Room.tla` takes `Hear` as one step, but a program that takes no lock of ours may write between the copy's look, read, write and commit. **`Kept`**: its write is never written over; **`Noticed`**: the copy knows of it or its next look finds it; **`Lands`** (liveness): it reaches the room.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Late.cfg` | the code: each file's stamp asked for again right before it is written (`ops/live-late.ts`), the copy's own stamp taken right after | every rule holds |
+| `LateBefore.cfg` | the plan written over whatever is there | `Kept` broken (#2962) |
+| `LateStamp.cfg` | the copy's own stamp taken after the history's commit | `Noticed` broken: a write made during the commit taken for its own |
+| `LateWitness.cfg` | the code | `NoLate` broken: a write lands between the plan and the write |
+
 **Copies in two formats** (`formal/sync/Formats.tla`, alone with `node formal/sync/check.mjs Formats`; `test/sync-formats.test.ts`, more with `SCHEDULE_SEEDS`, `SCHEDULE_STEPS`): one copy converts the project to today's format while others edit the old files. **`Lands`**: once quiet, every edit is in the project; **`Up`**: its format never goes back; **`Settles`** (liveness): a refused change is taken in the end.
 
 | Config | Models | Expected |
@@ -137,6 +146,6 @@ The model abstracts a curve to four cells and the merge rule to "no common cell"
 | `Hear` | `ops/live-copy.ts` `receive()` "applied" (`applyRemote`), "state", "catchup" and its changes (`catching`), then live |
 | `Drop`, `Back` | a socket cut (`onclose`, `gone()`: sending → offline unsure; `up` moves to `late`), then `hello` with `copy`, `seq`, and `RoomCore.join` sending `state` or `catchup` with `last`, then the fence |
 
-Assumed and not modeled: one property stands for the project, and a change sets it (the random test covers many properties, id-keyed lists and order); a socket delivers in order, and what a dropped one carried to the room may still arrive later; a copy keeps running (its id and numbers are in memory: a restart is a new copy); the copy's lock (`history.exclusiveDir`) makes reading and writing the disk one step.
+Assumed and not modeled: one property stands for the project, and a change sets it (the random test covers many properties, id-keyed lists and order); a socket delivers in order, and what a dropped one carried to the room may still arrive later; a copy keeps running (its id and numbers are in memory: a restart is a new copy); the copy's lock (`history.exclusiveDir`) makes reading and writing the disk one step for every program that takes it (`Late.tla` has one that does not).
 
 Sync commit (copy ids and the link state machine): the commit that last changed this line (`git log -1 --format=%H -S"Sync commit" -- .agents/skills/verify-live-sync/SKILL.md`). The model describes the code above at that commit. Move it forward only after you have confirmed that the model still describes the code at the new commit.

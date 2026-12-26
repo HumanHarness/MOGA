@@ -36,6 +36,15 @@ export async function bring(h: LazyHost, rel: string): Promise<boolean> {
   return fs.existsSync(path.join(dir, rel));
 }
 
+/** Leaves a file the room changed in the cloud until asked, when this copy is lazy, and drops the version here (at): read
+ * back, it would be taken for a change here. False when it is to be fetched. */
+export function leave(h: LazyHost, rel: string, want: Bytes, at: string): boolean {
+  if (!h.copy()[1]?.lazy || needsProjectFiles(rel)) return false;
+  h.maps().away.set(rel, want);
+  fs.rmSync(at, { force: true });
+  return true;
+}
+
 /** Lets a file go from this device, a lazy copy's: only while its bytes here are the very ones the room names, which
  * the cloud has whole (sync.md#media-quota, MediaQuota.tla BEvicts), and nothing here changed it since. Then it is left
  * in the cloud as another device's file is, and brought again when played. True when it went. */
