@@ -1581,7 +1581,6 @@ const LISTED: Operation[] = [
         element: S.element,
         from: S.time,
         to: S.time,
-        theme: S.theme,
         lang: S.lang,
         scale: { type: 'number', minimum: 0.1, maximum: 1, default: 0.5, description: 'Pixel scale: 0.5 renders 960×540 for a 1080p composition' },
         strip: { type: 'integer', minimum: 0, maximum: 12, default: 6, description: 'Frames in the strip image (0 = none)' },
@@ -1594,11 +1593,10 @@ const LISTED: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const rg = range(ctx, i);
-      const name = `${i.composition}${langSuffix(i)}-f${rg.fromFrame}-${rg.toFrame}${i.theme ? '-' + i.theme : ''}`;
+      const name = `${i.composition}${langSuffix(i)}-f${rg.fromFrame}-${rg.toFrame}`;
       const program = (onFrame?: Progress) =>
         ctx.renderer.previewE(target(i), {
           range: rg,
-          theme: i.theme,
           scale: i.scale,
           strip: i.strip,
           video: i.video !== false,
@@ -1640,7 +1638,6 @@ const LISTED: Operation[] = [
         ref_t: { type: 'number', minimum: 0, description: 'Start in the reference, seconds' },
         dur: { type: 'number', exclusiveMinimum: 0, maximum: 10, description: 'Seconds to compare' },
         region: { type: 'array', items: { type: 'number', minimum: 0, maximum: 1 }, minItems: 4, maxItems: 4 },
-        theme: S.theme,
         rows: { type: 'boolean', default: false, description: 'Include the per-frame measurements' },
       },
     },
@@ -1667,7 +1664,7 @@ const LISTED: Operation[] = [
       const stills = await ctx.renderer.stills(
         target(i),
         Array.from({ length: n }, (_, k) => first + k),
-        { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
+        { outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
       );
       const candidate: FrameStats[] = [];
       for (const s of stills) candidate.push(measure(await pictureGrey(s.file, greys)));

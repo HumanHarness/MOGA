@@ -531,12 +531,11 @@ async function projectCovers(base: string) {
   void requestOperation(base, 'set_cover', { media: 'media/video.mp4', t: '12f' });
   void requestOperation(base, 'set_cover', { clear: true });
   void requestOperation(base, 'set_cover', { composition: 'main', t: '2b' });
-  const read = await (await requestOperation(base, 'project_cover', { theme: 'dark' })).json();
+  const read = await (await requestOperation(base, 'project_cover', {})).json();
   if (read.ok) {
     const cloud: true | undefined = read.result.cloud;
     void cloud;
-    // @ts-expect-error a single-theme result can omit the other theme
-    read.result.cover.light.toUpperCase();
+    read.result.cover.toUpperCase();
     if ('media' in read.result) read.result.t?.toFixed();
     else read.result.t.toString();
   }

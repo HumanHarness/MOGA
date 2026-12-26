@@ -33,7 +33,6 @@ export const SHEET: Operation = {
     required: ['composition'],
     properties: {
       composition: S.composition,
-      theme: S.theme,
       lang: S.lang,
       per: { type: 'integer', minimum: 1, maximum: 6, default: 3, description: 'Frames per shot' },
     },
@@ -44,8 +43,8 @@ export const SHEET: Operation = {
     const per = i.per || i.perScene || 3;
     const frames = filmFrames(ctx, i.composition, per);
     const name = `${i.composition}${langSuffix(i)}`;
-    const files = await ctx.renderer.stills(target(i), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', name) });
-    const out = await contactSheet(files, path.join(ctx.outDir, `${name}-sheet${i.theme ? '-' + i.theme : ''}.png`), 4, ctx.signal);
+    const files = await ctx.renderer.stills(target(i), frames, { outDir: path.join(ctx.outDir, 'tmp', name) });
+    const out = await contactSheet(files, path.join(ctx.outDir, `${name}-sheet.png`), 4, ctx.signal);
     return { file: rel(ctx, out) };
   },
 };

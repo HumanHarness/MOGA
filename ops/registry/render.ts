@@ -63,13 +63,12 @@ export const RENDER_OPERATIONS: Operation[] = [
             ? `-f${rg.fromFrame}-${rg.toFrame}`
             : '';
         const suffix = lang ? '-' + lang : '';
-        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${suffix}${part}${i.theme ? '-' + i.theme : ''}.${ext}`));
+        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${suffix}${part}.${ext}`));
         return {
           rg,
           target: target(one),
           options: {
             out,
-            theme: i.theme,
             range: rg,
             scale: i.scale ?? 1,
             fast: i.quality === 'draft',

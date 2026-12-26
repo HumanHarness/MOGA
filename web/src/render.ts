@@ -52,7 +52,6 @@ type VideoItem = {
   target: Target;
   options: {
     out: string;
-    theme?: Theme;
     range: { fromFrame: number; toFrame: number };
     scale?: number;
     fast?: boolean;
@@ -74,7 +73,7 @@ export class Renderer extends EventEmitter {
     this.project = project;
   }
   /** Drawn by the engine (web/src/engine-draw.ts EngineRenderer). */
-  stills(_target: Target, _frames: number[], _o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
+  stills(_target: Target, _frames: number[], _o: { outDir: string; scale?: number; width?: number }): Promise<Still[]> {
     return Promise.reject(new Error('stills are drawn by EngineRenderer'));
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
@@ -91,21 +90,21 @@ export class Renderer extends EventEmitter {
   /** A quick look at a range, as ops/render.ts previewE: a small draft video and a strip of its frames, in outDir. */
   previewE(
     target: Target,
-    o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
+    o: { range: Range; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
   ): Task<PreviewResult> {
     return async (signal, write) => {
       const t0 = performance.now();
       const { fromFrame, toFrame, frames } = o.range;
       const out: PreviewResult = { fromFrame, toFrame, frames, seconds: 0 };
       if (o.video) {
-        const options = { out: path.join(o.outDir, o.name + '.mp4'), theme: o.theme, range: o.range, scale: o.scale, fast: true };
+        const options = { out: path.join(o.outDir, o.name + '.mp4'), range: o.range, scale: o.scale, fast: true };
         const [v] = await this.videosE([{ target, options }], o.onFrame)(signal, write);
         Object.assign(out, { video: v!.out, rendered: v!.rendered, cached: v!.cached });
       }
       if (o.strip) {
         const at = stripFrames(o.range, o.strip);
         // as wide as the sheet's tiles (contactSheet)
-        const stills = await this.stills(target, at, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), width: 480 });
+        const stills = await this.stills(target, at, { outDir: path.join(o.outDir, 'tmp', o.name), width: 480 });
         signal?.throwIfAborted();
         out.strip = await contactSheet(stills, path.join(o.outDir, o.name + '-strip.png'), Math.min(at.length, 6), write);
       }

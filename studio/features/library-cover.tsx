@@ -84,12 +84,12 @@ export function Wanted(props: { r: Row | null }) {
   return null;
 }
 
-/** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
+/** The key a row's frame is kept under: a component's in the Studio's own light or dark. */
 export const frameKey = (r: Row) =>
   JSON.stringify([
     base(),
     keyOf(r),
-    r.kind === 'reference' ? null : mode(),
+    r.kind === 'component' ? mode() : null,
     !r.project && (r.kind === 'reference' || r.kind === 'media') ? mediaColour(r.name)?.id : null,
   ]);
 
@@ -113,7 +113,6 @@ function coverFrame(r: Row): CoverFrame | undefined {
   if (r.kind === 'reference' && WEB && !r.project && !interpreted)
     return { url: `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}` };
   // a composition in the Studio's own light or dark, as the preview shows it
-  const theme = r.kind === 'reference' ? undefined : mode();
   const k = frameKey(r);
   if (r.project || (!picture && r.kind !== 'composition' && r.kind !== 'reference' && r.kind !== 'component')) return;
   const cache = frames();
@@ -129,13 +128,14 @@ function coverFrame(r: Row): CoverFrame | undefined {
         ? rpc('reference_frame', { reference: r.name, t }, w)
         : r.kind === 'component'
           ? // perf: background (ask queues one card at a time, three frames share one crop)
-            rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true, width: 640 }, w).then((x) => x[1] ?? x[0])
+            rpc('still', { component: r.name, theme: mode(), t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true, width: 640 }, w).then(
+              (x) => x[1] ?? x[0],
+            )
           : // perf: background (ask: the queue, one at a time while the Studio is quiet)
             rpc(
               'still',
               {
                 composition: r.name,
-                theme,
                 t: [t],
                 cover: true,
                 // a card's picture, shrunk where it is kept

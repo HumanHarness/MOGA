@@ -4,7 +4,7 @@ import path from 'node:path';
 import { regressions } from '../core/taste-rules.ts';
 import type { Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
-import { contactSheet, type Renderer, type Still, type Theme } from './render.ts';
+import { contactSheet, type Renderer, type Still } from './render.ts';
 import { notesOf } from './feedback.ts';
 import { relPath } from './rel.ts';
 import { goldenPath, readGolden, writeGolden } from './golden.ts';
@@ -36,7 +36,7 @@ export type CiResult = {
   sheets: string[];
   openNotes: Note[];
 };
-type FrameChange = { frame: number; t: number; theme?: Theme; ratio: number; diff: string };
+type FrameChange = { frame: number; t: number; ratio: number; diff: string };
 
 const ciDirOf = (ctx: VerifyContext) => path.join(ctx.outDir, 'ci');
 /** Where project CI draws the frames of `key` (a target's name in golden/). */
@@ -44,7 +44,7 @@ export const ciFrames = (ctx: VerifyContext, key: string) => path.join(ciDirOf(c
 
 /** Drawn frames against the goldens in golden/<key>/: what changed, and how many goldens were written (all of them with
  * `update`, else the ones not there yet). */
-export async function againstGoldens(ctx: VerifyContext, key: string, files: Still[], o: { update?: boolean; theme?: Theme } = {}) {
+export async function againstGoldens(ctx: VerifyContext, key: string, files: Still[], o: { update?: boolean } = {}) {
   const { PNG } = await import('pngjs');
   const { frameDiff, MAX_DIFF } = await import('./frame-diff.ts');
   const diffs: FrameChange[] = [];
@@ -68,7 +68,7 @@ export async function againstGoldens(ctx: VerifyContext, key: string, files: Sti
       const df = path.join(ciDirOf(ctx), 'diff', key, path.basename(f.file));
       fs.mkdirSync(path.dirname(df), { recursive: true });
       fs.writeFileSync(df, PNG.sync.write(D));
-      diffs.push({ frame: f.frame, t: +f.t.toFixed(3), ...(o.theme ? { theme: o.theme } : {}), ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
+      diffs.push({ frame: f.frame, t: +f.t.toFixed(3), ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
     }
   }
   return { diffs, written };

@@ -32,7 +32,7 @@ import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { denoiseOf } from '../../ops/denoise.ts';
 import { soundSamples } from './denoise-job.ts';
 import { say } from './words.ts';
-import { Renderer, type Film, type Progress, type Still, type Theme } from './render.ts';
+import { Renderer, type Film, type Progress, type Still } from './render.ts';
 
 type VideoItem = Parameters<Renderer['videosE']>[0][number];
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
@@ -267,7 +267,7 @@ async function png(rgba: Uint8Array, width: number, height: number): Promise<Uin
 export function engineStills(
   what: Drawn,
   frames: number[],
-  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean; view?: DisplayView },
+  o: { outDir: string; width?: number; transparent?: boolean; view?: DisplayView },
 ): Promise<Still[]> {
   return oneAtATime(async () => {
     const { e, meta } = await loaded(what, { view: o.view });
@@ -283,7 +283,7 @@ export function engineStills(
       const got = a.answer as { width: number; height: number; error?: string };
       if (got.error || !a.bytes) throw new Error(`the engine could not draw frame ${frame}: ${got.error ?? 'no pixels'}`);
       drewAll(what.rel);
-      const file = path.join(o.outDir, `f${String(frame).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+      const file = path.join(o.outDir, `f${String(frame).padStart(5, '0')}.png`);
       fs.writeFileSync(file, Buffer.from(await png(a.bytes, got.width, got.height)));
       out.push({ frame, t: (frame * meta.rate.den) / meta.rate.num, file, ...without() });
     }
@@ -431,7 +431,7 @@ export class EngineRenderer extends Renderer {
   override async stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView; sources?: string },
+    o: { outDir: string; scale?: number; width?: number; transparent?: boolean; view?: DisplayView; sources?: string },
   ): Promise<Still[]> {
     return engineStills(drawnOf(this.project, target, o.sources), frames, o);
   }

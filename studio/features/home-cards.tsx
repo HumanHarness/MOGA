@@ -1,5 +1,5 @@
 // The Home's projects as cards, the way a design tool's file browser shows its files: the project's cover (a still of
-// its main composition in the theme on screen: project_cover, kept in out/cover/), its name, where it is and when it
+// its main composition: project_cover, kept in out/cover/), its name, where it is and when it
 // was last opened; the AI at work in it, or done since it was last opened, as a badge on the cover. A cloud project not
 // on this computer is a card too: a press brings it here (cloud_open). A right click (a finger held) opens its menu
 // (launch-menus.ts), where 移动到 moves it to another folder.
@@ -14,7 +14,7 @@ import { rpcIn, server, type ProjectEntry } from '../api';
 import { later } from '../background';
 import { note } from '../log';
 import { outPath } from '../file-url';
-import { info, mode } from '../store';
+import { info } from '../store';
 import { here } from '../scope';
 import { account } from './account';
 import { bytes, mine } from './cloud';
@@ -74,7 +74,7 @@ function coverLater(p: Pick<ProjectEntry, 'id' | 'cover' | 'compositions' | 'mis
   });
 }
 
-/** The project's cover in the theme on screen (the other theme's when it has only that one), from the server. */
+/** The project's cover, from the server. */
 /** A cloud project's picture on the Hub (sent with its saves: ops/cloud.ts sendCover): a folder in the cloud that has
  * no cover of its own yet shows the one another computer sent. */
 const cloudCover = (id: string | undefined) => (id ? ((mine()?.projects ?? []).find((c) => c.id === id)?.cover ?? '') : '');
@@ -82,8 +82,7 @@ const cloudCover = (id: string | undefined) => (id ? ((mine()?.projects ?? []).f
 export function coverUrl(p: Pick<ProjectEntry, 'id' | 'cover'>): string {
   const f = freshFor(p.id)();
   const c = f?.cover ?? p.cover;
-  const file = c?.[mode()] ?? c?.light ?? c?.dark;
-  return file ? `${server()}/p/${p.id}/${outPath(file)}${f ? `?v=${f.at}` : ''}` : '';
+  return c ? `${server()}/p/${p.id}/${outPath(c)}${f ? `?v=${f.at}` : ''}` : '';
 }
 
 /** Where a project is, in a few words: its indexed folder's name, or the folder it is in. */

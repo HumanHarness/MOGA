@@ -189,7 +189,7 @@ for (const name of COMPOSITIONS) {
     .filter((n) => n > 0 && n < frames - 1)
     .sort((a, b) => a - b);
   const around = [...new Set(keys.flatMap((n) => [n - 1, n, n + 1]))];
-  const stills = await ctx.renderer.stills({ composition: name }, around, { theme: 'light', outDir: path.join(dir, 'bench-stills', name) });
+  const stills = await ctx.renderer.stills({ composition: name }, around, { outDir: path.join(dir, 'bench-stills', name) });
   const still = new Map(stills.map((x) => [x.frame, PNG.sync.read(fs.readFileSync(x.file))]));
   let worst = 0;
   for (const n of keys) {

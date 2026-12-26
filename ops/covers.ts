@@ -3,7 +3,7 @@
 // shrunk and let go of; every caller asks it for frames and a width and gets files back.
 //
 // - Named by what the frame shows. A JSON composition or an asset keys each frame by its groups, the nested
-//   compositions it shows, its tokens, theme and language (core/fingerprint.ts). A TSX composition, drawn by the engine,
+//   compositions it shows, its tokens and language (core/fingerprint.ts). A TSX composition, drawn by the engine,
 //   keys by its source, every file it imports and the project's media and fonts. So opening a project again draws no
 //   cover that has not changed, and an edit draws again only the covers of what it touched. Nothing is ever marked
 //   stale: a changed frame is a new name, and the old file is let go of with the rest.
@@ -53,13 +53,12 @@ export async function covers(
   tg: Target,
   frames: number[],
   fps: number,
-  theme: string | undefined,
   draw: (dir: string, frames: number[], width?: CoverWidth) => Promise<Still[]>,
   width?: CoverWidth,
   /** the fingerprint of the display and view it is drawn through (ops/colour-views.ts), if any */
   view?: string,
 ): Promise<Still[]> {
-  const key = keyerOf(project, tg, theme);
+  const key = keyerOf(project, tg);
   const dir = coversDir(outDir);
   const store = coverStore(dir, outDir, project.dir);
   // older covers could contain another composition's pixels after two renderers shared a scratch file (cover-v2),
@@ -124,7 +123,7 @@ export async function componentCards(project: Project, outDir: string, frames: S
 
 /** What a cover's frame is kept under: the composition's source and every file it imports (moga.json included) with the
  * project's media and fonts (bakedStamp). An edit to it draws its covers again, an edit elsewhere does not. */
-function keyerOf(project: Project, tg: Target, theme: string | undefined): (frame: number) => string {
+function keyerOf(project: Project, tg: Target): (frame: number) => string {
   const rel = needComposition(project.dir, tg.composition);
   const { files } = sourceFiles(path.join(project.dir, rel), undefined, drawnLang(project, tg.lang));
   const source = fingerprint([
@@ -135,5 +134,5 @@ function keyerOf(project: Project, tg: Target, theme: string | undefined): (fram
       .sort()
       .flatMap((f) => [path.relative(project.dir, f), files[f]!]),
   ]);
-  return (frame) => fingerprint([source, theme ?? '', frame]);
+  return (frame) => fingerprint([source, frame]);
 }

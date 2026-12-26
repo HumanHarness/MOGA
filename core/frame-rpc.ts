@@ -25,6 +25,7 @@ export const componentFields = {
     minLength: 1,
     description: 'Exact from returned by search kind component, e.g. ../components/title.tsx or @moga/motion/title-card.tsx. A 0.x package uses its tag.',
   },
+  theme: { type: 'string', enum: ['light', 'dark'], description: 'With component: the theme it is drawn in. A composition draws in its own' },
   attrs: { type: 'object', description: 'Standalone parameter values (numbers, strings or booleans for TSX). Omitted values use its defaults.' },
   dur: {
     type: 'number',
@@ -42,7 +43,6 @@ export const frameInputs = {
       composition,
       ...componentFields,
       t: { type: 'array', items: time, minItems: 1 },
-      theme: renderFields.theme,
       lang: renderFields.lang,
       view: viewField,
       cover: COVER,
@@ -68,7 +68,6 @@ export const frameInputs = {
       },
       quality: { type: 'integer', minimum: 1, maximum: 100, default: 92, description: 'jpeg and webp: 1 (smallest) to 100 (best)' },
       scale: { type: 'number', exclusiveMinimum: 0, maximum: 1, default: 1, description: "The picture's size against the composition's: 0.5 is half as wide" },
-      theme: renderFields.theme,
       lang: renderFields.lang,
       view: viewField,
       out: {

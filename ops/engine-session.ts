@@ -218,7 +218,7 @@ export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; lang?: string; view?: EngineView; sources?: string },
+  o: { outDir: string; width?: number; transparent?: boolean; lang?: string; view?: EngineView; sources?: string },
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.suspend(() => {
     // Only the private in-engine work before the first outward effect is repeatable.
@@ -239,7 +239,7 @@ export const sessionStills = (
               const { width, height, noGlyph, unsupportedGlyphs } = a.json as { width: number; height: number; noGlyph?: string; unsupportedGlyphs?: string[] };
               if (a.bytes.length !== width * height * 4)
                 return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
-              const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+              const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
               repeatable = false;
               fs.writeFileSync(file, yield* Effect.tryPromise({ try: () => writePng(a.bytes, width, height), catch: (e) => e as Error }));
               out.push({

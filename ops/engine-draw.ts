@@ -23,7 +23,7 @@ import { RATE, conformSound } from './sound-conform.ts';
 import { holdFfmpegSoon, type FfmpegJob } from './ffmpeg.ts';
 import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
-import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type VideoOptions, type VideoResult } from './render.ts';
 import { srcFile } from './media-ids.ts';
 import { sessionStills } from './engine-session.ts';
 import { drawnLang, needComposition } from './tsx-target.ts';
@@ -128,7 +128,7 @@ export function engineStills(
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
+  o: { outDir: string; transparent?: boolean; view?: EngineView; lang?: string; sources?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
   return fromSource(o.sources ?? dir, rel, o.lang, (file) => stillsFrom(file, dir, frames, o, signal));
@@ -138,7 +138,7 @@ async function stillsFrom(
   file: string,
   dir: string,
   frames: number[],
-  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
+  o: { outDir: string; transparent?: boolean; view?: EngineView; lang?: string },
   signal?: AbortSignal,
 ): Promise<Still[]> {
   const { fps, pages } = await formatOf(file, signal, o.lang);
@@ -175,7 +175,7 @@ async function stillsFrom(
     return frames.map((f) => {
       const drawn = path.join(tmp, `${String(f).padStart(5, '0')}.png`);
       if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
-      const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+      const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
       fs.copyFileSync(drawn, out);
       const unsupportedGlyphs = glyphs.get(f);
       return { frame: f, t: f / fps, file: out, ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}), ...(noGlyph ? { noGlyph } : {}) };
