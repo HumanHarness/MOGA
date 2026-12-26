@@ -8,8 +8,7 @@
 // uses it, and leaves with the app when nobody does, which it knows by the stream the app holds open (`stay`).
 // A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
 import { platform, signal, Storage } from 'nsh';
-import { exists, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises';
-import { homedir } from 'os';
+import { exists, mkdir, readdir, unlink, writeFile } from 'fs/promises';
 import proc, { run } from 'process';
 import part0 from '../engine/engine-0.tar.gz?url';
 import part1 from '../engine/engine-1.tar.gz?url';
@@ -180,7 +179,7 @@ async function startServe(dir: string, there: boolean): Promise<{ url: string; s
  * or it could not start. The starter tells the two apart. */
 async function startDirectly(dir: string, js: string): Promise<{ url: string; started: boolean } | null> {
   const { Outside } = await import('moga-native');
-  const pid = await Outside.start(nodeIn(dir), serveArgs(js), join(homedir(), '.moga'));
+  const pid = await Outside.start(nodeIn(dir), serveArgs(js));
   for (const since = Date.now(); await Outside.lives(pid); await new Promise((r) => setTimeout(r, 50))) {
     // only its own file is asked: a dead serve's, left behind when the computer was shut down, would hold each look up
     const info = await written();
@@ -192,17 +191,18 @@ async function startDirectly(dir: string, js: string): Promise<{ url: string; st
 
 /** The serve's file could not be read when last looked at: said once, not at every look. */
 let unread = false;
-/** What the serve of this person's MOGA home wrote about itself, or a dead one left behind. */
+/** What the serve of this person's MOGA home wrote about itself, or a dead one left behind. The native side says where
+ * that home is, by the serve's own rule: a second one here would miss the serve of a `MOGA_HOME` (#2982). */
 async function written(): Promise<ServeInfo | null> {
   try {
-    const info = parseServe(await readFile(join(homedir(), '.moga', 'serve', 'serve.json'), 'utf8'));
+    const said = await (await import('moga-native')).Outside.written();
     unread = false;
-    return info;
-  } catch (e) {
     // no file: no serve runs here
+    return said === null ? null : parseServe(said);
+  } catch (e) {
     const was = unread;
-    unread = (e as { code?: string }).code !== 'ENOENT';
-    if (unread && !was) note('error', 'studio.engine.unread', { msg: (e as Error).message });
+    unread = true;
+    if (!was) note('error', 'studio.engine.unread', { msg: (e as Error).message });
     return null;
   }
 }

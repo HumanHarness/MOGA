@@ -29,13 +29,12 @@
     "clipboard": true,
     "windows": true,
     "application": true,
-    "homeDir": true,
     "process": {
       "env": ["MOGA_SERVER", "MOGA_TEST_SEED", "MOGA_TEST_STEPS", "MOGA_TEST_THEME"],
       "execute": ["tar", "/bin/zsh", "/bin/bash", "/usr/bin/swift", "powershell"]
     },
     "fs": {
-      "read": ["${dataDir}", "${homeDir}/.moga/serve"],
+      "read": ["${dataDir}"],
       "write": ["${dataDir}"]
     }
   },

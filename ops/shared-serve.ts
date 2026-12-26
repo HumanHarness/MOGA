@@ -14,7 +14,6 @@ import { home } from './home.ts';
 import { holdFile } from './process-lock.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-// a folder of its own, since the desktop app may read all of it: beside it lie what it may not, the Hub's session among them
 const file = (name: string) => path.join(home(), 'serve', name);
 const infoFile = () => file('serve.json');
 const logFile = () => file('serve.log');
