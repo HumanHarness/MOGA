@@ -272,6 +272,7 @@
         "ops/open-link.ts",
         "ops/review.ts",
         "core/change-review.ts",
+        "core/time-shift.ts",
         "ops/change-conflicts.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",

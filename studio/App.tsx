@@ -25,6 +25,7 @@ import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { PageDomainsNote } from './features/page-domains';
 import { openProjectSettings, ProjectSettingsDialog } from './features/project-settings';
+import { RevertConflicts } from './features/element-revert';
 import './features/inbox';
 import './features/timeline-panel';
 import './features/feedback-hub';
@@ -565,6 +566,8 @@ function App() {
       </If>
       {/* the 工程 menu's 工程设置…: this window's project, its name and about */}
       <ProjectSettingsDialog />
+      {/* what 撤回此改动 would write over, asked first: from the layer list or the timeline */}
+      <RevertConflicts />
       {/* a layer's menu, 导出预设… and 存成预设…: its nodes as a preset */}
       <SavePresetDialog />
       <GuideLayer />

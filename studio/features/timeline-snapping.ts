@@ -3,7 +3,8 @@
 // Design: docs/decisions/timeline.md#snapping.
 import { scoped } from '../scope';
 import { snapping } from './params';
-import { keyParams, rows } from './timeline-rows';
+import { laneRows, timelineCompares } from './compare-rows';
+import { keyParams } from './timeline-rows';
 import { snapMoments } from './timeline-snap';
 
 /** Where a drag on the panel snapped, on the composition's clock (a line down the panel shows it); null: nowhere. */
@@ -13,9 +14,9 @@ export const snapLine = scoped<number | null>(null);
  * the clips' edges but `skipClip`'s, the open layers' keyframes but `skipKeys` (element, value name, frame) and whole
  * seconds. None while snapping is off. */
 export function panelMoments(o: { playhead?: number; skipClip?: string; skipKeys?: ReadonlySet<string> }): number[] {
-  const r = rows();
+  const r = laneRows();
   if (!r || !snapping()) return [];
-  const keys = Object.entries(keyParams()).flatMap(([element, p]) =>
+  const keys = Object.entries(timelineCompares() ? {} : keyParams()).flatMap(([element, p]) =>
     p.params.flatMap((x) =>
       (x.stops ?? []).filter((s) => !o.skipKeys?.has(`${element}\u0000${x.name}\u0000${Math.round(s.t * r.fps)}`)).map((s) => p.start + s.t),
     ),

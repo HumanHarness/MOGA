@@ -30,6 +30,7 @@ import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
 import { TRACK_ACTIONS } from './track-actions';
 import { toggleSnapping } from './features/timeline-say';
 import { duplicatePicked } from './features/timeline-paste';
+import { compareKey } from './features/compare-timeline';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
@@ -742,7 +743,8 @@ export function bindShortcuts() {
         if (!s) return;
         // a shortcut the keymap runs was pressed on a keyboard of keys, which keyboard.ts tells the composers
         heardKeyboard();
-        by.get(s)!.run();
+        const a = by.get(s)!;
+        if (!compareKey(a.id)) a.run();
       };
     }
     const off = [

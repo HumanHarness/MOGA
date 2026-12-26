@@ -433,6 +433,9 @@ _Avoid_: layer, lane, channel
 An edit that moves what comes after it on the tracks it names by as much as it lengthened or shortened the film, so no gap opens or nothing is covered.
 _Avoid_: shift, push, close gap
 
+**Shifted** (顺延):
+What a clip or layer is in a comparison when it only moved along because time was put in or cut out before it: not a change of its own. A ripple is one way it comes about ([decision](docs/decisions/timeline.md#compare)).
+
 **Sync lock** (同步锁):
 A track's switch (`sync`, in the document) saying whether a ripple moves it too, for a person and an agent alike.
 _Avoid_: link, track lock (that stops edits)

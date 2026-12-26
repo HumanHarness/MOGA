@@ -5,7 +5,7 @@
 import { untracked } from 'nsh';
 import { scoped, scopedComputed } from '../scope';
 import { playhead, playing } from '../store';
-import { rows } from './timeline-rows';
+import { laneRows } from './compare-rows';
 import { aboutPoint, laneEnd, pageFrom, MOST_PX_A_FRAME } from './timeline-zoom';
 
 export { timeWheel, type TimeWheel } from './timeline-zoom';
@@ -22,11 +22,11 @@ const view = scoped<{ pps: number | null; from: number; at: number; hand: boolea
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const room = () => Math.max(1, lanesRoom());
 /** The composition's length (seconds). */
-export const compositionLength = () => Math.max(rows()?.duration ?? 0, 1e-3);
+export const compositionLength = () => Math.max(laneRows()?.duration ?? 0, 1e-3);
 /** How far the lanes run (seconds): the composition, and on past its end to the last clip that runs past it (§7.11),
  * so a clip moved or trimmed out there is still seen, reached and dragged back. */
-export const timeLength = scopedComputed(() => laneEnd(compositionLength(), rows()?.rows ?? []));
-const fps = () => rows()?.fps ?? 30;
+export const timeLength = scopedComputed(() => laneEnd(compositionLength(), laneRows()?.rows ?? []));
+const fps = () => laneRows()?.fps ?? 30;
 /** The zoom at which the whole composition fits the lanes, and the most it may be. A clip past its end does not change
  * it (the zoom does not jump as one is moved out there): the lanes scroll on to it instead. */
 const fit = () => room() / compositionLength();

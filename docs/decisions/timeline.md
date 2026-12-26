@@ -5,7 +5,7 @@ operations behind them, and the rules the monkey test and TLC check. The directi
 the data is [document model: tracks](document-model.md#tracks). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
 _Proposed 2026-12-11. Settled question by question with the requester (Q1–Q42 in the project thread); phase 1 only.
-Feedback from the timeline (phase 2), effects (phase 3) and a diff view of changes over time come later._
+Feedback from the timeline (phase 2) and effects (phase 3) come later._
 
 ## 1. Two kinds of composition
 
@@ -673,8 +673,8 @@ an element moved on the frame ([§7.19](#transform-box)).
   (`studio/features/timeline-follow.ts`, #2460). Closed, a clip shows small diamonds along its foot. Keyframes left
   outside a trimmed clip are drawn faded outside it.
 - **Agent changes.** When an agent's turn ends, the elements and stretches it changed light up for a few seconds
-  (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. A diff view along time
-  (added, removed, changed, before and after) comes later.
+  (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. Compared before and
+  after, a change is drawn along time ([§7.21](#compare)).
 
 ### 7.4.1 A video clip's stills
 
@@ -1221,6 +1221,48 @@ The path is worked out from the element's values over time, mapped into the fram
 playhead. Not yet: a path for a value moved by a preset, several picked elements at once, and curved paths with their
 own handles (spatial tangents, [§7.18](#interpolation)), which come with the wgpu position model (`position` keys with
 `path: { in, out }`).
+
+### 7.21 Comparing two versions
+
+<a id="compare"></a>
+_Accepted 2026-12-26 (#2983)._
+
+While its tab compares two versions ([studio §12](studio.md#compare-mode)), the panel shows the rows of the version
+after the change, with what the change took out at its old place (`timeline_rows` at both versions,
+`studio/features/compare-rows.ts`). It only reads: no lane drag, switch or add, and a key that edits says why it does
+not. Leaving the comparison brings the project's rows back.
+
+- **What is marked.** Each layer row or clip has a badge, its icon and colour the kind of change: 改动, 新增, 删除 or 顺延.
+  The bar keeps its label colour, so a change never hides which element it is, and says after its name what changed
+  (`入点 −0.6s`, `字号 120→168`, `里面 3 处改动`, `轨道 文字→标识`). What was taken out is red, hatched and struck through. A
+  clip put on another track is one change, though the file has it deleted on one track and added on the other.
+- **Shifted (顺延).** Time put in or cut out moves everything after it. Those clips did not change by themselves, so they
+  are counted apart, are not stepped through and are not marked until 顺延 is pressed. The shifts are read off the two
+  versions' clips (`core/time-shift.ts`): what stands after a moment moved by one amount, no later clip on the same tracks stayed, and something accounts for the
+  amount: a clip added, taken out or trimmed there, the composition's length, or on tracks two clips that moved together. `changes` says them too (`shifts`, and `follows` on a
+  unit), so an agent tells the same story.
+- **Two drawings**, picked in the header and kept for each kind of composition on the device: one row, with the old place
+  as a thin rail over the bar (layers at first: they are many rows), or two rows, before over after (tracks at first:
+  a track holds several clips, whose old places would run into each other on a rail).
+- **Only changes (只看改动)**, on at first. Layers leave the other rows out and say how many; tracks stay whole and dim the
+  other clips, as a search does, since a clip is read by its neighbours.
+- **Stepping.** ‹ and › (and the keys that go from clip to clip) go through the changes in time order. The playhead
+  goes where the two sides differ, and playing can repeat that stretch.
+- **By content (按内容对齐)**, on when time was put in or cut out. The before frame waits while the after frame plays what was
+  put in, and skips what was cut out, so both sides show the same content under one playhead; old places are drawn
+  where that content is now. Off, both sides play at the same clock time. _Replaces 对齐改动段, which moved the whole before
+  side by one amount and lined up only one place._
+- **Both ways.** The row under the pointer or picked is outlined on both frames, a shifted or unchanged one too. A press on
+  something drawn on either frame picks its row and scrolls to it.
+- **Values.** A row's chevron lists only the values that changed, before struck through and after, with the keyframes of
+  both sides (hollow before, solid after). 撤回此改动 at its end takes back that change alone. A composition placed here
+  whose inside changed opens in its own tab under the same comparison.
+
+Why the panel and not a list beside the frames: when a change moves things in time, where it was and where it is can only be
+seen on the clock both frames play by.
+
+Enforced by: [the panel](../../studio/test/compare-timeline.test.tsx), [the marks](../../test/compare-marks.test.ts),
+[the shifts](../../test/time-shift.test.ts).
 
 ## 8. Checking it
 

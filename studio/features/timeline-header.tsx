@@ -20,6 +20,8 @@ import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
 import { columnShown } from './timeline-columns';
 import { toolGroups } from './timeline-tools';
+import { timelineCompares } from './compare-rows';
+import { compareHeader } from './timeline-compare-header';
 
 /** What the search field holds: rows whose name has it show. */
 export const query = scoped('');
@@ -100,7 +102,8 @@ function EdgeFollowButton() {
   );
 }
 
-export const timelineHeader: HeaderGroup[] = [
+/** What finds and edits rows: none of it while two versions are compared. */
+const editGroups: HeaderGroup[] = [
   { leading: true, priority: 4, render: () => <TimelineSearch />, compact: { width: 32, render: () => <SearchButton /> } },
   {
     priority: 3,
@@ -136,6 +139,8 @@ export const timelineHeader: HeaderGroup[] = [
   ...toolGroups,
   { priority: 5, words: true, render: () => <AddButton /> },
 ];
+
+export const timelineHeader: HeaderGroup[] = [...editGroups.map((g) => ({ ...g, when: () => !timelineCompares() && (g.when?.() ?? true) })), ...compareHeader];
 
 /** One column's head: its switch's icon, as wide as the switch under it. */
 function Head(props: { icon: IconName; label: string; id: string }) {

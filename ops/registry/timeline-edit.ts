@@ -3,7 +3,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Layer } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 import { readTsx, editTsx } from './tsx-run.ts';
-import { tsxTimelineRows } from './tsx-read.ts';
+import { tsxTimelineRows } from './tsx-rows.ts';
 import { tsxTrim, tsxMove, tsxDelete, tsxSplit } from './tsx-tracks.ts';
 import { tsxSetLayers } from './tsx-layers.ts';
 import { tsxMoveKeyframes, tsxDeleteKeyframes, tsxEaseKeyframes } from './tsx-timeline.ts';
@@ -30,7 +30,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('timeline_rows', {
     fr: 'FR1',
     description:
-      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync and keyframe counts per clip); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
+      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync and keyframe counts per clip); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends. With version, the rows an earlier version had: read both sides of `changes` to lay a change out along time.",
     run: readTsx(tsxTimelineRows),
   }),
   rpcOperation('trim_elements', {

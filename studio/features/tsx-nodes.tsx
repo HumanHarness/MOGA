@@ -58,7 +58,8 @@ import { pickedLayer, pickedNode } from './tsx-pick';
 import { pickForMenu, pickRows, rowsPicked } from './pick-rows';
 import { howOf, nextSel } from './graph-gesture';
 import { DIFF_LOOK, diffStatus, type DiffStatus } from './diff-status';
-import { RevertConflicts, RevertRow, rowUnits } from './element-revert';
+import { RevertRow, rowUnits } from './element-revert';
+import { revealMark } from './compare-timeline';
 import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { engineValueAt } from './tsx-engine-values';
@@ -157,7 +158,6 @@ export function TsxNodes() {
     <If when={tsxShown()}>
       <>
         <TsxRows />
-        <RevertConflicts />
       </>
     </If>
   );
@@ -573,6 +573,7 @@ function LayerRow(props: { layer: TsxEl }) {
             if ((sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id) && !opened().has(groupKey(props.layer.id)))
               toggle(groupKey(props.layer.id));
             pickRows([props.layer.id]);
+            revealMark(props.layer.id);
           }}
           testID={`tsx-layer-${props.layer.id}`}
         />
