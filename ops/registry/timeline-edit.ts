@@ -3,7 +3,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Layer } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 import { readTsx, editTsx } from './tsx-run.ts';
-import { tsxTimelineRows } from './tsx-read.ts';
+import { tsxTimelineRows } from './tsx-rows.ts';
 import { tsxTrim, tsxMove, tsxDelete, tsxSplit } from './tsx-tracks.ts';
 import { tsxSetLayers } from './tsx-layers.ts';
 import { tsxMoveKeyframes, tsxDeleteKeyframes, tsxEaseKeyframes } from './tsx-timeline.ts';

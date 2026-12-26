@@ -54,37 +54,50 @@ const CUT = [
   ),
 ];
 const fade = (to: number) => `opacity={[{at: 0, value: 0}, {at: ${to}, value: 1}]} `;
+// placed by the layer composition below, and changed inside it
+const inner = (words: string) => film('review-inner', 'duration={3}', text('words', words, 0, 3, 64, 160));
+const PLACED = `import Inner from './review-inner.tsx';\n\n`;
+const INNER = '<Inner id="inset" start={4} duration={3} />';
 const LAYERS = [
-  film(
-    'review',
-    'duration={8}',
-    [
-      rect('ground', 0, 8, 'surface-container'),
-      `<Group id="card">${rect('plate', 1, 6, 'secondary-container', 'x={960} y={560} w={900} h={420}')}${rect('line', 1, 6, 'primary', 'x={960} y={760} w={600} h={8}')}</Group>`,
-      text('title', '新品发布', 1.6, 5, 120, 300, fade(0.8)),
-      rect('sticker', 2, 3, 'error-container', 'x={1600} y={240} w={260} h={260}'),
-      text('footer', '即将上线', 3, 5, 48, 980),
-    ].join('\n'),
-  ),
-  film(
-    'review',
-    'duration={8}',
-    [
-      rect('ground', 0, 8, 'surface-container'),
-      `<Group id="card">${rect('plate', 1, 6, 'secondary-container', 'x={960} y={560} w={1200} h={420}')}${rect('line', 1, 6, 'primary', 'x={960} y={760} w={600} h={8}')}</Group>`,
-      text('title', '新品发布', 1, 5.6, 168, 300, fade(0.4)),
-      rect('badge', 4, 2, 'tertiary', 'x={1600} y={820} w={200} h={80}'),
-      text('footer', '即将上线', 3, 5, 48, 980),
-    ].join('\n'),
-  ),
+  PLACED +
+    film(
+      'review',
+      'duration={8}',
+      [
+        rect('ground', 0, 8, 'surface-container'),
+        `<Group id="card">${rect('plate', 1, 6, 'secondary-container', 'x={960} y={560} w={900} h={420}')}${rect('line', 1, 6, 'primary', 'x={960} y={760} w={600} h={8}')}</Group>`,
+        text('title', '新品发布', 1.6, 5, 120, 300, fade(0.8)),
+        rect('sticker', 2, 3, 'error-container', 'x={1600} y={240} w={260} h={260}'),
+        text('footer', '即将上线', 3, 5, 48, 980),
+        INNER,
+      ].join('\n'),
+    ),
+  PLACED +
+    film(
+      'review',
+      'duration={8}',
+      [
+        rect('ground', 0, 8, 'surface-container'),
+        `<Group id="card">${rect('plate', 1, 6, 'secondary-container', 'x={960} y={560} w={1200} h={420}')}${rect('line', 1, 6, 'primary', 'x={960} y={760} w={600} h={8}')}</Group>`,
+        text('title', '新品发布', 1, 5.6, 168, 300, fade(0.4)),
+        rect('badge', 4, 2, 'tertiary', 'x={1600} y={820} w={200} h={80}'),
+        text('footer', '即将上线', 3, 5, 48, 980),
+        INNER,
+      ].join('\n'),
+    ),
 ];
-async function compare(name: string, [was, is]: string[]) {
+async function compare(name: string, [was, is]: string[], placed?: { name: string; was: string; is: string }) {
+  if (placed) await rpc('put_composition', { name: placed.name, tsx: placed.was });
   await rpc('put_composition', { name, tsx: was! });
   const [first] = await rpc('history', {});
+  if (placed) await rpc('put_composition', { name: placed.name, tsx: placed.is });
   await rpc('put_composition', { name, tsx: is! });
   const [second] = await rpc('history', {});
   await refresh();
   openTab({ kind: 'tsx', name: `compositions/${name}.tsx` });
   openCompare({ from: first!.id, to: second!.id, title: name, composition: name });
 }
-keymap.bind({ f6: () => void compare('review-cut', CUT), f7: () => void compare('review', LAYERS) }, { when: 'always' });
+keymap.bind(
+  { f6: () => void compare('review-cut', CUT), f7: () => void compare('review', LAYERS, { name: 'review-inner', was: inner('预告'), is: inner('抢先看') }) },
+  { when: 'always' },
+);

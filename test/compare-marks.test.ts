@@ -93,3 +93,13 @@ test('a track composition: what only follows is told from what moved, and a clip
   assert.deepEqual(oldSpan(m.get('v1/b')!, shifts), { start: 5, end: 8 }, 'lined up by content it was where it is');
   assert.ok(markSpan(m.get('v1/c')!, shifts).end > m.get('v1/c')!.after!.clip.end, 'what was trimmed off is part of where the change is');
 });
+
+test('a composition placed in another: what changed inside it is said on its clip, which opens it', () => {
+  const placing = (name: string) => ({ ...clip(`v1/${name}`, 0, 4), composition: name });
+  const film = rows('tracks', track('v1', placing('intro'), placing('outro')));
+  const inside = unit('logo', 'changed', [attr('fill', '"#fff"', '"#000"')], { composition: 'intro' });
+  const m = byId(markRows(film, film, [], [inside], []));
+  assert.equal(m.get('v1/intro')!.nested, 'intro');
+  assert.equal(m.get('v1/intro')!.inside, 1);
+  assert.equal(m.get('v1/outro')!.nested, undefined);
+});

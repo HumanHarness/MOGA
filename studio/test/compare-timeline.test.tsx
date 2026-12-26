@@ -92,6 +92,7 @@ for (const colorScheme of THEMES) {
     const app = await start(colorScheme, 'f7');
     const row = (id: string) => app.layout(`id:timeline-compare-row-${id}`) !== null;
     expect(row('title') && row('badge') && row('sticker') && row('card') && row('card/plate')).toBe(true);
+    expect(row('inset')).toBe(true);
     expect(row('ground') || row('footer')).toBe(false);
     expect(app.shows('id:timeline-compare-before-sticker')).toBe(true);
     expect(app.shows('id:timeline-compare-rail-title')).toBe(true);
@@ -121,5 +122,11 @@ for (const colorScheme of THEMES) {
     await app.wait(500);
     expect(writes()).toBe(before);
     expect(row('badge')).toBe(true);
+
+    // a composition placed here that changed inside opens in a tab of its own, under the same comparison
+    await app.press('id:timeline-compare-nested-inset');
+    await app.waitFor('id:timeline-compare-row-words', { timeout: 20000 });
+    expect(said(app, 'words')).toContain('抢先看');
+    expect(row('badge')).toBe(false);
   }, 120000);
 }

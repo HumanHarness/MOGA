@@ -252,7 +252,7 @@ test('a refusal is not remembered as a file with no length, and finding media st
   const { default: child } = await import('node:child_process');
   const { syncBuiltinESMExports } = await import('node:module');
   const { sortRows } = await import('../ops/library-sort.ts');
-  const { fileLength } = await import('../ops/registry/tsx-read.ts');
+  const { fileLength } = await import('../ops/registry/tsx-rows.ts');
   const { findMedia } = await import('../ops/references.ts');
   const { probeMedia } = await import('../ops/media-read.ts');
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -376,7 +376,7 @@ test('a full pool of starved background work leaves the places to what a person 
 test('a probe that was killed is not remembered as a file with no length or no sound', async (t) => {
   const { default: child } = await import('node:child_process');
   const { syncBuiltinESMExports } = await import('node:module');
-  const { fileLength } = await import('../ops/registry/tsx-read.ts');
+  const { fileLength } = await import('../ops/registry/tsx-rows.ts');
   const { hasSound } = await import('../ops/sound-mix.ts');
   const { probeMedia, readAhead } = await import('../ops/media-read.ts');
   const file = path.join(dir, 'killed.mp4');
