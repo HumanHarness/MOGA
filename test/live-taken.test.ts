@@ -8,6 +8,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { d1, r2, serve } from '../hub/local.ts';
 import { createContext } from '../ops/context.ts';
+import { forgetTaken } from '../ops/cloud.ts';
+import { Agreement, agreedFile, keepNative, readAgreed } from '../ops/live-owner.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { registry } from '../ops/registry.ts';
 import { filmProject } from './helpers.ts';
@@ -37,8 +39,9 @@ async function shared(t: { after: (fn: () => void) => void }, dir = filmProject(
   if (!fs.existsSync(at(dir, 'compositions/old.json'))) for (const name of ['main', 'extra']) await run(dir, 'put_composition', { name, tsx: film(name) });
   const id = (await run(dir, 'cloud_save')).project as string;
   const room = memoryRoom();
-  const live = async (d: string) => {
-    const s = new LiveSync(d, id, { token: () => 'good', connect: () => room.connect('good'), gather: 0 });
+  const live = async (d: string, agreement?: Agreement) => {
+    const agreed = agreement && readAgreed(agreedFile(id));
+    const s = new LiveSync(d, id, { token: () => 'good', connect: () => room.connect('good'), gather: 0, agreed, onAgreed: (a) => agreement?.note(a) });
     t.after(() => s.stop());
     s.start();
     for (let i = 0; i < 4; i++) await settle();
@@ -106,4 +109,28 @@ test("MOGA's own conversion of an older save as it opens is no edit: what the co
   await set(dir, 'a', 'by a command');
   await p.live(dir);
   for (const d of [p.dir, dir]) assert.match(text(d, tsx), /by a command[^]*later, by the first/);
+});
+
+test("a copy that ends right after its first join does not send the room's own words back as its edits", async (t) => {
+  const p = await shared(t);
+  const one = await p.live(p.dir);
+  const dir = await p.open();
+  await p.change(one, () => say(p.dir, 'b', 'first'));
+  const agreement = () =>
+    new Agreement(
+      p.id,
+      () => null,
+      () => forgetTaken(dir),
+      keepNative,
+    );
+  const [ended, again] = [agreement(), agreement()];
+  t.after(() => again.stop());
+  const two = await p.live(dir, ended);
+  assert.match(text(dir), /first/);
+  // the process ends: nothing it meant to do later happens
+  ended.stop();
+  two.stop();
+  await p.change(one, () => say(p.dir, 'b', 'second'));
+  await p.live(dir, again);
+  for (const d of [p.dir, dir]) assert.match(text(d), /second/);
 });
