@@ -82,6 +82,7 @@ studio/test/remote-delete.test.tsx
 studio/test/resize-preview.test.tsx
 studio/test/return-key.test.tsx
 studio/test/row-pick.test.tsx
+studio/test/scope-close.test.tsx
 studio/test/sessions-list.test.tsx
 studio/test/settings.test.tsx
 studio/test/slider-still.test.tsx
