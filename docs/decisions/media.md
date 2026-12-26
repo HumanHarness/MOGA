@@ -434,6 +434,11 @@ clips away from a frame still to be drawn. A draw that answers what the Studio a
 at) is no rest, so that draw starts it and asks for the next one itself: nothing else woke the view, and after a play it kept
 273 frames of a film's 1,800 (#2378).
 
+Each frame filled and each page saved ahead wakes the paused view, and its picture is the same. The draw then asks NSH to
+keep the frame on screen (`GpuFrame::keep`) while the picture due is the one the last draw left there and the cache still
+holds it, so nothing is drawn or presented (`Stage::on_screen`, #2743; each of 600 pages saved drew it again before). NSH
+answers that it cannot after it cleared the view, which it does for one folded away (`formal/frame-disk/StillView.tla`).
+
 A film of more frames than memory holds is filled to its end as well (#2385). With memory full, a frame filled takes
 the place of one outside the window around the playhead, and only once the last write put off has gone, so no frame
 leaves memory before the disk has it. A frame the disk has already is not drawn again: it is read when it is played.
