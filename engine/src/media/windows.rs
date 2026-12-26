@@ -22,12 +22,17 @@
 //!
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
-use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
+use super::pace::{Lately, Pace, QUEUED};
+use super::{
+    Backend, Decoder, Error, Layout, Picture, Pool, Timing, Way, YuvMatrix, err, timing_of,
+};
+use crate::clock::Instant;
 use crate::colour::{Primaries, Source, Transfer};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -85,6 +90,9 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 /// Frames a clip on the GPU keeps in video memory: the decoder's own and the shared ones it hands over (a dozen: 150 MB
 /// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
 const KEPT: u64 = 12;
+
+/// What reads of clips of a size took lately ([`Pace::ends`]).
+static LATELY: Mutex<BTreeMap<(u32, u32), Lately>> = Mutex::new(BTreeMap::new());
 
 pub struct MediaFoundation;
 
@@ -269,6 +277,23 @@ struct Fence {
 // the fence is on the multithread-protected device
 unsafe impl Send for Fence {}
 unsafe impl Sync for Fence {}
+
+impl Fence {
+    /// Has the GPU count on once it has done what `context` was given so far, and starts it. What it counts to.
+    ///
+    /// # Safety
+    /// The caller holds the device ([`Held`]) that `context` is of.
+    unsafe fn signal(&self, context: &ID3D11DeviceContext) -> Result<u64, Error> {
+        let signal = context.cast::<ID3D11DeviceContext4>().map_err(mf)?;
+        let value = self.last.fetch_add(1, Ordering::AcqRel) + 1;
+        // SAFETY: the fence is of the same device, which nobody else gives work meanwhile
+        unsafe {
+            signal.Signal(&self.fence, value).map_err(mf)?;
+            context.Flush();
+        }
+        Ok(value)
+    }
+}
 
 /// The decoders' device's [`Fence`], made once; None with no hardware device or one without fences (`ID3D11Device5`,
 /// Windows 10 1703).
@@ -1145,6 +1170,10 @@ fn open_video(
         ring: Vec::new(),
         split: None,
         done: None,
+        way: None,
+        pace: Pace::default(),
+        passed: 0,
+        queued: VecDeque::new(),
         stop: super::Stop::default(),
     }))
 }
@@ -1183,8 +1212,15 @@ struct Clip {
     ring: Vec<Arc<Shared>>,
     /// where a frame is split into the planes it is handed over in
     split: Option<Split>,
-    /// set by the decoders' [`Fence`] once this clip's last split is done, for its thread to wait on
+    /// set by the decoders' [`Fence`] once what this clip waits for is done, for its thread to wait on
     done: Option<Event>,
+    /// asked whether the clips on screen go first ([`Decoder::gives_way`])
+    way: Option<Way>,
+    /// how the read under way goes ([`Clip::keep_short`]), and the frames it passed over
+    pace: Pace,
+    passed: usize,
+    /// what the decoders' [`Fence`] counts to as those are decoded, oldest first
+    queued: VecDeque<u64>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
 }
@@ -1302,6 +1338,8 @@ impl Clip {
             }
             self.seek(index)?;
         }
+        (self.pace, self.passed) = (Pace::default(), 0);
+        self.queued.clear();
         loop {
             self.stop.check()?;
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
@@ -1342,10 +1380,82 @@ impl Clip {
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
             if shown < index {
+                self.keep_short(&sample, index - shown)?;
                 continue;
             }
-            return self.copy_out(&sample).map(Some);
+            // waits until the frame is decoded
+            let picture = self.copy_out(&sample)?;
+            if self.passed > 0 {
+                let mut all = LATELY.lock().unwrap();
+                let mut lately = all.get(&self.size).copied();
+                self.pace.ends(Instant::now(), self.passed + 1, &mut lately);
+                if let Some(lately) = lately {
+                    all.insert(self.size, lately);
+                }
+            }
+            return Ok(Some(picture));
         }
+    }
+
+    /// Waits until the video engine has no more than [`QUEUED`] frames of this clip to decode, `sample`'s the last and
+    /// `left` still to come, while its cut leaves time for the clips on screen to have the engine in between ([`Pace`]).
+    ///
+    /// The source reader gives a frame as soon as its decoding is asked of the engine, so without this a clip reading on
+    /// from a key frame asked for as many as the decoder has textures at once.
+    fn keep_short(&mut self, sample: &IMFSample, left: usize) -> Result<(), Error> {
+        let (Some((tex, _)), Some(fence)) = (texture_of(sample), decoder_fence()) else {
+            return Ok(());
+        };
+        let Some(cuts) = self.way.as_ref().and_then(Way::cuts) else {
+            // the playhead waits on it, or no cut does: it says nothing of the pace either
+            (self.pace, self.passed) = (Pace::default(), 0);
+            return Ok(());
+        };
+        self.passed += 1;
+        // SAFETY: a read of the fence's count
+        let counted = unsafe { fence.fence.GetCompletedValue() };
+        while self.queued.front().is_some_and(|&v| v <= counted) {
+            self.queued.pop_front();
+        }
+        let done = self.passed.saturating_sub(self.queued.len() + 1);
+        let left = left + self.passed - done;
+        let lately = LATELY.lock().unwrap().get(&self.size).copied();
+        if !self
+            .pace
+            .gives_way(Instant::now(), done, left, lately, cuts)
+        {
+            return Ok(());
+        }
+        let device = unsafe { tex.GetDevice() }.map_err(mf)?;
+        // SAFETY: the context is this device's, which is held
+        let value = unsafe {
+            let context = device.GetImmediateContext().map_err(mf)?;
+            let _held = Held::new(&device)?;
+            fence.signal(&context)?
+        };
+        self.queued.push_back(value);
+        while self.queued.len() > QUEUED {
+            let first = self.queued.pop_front().unwrap();
+            self.wait_for(fence, first)?;
+        }
+        Ok(())
+    }
+
+    /// Waits, asleep and without holding the device the other clips' decoders share, until `fence` has counted to
+    /// `value`.
+    fn wait_for(&mut self, fence: &Fence, value: u64) -> Result<(), Error> {
+        // SAFETY: the event is this clip's own, waited for on its one thread, and closed with the clip
+        unsafe {
+            if self.done.is_none() {
+                self.done = Some(Event(
+                    CreateEventW(None, false, false, PCWSTR::null()).map_err(mf)?,
+                ));
+            }
+            let done = self.done.as_ref().unwrap().0;
+            fence.fence.SetEventOnCompletion(value, done).map_err(mf)?;
+            WaitForSingleObject(done, INFINITE);
+        }
+        Ok(())
     }
 
     /// The GPU's NV12 or P010 texture behind a sample, copied into one the CPU reads and mapped ([`map_copy`]). None
@@ -1400,9 +1510,8 @@ impl Clip {
             self.split = Some(Split::new(&device, (w, h))?);
         }
         let split = self.split.as_ref().unwrap();
-        unsafe {
+        let value = unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
-            let signal = context.cast::<ID3D11DeviceContext4>().map_err(mf)?;
             let area = D3D11_BOX {
                 left: 0,
                 top: 0,
@@ -1411,25 +1520,13 @@ impl Clip {
                 bottom: h,
                 back: 1,
             };
-            let value = {
-                let _held = Held::new(&device)?;
-                split.run(&context, &tex, slice, &area, shader, &shared);
-                let value = fence.last.fetch_add(1, Ordering::AcqRel) + 1;
-                signal.Signal(&fence.fence, value).map_err(mf)?;
-                context.Flush();
-                value
-            };
-            // the renderer's device sees the texture only once this device has written it: waited for here, on the
-            // clip's own thread, asleep, without holding the device the other clips' decoders share
-            if self.done.is_none() {
-                self.done = Some(Event(
-                    CreateEventW(None, false, false, windows::core::PCWSTR::null()).map_err(mf)?,
-                ));
-            }
-            let done = self.done.as_ref().unwrap().0;
-            fence.fence.SetEventOnCompletion(value, done).map_err(mf)?;
-            WaitForSingleObject(done, INFINITE);
-        }
+            let _held = Held::new(&device)?;
+            split.run(&context, &tex, slice, &area, shader, &shared);
+            fence.signal(&context)?
+        };
+        // the renderer's device sees the texture only once this device has written it: waited for here, on the clip's
+        // own thread
+        self.wait_for(fence, value)?;
         let mut p = Picture::new(self.size.0, self.size.1, layout, Vec::new(), self.turn);
         p.shared = Some(shared);
         p.opaque = true;
@@ -1699,6 +1796,10 @@ impl Decoder for Clip {
 
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
+    }
+
+    fn gives_way(&mut self, way: Way) {
+        self.way = Some(way);
     }
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
