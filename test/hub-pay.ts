@@ -37,8 +37,8 @@ export const PRODUCTS = {
 export const asked: { path: string; body: Record<string, any> }[] = [];
 /** How Waffo's subscriptions stand, by order (active when it says nothing), as its documentation has them: one is
  * canceled once, a second time is refused with its status, and the query answers the status it has now. `down`: Waffo
- * cancels nothing and answers no query, with this status if it is one. */
-export const standing = { orders: new Map<string, string>(), down: false as boolean | number };
+ * cancels nothing and answers no query, with this status if it is one. `refusal`: why it opens no checkout. */
+export const standing = { orders: new Map<string, string>(), down: false as boolean | number, refusal: '' };
 /** The email each order was bought with. */
 export const buyers = new Map<string, string>();
 /** What Waffo lists as paid and as charging, newest first, when the Hub compares (hub/billing-check.ts). */
@@ -54,12 +54,13 @@ const waffo = http.createServer(async (req, res) => {
   const body = JSON.parse(raw || '{}');
   asked.push({ path: u.pathname, body });
   const send = (data: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data }));
+  const refuse = (status: number, message: string) =>
+    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message }] }));
   if (u.pathname.endsWith('/create-session')) {
+    if (standing.refusal) return refuse(400, standing.refusal);
     const sid = `cs_${++seq}`;
     return send({ sessionId: sid, checkoutUrl: `https://checkout.waffo.ai/t/${sid}`, expiresAt: '2099-01-01T00:00:00.000Z' });
   }
-  const refuse = (status: number, message: string) =>
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message }] }));
   if (u.pathname.endsWith('/cancel-order')) {
     const was = standing.orders.get(body.orderId);
     if (standing.down) return refuse(Number(standing.down) > 1 ? Number(standing.down) : 502, 'Failed to cancel subscription');

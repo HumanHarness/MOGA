@@ -316,9 +316,11 @@ export class SpaceCore {
   private applyPrepaid(ev: PrepaidEvent): Answer {
     return this.sql.tx(() => {
       const cur = this.prepaid();
-      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length)
+      // the provider may tell of one order under several event ids; Hubs before this kept only those
+      const keys = [ev.dedupKey, JSON.stringify(['test', ev.orderId])];
+      if (cur?.orderId === ev.orderId || this.sql.all(`SELECT 1 FROM billing_events WHERE k IN (?, ?)`, ...keys).length)
         return { used: this.used(), prepaid: cur, billingOutcome: 'duplicate' as const };
-      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
+      for (const k of keys) this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, k, ev.now);
       const next = prepaidAfter(cur, ev);
       if (next === 'stale') return { used: this.used(), prepaid: cur, billingOutcome: 'stale' as const };
       this.setMeta('test_prepaid', JSON.stringify(next));

@@ -11,7 +11,16 @@ import { fail, json, now, type Env } from './base.ts';
 import { pendingInvitations } from './workos.ts';
 import { orgAsk, orgEventAsk, prepaidAsk, testSubAsk, type PayKind, type TestSubEvent } from './space.ts';
 import { orgStateOf } from './org-life.ts';
-import { normalizePeriodDate, normalizeTimestamp, testAllowedFor, verifyWaffoWebhook, webhookConfig, type ExtraKey, type WebhookConfig } from './billing.ts';
+import {
+  cancelOrder,
+  normalizePeriodDate,
+  normalizeTimestamp,
+  testAllowedFor,
+  verifyWaffoWebhook,
+  webhookConfig,
+  type ExtraKey,
+  type WebhookConfig,
+} from './billing.ts';
 
 /** Events that change what someone may use; every other event is recorded and acknowledged. */
 const LIFECYCLE_EVENTS = new Set<string>([
@@ -268,6 +277,7 @@ async function takeTestEvent(
   let late = false;
   let held = false; // whether this payment waits for a person from now on
   let paying = false; // whether this order pays for the organization now
+  let idle = false; // whether it was paid for nothing, and would be again
   if (binding.org_id) {
     let occupancy;
     if ((ONCE.has(kind) || kind === 'change') && binding.status === 'pending') {
@@ -335,6 +345,8 @@ async function takeTestEvent(
     if (late && !ans.billingEnded && o?.sub?.orderId !== orderId) rowStatus = 'active';
     // or did, before a change moved it to another order
     paying = kind === 'subscription' && (o?.sub?.orderId === orderId || (binding.status === 'pending' && !!ans.billingGiven));
+    // a change's own order waits with it: whoever looks may still give its seats
+    idle = kind === 'subscription' && outcome === 'review' && (!o || orgStateOf(o) === 'deleted' || o.sub?.orderId !== orderId);
     result = { org: binding.org_id, state: o ? orgStateOf(o) : null, seats: o?.sub?.seats ?? null, until: o?.sub?.periodEnd ?? null };
   } else if (ONCE.has(kind)) {
     if (binding.plan === 'team' || (kind === 'prepaid' && !binding.months)) return fail(403, 'checkout binding is not a personal prepaid period');
@@ -414,6 +426,9 @@ async function takeTestEvent(
   }
   // a one-time order says what it took itself; a subscription's charges have an event of their own
   const off = binding.org_id && ONCE.has(kind) ? amountOff([binding], data) : null;
+  // what it took waits for a person, and it takes no more
+  const stopped = idle ? await cancelOrder(env, orderId) : null;
+  const charging = stopped && !stopped.ok ? `paid, and nothing it could be given to; its subscription may still charge (${stopped.message})` : null;
   const first = await recordEvent(env, {
     mode: 'test',
     storeId: cfg.storeId,
@@ -423,10 +438,10 @@ async function takeTestEvent(
     externalId: binding.external_id,
     userId: binding.user_id,
     eventAt,
-    outcome: off ? 'look' : outcome,
-    reason: off ?? undefined,
+    outcome: off || charging ? 'look' : outcome,
+    reason: off ?? charging ?? undefined,
   });
-  if (off ? first : held) await tellLook(env, binding, orderId, off ?? 'paid, and nothing it could be given to');
+  if (off ? first : held) await tellLook(env, binding, orderId, off ?? charging ?? 'paid, and nothing it could be given to');
 
   return json({ ok: true, outcome, ...(outcome === 'duplicate' ? { duplicate: true } : {}), ...result }, 200, 'no-store');
 }

@@ -95,7 +95,13 @@ for (const asked of [false, true])
     const o = await stopped(`card${asked}`);
     if (asked) assert.equal((await o.cancel()).status, 200);
     assert.equal(await o.send('subscription.recovered', 'sub', o.first, 2, 2), 'applied');
-    assert.deepEqual([await o.state(), (await o.org()).sub!.stopping, await o.flagged()], ['active', undefined, false]);
+    assert.deepEqual([await o.state(), !!(await o.org()).sub!.stopping, await o.flagged()], ['active', asked, false]);
+    if (!asked) return;
+    // the end that was asked for takes nothing back of what that charge paid
+    const { periodEnd } = (await o.org()).sub!;
+    assert.equal(await o.send('subscription.canceled', 'sub', o.first, 3), 'applied');
+    assert.deepEqual([await o.state(), (await o.org()).sub!.periodEnd], ['canceling', periodEnd]);
+    assert.equal(orgStateOf(await o.org(), inMonths(3)), 'suspended');
   });
 
 test('a checkout opened before, paid after the old subscription went on, waits for review', async () => {
@@ -140,4 +146,15 @@ test('after a plan MOGA gave runs out, nothing is sold and nothing given while t
   await o.cancel();
   assert.equal(await o.send('subscription.canceled', 'sub', o.first, 5), 'applied');
   assert.equal((await o.pay()).status, 201);
+});
+
+test('canceled just before the news of a paid change, the order that change opened may still charge', async () => {
+  const o = await owner('crossed');
+  await o.send('subscription.activated', 'one', o.first, 0, 1);
+  const more = await o.checkout({ seats: 2 });
+  assert.equal((await o.client(`/v1/orgs/${o.id}/cancel`, { body: {} })).status, 200);
+  await o.send('subscription.canceled', 'one', o.first, 1);
+  assert.equal(await o.send('subscription.plan_changed', 'two', more, 2, 1), 'applied');
+  const org = await o.org();
+  assert.deepEqual([orgStateOf(org), org.sub!.orderId, org.seats], ['active', 'crossed_two', 2]);
 });

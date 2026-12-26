@@ -2,6 +2,7 @@
 // formal/money/Money.tla), and old or repeated news of what was given does not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { paymentsWaiting } from '../hub/billing-review.ts';
 import { orgStateOf } from '../hub/org-life.ts';
 import { recoverOrgs } from '../hub/org-recovery.ts';
 import { orgAsk } from '../hub/space.ts';
@@ -87,6 +88,8 @@ test('two subscriptions paid for one organization: the second waits for review, 
   assert.ok(Number(await refusing('status', () => activate())) >= 500);
   for (const again of ['', 'again']) assert.equal(await activate(again), 'review');
   assert.deepEqual([(await o.org()).sub!.orderId, await o.status(second), await o.flagged()], ['twice_one', 'review', true]);
+  // it charges no more; the one that pays goes on
+  assert.deepEqual([standing.orders.get('twice_two'), standing.orders.get('twice_one')], ['canceling', undefined]);
   assert.equal(await o.send('subscription.renewed', 'two', second, 2, 2), 'review');
 });
 
@@ -736,4 +739,53 @@ test('news of no payment that comes first does not have D1 say the checkout was 
     assert.equal(await o.send(type, 'sub', o.first, 0), 'stale');
     assert.deepEqual([await o.status(o.first), orgStateOf(await o.org())], ['pending', 'pending']);
   }
+});
+
+test('fewer seats told once the organization stopped hold when a charge opens it again', async () => {
+  const o = await owner('lateless');
+  await o.send('subscription.activated', 'sub', await o.checkout({ pay: 'subscription', seats: 3 }), 0, 1);
+  const less = await o.checkout({ seats: 1 });
+  await o.sub({ periodEnd: inMonths(-1) });
+  assert.equal(await o.send('subscription.plan_changed', 'sub', less, 1), 'applied');
+  assert.equal(orgStateOf(await o.org()), 'suspended');
+  assert.equal(await o.send('subscription.renewed', 'sub', less, 2, 2), 'applied');
+  assert.deepEqual([orgStateOf(await o.org()), (await o.org()).seats, await o.flagged()], ['active', 1, false]);
+});
+
+for (const [name, at] of [
+  ['with', 1],
+  ['after', 2],
+] as const)
+  test(`a change of seats told ${name} a renewal never shortens what either paid for`, async () => {
+    const o = await owner(`ends${name}`);
+    await o.send('subscription.activated', 'sub', o.first, 0, 1);
+    const short = await o.checkout({ seats: 2 });
+    assert.equal(await o.send('subscription.renewed', 'sub', o.first, at, 2), 'applied');
+    const { periodEnd } = (await o.org()).sub!;
+    assert.equal(await o.send('subscription.plan_changed', 'sub', short, 1, 1), 'applied');
+    assert.deepEqual([(await o.org()).sub!.periodEnd, (await o.org()).seats], [periodEnd, 2]);
+    // one that starts a longer period, told after the renewal
+    const longer = await owner(`longer${name}`);
+    await longer.send('subscription.activated', 'sub', longer.first, 0, 1);
+    const change = await longer.checkout({ seats: 2 });
+    await longer.send('subscription.renewed', 'sub', longer.first, at, 2);
+    assert.equal(await longer.send('subscription.plan_changed', 'sub', change, 1, 3), 'applied');
+    assert.ok((await longer.org()).sub!.periodEnd! > periodEnd!);
+  });
+
+test('a subscription paid for once its organization is deleted charges no more', async () => {
+  const o = await owner('leftopen');
+  assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+  assert.equal(standing.orders.get('leftopen_sub'), 'canceling');
+});
+
+test('one paid for nothing that Waffo does not cancel is told to a person as one that may still charge', async () => {
+  const o = await owner('stubborn');
+  const second = await o.checkout();
+  await o.send('subscription.activated', 'one', o.first, 0, 1);
+  standing.down = true;
+  assert.equal(await o.send('subscription.activated', 'two', second, 1, 1).finally(() => void (standing.down = false)), 'review');
+  const [waits] = (await paymentsWaiting(env)).filter((p) => p.id === second);
+  assert.match(waits!.news[0]!.why!, /may still charge/);
 });

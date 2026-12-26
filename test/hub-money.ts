@@ -50,6 +50,8 @@ type Order = {
   end: number;
   seats: number;
   last?: boolean;
+  /** fewer seats that were canceled while they waited: nothing was ever paid with it */
+  dropped?: boolean;
   /** the order a change of seats opened in its place */
   next?: Order;
 };
@@ -121,6 +123,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       if (r.status === 200 && waits && standing.orders.get(waits.id) === 'canceling') {
         // the order before it was ending already: Waffo says nothing
         waits.status = 'ended';
+        waits.dropped = true;
         count('canceled while fewer seats wait');
         const now = await profile();
         if (!now.gift && orgStateOf(now, iso(time)) === 'active') throw new Broken('renews', `canceled, and it says it renews: ${JSON.stringify(now.sub)}`);
@@ -176,7 +179,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
 
     const send = async (e: News, how: 'whole' | 'status' | 'plan' | 'journal' | 'workos', again: boolean) => {
       const before = await profile();
-      const go = () => deliver(e.type, e.data, again ? `${e.id}_again${news.length}_${time}` : e.id, iso(e.at));
+      const go = () => canceling(() => deliver(e.type, e.data, again ? `${e.id}_again${news.length}_${time}` : e.id, iso(e.at)));
       let r: Awaited<ReturnType<typeof go>>;
       if (how === 'whole') r = await go();
       else if (how === 'workos') {
@@ -190,6 +193,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       const replaced = e.type === 'subscription.canceled' && !gone && orders.find((q) => q.id === e.data.orderId)?.next;
       if (
         replaced &&
+        !replaced.dropped &&
         usable(before) &&
         !p.gift &&
         news.some((q) => q.type === 'subscription.payment_succeeded' && q.data.orderId === replaced.id && q.answered) &&
@@ -198,6 +202,17 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
         count('the order a paid change replaced ends');
         if (!usable(p)) throw new Broken('stopped', `${words}\na paid change of seats stopped it: ${JSON.stringify(p)}`);
       } else if (replaced && usable(before) && !usable(p)) count('a change stops it until its news comes');
+      const about = orders.find((q) => q.id === e.data.orderId)!;
+      if (e.type === 'subscription.canceled' && about.last && about.end > time && before.sub?.orderId === about.id && usable(before) && !p.gift && !gone) {
+        const was = pays.some((q) => q.order === about && q.kind === 'period' && q.end === about.end && q.given);
+        if (was) count('ends in the period its last charge paid');
+        if (was && !usable(p)) throw new Broken('stopped', `${words}\nthe period its last charge paid is taken back: ${JSON.stringify(p)}`);
+      }
+      if (r.body.outcome === 'review' && about.checkout.kind === 'subscription' && p.sub?.orderId !== about.id) {
+        count('paid for nothing');
+        if (!within && (about.status === 'live' || about.status === 'failing'))
+          throw new Broken('beside', `${words}\n${about.id} pays for nothing and goes on charging`);
+      }
       e.heard ||= r.status === 200 || how !== 'whole';
       if (r.status !== 200 && r.status < 500) throw new Broken('refused', words);
       if (r.status !== 200 && how === 'whole') throw new Broken('unavailable', words);
@@ -289,10 +304,13 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       if (JSON.stringify(await profile()) !== JSON.stringify(was)) throw new Broken('deleted', 'looking changed it');
     };
     /** Asks the Hub for something that may cancel orders, and has the provider's follow. */
+    let within = false; // a delivery that comes while its owner deletes it
     const canceling = async <T>(ask: () => Promise<T>): Promise<T> => {
+      if (within) return ask();
+      within = true;
       for (const q of orders) standing.orders.set(q.id, WAFFO[q.status]);
-      const r = await ask();
-      for (const q of orders) if (q.status === 'waiting' && standing.orders.get(q.id) === 'canceling') q.status = 'ended';
+      const r = await ask().finally(() => void (within = false));
+      for (const q of orders) if (q.status === 'waiting' && standing.orders.get(q.id) === 'canceling') [q.status, q.dropped] = ['ended', true];
       for (const q of orders)
         if (standing.orders.get(q.id) === 'canceling' && (q.status === 'live' || q.status === 'failing'))
           q.status = q.status === 'live' ? 'canceling' : 'stopping';
@@ -441,7 +459,7 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
           }
           o.seats = open.seats;
           did('pay change', ` ${open.ext}: ${open.seats} seats${anew ? `, as ${o.id}` : ''}`);
-          tell('subscription.plan_changed', o, open, anew || (known.has('end') && c < 0.3) ? { currentPeriodEnd: iso(o.end) } : {}, {
+          tell('subscription.plan_changed', o, open, anew || c < 0.3 ? { currentPeriodEnd: iso(o.end) } : {}, {
             kind: 'change',
             seats: open.seats,
           });
