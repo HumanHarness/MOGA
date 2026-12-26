@@ -2004,6 +2004,8 @@ impl Media {
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 None => {
                     let Some(start) = self.start_ahead(&key, beside) else {
+                        // nothing reads for it yet: its seat, and its share of the budget, are for the clips that do
+                        self.requested.remove(&key);
                         return false;
                     };
                     self.start_open(key.clone(), start);
@@ -2987,7 +2989,10 @@ mod tests {
         let mut m = Media::new(Box::new(backend), "/").pace(Pace::Live);
         m.next_frame();
         m.look_ahead(true, true);
-        m.preroll_for("far.mp4", "far", 20, 30.0, 90.0);
+        // more far cuts than there are readers: waiting for a place, they take no reader's seat from the near one
+        for i in 0..20 {
+            m.preroll_for("far.mp4", &format!("far {i}"), 20, 30.0, 90.0);
+        }
         m.preroll_for("near.mp4", "near", 20, 30.0, 60.0);
         let draw = |m: &mut Media| {
             m.next_frame();
