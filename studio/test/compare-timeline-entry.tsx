@@ -8,10 +8,15 @@ import '../App';
 
 const film = (name: string, attrs: string, body: string) =>
   `export default (\n  <Composition id="${name}" width={1920} height={1080} fps={30} seed="classic-blue" variant="tonal-spot" background="{md.sys.color.surface}" ${attrs}>\n${body}\n  </Composition>\n);\n`;
+const el = (tag: string, id: string, rest: string) => `<${tag} id="${id}" ${rest}/>`;
 const rect = (id: string, start: number, duration: number, tone: string, more = 'x={960} y={540} w={1920} h={1080}') =>
-  `<Rect id="${id}" start={${start}} duration={${duration}} ${more} fill="{md.sys.color.${tone}}" />`;
+  el('Rect', id, `start={${start}} duration={${duration}} ${more} fill="{md.sys.color.${tone}}"`);
 const text = (id: string, words: string, start: number, duration: number, size: number, y: number, more = '') =>
-  `<Text id="${id}" text="${words}" start={${start}} duration={${duration}} size={${size}} weight={700} align="center" x={960} y={${y}} color="{md.sys.color.on-primary-container}" ${more}/>`;
+  el(
+    'Text',
+    id,
+    `text="${words}" start={${start}} duration={${duration}} size={${size}} weight={700} align="center" x={960} y={${y}} color="{md.sys.color.on-primary-container}" ${more}`,
+  );
 const track = (id: string, name: string, ...clips: string[]) => `<Track id="${id}" displayName="${name}">${clips.join('')}</Track>`;
 
 const CUT = [
