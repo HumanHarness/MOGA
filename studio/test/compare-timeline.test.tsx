@@ -5,11 +5,12 @@
 // Against `moga serve --project <node scripts/studio-seed.ts>` on its default port:
 // nsh test --target web test/compare-timeline.test.tsx
 import { expect, test, type App } from 'nsh/test';
-import { picture } from './pictures';
-import { open, THEMES } from './studio';
+import { open, THEMES, type Studio } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
+/** Whether a platform draws the app: without one its picture is empty. */
+const drawn = async (app: Studio) => (await app.screenshot()).length > 0;
 const start = async (colorScheme: 'light' | 'dark', key: 'f6' | 'f7') => {
   const app = await open('./compare-timeline-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1200, colorScheme, storage: { 'moga.settings': ZH } });
   await app.waitFor('id:rail-timeline', { timeout: 60000 });
@@ -21,7 +22,7 @@ const start = async (colorScheme: 'light' | 'dark', key: 'f6' | 'f7') => {
   // a machine without the engine's page draws no frames, and says so over the lowest rows
   if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
   // where a platform draws them, both frames with their words
-  if (await picture(app)) {
+  if (await drawn(app)) {
     await app.waitUntil(() => !app.texts().some((t) => t.startsWith('加载中')), { timeout: 30000 });
     await app.wait(5000);
   }
@@ -64,7 +65,7 @@ for (const colorScheme of THEMES) {
     await app.press('id:timeline-compare-prev');
     await app.waitUntil(() => at() === `${total} / ${total}`, { timeout: 3000 });
     // where a platform draws the frames, a press on something there looks at it: the headline, over the opening shot
-    if (await picture(app)) {
+    if (await drawn(app)) {
       await app.press('id:timeline-compare-press-after-shots/open');
       await app.waitFor('id:compare-mark-after-same', { timeout: 20000 });
       await app.drag('id:compare-frame-input >> nth=1', { x: 0, y: 0 });
