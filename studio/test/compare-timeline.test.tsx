@@ -5,18 +5,26 @@
 // Against `moga serve --project <node scripts/studio-seed.ts>` on its default port:
 // nsh test --target web test/compare-timeline.test.tsx
 import { expect, test, type App } from 'nsh/test';
+import { picture } from './pictures';
 import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const start = async (colorScheme: 'light' | 'dark', key: 'f6' | 'f7') => {
-  const app = await open('./compare-timeline-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, colorScheme, storage: { 'moga.settings': ZH } });
+  const app = await open('./compare-timeline-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1200, colorScheme, storage: { 'moga.settings': ZH } });
   await app.waitFor('id:rail-timeline', { timeout: 60000 });
   await app.waitFor('id:clock', { timeout: 30000 });
   await app.press('id:rail-timeline');
   await app.keyboard.press(key);
   await app.waitFor('id:timeline-compare', { timeout: 30000 });
   await app.wait(500);
+  // a machine without the engine's page draws no frames, and says so over the lowest rows
+  if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+  // where a platform draws them, both frames with their words
+  if (await picture(app)) {
+    await app.waitUntil(() => !app.texts().some((t) => t.startsWith('加载中')), { timeout: 30000 });
+    await app.wait(5000);
+  }
   return app;
 };
 const badge = (app: App, id: string, kind: string) => app.layout(`id:timeline-compare-badge-${id}-${kind}`) !== null;
@@ -55,6 +63,15 @@ for (const colorScheme of THEMES) {
     await app.waitUntil(() => at() === `1 / ${total}`, { timeout: 3000 });
     await app.press('id:timeline-compare-prev');
     await app.waitUntil(() => at() === `${total} / ${total}`, { timeout: 3000 });
+    // where a platform draws the frames, a press on something there looks at it: the headline, over the opening shot
+    if (await picture(app)) {
+      await app.press('id:timeline-compare-press-after-shots/open');
+      await app.waitFor('id:compare-mark-after-same', { timeout: 20000 });
+      await app.drag('id:compare-frame-input >> nth=1', { x: 0, y: 0 });
+      await app.waitFor('id:compare-mark-after-changed', { timeout: 20000 });
+      expect(at()).toBe(`1 / ${total}`);
+      await app.screenshot(out(`compare-timeline-picked-${colorScheme}`));
+    }
     // one row: old places as a thin bar over the new ones
     await app.press('id:timeline-compare-drawing-one');
     await app.waitFor('id:timeline-compare-rail-words/headline', { timeout: 3000 });

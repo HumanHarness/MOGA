@@ -228,13 +228,15 @@ const shownKind = (m: Mark) => (m.kind && !(m.kind === 'follows' && hiddenKinds(
 /** Before over after in two lanes: a track always, a layer only when something happened to it. */
 const inTwo = (r: MarkRow) => drawing() === 'two' && (isTrack(r) || !!shownKind(r.marks[0]!));
 const heightOf = (r: MarkRow) => (inTwo(r) ? TWO : railed(r).length ? RAIL_ROW : ROW);
+/** The row a mark is on: a clip that went to another track is on that one, though its old place is drawn on the first. */
+const homeOf = (m: Mark) => (m.after ?? m.before)!.row;
 /** The mark a row's chevron and 撤回此改动 are about: a layer's own, a track's the one looked at. */
-const markFor = (r: MarkRow) => (isTrack(r) ? r.marks.find((m) => m.id === looked()) : r.marks[0]);
+const markFor = (r: MarkRow) => (isTrack(r) ? r.marks.find((m) => m.id === looked() && homeOf(m) === r.row.id) : r.marks[0]);
 const valuesOf = (r: MarkRow) => {
   const m = markFor(r);
   return m && openValues().has(m.id) ? m.fields : [];
 };
-const lookedAt = (r: MarkRow) => r.marks.some((m) => m.id === looked());
+const lookedAt = (r: MarkRow) => markFor(r)?.id === looked() && looked() !== null;
 
 /** Its kind's icon on its colour, over the layer's own. */
 function Badge(props: { mark: Mark }) {

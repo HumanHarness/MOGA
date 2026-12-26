@@ -8,7 +8,7 @@ import { changesInOrder, countKinds, markRows, markSpan, oldSpan, shownRows, typ
 
 const clip = (element: string, start: number, end: number): RowClip => ({ element, type: 'Video', start, end });
 const layer = (id: string, start: number, end: number): TimelineRow =>
-  ({ id, label: id, clips: [clip(id, start, end)], layer: { ...(id.includes('/') ? { group: id.slice(0, id.lastIndexOf('/')) } : {}) } }) as TimelineRow;
+  ({ id, label: id, clips: [clip(id, start, end)], layer: id.includes('/') ? { group: id.slice(0, id.lastIndexOf('/')) } : {} }) as TimelineRow;
 const track = (id: string, ...clips: RowClip[]): TimelineRow => ({ id, label: id, clips }) as TimelineRow;
 const rows = (layout: TimelineRows['layout'], ...r: TimelineRow[]) => ({ layout, fps: 30, duration: 10, rows: r }) as TimelineRows;
 const unit = (id: string, status: Unit['status'], fields: Unit['fields'] = [], more: Partial<Unit> = {}) =>
