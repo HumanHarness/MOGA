@@ -243,6 +243,8 @@ screen got its next frame after all of them: with one 4K clip playing and anothe
 on an RTX 3090. With at most 4 of the jumping clip's frames in the engine none did, but its reads took a third longer,
 and with a cut every quarter of a second twice as many frames came late as before. So a clip gives way only while its own
 cut and those waiting behind it will be met at the pace it has, and hurries from then on (`engine/src/media/pace.rs`).
+Its pace is measured from its first frame on: that one takes some 40 ms to come through the decoder, once a read, and
+counted to every frame left it made every read hurry.
 Which clip decodes next is not changed by it (`formal/frame-supply/DecodeTurns.tla`).
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with

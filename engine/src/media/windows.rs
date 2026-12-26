@@ -1168,7 +1168,7 @@ fn open_video(
         split: None,
         done: None,
         way: None,
-        pace: None,
+        pace: Pace::default(),
         passed: 0,
         queued: VecDeque::new(),
         stop: super::Stop::default(),
@@ -1214,7 +1214,7 @@ struct Clip {
     /// asked whether the clips on screen go first ([`Decoder::gives_way`])
     way: Option<Way>,
     /// how the read under way goes ([`Clip::keep_short`]), and the frames it passed over
-    pace: Option<Pace>,
+    pace: Pace,
     passed: usize,
     /// what the decoders' [`Fence`] counts to as those are decoded, oldest first
     queued: VecDeque<u64>,
@@ -1335,7 +1335,7 @@ impl Clip {
             }
             self.seek(index)?;
         }
-        (self.pace, self.passed) = (None, 0);
+        (self.pace, self.passed) = (Pace::default(), 0);
         self.queued.clear();
         loop {
             self.stop.check()?;
@@ -1397,11 +1397,9 @@ impl Clip {
             return Ok(());
         };
         self.passed += 1;
-        let now = Instant::now();
         let done = self.passed.saturating_sub(self.queued.len() + 1);
         let left = left + self.passed - done;
-        let pace = self.pace.get_or_insert_with(|| Pace::new(now));
-        if !pace.gives_way(now, done, left, cuts) {
+        if !self.pace.gives_way(Instant::now(), done, left, cuts) {
             return Ok(());
         }
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;
