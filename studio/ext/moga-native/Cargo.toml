@@ -90,5 +90,5 @@ sha2 = "0.10"
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "16b0f93bde5e4549d75fa016c02323df39390425" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "16b0f93bde5e4549d75fa016c02323df39390425" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "73eb0428c2503b480bba67b80d8aa5b837b57bc9" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "73eb0428c2503b480bba67b80d8aa5b837b57bc9" }
