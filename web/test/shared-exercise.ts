@@ -4,6 +4,7 @@ import fs, { touched } from '../src/node/fs.ts';
 import { handleOf } from '../src/node/handles.ts';
 import { boot, ensureProject, flush, local, PROJECT, resumeMirror, writeInStorage } from '../src/store.ts';
 
+// sched: exempt the size a file is left in storage from, which the files here are larger than
 const MIB = 1 << 20;
 const OUT = PROJECT + '/out';
 
