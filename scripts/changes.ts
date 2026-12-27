@@ -127,7 +127,7 @@ const LINUX_FFMPEG = [
   /^scripts\/linux-ffmpeg\.sh$/,
   /^engine\/src\/(?:encode\/ffmpeg|media\/(?:libav|proxy))\.rs$/,
   /^engine\/(?:Cargo\.toml|Cargo\.lock)$/,
-  /^ops\/(?:encode|ffmpeg|openh264|proxy|proxy-variants)\.ts$/,
+  /^ops\/(?:encode|ffmpeg|openh264|linux-gpu|proxy|proxy-variants)\.ts$/,
   /^test\/proxy-formats\.test\.ts$/,
   /^\.github\/workflows\/ci\.yml$/,
   /^scripts\/changes\.ts$/,
