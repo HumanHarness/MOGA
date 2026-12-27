@@ -177,6 +177,17 @@ Rejoining where the clock was left a track still about 25 frames behind after ea
 BEAR-PC); once timed, catch-ups land a median 0–5 frames behind, and big jumps fell by about 15 % (#2092). `moga-play`
 reports how steadily clips moved (`steadiness`: the longest a clip held one picture, and how far it moved per new
 picture). A stationary playhead lets the reader reach its exact frame.
+
+<a id="short-of-memory"></a>
+An export that runs short of memory ([#3091](https://github.com/HumanHarness/MOGA/issues/3091)) does with less instead
+of being ended by the system. A frame can show any number of clips, and each open one holds a decoder and a few frames,
+whatever the budget. So before it opens a file an export asks what the system has left (`memory/left.rs`: free memory
+and swap, within the limit of a container, on Linux; the commit limit on Windows; macOS swaps to the disk and is not
+asked). With under 768 MB it reads nothing more ahead and closes the clips read ahead. If that is not enough, a clip is
+opened for one frame and closed again: slow, but the frame then takes one decoder more, however many clips it shows.
+Under 256 MB the export ends and names the frame and the file (`media/short.rs`). 40 clips of 4K in one frame, in a
+container of 1.5 GB on Linux: ended by the system before; now the same picture, in 19 s for 3 frames against 14 s
+with memory to spare (3 GB).
 Reading across a loop must leave the current reader moving forward until the playhead wraps. At that boundary
 the player drops its held pictures and reuses the cued opening frames within its read-ahead budget. For live playback the FFmpeg process seeks to a keyframe at or before the
 requested picture and trims in presentation order. Seeking straight to a B-frame before an open GOP can return
