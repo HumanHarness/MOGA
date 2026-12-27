@@ -60,6 +60,7 @@ mod moving;
 mod nvml;
 #[cfg(any(windows, test))]
 mod pace;
+mod pictures;
 pub mod places;
 mod proxy;
 mod reading;
@@ -1129,7 +1130,7 @@ pub struct Media {
     /// and the frame last drawn
     past_cap: HashMap<Stream, (usize, i64)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
-    pictures: HashMap<String, Result<Arc<Picture>, Error>>,
+    pictures: pictures::Pictures,
     /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
     interpretations: HashMap<PathBuf, Said>,
     /// the project's colour configuration, for files read in one of its spaces
@@ -1213,7 +1214,7 @@ impl Media {
             past_cap: HashMap::new(),
             retiring: Vec::new(),
             frame: 0,
-            pictures: HashMap::new(),
+            pictures: Default::default(),
             interpretations: HashMap::new(),
             inputs: inputs::Inputs::default(),
             original: None,
@@ -1388,7 +1389,7 @@ impl Media {
         self.clips.retain(|key, _| !hit(&key.src));
         self.opening.retain(|key, _| !hit(&key.src));
         self.forget_moves(|key| hit(&key.src));
-        self.pictures.retain(|s, _| !hit(s));
+        self.pictures.retain(|s| !hit(s));
         self.given.retain(|(s, _), _| !hit(s));
     }
 
@@ -1465,7 +1466,7 @@ impl Media {
         self.clips.retain(|key, _| !hit(&key.src));
         self.opening.retain(|key, _| !hit(&key.src));
         self.forget_moves(|key| hit(&key.src));
-        self.pictures.retain(|src, _| !hit(src));
+        self.pictures.retain(|src| !hit(src));
     }
 
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
@@ -1662,6 +1663,7 @@ impl Media {
             return;
         }
         if self.pace != Pace::Live {
+            self.pictures.give_way(self.frame, &self.ledger);
             return;
         }
         self.retiring.retain(|t| !t.is_finished());
@@ -2178,9 +2180,11 @@ impl Media {
                 .backend
                 .open_picture(&self.path(src))
                 .map(|p| Arc::new(self.interpreted(src, p)));
-            self.pictures.insert(src.to_owned(), got);
+            self.pictures.insert(src, got);
         }
-        self.pictures[src].clone()
+        // a preview's are kept, and not counted: decoded again, one would hold up the drawing thread
+        let ledger = (self.pace != Pace::Live).then_some(&self.ledger);
+        self.pictures.drawn(src, self.frame, ledger)
     }
 
     /// The backend that decodes a clip: this one's name, or the one it handed the clip to.

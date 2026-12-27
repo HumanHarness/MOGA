@@ -310,6 +310,9 @@ impl FilterGroups {
 /// A picture's texture on the GPU, kept while frames draw it.
 /// Spare picture textures kept for reuse ([`Renderer::uploaded`]), at the least.
 const SPARE: usize = 4;
+/// Frames drawn over which the pictures copied say how many spare textures are kept: a clip of 24 frames a second has a
+/// new one every tenth frame of a 240 Hz display.
+const COPIES: usize = 16;
 
 /// Lets a texture the renderer made go now. wgpu frees a dropped texture's memory natively, but its WebGPU backend does
 /// nothing on drop: the browser holds the memory until its garbage collector finds the texture, and with four 1080p
@@ -403,6 +406,8 @@ pub struct Renderer {
     /// textures pictures were copied into and no longer drawn, to copy the next ones of their size into: a video's
     /// frames come one a frame, and making a texture for each cost about a millisecond at 1080p
     spare: Vec<wgpu::Texture>,
+    /// pictures copied into a texture in each of the last frames drawn, by the frame's number
+    copies: [usize; COPIES],
     /// the pass that draws a picture's mip chain, by the chain's format
     mip_pipes: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// the pass that turns NV12 frames into RGB, made when the first comes
@@ -951,6 +956,7 @@ impl Renderer {
             sampler,
             textures: HashMap::new(),
             spare: Vec::new(),
+            copies: [0; COPIES],
             mip_pipes: HashMap::new(),
             yuv: None,
             frame: 0,
@@ -2372,6 +2378,7 @@ impl Renderer {
     /// last two frames did not draw (a video's earlier frames).
     fn upload(&mut self, prims: &Prims) {
         let frame = self.frame;
+        let mut copies = 0;
         // every picture's copies and conversions, in one submission
         let mut enc = self
             .device
@@ -2390,6 +2397,7 @@ impl Renderer {
                     (self.uploaded(&mut enc, pic, taken.as_ref()), true)
                 }
             };
+            copies += usize::from(copied);
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.group2,
@@ -2470,14 +2478,12 @@ impl Renderer {
             }
             keep
         });
-        // As many as the pictures copied this frame give back when they are let go, a copy and its mip chain each (at
-        // least SPARE), so a video's next frames are copied into them rather than into new textures: with four clips,
-        // eight a frame. The rest, the oldest, sizes not seen again soon, are destroyed at once (`discard`).
-        let copied = self
-            .textures
-            .values()
-            .filter(|t| t.copied && t.used == frame)
-            .count();
+        // Twice the pictures copied in a frame lately (a copy and its mip chain each; at least SPARE), so a video's next
+        // frames are copied into the textures its last ones let go rather than into new ones: with four clips, eight a
+        // frame. A picture that stays on screen is copied once and needs none: counted too, 20 photos on screen kept 40
+        // textures of their size for no one, 2 GB (#3026). The rest, the oldest, are destroyed at once (`discard`).
+        self.copies[frame as usize % COPIES] = copies;
+        let copied = self.copies.iter().max().copied().unwrap_or(0);
         let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
         self.spare.drain(..over).for_each(discard);
     }
@@ -4868,6 +4874,40 @@ mod tests {
             "{} textures made while playing",
             seen.len()
         );
+    }
+
+    /// Many photos on screen, one leaving and one coming every third frame: each is copied once, so the spare textures
+    /// kept are for the one that comes, not for all that stay (#3026).
+    #[test]
+    fn photos_that_stay_on_screen_keep_no_spare_textures() {
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let target = r.target(64, 64);
+        let view = target.create_view(&Default::default());
+        let photos: Vec<std::sync::Arc<crate::media::Picture>> = (0..32)
+            .map(|n| {
+                let px = vec![n; 128 * 128 * 4];
+                crate::media::Picture::new(128, 128, crate::media::Layout::Rgba8, px, 0).into()
+            })
+            .collect();
+        for frame in 0..60 {
+            let prims = Prims {
+                width: 64,
+                height: 64,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                pictures: photos[frame / 3..frame / 3 + 12].to_vec(),
+                ..Default::default()
+            };
+            r.draw_target(&prims, &view);
+            // all twelve came at once in the first frame
+            if frame >= COPIES {
+                assert!(
+                    r.spare.len() <= SPARE,
+                    "frame {frame}: {} spare",
+                    r.spare.len()
+                );
+            }
+        }
     }
 
     /// A path's bands never take the table past what a frame may have: it is drawn whole then, not refused.
