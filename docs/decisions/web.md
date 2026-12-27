@@ -524,6 +524,17 @@ time when a delayed sound started the mix, and the muxer cut the sound to a frac
 mix's frames again from their count (`asetpts=N/SR/TB`). On a trimmed, delayed, faded sound plus a keyframed one, both
 give 3.000 s of AAC, 35.6 dB apart (the graph's gain stepping per 1,024 samples).
 
+An export's sound is mixed as the film is written, not before it (#3043). It used to decode every sound whole into
+memory, hand each to the engine whole, take the mix back whole and give the encoder one sample as long as the film: 23
+MB a minute for each file and as much again for the mix, several times over. Now each sound is conformed once into
+browser storage, as playing it does (`web/src/sound-decode.ts`), and `openMix` (`engine/src/web.rs` `FilmMix`, the
+desktop's `FilmSound`) reads the few blocks it needs from there and answers 0.2 s at a time, about a second ahead of the
+picture it plays under, so the muxer waits long for neither. The mixer is a class of its own beside the engine's
+session: it needs no GPU, and reads through a call that answers at once, which the worker that holds the storage's
+files can give. Three sounds, one of them sped up, through a gain and a limiter: Wasm's memory is 5.1 MB after 20 s and
+6.2 MB after two hours (the meter's 8 bytes each 100 ms), and the samples are the desktop's, byte for byte. Where
+browser storage gives no file handles, the conformed samples are held in memory as before.
+
 Row 11: the baked reader (`engine/src/baked.rs`, Zstandard's C library built for wasm32 by clang, XXH3 in Rust) is in
 the Wasm engine, and the protocol's `baked` hands it a frame's file and answers its pixels, or a miss for a file that
 fails its checksum. `engine/web/baked-check.ts`: frames baked by `ops/preview-rgba.ts` (1920 × 1080 testsrc2 and flat,

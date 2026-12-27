@@ -99,6 +99,7 @@
 use std::time::{Duration, Instant};
 
 use moga_gpu::gpu::{self, Renderer};
+use moga_gpu::mix::FilmSound;
 use moga_gpu::scene::{Frame, Item};
 use moga_gpu::{FaceInfo, Painter, encode, format};
 
@@ -380,20 +381,17 @@ fn wave_header(frames: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Frames mixed at once.
-const MIXED: usize = 8192;
-
 /// A mix written to a file as raw samples, read again for each pass of a normalize.
 struct Spool(String);
 
 impl moga_gpu::loudness::Replay for Spool {
     fn play(&mut self, each: &mut dyn FnMut(&[f32]) -> Result<(), String>) -> Result<(), String> {
-        use moga_gpu::mix::{CHANNELS, Samples};
+        use moga_gpu::mix::{CHANNELS, STRETCH, Samples};
         let mut files = SoundFiles::default();
         let frames = files.frames(&self.0)?;
-        let mut pcm = vec![0f32; MIXED * CHANNELS];
-        for at in (0..frames).step_by(MIXED) {
-            let pcm = &mut pcm[..(frames - at).min(MIXED) * CHANNELS];
+        let mut pcm = vec![0f32; STRETCH * CHANNELS];
+        for at in (0..frames).step_by(STRETCH) {
+            let pcm = &mut pcm[..(frames - at).min(STRETCH) * CHANNELS];
             files.read(&self.0, at, pcm)?;
             each(pcm)?;
         }
@@ -408,37 +406,37 @@ impl Drop for Spool {
 }
 
 /// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk, mixed and written a stretch at
-/// a time: what it holds does not grow with the film or its files ([`moga_gpu::mix::Mixer`]).
+/// a time: what it holds does not grow with the film or its files ([`FilmSound`]).
 fn mix(spec: &str, out: &str) -> Result<(), String> {
-    use moga_gpu::loudness::{Mastering, Meter, normalize};
-    use moga_gpu::mix::{CHANNELS, Mixer};
     let spec: MixSpec =
         serde_json::from_slice(&std::fs::read(spec).map_err(|e| format!("{spec}: {e}"))?)
             .map_err(|e| format!("{spec}: {e}"))?;
     let mut files = SoundFiles::default();
-    let Some(mut mixer) = Mixer::new(&spec.sounds, &mut files, spec.from, spec.len)? else {
+    // brought to a target, the mix is measured without the composition's master
+    let master = match spec.normalize {
+        Some(_) => Default::default(),
+        None => spec.master,
+    };
+    let film = FilmSound::new(&spec.sounds, &mut files, spec.from, spec.len, &master)?;
+    let Some(mut film) = film else {
         println!("{{\"frames\":0}}");
         return Ok(());
     };
-    let frames = mixer.frames();
-    let mut pcm = vec![0f32; MIXED * CHANNELS];
-    let mut next = |pcm: &mut [f32]| mixer.fill(&mut files, pcm).map(|n| n * CHANNELS);
-    let mut meter = Meter::default();
-    if let Some(target) = &spec.normalize {
-        let spool = Spool(format!("{out}.raw"));
-        let mut raw = SoundOut::new(&spool.0, frames)?;
-        loop {
-            let n = next(&mut pcm)?;
-            if n == 0 {
-                break;
-            }
-            meter.push(&pcm[..n]);
-            raw.write(&pcm[..n])?;
+    let frames = film.frames();
+    let mut write = |path: &str| {
+        let mut written = SoundOut::new(path, frames)?;
+        let mut pcm = Vec::new();
+        while film.next(&mut files, &mut pcm)? {
+            written.write(&pcm)?;
         }
-        raw.finish()?;
-        let mut spool = spool;
+        written.finish()
+    };
+    if let Some(target) = &spec.normalize {
+        let mut spool = Spool(format!("{out}.raw"));
+        write(&spool.0)?;
         let mut written = SoundOut::new(out, frames)?;
-        let n = normalize(&mut spool, meter.finish(), target, &mut |again, pcm| {
+        let before = film.finish().0;
+        let n = moga_gpu::loudness::normalize(&mut spool, before, target, &mut |again, pcm| {
             if again {
                 written = SoundOut::new(out, frames)?;
             }
@@ -452,24 +450,11 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
         return Ok(());
     }
     // the mix's loudness, after its master, is told with every mix written (docs/decisions/media.md#loudness)
-    let mut mastering = Mastering::of(&spec.master);
-    let mut written = SoundOut::new(out, frames)?;
-    let mut mastered = Vec::with_capacity(pcm.len());
-    let limited = loop {
-        mastered.clear();
-        let n = next(&mut pcm)?;
-        let over = (n == 0).then(|| mastering.finish(&mut mastered));
-        mastering.push(&pcm[..n], &mut mastered);
-        meter.push(&mastered);
-        written.write(&mastered)?;
-        if let Some(limited) = over {
-            break limited;
-        }
-    };
-    written.finish()?;
+    write(out)?;
+    let (loudness, limited) = film.finish();
     println!(
         "{}",
-        serde_json::json!({ "frames": frames, "loudness": meter.finish(), "limited": limited })
+        serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited })
     );
     Ok(())
 }

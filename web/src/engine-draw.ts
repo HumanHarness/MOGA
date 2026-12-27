@@ -20,7 +20,7 @@ import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-font
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { load as mediabunny } from '../../runtime/engine-media.ts';
-import { exportFilm, mixSound, writesMain10, type FilmColour } from '../../runtime/engine-export.ts';
+import { exportFilm, mixSound, writesMain10, type FilmColour, type FilmSamples, type SoundMix } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { transfersPages, drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
@@ -29,9 +29,10 @@ import { hasPage, page } from './page-link.ts';
 import { tabBehind } from './tab-behind.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
 import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
-import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
-import { denoiseOf } from '../../ops/denoise.ts';
+import { fileSource } from './media-read.ts';
 import { soundSamples } from './denoise-job.ts';
+import { usedClip } from '../../ops/footage-cache.ts';
+import { FRAME_BYTES, RATE, type Conformed } from '../../ops/sound-conform.ts';
 import { say } from './words.ts';
 import { Renderer, type Film, type Progress, type Still } from './render.ts';
 
@@ -296,50 +297,61 @@ export function engineStills(
 const sized = (w: number, h: number, scale: number) =>
   scale === 1 ? { width: w, height: h } : { width: Math.max(2, Math.round((w * scale) / 2) * 2), height: Math.max(2, Math.round((h * scale) / 2) * 2) };
 
-/** A TSX composition's sound as the engine places it: each sound's file decoded once, at the mixer's 48 kHz stereo,
- * and heard until it ends; its master. What a film mixes under its picture and export_sound writes by itself. */
+/** A TSX composition's sound as the engine places it, heard until its files end; its master; and its files' samples,
+ * each decoded once to browser storage (ops/sound-conform.ts) and read from there as the mixer goes. What a film mixes
+ * under its picture and export_sound writes by itself. `done` closes the files. */
 async function filmSound(e: EngineServer) {
-  // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
   const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; master?: SoundMaster };
-  const decoded = new Map<string, Float32Array>();
-  // a sound whose first effect is a <Denoise> is mixed from its samples with the noise taken out (denoise-job.ts),
-  // as the desktop's export mixes it, under a name of their own beside the file's
-  const placed = track.sounds.map((s) => {
-    const d = denoiseOf(s.effects);
-    return d ? { ...s, src: `${s.src}#denoise=${d.model}:${d.reduce}` } : s;
-  });
-  const sounds = await heardFor(placed, async ({ src, video, effects }) => {
-    let pcm = decoded.get(src);
-    if (!pcm) {
-      const file = fileOf(src.replace(/#denoise=.*$/, ''));
-      if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
-      // a video's own sound: its file may have none
-      if (video && !(await inputOf(file).getPrimaryAudioTrack())) return 0;
-      if (denoiseOf(effects)) {
-        const c = await soundSamples(dir, file, effects);
-        const b = fs.readFileSync(c.file) as Uint8Array;
-        pcm = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-      } else pcm = await floatSamplesOf(file, { rate: 48_000, channels: 2 });
-      decoded.set(src, pcm);
-    }
-    return pcm.length / 2 / 48_000;
-  });
-  return { sounds, master: track.master, decoded };
+  // the file of each src: a sound whose first effect is a <Denoise> is mixed from its samples with the noise taken out
+  // (denoise-job.ts), as the desktop's export mixes it, so each is named by the samples it reads
+  const files = new Map<string, Conformed>();
+  const placed: PlacedSound[] = [];
+  for (const s of track.sounds) {
+    const file = fileOf(s.src);
+    if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
+    const c = await soundSamples(dir, file, s.effects);
+    files.set(c.file, c);
+    placed.push({ ...s, src: c.file });
+  }
+  const sounds = await heardFor(placed, async ({ src }) => files.get(src)!.frames / RATE);
+  // opened when first read; said to be in use at every read, so that the disk budget lets go of none while the film goes
+  const open = new Map<string, number>();
+  const samples: FilmSamples = {
+    frames: (src) => files.get(src)!.frames,
+    read: (src, from, frames) => {
+      usedClip(path.dirname(src));
+      let fd = open.get(src);
+      if (fd === undefined) open.set(src, (fd = fs.openSync(src, 'r')));
+      const bytes = new Uint8Array(frames * FRAME_BYTES);
+      const n = fs.readSync(fd, bytes, 0, bytes.length, from * FRAME_BYTES);
+      if (n !== bytes.length) throw new Error(`its samples end at frame ${from + Math.floor(n / FRAME_BYTES)} of ${files.get(src)!.frames}`);
+      return new Float32Array(bytes.buffer);
+    },
+  };
+  return { sounds, master: track.master, samples, done: () => open.forEach((fd) => fs.closeSync(fd)) };
 }
 
 /** The sound of frames [fromFrame, toFrame) of a TSX composition mixed by the engine through its master, as a film
- * mixes it (export_sound, web/src/sound-export.ts): stereo floats at 48 kHz, interleaved, with its loudness (null when
- * nothing sounds there), and the composition's frame rate. `kbps`: a lossy file's bitrate, which lowers the master's
- * ceiling as a film's does. */
-export function engineSound(what: Drawn, range: { fromFrame: number; toFrame: number }, kbps?: number) {
+ * mixes it (export_sound, web/src/sound-export.ts): `write` is given the mix to read through (null when nothing sounds
+ * there). `kbps`: a lossy file's bitrate, which lowers the master's ceiling as a film's does. */
+export function engineSound<A>(
+  what: Drawn,
+  range: { fromFrame: number; toFrame: number },
+  kbps: number | undefined,
+  write: (mix: SoundMix | null, fps: number) => Promise<A>,
+): Promise<A> {
   return oneAtATime(async () => {
     const { e, meta } = await loaded(what);
-    const { sounds, master, decoded } = await filmSound(e);
+    const { sounds, master, samples, done } = await filmSound(e);
     const fps = meta.rate.num / meta.rate.den;
-    if (!sounds.length) return { fps, mix: null };
     const m = kbps === undefined || master?.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
-    const mix = await mixSound(e.ask, sounds, async (src) => decoded.get(src) ?? null, range.fromFrame / fps, (range.toFrame - range.fromFrame) / fps, m);
-    return { fps, mix };
+    const mix = sounds.length ? await mixSound(sounds, samples, range.fromFrame / fps, (range.toFrame - range.fromFrame) / fps, m) : null;
+    try {
+      return await write(mix, fps);
+    } finally {
+      mix?.free();
+      done();
+    }
   }, true);
 }
 
@@ -384,8 +396,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
     if ((colour === 'pq' || colour === 'hlg') && !(crop ? await writesMain10(crop.w, crop.h) : await writesMain10(size.width, size.height)))
       throw new Error(say('web.export_no_colour'));
     // a film asked for without sound (audioCodec none) gets no track, nor does one element by itself
-    const track = e0.audioCodec === 'none' || o.solo ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
-    const { sounds, decoded } = track;
+    const track = e0.audioCodec === 'none' || o.solo ? null : await filmSound(e);
     const film = await exportFilm(e.ask, {
       codec,
       colour,
@@ -398,9 +409,9 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
       bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
       keyframe: e0.keyframe ?? d.keyframe,
       size,
-      sounds,
-      master: track.master,
-      decodeSound: async (src) => decoded.get(src) ?? null,
+      sounds: track?.sounds,
+      master: track?.master,
+      samples: track?.samples,
       audioBitrate: (e0.audio ?? d.audio) * 1000,
       signal,
       onProgress: (n, total) => {
@@ -408,7 +419,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
         drawn = n;
         onFrame?.(n, total);
       },
-    });
+    }).finally(() => track?.done());
     drewAll(what.rel);
     const result = {
       out: o.out,

@@ -82,7 +82,8 @@
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
 //!                                              [from, from + len), as `sound` takes them (crate::mix); frames 0 and no
-//!                                              bytes when nothing plays there
+//!                                              bytes when nothing plays there. A window of a preview: a film's
+//!                                              sound is read and mixed as it goes, beside this (crate::web FilmMix)
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
@@ -450,12 +451,6 @@ pub enum Request {
         #[serde(default)]
         from: f64,
         len: f64,
-        /// the composition's master, applied to the whole mix (crate::loudness::master)
-        #[serde(default)]
-        master: crate::sounds::Master,
-        /// answer the mix's loudness too (crate::loudness::measure), after its master
-        #[serde(default)]
-        measure: bool,
     },
     Outside {
         key: String,
@@ -999,32 +994,13 @@ impl Session {
                 self.sounds.insert(src, samples);
                 json!({})
             }
-            Request::Mix {
-                sounds,
-                from,
-                len,
-                master,
-                measure,
-            } => {
-                let mixed = crate::mix::mix(
-                    &sounds,
-                    |src| self.sounds.get(src).map(Vec::as_slice),
-                    from,
-                    len,
-                )?;
-                let Some(mut m) = mixed else {
+            Request::Mix { sounds, from, len } => {
+                let samples = |src: &str| self.sounds.get(src).map(Vec::as_slice);
+                let Some(m) = crate::mix::mix(&sounds, samples, from, len)? else {
                     return Ok(Step::Done(json!({ "frames": 0 })));
                 };
-                let limited = crate::loudness::master(&mut m, &master);
-                let frames = m.len() / crate::mix::CHANNELS;
-                let mut said = json!({ "frames": frames });
-                if measure {
-                    said["loudness"] =
-                        serde_json::to_value(crate::loudness::measure(&m)).unwrap_or_default();
-                    said["limited"] = json!(limited);
-                }
                 return Ok(Step::Data(
-                    said,
+                    json!({ "frames": m.len() / crate::mix::CHANNELS }),
                     m.iter().flat_map(|v| v.to_le_bytes()).collect(),
                 ));
             }
