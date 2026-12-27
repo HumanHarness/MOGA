@@ -183,7 +183,7 @@ export function applyPreset(of: TsxEl, preset: TsxEl, bind: Record<string, strin
  * `shows`, in the order they run. */
 function inOrder(els: TsxEl[], shows: string | undefined): TsxEl[] {
   const run = new Set<string>();
-  for (let e = els.find((x) => x.id === shows); e && !run.has(e.id); ) {
+  for (let e = els.find((x) => x.id === shows); e && !run.has(e.id);) {
     run.add(e.id);
     const from: string | undefined = refsOf(e.attrs.in)?.[0];
     e = els.find((x) => x.id === from);

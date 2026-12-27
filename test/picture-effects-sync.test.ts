@@ -94,7 +94,14 @@ for (const seed of seeds)
       const layers = tree.root[0]!.children;
       const layer = pick(layers);
       const { effects } = graphOf(layer);
-      const kinds = ['add', 'add', 'preset', ...(renames ? ['rename'] : []), ...(effects.length ? ['delete', 'delete'] : []), ...(effects.length > 1 ? ['move', 'move'] : [])];
+      const kinds = [
+        'add',
+        'add',
+        'preset',
+        ...(renames ? ['rename'] : []),
+        ...(effects.length ? ['delete', 'delete'] : []),
+        ...(effects.length > 1 ? ['move', 'move'] : []),
+      ];
       const kind = pick([...kinds, ...(layer.tag === 'Video' ? ['sound'] : [])]);
       let next = layer;
       if (kind === 'add') {
@@ -118,7 +125,10 @@ for (const seed of seeds)
         if (!w.ok) return;
         next = w.layer;
       } else if (kind === 'sound')
-        next = { ...layer, children: [...layer.children, { id: freeId('low', new Set(layer.children.map((x) => x.id))), tag: 'HighPass', attrs: {}, children: [] }] };
+        next = {
+          ...layer,
+          children: [...layer.children, { id: freeId('low', new Set(layer.children.map((x) => x.id))), tag: 'HighPass', attrs: {}, children: [] }],
+        };
       else next = { ...layer, id: `clip${++n}` };
       trace.push(`${k}:${kind}`);
       const root = [{ ...tree.root[0]!, children: layers.map((l) => (l === layer ? next : l)) }];

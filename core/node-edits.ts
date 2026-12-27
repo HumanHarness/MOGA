@@ -119,7 +119,8 @@ export function wired(layer: TsxEl): TsxEl {
   return { ...layer, children: [...children, { id, tag: 'Output', attrs: { in: refOne(from) }, children: [] }] };
 }
 /** A layer's child as its graph has it: a video's or an image's effect with the wire its place stands for. */
-export const asNode = (layer: TsxEl, child: TsxEl): TsxEl => (isPictureEffect(layer.tag, child) && wired(layer).children.find((c) => c.id === child.id)) || child;
+export const asNode = (layer: TsxEl, child: TsxEl): TsxEl =>
+  (isPictureEffect(layer.tag, child) && wired(layer).children.find((c) => c.id === child.id)) || child;
 /** The picture a layer's effects start from: what its Draw stacks, or, for a video or an image, the layer itself. */
 export const pictureOf = (layer: TsxEl, g = graphOf(layer)) => (isPicture(layer) ? layer.id : g.draw?.id);
 /** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`, an `<Instances>`'s `of` (`SIDE`). */
@@ -331,7 +332,10 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
     return refuse(`\`${layer.id}\` (<${layer.tag}>) is a picture: it takes effects of a picture with no other inputs, not <${node.tag}>`);
   const g = graphOf(layer);
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
-  if (WIRES.has(node.tag)) return refuse(isPicture(layer) ? `a <${layer.tag}> has no <${node.tag}>: its effects run in the order written` : `a layer has one <${node.tag}>, written with it`);
+  if (WIRES.has(node.tag))
+    return refuse(
+      isPicture(layer) ? `a <${layer.tag}> has no <${node.tag}>: its effects run in the order written` : `a layer has one <${node.tag}>, written with it`,
+    );
   if (NOTES.has(node.tag)) return inputs.length ? refuse(`a <${node.tag}> takes no inputs; its \`about\` names what it is about`) : addNote(layer, node);
   if (EFFECTS.has(node.tag)) return addEffect(layer, node, inputs);
   const takes = TAKES[node.tag];
@@ -355,8 +359,7 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
 function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[]): Written {
   const g = graphOf(layer);
   const source = pictureOf(layer, g);
-  if (source === undefined || !g.output)
-    return refuse(`layer \`${layer.id}\` has no <Draw> and <Output> for <${node.tag}> to go between`);
+  if (source === undefined || !g.output) return refuse(`layer \`${layer.id}\` has no <Draw> and <Output> for <${node.tag}> to go between`);
   const pictures = new Set([source, ...g.effects.map((e) => e.id)]);
   const shown = refsOf(g.output.attrs.in)?.[0] ?? source;
   const from = inputs.length ? inputs : [shown];
