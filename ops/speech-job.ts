@@ -1,6 +1,6 @@
 // A transcription as the desktop runs it (#2011): the model's files fetched, then a place in the queue heavy work shares
-// (proxy-jobs.ts), then a process of its own (speech/process.ts). It starts when no render runs and the person is not in
-// the middle of a gesture, and holds its place until it has answered. While it has segments left and nothing else wants
+// (proxy-jobs.ts), then a process of its own (speech/process.ts). It takes its turn with exports, beside one when a place is free
+// (#3028), when the person is not in the middle of a gesture, and holds its place until it has answered. While it has segments left and nothing else wants
 // the place and the memory, a second reader joins it (holdPlace's `extra`), and goes when something does. The process is kept a
 // short while after, its model loaded, for the next file of several; the memory goes back sooner when other work needs
 // it. The tab reads in workers of its own instead (web/src/speech-job.ts).

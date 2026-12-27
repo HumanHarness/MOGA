@@ -1,10 +1,11 @@
-// One admission queue for the heavy work beside drawing in this process: every project's proxies, and transcriptions
-// (holdPlace, #2011). A job owns its slot until its last subprocess has closed and temporary files are gone. A fallback
+// One admission queue for the heavy work beside drawing in this process: every project's proxies, transcriptions
+// (holdPlace, #2011) and exports (holdRenderPlace, #3028). A job owns its slot until its last subprocess has closed and temporary files are gone. A fallback
 // waiting for software gives its slot back.
 import fs from 'node:fs';
 import os from 'node:os';
 import { Effect, Exit } from 'effect';
 import { log, logError } from '../core/log.ts';
+import { PLACES } from './cores.ts';
 import { MIB } from './disk-budget.ts';
 import { deviceShort } from './memory.ts';
 import { reserveChild, reservePlace } from './memory-ledger.ts';
@@ -31,6 +32,9 @@ type Request = {
    * docs/decisions/resources.md#classes.) */
   cls?: 'asked' | 'later' | 'extra';
   giveBack?: () => void;
+  /** An export: of the class a person asked for, it takes a place in turn, but holds no memory here (the engine
+   * accounts for its own) and does not wait for the Studio's drawing, as an export never has. */
+  render?: boolean;
   /** An extra place has been asked for. */
   askedBack?: boolean;
 };
@@ -55,7 +59,7 @@ export function proxyDemand(dir: string, demand: ProxyDemand): void {
 function priorities(now: number) {
   // Busy windows report once a second. A closed window can't keep blocking work; a paused one can
   // still tell us what will play next without a heartbeat.
-  let busy = rendering();
+  let busy = false;
   let late = false;
   let playing = false;
   const wanted = new Map<string, Map<string, number>>();
@@ -116,8 +120,11 @@ function admit() {
   const extras = running.filter((r) => r.cls === 'extra');
   if (!waiting.length && !extras.length) return;
   const { busy, playing, late, rank } = priorities(Date.now());
+  // An export holds a place like any job a person asked for (#3028); one that holds none yet (claimed, about to ask)
+  // still keeps work nobody asked for off the cores.
+  const exporting = rendering() || running.some((r) => r.render);
   // An extra place only uses what nobody else wants: the Studio's drawing and any job waiting for a place come first.
-  if (busy || playing || late || waiting.some((r) => (r.cls ?? 'asked') === 'asked')) extras.forEach(askBack);
+  if (busy || exporting || playing || late || waiting.some((r) => (r.cls ?? 'asked') === 'asked')) extras.forEach(askBack);
   const cpus = os.availableParallelism();
   const disk = new Map<string, number>();
   let memoryFull = false;
@@ -131,7 +138,7 @@ function admit() {
     if (request.cls === 'later') {
       // never beside other heavy work, and while a window plays only when playback has room: on time, on a computer
       // with cores to spare; a stretch of later work is short (a few stills), so what comes after waits little
-      if (running.length || busy) return 'capacity';
+      if (running.length || busy || exporting) return 'capacity';
       if (playing && (late || cpus < 4)) return 'foreground';
       if (!memoryFull) request.release = holdMemory(request.gib, { class: 'later', ...(request.giveBack ? { giveBack: request.giveBack } : {}) });
       if (!request.release && !memoryFull) full();
@@ -140,7 +147,16 @@ function admit() {
     // later work running (one short stretch) does not hold back what is asked or played
     const ahead = running.filter((r) => r.cls !== 'later');
     const extra = request.cls === 'extra';
-    if (ahead.length >= 2 || (extra && running.length >= 2)) return 'capacity';
+    if (request.render) {
+      // an export waits only for work a person waits on (other exports, transcriptions, proxies playback needs); a
+      // proxy nobody waits on yet is `later` work (resources.md §1) and never holds one back
+      if (ahead.filter((r) => r.render || others.has(r) || rank(r) <= 1).length >= PLACES) return 'capacity';
+      request.release = () => {};
+      return;
+    }
+    if (ahead.length >= PLACES || (extra && running.length >= PLACES)) return 'capacity';
+    // what a person asked for goes beside an export, in turn; a proxy nobody waits on yet does not slow one
+    if (exporting && (extra || rank(request) > 1)) return 'foreground';
     if (request.software && ahead.some((r) => r.software)) return 'software';
     if (busy || (late && (rank(request) > 1 || ahead.length))) return 'foreground';
     if (playing && ahead.length) return 'foreground';
@@ -171,7 +187,7 @@ function admit() {
     }
   };
   let blocked = false;
-  if (running.length < 2) waiting.sort((a, b) => rank(a) - rank(b) || a.since - b.since);
+  if (running.length < PLACES) waiting.sort((a, b) => rank(a) - rank(b) || a.since - b.since);
   for (const request of waiting) {
     const why = reason(request);
     if (why) {
@@ -192,7 +208,7 @@ function admit() {
   }
   // Full slots wake the queue when released. Device pressure and a vanished window need a recheck.
   // A render says nothing here as it starts, so extra places are looked at again as well.
-  if ((blocked && running.length < 2) || running.some((r) => r.cls === 'extra' && !r.askedBack)) retry = setTimeout(wake, 1000);
+  if ((blocked && running.length < PLACES) || running.some((r) => r.cls === 'extra' && !r.askedBack)) retry = setTimeout(wake, 1000);
 }
 
 function waitForSlot(request: Request, signal: AbortSignal) {
@@ -292,8 +308,26 @@ function program(request: ProxyRequest, report: JobProgress) {
   );
 }
 
+/** Waits for a place for work that is no proxy; resolves with the function that gives it back. */
+async function takePlace(request: Request, signal: AbortSignal): Promise<() => void> {
+  others.add(request);
+  const leave = () => {
+    if (!others.delete(request)) return;
+    request.release?.();
+    wake();
+  };
+  try {
+    await waitForSlot(request, signal);
+    signal.throwIfAborted();
+  } catch (e) {
+    leave();
+    throw e;
+  }
+  return leave;
+}
+
 /** A place in the queue for other heavy work a person asked for, beside the proxies: it waits for what a proxy made by
- * hand waits for (a render, a gesture, a free slot), told why through `queued`. Resolves with the function that gives
+ * hand waits for (a gesture, a free slot, those asked before it), told why through `queued`. Resolves with the function that gives
  * the place back. With `class: 'later'` it is work nobody waits on: it goes after everything else and never beside it,
  * and `giveBack` is how it lets go of its memory early when a more pressing borrowing needs it. With `class: 'extra'` it
  * is a further place for work that has one, to go faster while nothing else wants it: granted after everything that waits,
@@ -315,21 +349,56 @@ export async function holdPlace(o: {
     ...(o.class ? { cls: o.class } : {}),
     ...(o.giveBack ? { giveBack: o.giveBack } : {}),
   };
-  others.add(request);
-  const leave = () => {
-    if (!others.delete(request)) return;
-    request.release?.();
-    wake();
-  };
-  try {
-    await waitForSlot(request, o.signal);
-    o.signal.throwIfAborted();
-  } catch (e) {
-    leave();
-    throw e;
-  }
-  return leave;
+  return takePlace(request, o.signal);
 }
+
+/** A place for an export (#3028), among the jobs a person asked for: it waits only for a free place, and for those asked
+ * before it, so a job asked between two exports of a queue runs beside the next rather than after the last. It holds
+ * no memory here and never waits for the Studio's drawing. Resolves with the function that gives the place back. */
+export async function holdRenderPlace(o: { signal: AbortSignal; queued?: (why: QueueReason) => void }): Promise<() => void> {
+  const request: Request = {
+    work: { dir: '', src: '', manual: true },
+    gib: 0,
+    since: Date.now(),
+    software: false,
+    render: true,
+    report: (_done, _total, _stage, why) => why && o.queued?.(why),
+  };
+  return takePlace(request, o.signal);
+}
+
+/** `run` (an export) inside its place: asked for first, saying why it waits as a queued job does, and given back however
+ * it ends. The asking is a plain step, so the wait runs where the job can be cancelled; the release stops a wait not yet
+ * answered and gives back a place already given, whichever the cancel found. */
+export const inRenderPlace = <A, R>(run: Effect.Effect<A, RenderError, R>, onFrame?: JobProgress) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const stop = new AbortController();
+      let queued = false;
+      const place = holdRenderPlace({ signal: stop.signal, queued: (why) => ((queued = true), onFrame?.(0, 0, 'queued', why)) });
+      place.catch(() => {}); // stopped while it waited: nothing to give back
+      return { stop, place, queued: () => queued };
+    }),
+    ({ place, queued }) =>
+      Effect.tryPromise({
+        try: () => place,
+        catch: (e) => new RenderError({ message: e instanceof Error ? e.message : String(e) }),
+      }).pipe(
+        Effect.flatMap(() => {
+          // a job keeps the last stage it was told, so one that waited says it is under way again
+          if (queued()) onFrame?.(0, 0, 'encoding');
+          return run;
+        }),
+      ),
+    ({ stop, place }) =>
+      Effect.sync(() => {
+        stop.abort();
+        void place.then(
+          (leave) => leave(),
+          () => {},
+        );
+      }),
+  );
 
 /** Manual creation retries even a previously cancelled or failed version. Ordinary prefetch leaves it alone. */
 export function queueProxy(runner: JobRunner, work: ProxyWork): Job | undefined {
