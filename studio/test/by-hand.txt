@@ -47,7 +47,6 @@ studio/test/comment-frame.test.tsx
 studio/test/comment-previewed.test.tsx
 studio/test/comment.test.tsx
 studio/test/community.test.tsx
-studio/test/composer-enter.test.tsx
 studio/test/composer-ime.test.tsx
 studio/test/consent.test.tsx
 studio/test/context-ring-shots.test.tsx
