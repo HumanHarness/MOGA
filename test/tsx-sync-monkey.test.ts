@@ -272,3 +272,50 @@ test('an element removed and made again under its id stays, though another copy 
   );
   for (const c of copies) c.stop();
 });
+
+// #3046: a copy adds a second element before it hears that its first went in beside another's, under the id it gave the
+// second one. However long lies between, and with the file not parsing meanwhile or not, all three stay.
+for (const typing of [false, true])
+  for (let gap = 0; gap < 6; gap++)
+    test(`a second element added ${gap} ticks after a first whose id another copy took stays${typing ? ', the file not parsing meanwhile' : ''}`, async () => {
+      const room = memoryRoom();
+      const f = 'compositions/c.tsx';
+      const start = `export default (<Composition id="c" width={100} height={100} fps={30} duration={1}></Composition>);`;
+      const copies: LiveSync[] = [];
+      for (let i = 0; i < 2; i++) {
+        const files = i ? { 'moga.json': { name: 'empty' } } : { 'moga.json': { name: 'P' }, [f]: start };
+        const c = new LiveSync(project(files), 'room-again', { token: () => 'good', connect: () => room.connect('good'), gather: 0 });
+        c.start();
+        await settle();
+        copies.push(c);
+      }
+      const [a, b] = copies as [LiveSync, LiveSync];
+      const put = (c: LiveSync, text: string) => {
+        fs.writeFileSync(path.join(c.dir, f), text);
+        c.noteWrite(path.join(c.dir, f));
+      };
+      const tree = (c: LiveSync) => parseTsx(fs.readFileSync(path.join(c.dir, f), 'utf8'));
+      const withTitle = (t: TsxTree, w: number): TsxTree => {
+        const id = freeId('title', new Set(t.root[0]!.children.map((e) => e.id)));
+        t.root[0]!.children.push({ id, tag: 'Rect', attrs: { w: `{${w}}` }, children: [] });
+        return t;
+      };
+      put(a, printTree(withTitle(tree(a), 1)));
+      put(b, printTree(withTitle(tree(b), 2)));
+      for (let i = 0; i < gap; i++) await tick();
+      const text = printTree(withTitle(tree(b), 3));
+      if (typing) {
+        put(b, `${text}\n<Rect id="half`);
+        for (let i = 0; i < 4; i++) await settle();
+      }
+      put(b, text);
+      for (let i = 0; i < 4; i++) await settle();
+      assert.equal(fs.readFileSync(path.join(a.dir, f), 'utf8'), fs.readFileSync(path.join(b.dir, f), 'utf8'), 'copies differ');
+      assert.deepEqual(
+        tree(a)
+          .root[0]!.children.map((e) => e.attrs.w)
+          .sort(),
+        ['{1}', '{2}', '{3}'],
+      );
+      for (const c of copies) c.stop();
+    });

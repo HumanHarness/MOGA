@@ -81,10 +81,8 @@ for (const seed of seeds)
     const trace: string[] = [];
     /** the effects added and not deleted since, by the radius each was given (a preset's are 4 and 12) */
     const kept = new Set<string>();
-    /** the copies with an add the other may not have yet */
-    const waiting = new Set<number>();
-    /** the effects' ids when both copies last held the same */
-    let agreed: string[] = [];
+    /** the ids each copy has had in its layer */
+    const seen = [new Set<string>(), new Set<string>()];
     let n = 100;
     // a layer renamed on one copy is another layer to the other, whose edits of it at that moment have no place
     const renames = seed % 4 > 1;
@@ -94,6 +92,7 @@ for (const seed of seeds)
       const layers = tree.root[0]!.children;
       const layer = pick(layers);
       const { effects } = graphOf(layer);
+      for (const x of layer.children) seen[k]!.add(x.id);
       const kinds = [
         'add',
         'add',
@@ -106,11 +105,9 @@ for (const seed of seeds)
       let next = layer;
       if (kind === 'add') {
         const radius = ++n;
-        // as every person and agent names it: the first free one, which the other copy takes at the same moment. A second
-        // one before the first is known to both has a name of its own: live sync may drop it otherwise (issue 3046)
-        // (nor an id removed since both agreed: that says the effect changed, and its removal on the other copy wins)
-        const id = waiting.has(k) ? `fx${radius}` : freeId('glow1', new Set([...agreed, ...layer.children.map((x) => x.id)]));
-        waiting.add(k);
+        // as every person and agent names it: the first free one, which the other copy takes at the same moment (not one
+        // it had before: given again before its removal is sent, that says the effect changed, and a removal wins over it)
+        const id = freeId('glow1', seen[k]!);
         next = done(addNode(layer, glow(id, radius)));
         kept.add(`{${radius}}`);
       } else if (kind === 'preset') next = done(applyPreset(layer, soft));
@@ -146,9 +143,7 @@ for (const seed of seeds)
         await settle();
         const text = fs.readFileSync(file(copies[0]!), 'utf8');
         assert.equal(fs.readFileSync(file(copies[1]!), 'utf8'), text);
-        waiting.clear();
         const layers = parseTsx(text).root[0]!.children;
-        agreed = layers.flatMap((l) => l.children.map((x) => x.id));
         const radii = layers.flatMap((l) => graphOf(l).effects.map((e) => e.attrs.radius!));
         assert.equal(new Set(layers.map((l) => l.id)).size, layers.length);
         if (!renames) assert.deepEqual(radii.filter((x) => Number(x.slice(1, -1)) > 100).sort(), [...kept].sort(), 'none lost, none back');
