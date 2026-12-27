@@ -1040,6 +1040,8 @@ struct Clip {
     last: Option<(usize, Arc<Picture>)>,
     /// the drawn frame ([`Media::next_frame`]) it was last asked for in
     drawn: u64,
+    /// the drawn frame an export is known to need it in ([`Media::due_in`])
+    due: u64,
     /// in a real-time preview, the frame it came into view at while none from there is back yet
     entering: Option<usize>,
     /// the frame it showed at its last draw, and since when it has shown it ([`Steadiness`])
@@ -1517,6 +1519,7 @@ impl Media {
                 entering: None,
                 showing: None,
                 drawn: self.frame,
+                due: 0,
                 decoder: Source::Fed(Fed {
                     timing,
                     used: Default::default(),
@@ -1667,6 +1670,9 @@ impl Media {
             });
             return;
         }
+        if self.pace == Pace::Every {
+            self.close_passed();
+        }
         if self.pace != Pace::Live {
             self.pictures.give_way(self.frame, &self.ledger);
             return;
@@ -1709,6 +1715,41 @@ impl Media {
             {
                 reader.stop(&mut self.retiring);
             }
+        }
+    }
+
+    /// Closes the clips an export has gone past: none of its next frames, as far as it reads ahead, shows them. Kept to
+    /// its end, nine 4K clips held 4 to 5 GB and as much video memory through a minute that showed none (BEAR-PC,
+    /// #3026). One that comes back later is read ahead and opened again as any other.
+    fn close_passed(&mut self) {
+        let left = self.retiring.len();
+        self.retiring.retain(|t| !t.is_finished());
+        // what a closed decoder held goes once its thread has let go of it
+        #[cfg(windows)]
+        if self.retiring.len() < left {
+            windows::free_closed();
+        }
+        #[cfg(not(windows))]
+        let _ = left;
+        let (frame, retiring) = (self.frame, &mut self.retiring);
+        self.clips.retain(|_, clip| {
+            let Ok(clip) = clip else { return true };
+            // the GPU may still draw from the frames of the last two
+            if clip.drawn.max(clip.due) + 2 >= frame {
+                return true;
+            }
+            if let Source::Ahead(reader) = &mut clip.decoder {
+                reader.stop(retiring);
+            }
+            false
+        });
+    }
+
+    /// The clip `src` of `element`, just read ahead, is in the frame drawn `draws` from now.
+    pub(crate) fn due_in(&mut self, src: &str, element: &str, draws: u64) {
+        let key = self.stream(src, element);
+        if let Some(Ok(clip)) = self.clips.get_mut(&key) {
+            clip.due = clip.due.max(self.frame + draws);
         }
     }
 
@@ -1958,6 +1999,7 @@ impl Media {
             look: self.looks.count,
             beside: self.seen.clone(),
         });
+        self.due_in(src, element, 1);
     }
 
     /// The initial playhead is exact. Asking for its predecessor as well can
@@ -2021,6 +2063,7 @@ impl Media {
                         .unwrap_or_else(|_| Err(err("the thread opening the clip ended")))
                         .map(|r| Clip {
                             drawn: 0,
+                            due: 0,
                             decoder: Source::Ahead(Box::new(r)),
                             plans: HashMap::new(),
                             last: None,
@@ -2252,6 +2295,7 @@ impl Media {
             }
             .map(|decoder| Clip {
                 drawn: 0,
+                due: 0,
                 decoder,
                 plans: HashMap::new(),
                 last: None,
@@ -2421,6 +2465,7 @@ impl Media {
                         .unwrap_or_else(|_| Err(err("the thread opening the clip ended")))
                         .map(|r| Clip {
                             drawn: 0,
+                            due: 0,
                             decoder: Source::Ahead(Box::new(r)),
                             plans: HashMap::new(),
                             last: None,
@@ -2818,6 +2863,76 @@ mod tests {
         // frames 10..15 of each even cut are shown again by the next even cut: at most twice each
         assert!(seen.values().all(|&n| n <= 2), "{seen:?}");
         assert!(d.len() < 20 * (15 + AHEAD) + 1, "{}", d.len());
+    }
+
+    /// Films of clips that come and go in any order, some for one frame and some back again, drawn as an export draws
+    /// them: each frame reads ahead the clips of the one `LEAD` on. Every clip shows its own frame, those open are the
+    /// ones drawn in the last frames or on their way, and one read ahead is never closed before its cut.
+    #[test]
+    fn an_export_closes_the_clips_it_has_gone_past() {
+        const LEAD: usize = 6;
+        const FILM: usize = 80;
+        let mut seed = 7u64;
+        let mut random = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        for _ in 0..30 {
+            let freed = Arc::new(AtomicU64::new(0));
+            let backend = Freed {
+                ms: 0,
+                freed: freed.clone(),
+            };
+            let mut m = Media::new(Box::new(backend), "/").pace(Pace::Every);
+            let film: Vec<(String, usize, usize)> = (0..12)
+                .map(|_| {
+                    let from = random(FILM as u64) as usize;
+                    let to = (from + 1 + random(20) as usize).min(FILM);
+                    // two may be the same file at two times
+                    (random(9).to_string(), from, to)
+                })
+                .collect();
+            let on = |i: usize| {
+                let of: std::collections::BTreeMap<&str, usize> = film
+                    .iter()
+                    .filter(|(_, from, to)| (*from..*to).contains(&i))
+                    .map(|(id, from, _)| (&**id, i - from))
+                    .collect();
+                of
+            };
+            for i in 0..FILM {
+                m.next_frame();
+                for (key, clip) in &m.clips {
+                    let near = i.saturating_sub(2)..(i + LEAD).min(FILM);
+                    assert!(
+                        near.clone().any(|j| on(j).contains_key(&*key.src)),
+                        "{} is open at {i}",
+                        key.src
+                    );
+                    assert!(clip.is_ok());
+                }
+                for id in (i..(i + LEAD).min(FILM)).flat_map(|j| on(j).into_keys()) {
+                    let key = Stream::file(id);
+                    assert!(
+                        // those of the first frames are not read ahead
+                        i < LEAD || m.clips.contains_key(&key) || m.opening.contains_key(&key),
+                        "{id} is closed at {i}"
+                    );
+                }
+                for (id, k) in on(i) {
+                    let got = m.still_for(id, "", k as i64, 30.0).unwrap();
+                    assert_eq!(got.pixels[0], k as u8, "{id} at {i}");
+                }
+                for (id, k) in on(i + LEAD) {
+                    m.preroll_for(id, "", k as i64, 30.0, 0.0);
+                    m.due_in(id, "", LEAD as u64);
+                }
+            }
+            drop(m);
+            assert!(freed.load(Ordering::Relaxed) > 0);
+        }
     }
 
     #[test]
