@@ -19,16 +19,14 @@ for (const colorScheme of THEMES)
       colorScheme,
       storage: { 'moga.keys.presets': MOGA_KEYS, 'moga.settings': ZH },
     });
-    await app.staged({ timeout: 30000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'intro');
-    await app.waitFor('id:palette-row-composition:intro', { timeout: 5000 });
-    await app.press('id:palette-row-composition:intro');
-    await app.waitFor('id:tab-tsx-compositions/intro.tsx', { timeout: 5000 });
+    await app.film('intro');
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-head-row-stamp-a', { timeout: 10000 });
+    // an edit waits its turn behind the reads of a project just opened
+    await app.settled();
+    await app.waitFor('id:tsx-layer-stamp-a', { timeout: 10000 });
     await app.press('id:tsx-layer-stamp-a');
-    await app.wait(300);
+    await app.waitFor('id:pick-close', { timeout: 5000 });
     await app.keyboard.press('mod+g');
     // the pick's feedback bar off the timeline
     await app.press('id:pick-close');
@@ -38,7 +36,6 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:timeline-head-row-group/stamp-a', { timeout: 5000 });
     const [group, stamp] = [app.layout('id:timeline-head-row-group')!, app.layout('id:timeline-head-row-group/stamp-a')!];
     expect(stamp.y > group.y).toBe(true);
-    await app.wait(600);
     await app.screenshot(out(`timeline-group-${colorScheme}`));
     await app.press('id:timeline-open-group');
     await app.waitUntil(() => !app.shows('id:timeline-head-row-group/stamp-a'), { timeout: 5000 });

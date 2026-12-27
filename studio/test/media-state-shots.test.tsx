@@ -37,7 +37,7 @@ test(`media still coming, in the preview and the library (${scheme})`, async () 
   await app.wait(1500);
   await app.screenshot(out('3-file-in'));
   // and the composition draws what it waited on: the chip is gone
-  await app.press('id:tab-handle-composition-promo');
+  await app.press('id:tab-handle-tsx-compositions/promo.tsx');
   await app.waitUntil(() => !app.shows('id:media-chip'), { timeout: 150000 });
   await app.wait(2000);
   await app.screenshot(out('4-composition-in'));

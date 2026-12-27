@@ -14,10 +14,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
     });
     const picture = (step: string) => app.screenshot(`../out/studio-nsh/grid-${colorScheme}-${step}.png`);
-    await app.waitFor('id:tab-handle-composition-teaser', { timeout: 60000 });
+    await app.waitFor('id:tab-handle-tsx-compositions/teaser.tsx', { timeout: 60000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
-    await app.waitFor('id:tab-handle-composition-version-grid-demo', { timeout: 90000 });
+    await app.waitFor('id:tab-handle-tsx-compositions/version-grid-demo.tsx', { timeout: 90000 });
     await app.wait(1200);
     await openHistoryMenu(app);
     await app.waitFor('id:grid-pick', { timeout: 10000 });

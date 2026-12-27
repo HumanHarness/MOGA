@@ -340,52 +340,53 @@ function versionMenu(c: Commit, latest: boolean, s: Scope): MenuEntries {
  * it opens before and after in the preview. Still waiting, it is accepted or rejected whole; otherwise it can be
  * restored, from its row while the pointer is over it or it is open. */
 export function Row(props: { c: Commit; latest: boolean; index: number; count: number; scope?: Scope }) {
-  const c = props.c;
-  const s = props.scope ?? null;
+  // read when used: a row stays while the history is read again, and while it goes to another composition of this version
+  const c = () => props.c;
+  const s = () => props.scope ?? null;
   const over = signal(false);
   // the tab in front comparing this version, or looked at against it
-  const opened = () => looked() === c.id || (against() && target()?.from === c.id);
-  const waits = () => waitsFor(c, s);
-  const why = () => madeFor(c);
+  const opened = () => looked() === c().id || (against() && target()?.from === c().id);
+  const waits = () => waitsFor(c(), s());
+  const why = () => madeFor(c());
   return (
-    <RightMenu items={() => versionMenu(c, props.latest, s)}>
+    <RightMenu items={() => versionMenu(c(), props.latest, s())}>
       <View
         class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
         onMouseEnter={() => over.set(true)}
         onMouseLeave={() => over.set(false)}
-        testID={`version-row-${c.id}`}
+        testID={`version-row-${c().id}`}
       >
         <View class="min-h-8 flex-row items-center gap-(--space-1)">
           <Press
-            onPress={() => lookAt(c)}
+            onPress={() => lookAt(c())}
             selected={opened()}
-            disabled={!comparable(c)}
+            disabled={!comparable(c())}
             // the guide points at the newest version listed
             ref={spot(props.index === 0 ? 'version-latest' : undefined)}
             class="min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)"
-            accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
-            tooltip={<Hint>{[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
-            testID={`version-${c.id}`}
+            accessibilityLabel={tr('history.row', { title: commitTitle(c()), who: who(c()), when: when(c().at) })}
+            tooltip={<Hint>{[who(c()), when(c().at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
+            testID={`version-${c().id}`}
           >
-            <Avatar c={c} />
+            <Avatar c={c()} />
             <View class="min-w-0 flex-1 gap-(--space-1)">
               <View class="min-w-0 flex-row items-baseline gap-(--space-2)">
                 <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                  {commitTitle(c)}
+                  {commitTitle(c())}
                 </Text>
                 <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {c.op !== 'start' && !why() ? namesOf(c) : ''}
+                  {c().op !== 'start' && !why() ? namesOf(c()) : ''}
                 </Text>
                 <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                   {/* made on another device (live sync): which, so a change that just appeared says where it came from */}
-                  {c.synced && c.device ? `${c.device.name} · ${when(c.at)}` : when(c.at)}
+                  {c().synced && c().device ? `${c().device!.name} · ${when(c().at)}` : when(c().at)}
                 </Text>
               </View>
               {/* what it applied to: the compositions it changed */}
-              <Compositions c={c} />
+              <Compositions c={c()} />
               {/* made for a comment: what was said, so the version reads as its answer */}
               <If when={why()}>
-                <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
+                <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c().id}`}>
                   <Icon name="feedback-pin" size={14} tone="muted-foreground" />
                   <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{why()!}</Text>
                 </View>
@@ -394,22 +395,22 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
           </Press>
           {/* what is in front now against this version (a waiting one too) */}
           <If when={!props.latest && (over() || opened())}>
-            <IconButton icon="scan-eye" label={tr('history.diff_now')} size="sm" onPress={() => diffAgainst(c, s)} testID={`diff-${c.id}`} />
+            <IconButton icon="scan-eye" label={tr('history.diff_now')} size="sm" onPress={() => diffAgainst(c(), s())} testID={`diff-${c().id}`} />
           </If>
           <If
             when={waits()}
             else={
               <If when={!props.latest && (over() || opened())}>
                 {/* taking this one change back, or going back to it */}
-                <If when={comparable(c)}>
-                  <IconButton icon="undo-2" label={tr('history.revert')} size="sm" onPress={() => void revertChange(c, s)} testID={`revert-${c.id}`} />
-                  <If when={!s || activeTab()?.kind !== 'tsx'}>
+                <If when={comparable(c())}>
+                  <IconButton icon="undo-2" label={tr('history.revert')} size="sm" onPress={() => void revertChange(c(), s())} testID={`revert-${c().id}`} />
+                  <If when={!s() || activeTab()?.kind !== 'tsx'}>
                     <IconButton
                       icon="rotate-ccw-clock"
                       label={tr('history.restore')}
                       size="sm"
-                      onPress={() => void restoreIn(s, c.id)}
-                      testID={`restore-${c.id}`}
+                      onPress={() => void restoreIn(s(), c().id)}
+                      testID={`restore-${c().id}`}
                     />
                   </If>
                 </If>
@@ -420,15 +421,15 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
               icon="check"
               label={tr('history.accept')}
               size="sm"
-              onPress={() => void decideVersion(c, 'accept', s)}
-              testID={`accept-version-${c.id}`}
+              onPress={() => void decideVersion(c(), 'accept', s())}
+              testID={`accept-version-${c().id}`}
             />
             <IconButton
               icon="x"
               label={tr('history.reject')}
               size="sm"
-              onPress={() => void decideVersion(c, 'rollback', s)}
-              testID={`reject-version-${c.id}`}
+              onPress={() => void decideVersion(c(), 'rollback', s())}
+              testID={`reject-version-${c().id}`}
             />
           </If>
         </View>
@@ -537,9 +538,9 @@ export function ProjectVersions() {
     <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
       <HistoryTools />
       <ListCard>
-        {list().list.map((c, i) => (
-          <Row c={c} latest={c.id === latest()} index={i} count={list().list.length} />
-        ))}
+        <Each of={list().list} key={(c) => c.id}>
+          {(c, i) => <Row c={c()} latest={c().id === latest()} index={i()} count={list().list.length} />}
+        </Each>
       </ListCard>
       <If when={quiet()}>
         <View class="items-center">
@@ -589,9 +590,9 @@ export function ScopedVersions(props: { scope: NonNullable<Scope> }) {
     <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history-here">
       <If when={list()?.length}>
         <ListCard>
-          {list()!.map((c, i) => (
-            <Row c={c} latest={i === 0} index={i} count={list()!.length} scope={props.scope} />
-          ))}
+          <Each of={list()!} key={(c) => c.id}>
+            {(c, i) => <Row c={c()} latest={i() === 0} index={i()} count={list()!.length} scope={props.scope} />}
+          </Each>
         </ListCard>
       </If>
       <If when={list() && !list()!.length}>
