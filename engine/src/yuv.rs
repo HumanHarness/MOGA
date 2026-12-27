@@ -470,15 +470,10 @@ impl Yuv {
         self.recorded.push(planes);
     }
 
-    /// How many conversions are recorded and not yet submitted.
-    pub fn recorded(&self) -> usize {
-        self.recorded.len()
-    }
-
-    /// `enc`, on which all conversions but the first `earlier` were recorded, is submitted: their planes are free for
-    /// the next frames, as a later write to them is ordered after it.
-    pub fn submitted(&mut self, earlier: usize) {
-        let recorded = self.recorded.split_off(earlier);
+    /// `enc`, on which conversions were recorded, is submitted: their planes are free for the next frames, as a later
+    /// write to them is ordered after it.
+    pub fn submitted(&mut self) {
+        let recorded = std::mem::take(&mut self.recorded);
         for planes in recorded {
             self.keep_planes(planes);
         }
