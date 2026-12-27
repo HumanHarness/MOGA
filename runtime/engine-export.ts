@@ -101,6 +101,40 @@ export const main10 = (width: number, height: number, bitrate: number) => {
   return `hvc1.2.4.L${level}.B0`;
 };
 
+/** Whether an `hvcC` box (ISO/IEC 14496-15, 8.3.2.1) says its stream is HEVC Main 10 with 10-bit pictures. */
+export const saysMain10 = (hvcC: Uint8Array) => hvcC.length > 18 && (hvcC[1]! & 0x1f) === 2 && (hvcC[17]! & 7) === 2 && (hvcC[18]! & 7) === 2;
+
+/** Whether this browser really writes 10-bit H.265 at a size, found by encoding one frame. `isConfigSupported` does not
+ * tell: WebKit says yes to Main 10, takes no 10-bit frame, and writes 8-bit Main from any other. */
+export async function writesMain10(width: number, height: number): Promise<boolean> {
+  const bitrate = 1_000_000;
+  const config: VideoEncoderConfig = { codec: main10(width, height, bitrate), width, height, bitrate };
+  let written: Uint8Array | undefined;
+  let frame: VideoFrame | undefined;
+  const encoder = new VideoEncoder({
+    output: (_, meta) => {
+      const d = meta?.decoderConfig?.description;
+      if (d) written = ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d);
+    },
+    // `flush` rejects with it
+    error: () => {},
+  });
+  try {
+    encoder.configure(config);
+    const planes = new Uint16Array(width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2)).fill(512);
+    frame = new VideoFrame(planes, { format: 'I420P10' as VideoPixelFormat, codedWidth: width, codedHeight: height, timestamp: 0, colorSpace: TAGS.pq });
+    encoder.encode(frame, { keyFrame: true });
+    await encoder.flush();
+  } catch (e) {
+    console.info(`no 10-bit H.265 here: ${e}`);
+    return false;
+  } finally {
+    frame?.close();
+    if (encoder.state !== 'closed') encoder.close();
+  }
+  return !!written && saysMain10(written);
+}
+
 /** 10-bit planes as the engine reads them back (P010: 16-bit words, the value in the top 10 bits, Cb and Cr
  * interleaved) as WebCodecs takes them: I420P10, the value in the low bits, each plane its own. */
 export function i420p10(p010: Uint8Array, width: number, height: number): Uint8Array {
