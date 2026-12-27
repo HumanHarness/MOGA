@@ -2,14 +2,20 @@
 //
 // The pipes of a build with CEF stay open after moga-gpu has exited, until the last of CEF's processes is gone: they
 // hold copies of them, which took seconds on Windows (#2336). So with MOGA_DONE set, moga-gpu ends both its outputs
-// with a line of their own once everything it writes is written and closed, and that line in both, with exit code 0,
-// ends the run. Any other end (an error, a crash, a kill, an engine without the line) still waits for `close`, which
-// alone proves nothing more will come.
+// with a line of their own once everything it writes is written and closed, and that line in both ends the run. Any
+// other end (an error, a crash, a kill, an engine without the line) still waits for `close`, which alone proves nothing
+// more will come.
+//
+// The exit after the line is not waited for. Windows takes a process down by having each of its threads end itself, and
+// Chromium leaves some at its background priority: with other programs on the cores those get no time, and on BEAR-PC an
+// answer that was complete came 54 s later in the middle and up to 196 s (#3027). By then the engine
+// has let go of what it held.
 //
 // With MOGA_PROGRESS set, an encode says on stderr how many frames it has encoded, a few times a second. Those lines go to
 // `onFrame` and are not part of what it wrote: the last line of `err` is still what went wrong.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { log } from '../core/log.ts';
 import { engineMissing } from './engine-package.ts';
 
 /** The last line of each output (engine/src/bin/moga-gpu.rs `main`). */
@@ -42,14 +48,17 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
       if (signal?.aborted) reject(signal.reason);
       else resolve({ code, out: without(out), err: without(err) });
     };
+    let left = false;
     const maybe = () => {
       // stopped, it is over once it has exited: nobody reads what its pipes still hold
-      if (exit === undefined || (!signal?.aborted && (exit !== 0 || !ended(out) || !ended(err)))) return;
+      if (left || (signal?.aborted ? exit === undefined : !ended(out) || !ended(err))) return;
+      left = true;
       p.removeAllListeners('close');
-      // let go of: what still holds the other ends keeps neither this run nor this process waiting
+      // let go of: neither it nor what still holds the other ends keeps this run or this process waiting
       p.stdout.destroy();
       p.stderr.destroy();
-      over(exit);
+      p.unref();
+      over(signal?.aborted ? exit! : 0);
     };
     // decoded across chunks: a character may be split between two
     p.stdout.setEncoding('utf8').on('data', (s: string) => {
@@ -67,6 +76,7 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
     });
     p.on('exit', (code) => {
       exit = code;
+      if (left && code) log('warn', 'engine.exit', { msg: 'moga-gpu failed as it left, its work done', data: { code } });
       maybe();
     });
     p.on('error', (x) => {

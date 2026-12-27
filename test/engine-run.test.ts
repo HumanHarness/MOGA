@@ -1,5 +1,6 @@
-// One run of moga-gpu (ops/engine-run.ts): it is over at the engine's exit once both outputs end with the done line, with
-// a process it started still holding its pipes (CEF's, #2336); every other end waits for the pipes as before. The engine
+// One run of moga-gpu (ops/engine-run.ts): it is over once both outputs end with the done line, with the engine still on
+// its way out (#3027) or a process it started still holding its pipes (CEF's, #2336); every other end waits for the
+// pipes as before. The engine
 // here is a Node script, so this runs on Windows too; the last test asks the real one for the line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,10 +27,19 @@ const run = async (body: string, signal?: AbortSignal) => {
   return { ...r, ms: Date.now() - t };
 };
 
-test('a run is over at the exit once both outputs end with the done line, whatever still holds its pipes', async () => {
+test('a run is over once both outputs end with the done line, whatever still holds its pipes', async () => {
   const r = await run(`out('film.mp4: 12 frames\\n'); err('moga-gpu: note\\n'); out('moga-gpu: done\\n'); err('moga-gpu: done\\n');`);
   assert.deepEqual([r.code, r.out, r.err], [0, 'film.mp4: 12 frames\n', 'moga-gpu: note\n']);
   assert.ok(r.ms < HELD_MS, `${r.ms} ms`);
+});
+
+// Windows can take minutes to end a process with the cores busy
+test('a run is over with the engine still on its way out, however that ends', async () => {
+  for (const code of [0, 1]) {
+    const r = await run(`out('film\\n'); out('moga-gpu: done\\n'); err('moga-gpu: done\\n'); setTimeout(() => process.exit(${code}), ${HELD_MS});`);
+    assert.deepEqual([r.code, r.out, r.err], [0, 'film\n', '']);
+    assert.ok(r.ms < HELD_MS, `${r.ms} ms`);
+  }
 });
 
 test('the done line may come in pieces', async () => {
@@ -41,7 +51,7 @@ test('the done line may come in pieces', async () => {
 for (const [what, body, code] of [
   ['an engine without the line', `out('film\\n');`, 0],
   ['the line on one output only', `out('film\\n'); err('moga-gpu: done\\n');`, 0],
-  ['a failure after the line', `out('moga-gpu: done\\n'); err('moga-gpu: done\\n'); process.exitCode = 1;`, 1],
+  ['a failure before the line', `out('film\\n'); err('moga-gpu: lost\\n'); process.exitCode = 1;`, 1],
 ] as const)
   test(`${what} waits for the pipes`, async () => {
     const r = await run(body);
