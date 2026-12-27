@@ -8,7 +8,18 @@ export async function store(deps) {
   const url = new URL('../../web/src/store.ts?tab=' + ++sequence, import.meta.url).href;
   const mocks = {
     './node/fs.ts': { default: deps.fs, touched: deps.touched, vol: {}, written: deps.written },
-    './node/handles.ts': { backCold: null, backed: null, backWith: null, forget: null },
+    './node/handles.ts': { backCold: null, backed: null, backWith: null, forget: null, handleOf: null },
+    './made-in-storage.ts': {
+      canBack: () => false,
+      hold: null,
+      IN_STORAGE: Infinity,
+      keepInStorage: null,
+      madeThere: new Set(),
+      makeInStorage: null,
+      MEDIA: /$^/,
+      readHandle: null,
+      stopIn: null,
+    },
     './budget.ts': { budgetSoon: null },
     '../../ops/project.ts': { REPO: '' },
     './words.ts': { language: null },
