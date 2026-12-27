@@ -102,6 +102,7 @@ async function unpack(total: number): Promise<string> {
     engineStep.set({ step: 'unpack', value: read / total, first: true });
   }
   await unpacking.end();
+  if (read !== total) throw new Error(`unpacking MOGA: ${read} of ${total} bytes are in the app`);
   if (!(await exists(nodeIn(dir)))) throw new Error('unpacking MOGA: its Node is missing');
   await writeFile(join(dir, '.ready'), VERSION);
   note('info', 'studio.engine.unpacked', { data: { ms: Date.now() - since } });

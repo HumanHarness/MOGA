@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { zstdDecompressSync } from 'node:zlib';
 import { blankHalves, installNode, nodeTarget, packed, unpacked } from '../scripts/engine-build.ts';
 
 test('desktop packages select the pinned Node distribution for the target even on a Node 24 build host', (t) => {
@@ -49,7 +50,13 @@ test('what is packed comes out the same, compressed in many frames, and a missin
   fs.mkdirSync(to);
   const files = { 'bin/large': 300_000, 'bin/deep/small': 7, 'bin/empty': 0 };
   for (const [name, size] of Object.entries(files)) fs.writeFileSync(path.join(from, name), Buffer.from(Uint8Array.from({ length: size }, (_, i) => i * i)));
-  await unpacked(await packed(from, ['bin'], 20_000), to);
-  for (const name of Object.keys(files)) assert.ok(fs.readFileSync(path.join(from, name)).equals(fs.readFileSync(path.join(to, name))), name);
+  // a file with a hole, which some tars store as a map and its data: the app reads whole files only (unpacking.rs)
+  const holes = fs.openSync(path.join(from, 'bin/holes'), 'w');
+  fs.writeSync(holes, 'end', 5_000_000);
+  fs.closeSync(holes);
+  const archive = await packed(from, ['bin'], 20_000);
+  assert.ok(!zstdDecompressSync(archive).includes('GNUSparseFile'));
+  await unpacked(archive, to);
+  for (const name of [...Object.keys(files), 'bin/holes']) assert.ok(fs.readFileSync(path.join(from, name)).equals(fs.readFileSync(path.join(to, name))), name);
   await assert.rejects(packed(from, ['bin', 'gone'], 20_000), /tar ended/);
 });

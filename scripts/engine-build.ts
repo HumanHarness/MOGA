@@ -210,7 +210,10 @@ export async function packed(dir: string, names: string[], frame = 32 * 1024 * 1
   const params = { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_checksumFlag]: 1 };
   // macOS: no `._` file beside each that has extended attributes, which would break CEF's signature
   const env = { ...process.env, COPYFILE_DISABLE: '1' };
-  const tar = spawn(TAR, ['-cf', '-', '-C', dir, ...names], { stdio: ['ignore', 'pipe', 'inherit'], env });
+  // bsdtar (macOS, Windows) stores a file with holes as its data and a map, which the app cannot read, in any format but
+  // GNU's, where it stores it whole
+  const whole = execFileSync(TAR, ['--version'], { encoding: 'utf8' }).includes('bsdtar') ? ['--format', 'gnutar'] : [];
+  const tar = spawn(TAR, ['-cf', '-', ...whole, '-C', dir, ...names], { stdio: ['ignore', 'pipe', 'inherit'], env });
   const frames: Promise<Buffer>[] = [];
   let held: Buffer[] = [];
   let size = 0;
@@ -249,7 +252,7 @@ export const TEXT_FILM = `export default (
 );
 `;
 
-/** Exports a video of text with the MOGA in `archive`, unpacked away from this checkout as the app unpacks it, and
+/** Exports a video of text with the MOGA in `archive`, unpacked away from this checkout, and
  * reads its picture back. Here everything the engine looks for is also above it, so what a package lacks shows only
  * outside: 0.3.0 on Windows exported every film without its text (#2724). Runs on the kind of computer it is for. */
 export async function checkText(archive: Buffer, plat: string, arch: string) {

@@ -113,7 +113,7 @@ struct Small {
 impl Small {
     fn write(self) -> io::Result<()> {
         let mut options = File::options();
-        options.write(true).create(true).truncate(true);
+        options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(
             &mut options,
@@ -121,7 +121,15 @@ impl Small {
         );
         #[cfg(not(unix))]
         let _ = self.runs;
-        options.open(&self.path)?.write_all(&self.bytes)
+        let mut file = match options.open(&self.path) {
+            // left by an unpacking that was stopped: a new file in its place, as the large ones are
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                std::fs::remove_file(&self.path)?;
+                options.open(&self.path)?
+            }
+            opened => opened?,
+        };
+        file.write_all(&self.bytes)
     }
 }
 
@@ -194,6 +202,20 @@ fn named(path: &Path, e: io::Error) -> io::Error {
     io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
+/// Whether a file is stored as its data and a map of where its holes are, in the way the `tar` crate reads as a plain
+/// file (PAX, which bsdtar writes): it would come out as the map and the data, under another name.
+fn is_sparse(entry: &mut tar::Entry<impl Read>) -> io::Result<bool> {
+    let Some(extensions) = entry.pax_extensions()? else {
+        return Ok(false);
+    };
+    for extension in extensions {
+        if extension?.key_bytes().starts_with(b"GNU.sparse.") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Reads the archive to its end, handing the small files to `hand`; answers its links, not yet made.
 fn read(archive: impl Read, folder: &Path, hand: SyncSender<Small>) -> io::Result<Vec<Link>> {
     let mut archive = tar::Archive::new(zstd::Decoder::new(archive)?);
@@ -211,6 +233,9 @@ fn read(archive: impl Read, folder: &Path, hand: SyncSender<Small>) -> io::Resul
                 &path,
                 io::Error::other("not inside the archive's folder"),
             ));
+        }
+        if is_sparse(&mut entry)? {
+            return Err(named(&path, io::Error::other("stored without its holes")));
         }
         let to = folder.join(&path);
         let parent = to.parent().unwrap_or(folder);
@@ -365,6 +390,24 @@ mod tests {
         let out = out.into_inner().unwrap().finish().unwrap();
         assert!(unpack(&out[..], &dir).is_err());
         assert!(!dir.with_file_name("out").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A file stored as its data and a map of its holes (bsdtar's way) is refused, not written as if it were whole.
+    #[test]
+    fn a_file_stored_without_its_holes_is_refused() {
+        let dir = folder("holes");
+        let mut tar = tar::Builder::new(zstd::Encoder::new(vec![], 1).unwrap());
+        let says = [("GNU.sparse.major", &b"1"[..]), ("GNU.sparse.name", b"a")];
+        tar.append_pax_extensions(says).unwrap();
+        let mut header = tar::Header::new_ustar();
+        header.set_size(4);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, "GNUSparseFile.0/a", &b"0\nhi"[..])
+            .unwrap();
+        let whole = tar.into_inner().unwrap().finish().unwrap();
+        let why = unpack(&whole[..], &dir).unwrap_err().to_string();
+        assert!(why.contains("holes"), "{why}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
