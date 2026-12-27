@@ -220,11 +220,12 @@ written the same way.
   first (one a frame, and 50 a second of sound), so room for the index is left at the start of the file and it is written there last:
   no second pass over the film. What the room has over stays empty, about 35 bytes a packet.
 - **Storage full:** baked frames go to make room, as for any write; with none left, the export ends saying so and
-  leaves no file. It used to end with a film only in memory.
+  leaves no film. It used to end with a film only in memory.
 - **The project deleted meanwhile:** the export stops at once. Its part file's handle would keep the browser from
   removing the folder, and the finished film would bring it back without its `moga.json` (`formal/opfs/OpfsMirror.tla`
   `MakeFilm`, `FilmMade`; `MadeHeld` is the code without the stop).
-- **A tab that ends mid-way** leaves the part file, which the next start drops.
+- **A tab that ends mid-way** leaves the piece it was writing, which the next start drops, and the export's whole parts,
+  which it goes on from ([below](#export-parts)).
 - **A second open tab** hears of the film and reads it from storage through a handle of its own
   (`web/src/shared-files.ts`, #3066), as every large media file another tab writes. It used to read the whole file into
   memory: for a 250 MB film its process grew from 125 MB to 877 MB, and to 1594 MB when the film was made again. Now it
@@ -242,6 +243,29 @@ for five (253 MB). The code before peaked at 781 MB for the two minutes, in the 
 
 Enforced by `test/web-tabs.test.ts` (`web/test/made-exercise.ts`: files made, stopped, written over and deleted in
 random order, some while they are made; `web/test/shared-exercise.ts`: two tabs doing so to the same files at once).
+
+<a id="export-parts"></a>
+**An export goes on after its tab is gone** (#3089), as the desktop's does
+([gpu-engine.md](gpu-engine.md#exports-kept), #3087). A closed tab, a reload, a crash or full storage used to lose all of
+it, and a tab is closed far more easily than the app. The picture is encoded in parts of two minutes' work, each a file of
+its own from an encoder of its own (`encodePicture`), and the sound in one file beside them (`encodeSound`). They are in
+the project's folder in browser storage, kept by the same `ops/export-run.ts`; the same `render` again encodes only what no
+part has, and `joinFilm` copies the packets of them all into the film.
+
+- **One tab at a time**: an export is held by a lock of the browser (`navigator.locks`), let go when its tab ends,
+  however it ends. A second tab is refused while the first writes it, and goes on with it afterwards.
+- **What must be the same** to go on: the engine's build, the stream the encoder writes (its decoder configuration, compared
+  at the first packet, so another browser version or GPU is refused only where it matters), and the media. A file in
+  storage is known by its size and time. One held in memory gets another time when it is read back after a reload, so it is
+  known by what it holds.
+- **Room** is looked at before the first frame and after each part. `navigator.storage.estimate` cannot say it: Chrome
+  answers 10 GiB more than is used, whatever there is, so that a page cannot tell a private window. The browser is asked
+  for the bytes themselves instead: an empty file made that long, and removed (`web/src/export-run.ts` `storable`). An
+  export there is no room for stops with its parts kept, and says how much is missing.
+- **What it costs**: the film is in storage twice while its parts are copied together.
+
+Enforced by `test/web-export-resume.test.ts`: tabs closed twice in one export, a second tab, a changed composition, a
+transparent film, storage full; the film that comes out has the frames, times and sound of an uninterrupted one.
 
 ## 6. Files: OPFS is the store, picked files are copied in
 
@@ -620,7 +644,7 @@ Row 8, in the web version: a TSX composition's stills and videos are the engine'
 moga-gpu's (`ops/engine-draw.ts`). `web/src/engine-draw.ts` (swapped in by the web build) runs the engine's Wasm build
 headless in the kernel worker, where the project's files are: it reads them there (a long video a range at a time),
 hands in the faces moga-gpu would use (the stage's sheets as the site serves them, the packs', the project's
-`fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with `exportFilm`, its planes encoded by
+`fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with its planes encoded by
 WebCodecs; a smaller export is drawn smaller by the engine, so the colours stay its BT.709. MP4 holds H.264 or H.265,
 WebM VP9 with Opus. A transparent WebM, or one element alone cut to its box, is encoded from the engine's `pixels` drawn
 without the ground (`runtime/engine-export.ts` `i420a`): their colours freed of the alpha they were multiplied by and
@@ -639,7 +663,7 @@ component or the composition ends, cut at the front and heard from further in; a
 own or in a component at one, carries its time map (docs/decisions/media.md#speed-sound). The host shortens each to its
 file's end (along its map for one at another speed; a video whose file has no sound is left out), so a
 fade out ends where the sound stops, then mixes them as any render: `ops/engine-draw.ts` through `mixSounds`
-(conformed samples, `moga-gpu --mix`, AAC by ffmpeg), the tab through `exportFilm` (WebCodecs' decode, resampled to
+(conformed samples, `moga-gpu --mix`, AAC by ffmpeg), the tab through `encodeSound` (WebCodecs' decode, resampled to
 48 kHz, the engine's `mix`, AAC or Opus). `test/engine-draw.test.ts` and `test/web-engine-draw.test.ts`: a tone half as
 loud from 0.5 s fading over its file's last half second, heard at the asked level within 0.3 % every 50 ms in the tab
 (a 44.1 kHz file resampled), and the same on the desktop.

@@ -1,0 +1,315 @@
+// A video export in the tab that is cut off (docs/decisions/web.md#export-parts): the tab closed, its composition
+// changed meanwhile, a second tab, storage full. Whatever cuts it off, the parts that were made stay in browser storage,
+// the same export asked for again makes only the rest, and the film is the one an uninterrupted export makes: the same
+// frames, each once and in its place, and the same sound.
+// A part holds two minutes of work; here the kernel worker's clock runs so fast that each ends at its first keyframe.
+// Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one, built with engine/pkg).
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { build, preview } from 'vite';
+import type { BrowserContext, Page } from 'playwright';
+import { ffmpeg } from '../ops/ffmpeg.ts';
+import type { Unfinished } from '../ops/render.ts';
+import { launchChromium } from './web-chromium.ts';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const need = { skip: !fs.existsSync(path.join(repo, 'engine/pkg/moga_gpu_bg.wasm')) && 'needs engine/pkg built', timeout: 180_000 };
+const FPS = 30;
+const SECONDS = 8;
+const FRAMES = FPS * SECONDS;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-export-resume-'));
+let server: Awaited<ReturnType<typeof preview>>;
+let browser: Awaited<ReturnType<typeof launchChromium>>;
+const tone = path.join(tmp, 'tone.wav');
+
+before(async () => {
+  if (need.skip) return;
+  const made = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${SECONDS}`, '-ac', '2', tone]);
+  assert.equal(made.status, 0, made.stderr?.toString());
+  const real = process.env.MOGA_WEB_DIST;
+  const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
+  if (!real) {
+    const app = path.join(tmp, 'studio', 'stand-in');
+    fs.mkdirSync(app, { recursive: true });
+    fs.writeFileSync(
+      path.join(app, 'index.html'),
+      '<!doctype html><html lang="en"><head><title>stand-in</title></head><body><script type="module" src="nsh-start.0123456789abcdef.js"></script></body></html>',
+    );
+    fs.writeFileSync(path.join(app, 'nsh-start.0123456789abcdef.js'), '');
+    process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
+    await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+  }
+  server = await preview({
+    configFile: path.join(repo, 'web/vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: dist },
+    preview: { port: 0, host: '127.0.0.1' },
+  });
+  browser = await launchChromium();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+/** A bar that crosses the frame, so that every frame is another picture; `more` goes in beside it. */
+const film = (more = '') => `export default (
+  <Composition id="film" width={320} height={180} fps={${FPS}} duration={${SECONDS}} background="#f4f1ea">
+    <Rect id="bar" w={60} h={24} x={[{ at: 0, value: 30, ease: 'linear' }, { at: ${SECONDS}, value: 290 }]} y={90} fill="#3050c8" />
+    <Audio id="tone" src="media/tone.wav" volume={0.5} />${more}
+  </Composition>
+);
+`;
+
+const op = async (page: Page, name: string, body: object) =>
+  (await page.evaluate(
+    async ([name, body]) =>
+      (await fetch(`/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(),
+    [name, body] as const,
+  )) as { ok: boolean; result: any; error?: string; code?: string }; // eslint-disable-line @typescript-eslint/no-explicit-any
+const started = (page: Page) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
+
+async function tab(context: BrowserContext): Promise<Page> {
+  const page = await context.newPage();
+  await page.goto(server.resolvedUrls!.local[0]!);
+  await started(page);
+  for (const worker of page.workers())
+    await worker.evaluate(() => {
+      const now = performance.now.bind(performance);
+      performance.now = () => now() * 1000;
+    });
+  return page;
+}
+/** Writes a project file to browser storage, as another program would. */
+const store = (page: Page, rel: string, body: string) =>
+  page.evaluate(
+    async ([rel, body]) => {
+      let d = await navigator.storage.getDirectory();
+      const parts = ['moga', 'project', ...rel.split('/')];
+      for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+      const w = await (await d.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+      await w.write(body);
+      await w.close();
+    },
+    [rel, body] as const,
+  );
+/** Every file of the project's out/ and of the MOGA home's exports/ in browser storage. */
+const kept = (page: Page) =>
+  page.evaluate(async () => {
+    const out: string[] = [];
+    const go = async (d: FileSystemDirectoryHandle, at: string) => {
+      for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>)
+        if (h.kind === 'directory') await go(h as FileSystemDirectoryHandle, `${at}${name}/`);
+        else out.push(at + name);
+    };
+    await go(await navigator.storage.getDirectory(), '');
+    return out.filter((f) => /\.export\/|\/exports\//.test(f));
+  });
+/** A file of the project as browser storage has it, on this disk. */
+async function taken(page: Page, rel: string): Promise<string> {
+  const b64 = await page.evaluate(async (rel) => {
+    let d = await navigator.storage.getDirectory();
+    const parts = ['moga', 'project', ...rel.split('/')];
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+    const bytes = new Uint8Array(await (await (await d.getFileHandle(parts.at(-1)!)).getFile()).arrayBuffer());
+    let bin = '';
+    for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+    return btoa(bin);
+  }, rel);
+  const file = path.join(tmp, `${crypto.randomUUID()}${path.extname(rel)}`);
+  fs.writeFileSync(file, Buffer.from(b64, 'base64'));
+  return file;
+}
+
+/** A browser with a project that has the film in it. */
+async function opened(more?: string): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext();
+  const page = await tab(context);
+  const r = await op(page, 'import_file', { name: 'tone.wav', data: fs.readFileSync(tone).toString('base64') });
+  assert.ok(r.ok, r.error);
+  await page.waitForTimeout(1000);
+  await store(page, 'compositions/film.tsx', film(more));
+  await page.close();
+  return { context, page: await tab(context) };
+}
+
+type Asked = { out: string; unfinished?: 'continue' | 'restart'; encode?: object; transparent?: boolean };
+const render = (page: Page, asked: Asked) => op(page, 'render', { composition: 'film', quality: 'final', ...asked, background: true });
+/** A render, once it has ended. */
+async function rendered(page: Page, asked: Asked) {
+  const { ok, result, error } = await render(page, asked);
+  assert.ok(ok, error);
+  return (await op(page, 'jobs', { job: result.id, wait: true })).result;
+}
+const partsOf = async (page: Page) => (await kept(page)).filter((f) => /\/\d+-\d+\.json$/.test(f));
+/** A render that goes on, once browser storage has `parts` of its parts. */
+async function begun(page: Page, asked: Asked, parts: number): Promise<string> {
+  const { ok, result, error } = await render(page, asked);
+  assert.ok(ok, error);
+  while ((await partsOf(page)).length < parts) await page.waitForTimeout(20);
+  return result.id;
+}
+const unfinished = async (page: Page): Promise<Unfinished[]> => (await op(page, 'unfinished_exports', {})).result;
+
+const run = (args: string[]) => {
+  const r = spawnSync(ffmpeg(), ['-v', 'error', ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+};
+/** When each picture of a film shows, and where its bar stands then (the mean column of the blue in it). */
+function bars(file: string): { at: number; bar: number }[] {
+  const times = run(['-i', file, '-map', '0:v', '-f', 'framecrc', '-'])
+    .split('\n')
+    .filter((l) => l && !l.startsWith('#'))
+    .map((l) => Number(l.split(',')[2]));
+  const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:v', '-vf', 'format=gray,crop=320:1:0:90', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  return times.map((at, n) => {
+    let [sum, weight] = [0, 0];
+    for (let x = 0; x < 320; x++) {
+      const dark = Math.max(0, 200 - r.stdout[n * 320 + x]!);
+      sum += dark * x;
+      weight += dark;
+    }
+    return { at, bar: sum / weight };
+  });
+}
+/** The film has every frame once, in its place, and its whole sound. */
+function whole(file: string, like: string) {
+  const [got, want] = [bars(file), bars(like)];
+  assert.equal(got.length, FRAMES);
+  assert.deepEqual(
+    got.map((f) => f.at),
+    want.map((f) => f.at),
+    'each at its time',
+  );
+  const step = (290 - 30) / FRAMES;
+  got.forEach((f, n) => assert.ok(Math.abs(f.bar - want[n]!.bar) < step / 2, `frame ${n}: its bar at ${f.bar}, not ${want[n]!.bar}`));
+  const sound = (f: string) => run(['-i', f, '-map', '0:a', '-f', 'md5', '-']);
+  assert.equal(sound(file), sound(like), 'the same sound');
+}
+
+test('an export goes on after its tab is closed, and makes the film an uninterrupted one makes', need, async () => {
+  const { context, page } = await opened();
+  assert.equal((await rendered(page, { out: 'out/whole.mp4' })).status, 'done');
+  assert.deepEqual(await kept(page), [], 'nothing is left of an export that ended');
+
+  await begun(page, { out: 'out/film.mp4' }, 1);
+  await page.close();
+  const again = await tab(context);
+  const [cut, ...more] = await unfinished(again);
+  assert.deepEqual(more, []);
+  assert.equal(cut!.out, 'out/film.mp4');
+  assert.ok(cut!.done > 0 && cut!.done < FRAMES, `${cut!.done} frames kept`);
+  const before = await partsOf(again);
+
+  // cut off a second time: what was made the first time is still there, and is not made again
+  await begun(again, { out: 'out/film.mp4' }, before.length + 1);
+  await again.close();
+  const last = await tab(context);
+  for (const part of before) assert.ok((await partsOf(last)).includes(part), `${part} is kept`);
+  const job = await rendered(last, { out: 'out/film.mp4' });
+  assert.equal(job.status, 'done', job.error);
+  assert.ok(job.result.cached >= cut!.done, `${job.result.cached} frames of the ${cut!.done} kept were not made again`);
+  assert.equal(job.result.rendered + job.result.cached, FRAMES);
+  whole(await taken(last, 'out/film.mp4'), await taken(last, 'out/whole.mp4'));
+  assert.deepEqual(await unfinished(last), []);
+  assert.deepEqual(await kept(last), []);
+  await context.close();
+});
+
+test('one tab writes an export: a second is refused, and goes on with it once the first is closed', need, async () => {
+  const { context, page } = await opened();
+  const other = await tab(context);
+  await begun(page, { out: 'out/film.mp4' }, 1);
+  const refused = await rendered(other, { out: 'out/film.mp4' });
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/busy']);
+  assert.deepEqual(await unfinished(other), [], 'one being written is not an unfinished one');
+  await page.close();
+  await other.waitForFunction(async () => !(await navigator.locks.query()).held?.some((l) => l.name?.startsWith('moga-export-')));
+  // the other tab hears of the last part a moment after storage has it
+  while (!(await unfinished(other)).length) await other.waitForTimeout(50);
+  const [cut] = await unfinished(other);
+  assert.ok(cut!.done > 0, 'the parts of the closed tab');
+  assert.equal((await rendered(other, { out: 'out/film.mp4' })).status, 'done');
+  assert.equal(bars(await taken(other, 'out/film.mp4')).length, FRAMES);
+  await context.close();
+});
+
+test('an export whose composition has changed since is refused, and finished as it was when asked', need, async () => {
+  const { context, page } = await opened();
+  await begun(page, { out: 'out/film.mp4' }, 1);
+  await store(page, 'compositions/film.tsx', film('\n    <Rect id="new" w={320} h={40} x={160} y={20} fill="#000000" />'));
+  await page.close();
+  const again = await tab(context);
+  const refused = await rendered(again, { out: 'out/film.mp4' });
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed']);
+  assert.equal((await unfinished(again)).length, 1, 'refused, it is still there');
+  const top = (file: string) => {
+    const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:v', '-vf', 'crop=320:8:0:10,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    return [...r.stdout];
+  };
+  assert.equal((await rendered(again, { out: 'out/film.mp4', unfinished: 'continue' })).status, 'done');
+  const was = top(await taken(again, 'out/film.mp4'));
+  assert.equal(was.length, FRAMES);
+  assert.ok(
+    was.every((v) => v > 128),
+    'no frame has what was added later',
+  );
+  await context.close();
+});
+
+test('a transparent WebM is put together from its parts with its alpha', need, async () => {
+  const { context, page } = await opened();
+  const job = await rendered(page, { out: 'out/film.webm', transparent: true });
+  assert.equal(job.status, 'done', job.error);
+  const file = await taken(page, 'out/film.webm');
+  const r = spawnSync(ffmpeg(), [
+    '-v',
+    'error',
+    '-c:v',
+    'libvpx-vp9',
+    '-i',
+    file,
+    '-map',
+    '0:v',
+    '-vf',
+    'alphaextract,crop=8:8:0:0,scale=1:1',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'gray',
+    '-',
+  ]);
+  assert.equal(r.stdout.length, FRAMES);
+  assert.ok(
+    r.stdout.every((v) => v < 16),
+    'clear beside the bar in every frame',
+  );
+  await context.close();
+});
+
+test('with storage full an export stops, says so, and keeps its parts to go on from', need, async () => {
+  const { context, page } = await opened();
+  const cdp = await context.newCDPSession(page);
+  const origin = new URL(page.url()).origin;
+  const id = await begun(page, { out: 'out/film.mp4' }, 1);
+  const { usage } = await page.evaluate(() => navigator.storage.estimate());
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage! + 1000 });
+  const ended = (await op(page, 'jobs', { job: id, wait: true })).result;
+  assert.deepEqual([ended.status, ended.code], ['failed', 'export/disk'], ended.error);
+  const [cut] = await unfinished(page);
+  assert.ok(cut!.done > 0);
+  // no more room: said before anything is drawn
+  const refused = await rendered(page, { out: 'out/film.mp4' });
+  assert.deepEqual([refused.code, refused.done], ['export/disk', 0]);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+  const done = await rendered(page, { out: 'out/film.mp4' });
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(bars(await taken(page, 'out/film.mp4')).length, FRAMES);
+  await context.close();
+});

@@ -35,6 +35,7 @@ test/video-sound-render.test.ts
 test/web-denoise.test.ts
 test/web-engine-draw.test.ts
 test/web-engine-stage.test.ts
+test/web-export-resume.test.ts
 test/web-ime.test.ts
 test/web-media-read.test.ts
 test/web-small-page.test.ts

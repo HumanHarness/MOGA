@@ -1,6 +1,7 @@
 // ops/engine-draw.ts in the tab (docs/decisions/web.md, section 10, row 13): every target's stills and videos drawn by MOGA's own engine, its Wasm build (engine/pkg, shipped in the site by web/vite.config.ts wasmPkg), in the
 // kernel worker over WebGPU, as the desktop draws them with moga-gpu. Stills are the engine's pixels; a video is the
-// engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). The engine reads the project's files where this thread has them (its file system, a long video
+// engine's planes encoded by WebCodecs (runtime/engine-export.ts), in parts that are kept when the tab ends before the film
+// does (ops/export-run.ts), as moga-gpu's are. The engine reads the project's files where this thread has them (its file system, a long video
 // a range at a time), with the stage's faces, the packs' (engine/library/<pack>/fonts.css) and the project's own
 // (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written, with no theme; a video's
 // sound is its `<Audio>` elements as the engine places them (`sounds`), decoded here and mixed by the engine.
@@ -20,7 +21,19 @@ import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-font
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { load as mediabunny } from '../../runtime/engine-media.ts';
-import { exportFilm, mixSound, writesMain10, type FilmColour, type FilmSamples, type SoundMix } from '../../runtime/engine-export.ts';
+import {
+  encodePicture,
+  encodeSound,
+  joinFilm,
+  masterAt,
+  mixSound,
+  OtherStream,
+  writesMain10,
+  type FilmCodec,
+  type FilmColour,
+  type FilmSamples,
+  type SoundMix,
+} from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { transfersPages, drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
@@ -31,7 +44,22 @@ import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts
 import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
 import { fileSource } from './media-read.ts';
 import { soundSamples } from './denoise-job.ts';
-import { exportFile } from './export-file.ts';
+import { exportFile, NoRoom } from './export-file.ts';
+import { exportsHeld, holdExport, stampHere, storable } from './export-run.ts';
+import { goesOn, mediaOf, noRoom, otherEncoder, sourcesOf } from '../../ops/export-inputs.ts';
+import {
+  changed,
+  dropExport,
+  ExportRun,
+  missing as gaps,
+  restOf,
+  runId,
+  sourceDigest,
+  unfinishedExports,
+  type KeptSound,
+  type Run,
+} from '../../ops/export-run.ts';
+import { roomFor } from './store.ts';
 import { usedClip } from '../../ops/footage-cache.ts';
 import { FRAME_BYTES, RATE, type Conformed } from '../../ops/sound-conform.ts';
 import { say } from './words.ts';
@@ -201,8 +229,9 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
 }
 
 /** What is drawn: the TSX file at `rel` of `sources` (the folder of the project in `project`, or an earlier version's
- * files) with the project's media; in `lang`, a language of the project, or as it is written. */
-export type Drawn = { project: string; rel: string; lang?: string; sources?: string };
+ * files) with the project's media; in `lang`, a language of the project, or as it is written. `settings`: the folder of
+ * the moga.json that says its working space, the project's unless set. */
+export type Drawn = { project: string; rel: string; lang?: string; sources?: string; settings?: string };
 /** A target as the engine draws it: its TSX file. */
 export function drawnOf(project: Project, tg: Target, sources?: string): Drawn {
   return { project: project.dir, rel: needComposition(project.dir, tg.composition), lang: drawnLang(project, tg.lang), sources };
@@ -213,7 +242,7 @@ export function drawnOf(project: Project, tg: Target, sources?: string): Drawn {
 type Leaves = { colour?: FilmColour; view?: DisplayView; solo?: string };
 
 /** The engine with a composition loaded, its frames leaving as `leaves` says; its meta. */
-async function loaded({ project, rel, lang, sources = project }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
+async function loaded({ project, rel, lang, sources = project, settings = project }: Drawn, leaves: Leaves = {}): Promise<{ e: EngineServer; meta: Meta }> {
   const e = await open();
   dir = project;
   unplayable = [];
@@ -227,7 +256,7 @@ async function loaded({ project, rel, lang, sources = project }: Drawn, leaves: 
   const config = configChange(e, await projectColourBundle(project));
   if (config) await e.ask(config.req, config.bytes);
   for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
-  const working = workingChange(e, projectWorking(project));
+  const working = workingChange(e, projectWorking(settings));
   if (working) await e.ask(working);
   await e.ask({ op: 'deliver', colour: leaves.colour ?? 'sdr' });
   await e.ask({ op: 'view', display: leaves.view?.display ?? null, view: leaves.view?.view ?? null });
@@ -356,90 +385,237 @@ export function engineSound<A>(
   }, true);
 }
 
+/** Seconds of work a part of an export holds: what a tab that ends loses at most (moga-gpu's PART_SECONDS). */
+const PART_SECONDS = 120;
+/** The engine that draws, as a run remembers it: another build may draw a frame another way. */
+const ENGINE = engineBuild?.path ?? 'dev';
+
 /** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265, or a
- * WebM in VP9, which can be transparent).
+ * WebM in VP9, which can be transparent). It is made in parts that stay in browser storage when it is cut off; the same
+ * export asked for again (`kept`) makes only what is missing, from the sources it began with.
  * With `onFrame` somebody follows it: it waits for a tab in the background, and says so. */
 export async function engineVideo(what: Drawn, o: VideoItem['options'], write: Write, signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
+  const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
+  const e0 = o.encode ?? {};
+  const asked = e0.codec ?? d.codec;
+  if (asked === 'prores') throw new Error(say('web.export_no_prores'));
+  const codec: FilmCodec = asked;
+  const ext = `.${videoExt(codec)}`;
+  if (path.extname(o.out).toLowerCase() !== ext) throw new Error(`a ${codec} video is a ${ext} file: name out <name>${ext}`);
+  if (o.alpha && !ALPHA_CODECS.includes(codec)) throw new Error(`${codec} keeps no transparency: use vp9`);
+  const colour = e0.colour ?? 'sdr';
+  const refused = colourRefusal(colour, codec, !!o.alpha);
+  if (refused) throw new Error(refused);
+
+  let total = o.range.toFrame - o.range.fromFrame;
   let drawn = 0;
-  const total = o.range.toFrame - o.range.fromFrame;
   let mine = false;
   const stop = behind.listen(() => onFrame?.(drawn, total, undefined, 'background'));
   // stopped while it waits for a page: the page is let go, as no frame comes from it
   const stopped = () => mine && pagesDone();
   signal?.addEventListener('abort', stopped, { once: true });
+  const { kept } = o;
+  const id = kept && runId(o.out, what.lang, kept.input);
   try {
-    return await oneAtATime(film, !!onFrame);
+    return await oneAtATime(() => {
+      mine = true;
+      return id ? holdExport(id, () => film(ExportRun.hold(id, o.out))) : film(ExportRun.own(o.out));
+    }, !!onFrame);
   } finally {
     stop();
     signal?.removeEventListener('abort', stopped);
   }
-  async function film(): Promise<VideoResult> {
-    mine = true;
+
+  async function film(run: ExportRun): Promise<VideoResult> {
+    try {
+      return await make(run, await begun(run));
+    } catch (e) {
+      if (!kept || !run.parts().length) run.clear();
+      throw e;
+    } finally {
+      run.release();
+    }
+  }
+
+  /** The export this goes on with, or a new one. */
+  async function begun(run: ExportRun): Promise<Run> {
+    const found = kept && kept.unfinished !== 'restart' && run.parts().length ? run.read() : undefined;
+    const sources = sourcesOf(what.sources ?? what.project, what.rel, what.lang);
+    const source = sourceDigest(sources);
+    if (found) {
+      goesOn(found, { source, asItWas: kept!.unfinished === 'continue', media: changed(found.media, (m) => stampHere(m.file, m)), engine: ENGINE });
+      return found;
+    }
+    // only one that can be gone on with has to know later whether its files are the same
+    const media = kept ? (await mediaOf(what.project, what.rel, { lang: what.lang })).map((f) => stampHere(f)) : [];
+    const { kept: _, ...options } = o;
+    return run.begin(
+      {
+        project: what.project,
+        rel: what.rel,
+        ...(what.lang && { lang: what.lang }),
+        input: kept?.input,
+        options: options as Run['options'],
+        source,
+        media,
+        engine: ENGINE,
+      },
+      sources,
+    );
+  }
+
+  /** Makes what is missing of it, puts it together and the video in its place. */
+  async function make(run: ExportRun, plan: Run): Promise<VideoResult> {
     const t0 = performance.now();
-    const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
-    const e0 = o.encode ?? {};
-    const codec = e0.codec ?? d.codec;
-    if (codec === 'prores') throw new Error(say('web.export_no_prores'));
-    const ext = `.${videoExt(codec)}`;
-    if (path.extname(o.out).toLowerCase() !== ext) throw new Error(`a ${codec} video is a ${ext} file: name out <name>${ext}`);
-    if (o.alpha && !ALPHA_CODECS.includes(codec)) throw new Error(`${codec} keeps no transparency: use vp9`);
-    const colour = e0.colour ?? 'sdr';
-    const refused = colourRefusal(colour, codec, !!o.alpha);
-    if (refused) throw new Error(refused);
-    const { e, meta } = await loaded(what, { colour, view: o.view, solo: o.solo });
-    const range = o.range;
+    // what it began with: a composition that has changed since may be another length, or its element in another place
+    const o = plan.options as VideoItem['options'];
+    const { fromFrame, toFrame } = o.range;
+    total = toFrame - fromFrame;
+    const root = path.join(run.dir, plan.root);
+    const { e, meta } = await loaded({ ...what, sources: root, settings: root }, { colour, view: o.view, solo: o.solo });
     const size = sized(meta.width, meta.height, o.scale ?? 1);
     const crop = o.crop && cropAt(o.crop, o.scale ?? 1, { w: size.width, h: size.height });
+    const { width, height } = crop ? { width: crop.w, height: crop.h } : size;
     const { canEncodeVideo } = await mediabunny();
-    if (codec === 'vp9' && !(await canEncodeVideo('vp9', crop ? { width: crop.w, height: crop.h } : size))) throw new Error(say('web.export_no_vp9'));
+    if (codec === 'vp9' && !(await canEncodeVideo('vp9', { width, height }))) throw new Error(say('web.export_no_vp9'));
     if (codec === 'h265' && !(await canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
     // HDR is 10-bit H.265, which few browsers write, and some say they do
-    if ((colour === 'pq' || colour === 'hlg') && !(crop ? await writesMain10(crop.w, crop.h) : await writesMain10(size.width, size.height)))
-      throw new Error(say('web.export_no_colour'));
+    if ((colour === 'pq' || colour === 'hlg') && !(await writesMain10(width, height))) throw new Error(say('web.export_no_colour'));
+    run.tidy();
+    const before = run.parts();
+    const had = before.reduce((n, p) => n + p.to - p.from, 0);
+    drawn = had;
     // a film asked for without sound (audioCodec none) gets no track, nor does one element by itself
-    const track = e0.audioCodec === 'none' || o.solo ? null : await filmSound(e);
-    const film = await exportFile(
-      o.out,
-      (put) =>
-        exportFilm(e.ask, {
-          write: put,
-          codec,
-          colour,
-          alpha: o.alpha,
-          crop,
-          rate: meta.rate,
-          from: range.fromFrame,
-          to: range.toFrame,
-          crf: e0.bitrate ? undefined : (e0.crf ?? d.crf),
-          bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
-          keyframe: e0.keyframe ?? d.keyframe,
-          size,
-          sounds: track?.sounds,
-          master: track?.master,
-          samples: track?.samples,
-          audioBitrate: (e0.audio ?? d.audio) * 1000,
-          signal,
-          onProgress: (n, total) => {
-            drewAll(what.rel);
-            drawn = n;
-            onFrame?.(n, total);
-          },
-        }),
-      write,
-    ).finally(() => track?.done());
-    drewAll(what.rel);
+    let sound: KeptSound | undefined = e0.audioCodec === 'none' || o.solo ? {} : run.sound();
+    const track = sound ? undefined : await filmSound(e);
+    const audioBitrate = (e0.audio ?? d.audio) * 1000;
+
+    // the picture and the sound are made beside each other: when one fails, or there is no room, the other stops
+    const failed = new AbortController();
+    const both = signal ? AbortSignal.any([signal, failed.signal]) : failed.signal;
+    const stopping = (work: Promise<void>) =>
+      work.catch((x: unknown) => {
+        failed.abort(x);
+        throw x;
+      });
+    /** The bytes the browser lacks for the rest, known once a part says how large the film comes out. */
+    const lacking = async () => {
+      const rest = restOf(run.parts(), total);
+      return rest - (await storable(rest));
+    };
+    const room = async () => {
+      let short = await lacking();
+      if (short && (await roomFor(short))) short = await lacking();
+      if (short) throw noRoom(o.out, short);
+    };
+    const draw = async () => {
+      let stream = before[0]?.made;
+      let done = had;
+      for (const [gap, end] of gaps(before, fromFrame, toFrame))
+        for (let from = gap; from < end;) {
+          const name = `${String(from).padStart(8, '0')}${ext}`;
+          const file = path.join(run.dir, name);
+          const began = performance.now();
+          const work = (kept?.seconds ?? PART_SECONDS) * 1000;
+          const { to, stream: made } = await exportFile(file, (put) =>
+            encodePicture(e.ask, {
+              write: put,
+              codec,
+              colour,
+              alpha: o.alpha,
+              crop,
+              rate: meta.rate,
+              start: fromFrame,
+              from,
+              to: end,
+              enough: () => !!kept && performance.now() - began >= work,
+              stream,
+              crf: e0.bitrate ? undefined : (e0.crf ?? d.crf),
+              bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
+              keyframe: e0.keyframe ?? d.keyframe,
+              size,
+              signal: both,
+              onFrame: (n) => {
+                drewAll(what.rel);
+                drawn = done + n;
+                onFrame?.(drawn, total);
+              },
+            }),
+          );
+          run.keepPart({ from, to, bytes: fs.statSync(file).size, made, light: null, name });
+          stream ??= made;
+          done += to - from;
+          from = to;
+          await room();
+        }
+    };
+    const hear = async () => {
+      if (!track) return;
+      const mix = track.sounds.length
+        ? await mixSound(
+            track.sounds,
+            track.samples,
+            (fromFrame * meta.rate.den) / meta.rate.num,
+            (total * meta.rate.den) / meta.rate.num,
+            masterAt(track.master, audioBitrate),
+          )
+        : null;
+      if (!mix) {
+        sound = run.saySound(undefined);
+        return;
+      }
+      try {
+        const name = `sound${ext}`;
+        const mixed = await exportFile(path.join(run.dir, name), (put) => encodeSound(mix, { codec, bitrate: audioBitrate, write: put, signal: both }));
+        sound = run.saySound(name, mixed);
+      } finally {
+        mix.free();
+      }
+    };
+    try {
+      await room();
+      if (had) onFrame?.(had, total);
+      await Promise.allSettled([stopping(draw()), stopping(hear())]);
+      // the reason of the first that failed, not of the one it stopped
+      both.throwIfAborted();
+      const parts = run.parts();
+      const lost = gaps(parts, fromFrame, toFrame)[0];
+      if (lost) throw new Error(`frames ${lost[0]} to ${lost[1] - 1} of the export are gone from ${run.dir}`);
+      await exportFile(
+        o.out,
+        (put) =>
+          joinFilm({
+            codec,
+            rate: meta.rate,
+            parts: parts.map((p) => ({ from: p.from, to: p.to, file: fileSource(p.file) })),
+            sound: sound?.file ? fileSource(sound.file) : undefined,
+            write: put,
+            signal,
+          }),
+        write,
+      );
+    } catch (x) {
+      if (x instanceof OtherStream) throw otherEncoder(x.message);
+      // with parts to go on from, it is said how much room they lack
+      const short = x instanceof NoRoom ? await lacking() : 0;
+      throw short ? noRoom(o.out, short) : x;
+    } finally {
+      track?.done();
+    }
+    run.clear();
+    const mixed = (sound as KeptSound | undefined)?.mixed;
     return {
       out: o.out,
-      width: film.width,
-      height: film.height,
-      fromFrame: range.fromFrame,
-      toFrame: range.toFrame,
-      frames: film.frames,
-      rendered: film.frames,
-      cached: 0,
+      width,
+      height,
+      fromFrame,
+      toFrame,
+      frames: total,
+      rendered: total - had,
+      cached: had,
       seconds: +((performance.now() - t0) / 1000).toFixed(1),
       ...without(),
-      ...(film.sound && { sound: soundReport(film.sound) }),
+      ...(mixed && { sound: soundReport(mixed) }),
     };
   }
 }
@@ -455,5 +631,11 @@ export class EngineRenderer extends Renderer {
   }
   override async film(it: VideoItem, write: Write, signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
     return engineVideo(drawnOf(this.project, it.target), it.options, write, signal, onFrame);
+  }
+  override async unfinished() {
+    return unfinishedExports(this.project.dir, await exportsHeld());
+  }
+  override dropUnfinished(id: string) {
+    return holdExport(id, async () => dropExport(id));
   }
 }
