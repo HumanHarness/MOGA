@@ -125,22 +125,23 @@ export function CallChips(props: { c: ToolCall; m: Message; inset: string }) {
         accessibilityLabel={tr('call.elements', { names: namesOf(chips()) })}
         testID="tool-call-elements"
       >
-        {chips()
-          .slice(0, SHOWN)
-          .map((x) => (
+        {/* keyed: the project read again, or an element's name arriving, keeps the chip under a press */}
+        <Each of={chips().slice(0, SHOWN)} key={(x) => `${x.testID} ${x.key}`}>
+          {(x) => (
             // a long name wraps inside its chip, which keeps to a width a short name never needs
             <View class="min-w-0 max-w-56">
               <Chip
-                label={x.name}
-                icon={x.icon}
-                look={x.look}
-                gone={x.gone}
-                hint={x.gone && x.change !== 'removed' ? tr('call.element.gone', { name: x.name }) : tr(`call.element.${x.change}`, { name: x.name })}
-                onPress={x.open}
-                testID={x.testID}
+                label={x().name}
+                icon={x().icon}
+                look={x().look}
+                gone={x().gone}
+                hint={x().gone && x().change !== 'removed' ? tr('call.element.gone', { name: x().name }) : tr(`call.element.${x().change}`, { name: x().name })}
+                onPress={() => x().open()}
+                testID={x().testID}
               />
             </View>
-          ))}
+          )}
+        </Each>
         <If when={chips().length > SHOWN}>
           <Chip label={`+${chips().length - SHOWN}`} hint={tr('call.elements', { names: namesOf(chips().slice(SHOWN)) })} testID="tool-call-elements-more" />
         </If>

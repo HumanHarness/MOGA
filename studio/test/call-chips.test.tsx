@@ -60,3 +60,22 @@ for (const colorScheme of THEMES)
     await app.press('id:tool-call-item-composition-teaser-6.2 >> nth=1');
     await app.waitFor('text:0:06.20', { timeout: 10000 });
   }, 90000);
+
+// (settings-entry.tsx: F6 reads the project's details again)
+test('a press on a chip is kept while the project is read again under it', async () => {
+  const app = await open('./settings-entry.tsx', { locale: 'zh-CN', width: 1440, height: 900, storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) } });
+  await app.waitFor('id:messages', { timeout: 20000 });
+  await app.press('id:sessions');
+  await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
+  await app.waitFor('id:reply-work', { timeout: 15000 });
+  await app.press('id:reply-work-toggle >> nth=0');
+  const cta = 'id:tool-call-element-edited-action/action-look/action-frame/cta';
+  await app.waitFor(cta, { timeout: 10000 });
+  await app.wait(3000);
+  await app.scroll('id:messages', -4000);
+  await app.wait(500);
+  await app.dragAndHold(cta, { x: 0, y: 0 }, { hold: 50 });
+  await app.keyboard.press('f6');
+  await app.drop();
+  await app.waitFor('id:tab-tsx-compositions/teaser/action-frame.tsx', { timeout: 10000 });
+}, 90000);
