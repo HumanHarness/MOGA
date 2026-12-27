@@ -71,6 +71,7 @@ check(here, 'OpfsMirror', EXPECT, [
       LetGo: 'pass',
       LetGoUnasked: 'temporal violated', // the code before: refused for as long as the other tab is open
       LetGoTold: 'temporal violated', // taken up again only when told: never, when the asking tab closed first
+      LetGoSkipped: 'temporal violated', // left as it was while its folder had something to mirror (pendingChange before)
       LetGoAtOnce: 'temporal violated', // without waiting for the lock: held again before the other could replace it
     },
   },

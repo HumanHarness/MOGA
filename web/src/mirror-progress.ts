@@ -13,6 +13,8 @@ export function trackMirror(
   owner: (path: string) => string,
   queue: ReturnType<typeof mirrorQueue>,
   inspect: () => boolean,
+  /** Whether a change of the folder `dir`, not stored yet, may be one of the file `abs` in it too. */
+  reaches: (dir: string, abs: string) => boolean,
 ) {
   const revisions = new Map<string, { latest: number; through: number }>();
   let revision = 0;
@@ -65,9 +67,9 @@ export function trackMirror(
   const parked = new Set<string>();
 
   function pendingChange(abs: string) {
-    // Recursive removal and rename only mark the directory.
+    // Recursive removal, copy and rename only mark the directory.
     for (let p = abs; p.length > ROOT.length; p = p.slice(0, p.lastIndexOf('/'))) {
-      if (touched.has(p) || parked.has(p)) return true;
+      if ((touched.has(p) || parked.has(p)) && (p === abs || reaches(p, abs))) return true;
     }
     return false;
   }

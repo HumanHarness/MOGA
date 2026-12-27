@@ -78,6 +78,9 @@ export function backWith(vol: Volume, path: string, src: ByteSource) {
   vol.utimesSync(path, st.atime, st.mtime);
 }
 
+/** Whether a path's bytes are in storage, not in memory: the path itself, not a link to one that is. */
+export const inStorage = (path: string) => handles.has(path);
+
 /** Lets a path's handle go (it was written, renamed or removed): reads of it go to memory again. */
 export function forget(path: unknown) {
   const k = norm(path);

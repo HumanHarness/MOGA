@@ -636,6 +636,17 @@ test('a film one tab makes, and makes again, stays in storage in the other', { s
   }
 });
 
+test('a film let go for another tab is taken up again, and not written again with its folder', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const [a] = await openTwo(context);
+  await a.evaluate(() => (globalThis as unknown as Tab).makeShared('a.mp4', 3, 1));
+  const { wrote, now } = await a.evaluate(() => (globalThis as unknown as Tab).askedMidway('a.mp4'));
+  const files = { 'a.mp4': `${3 << 20} of 1`, 'c.wav': `${1 << 20} of 9` };
+  assert.deepEqual(now, { here: files, stored: files, inMemory: [], unsaved: false });
+  assert.ok(!wrote.includes('a.mp4'), wrote.join());
+});
+
 test('two tabs make, write over, delete and read the same large files at once, and end with the same', { skip: !!real, timeout: 120000 }, async (t) => {
   for (const seed of [3066, 7814, 9917]) {
     const context = await browser.newContext();
