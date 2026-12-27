@@ -33,6 +33,5 @@ for (const colorScheme of THEMES)
     await app.screenshot(`../out/studio-nsh/orchestration-settings-${colorScheme}.png`);
     // back off, as it was
     await app.press('id:settings-orchestrator');
-    await app.wait(500);
-    expect(app.shows('id:settings-assign-model')).toBe(false);
+    await app.waitFor('id:settings-assign-model', { state: 'gone', timeout: 5000 });
   }, 60000);

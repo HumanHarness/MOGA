@@ -2,7 +2,8 @@ import type { App } from 'nsh/test';
 
 /** The seed can open on any composition. Wait for its timeline independently of the preview and tab layout. */
 export async function openTimeline(app: App, composition: 'cut' | 'timed') {
-  await app.waitFor('id:rail-timeline', { timeout: 30000 });
+  // a project just read opens a composition, whose clock this is: until then the palette has none to list
+  await app.waitFor('id:clock', { timeout: 30000 });
   await app.press('id:rail-search');
   await app.type('id:palette-input', composition);
   const row = `id:palette-row-composition:${composition}`;
