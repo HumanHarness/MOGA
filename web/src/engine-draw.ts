@@ -20,7 +20,7 @@ import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-font
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { load as mediabunny } from '../../runtime/engine-media.ts';
-import { exportFilm, main10, mixSound, type FilmColour } from '../../runtime/engine-export.ts';
+import { exportFilm, mixSound, writesMain10, type FilmColour } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { transfersPages, drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
@@ -380,8 +380,8 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
     const { canEncodeVideo } = await mediabunny();
     if (codec === 'vp9' && !(await canEncodeVideo('vp9', crop ? { width: crop.w, height: crop.h } : size))) throw new Error(say('web.export_no_vp9'));
     if (codec === 'h265' && !(await canEncodeVideo('hevc', size))) throw new Error(say('web.export_no_h265'));
-    // HDR is 10-bit H.265, which fewer browsers write
-    if ((colour === 'pq' || colour === 'hlg') && !(await canEncodeVideo('hevc', { ...size, fullCodecString: main10(size.width, size.height, 0) })))
+    // HDR is 10-bit H.265, which few browsers write, and some say they do
+    if ((colour === 'pq' || colour === 'hlg') && !(crop ? await writesMain10(crop.w, crop.h) : await writesMain10(size.width, size.height)))
       throw new Error(say('web.export_no_colour'));
     // a film asked for without sound (audioCodec none) gets no track, nor does one element by itself
     const track = e0.audioCodec === 'none' || o.solo ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
