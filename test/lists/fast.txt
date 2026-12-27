@@ -138,6 +138,7 @@ test/effects-lint.test.ts
 test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
+test/element-time-frames.test.ts
 test/encode.test.ts
 test/engine-bake-monkey.test.ts
 test/engine-bake.test.ts

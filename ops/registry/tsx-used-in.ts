@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { numberOf } from '../../core/tsx-time.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { fpsOf, timeOf, type TsxEl } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { partsFolder, tsxCompositions } from '../tsx-files.ts';
@@ -30,32 +30,35 @@ function clockBack(el: TsxEl, t: number): number {
   return Math.max(0, t - (numberOf(el, 'offset') ?? 0)) / (numberOf(el, 'speed') || 1);
 }
 
-/** An element that places a composition: it and what it is in, outermost first, with whether a part holds it. */
-type Placing = { chain: TsxEl[]; inPart: boolean };
+/** An element that places a composition: it and what it is in, outermost first, when each starts in the next, and whether a part holds it. */
+type Placing = { chain: TsxEl[]; starts: number[]; inPart: boolean };
 
 /** Every element of composition `f`, or of one of its parts, that places `rel`. */
 function placings(dir: string, f: string, rel: string): Placing[] {
   const found: Placing[] = [];
-  const read = (file: string, up: TsxEl[], opened: string[]) => {
+  const read = (file: string, up: TsxEl[], began: number[], opened: string[], placed: number) => {
     const tree = parseTsx(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const fps = tree.root[0]?.tag === 'Composition' ? fpsOf(tree) : placed;
     const places = new Map(
       tree.tops.flatMap((t) => {
         const m = IMPORT.exec(t.src);
         return m ? [[m[1]!, path.posix.join(path.posix.dirname(file), m[2]!)] as const] : [];
       }),
     );
-    const walk = (els: TsxEl[], above: TsxEl[]) => {
+    const walk = (els: TsxEl[], above: TsxEl[], before: number[]) => {
       for (const e of els) {
         const chain = [...above, e];
+        const starts = [...before, timeOf(e, 'start', fps) ?? 0];
         const src = places.get(e.tag);
-        if (src === rel) found.push({ chain, inPart: file !== f });
-        else if (src?.startsWith(`${partsFolder(f)}/`) && !opened.includes(src) && fs.existsSync(path.join(dir, src))) read(src, chain, [...opened, src]);
-        walk(e.children, chain);
+        if (src === rel) found.push({ chain, starts, inPart: file !== f });
+        else if (src?.startsWith(`${partsFolder(f)}/`) && !opened.includes(src) && fs.existsSync(path.join(dir, src)))
+          read(src, chain, starts, [...opened, src], fps);
+        walk(e.children, chain, starts);
       }
     };
-    walk(tree.root[0]?.children ?? [], up);
+    walk(tree.root[0]?.children ?? [], up, began);
   };
-  read(f, [], [f]);
+  read(f, [], [], [f], 30);
   return found;
 }
 
@@ -75,7 +78,7 @@ export async function tsxUsedIn(ctx: Context, rel: string, i: { t?: number } = {
     // the rows stop at a part: what is in one is read from its file
     const w = placed.some((p) => p.inPart) ? tsxWhere(ctx.project, f.slice('compositions/'.length, -'.tsx'.length)) : null;
     const inside = new Map((w ? tsxElements(w) : []).map((e) => [e.ref, e]));
-    for (const { chain, inPart } of placed) {
+    for (const { chain, starts, inPart } of placed) {
       const ids = chain.map((e) => e.id);
       const element = ids.join('/');
       // on a track the row is the clip's, which may hold it deeper
@@ -83,7 +86,7 @@ export async function tsxUsedIn(ctx: Context, rel: string, i: { t?: number } = {
       const [start, end] = [clip?.start ?? 0, clip?.end ?? duration];
       const use: CompositionUse = { composition: f, element, in: inPart ? ids.slice(0, -1).join('/') : (ids.at(-2) ?? ''), start, end };
       if (i.t !== undefined) {
-        const at = chain.reduceRight((t, e) => clockBack(e, t) + (numberOf(e, 'start') ?? 0), i.t);
+        const at = chain.reduceRight((t, e, k) => clockBack(e, t) + starts[k]!, i.t);
         use.at = Math.max(start, Math.min(Math.round(at * fps) / fps, Math.max(start, end - 1 / fps)));
       }
       uses.push(use);

@@ -59,6 +59,11 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), top);
   assert.match(fs.readFileSync(path.join(opened.dir, 'compositions/badge.tsx'), 'utf8'), /duration=\{4\} fps=\{24\}/);
 });
+test('a layer timed in frames is packed in seconds, as a film of any rate may place it', async () => {
+  const frames = graph.replace('start={1} duration={4}', 'start="24f" duration="96f"').replace('at:3,', 'at:"72f",');
+  const [a, b] = [await run(project(graph), 'pack_layer', spec), await run(project(frames), 'pack_layer', spec)];
+  assert.deepEqual([b.start, b.duration, b.hash], [a.start, a.duration, a.hash]);
+});
 test('a linked layer brings only the reviewed dependencies, including component files', async () => {
   const ctx = project(
     `<Group id="cards"><Null id="rig" start={1} x={4}/><Card id="badge" parent="rig" start={1} duration={2}/></Group>`,

@@ -4,18 +4,13 @@
 // draws it (component-source.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { isTsxPath, lengthOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { fpsOf, isTsxPath, timeOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { valueAt, valueOf } from '../../core/tsx-values.ts';
 import { sourceFiles, type EngineFiles } from '../engine-preview.ts';
 import { componentSource } from './component-source.ts';
 import { previewTiming } from '../tsx-components.ts';
 import { tsxImports } from '../tsx-imports.ts';
 import { parseTsx } from '../tsx-parse.ts';
-
-const numberOf = (el: TsxEl, k: string) => {
-  const v = valueOf(el.attrs[k] ?? '');
-  return v.kind === 'number' ? v.n : undefined;
-};
 
 /** The composition a file of the project may be a part of (`teaser/shot/card.tsx` of `teaser.tsx`). */
 function filmOf(rel: string): string | undefined {
@@ -47,13 +42,16 @@ function placed(trees: Map<string, TsxTree>, dir: string, at: string, rel: strin
 
 /** How long the last of `way` shows in the film, and where its origin is halfway through that. */
 function shown(way: TsxEl[]): { duration: number; x: number; y: number } {
-  const duration = way.reduce(
-    (left, el) => Math.min((el.tag === 'Composition' ? lengthOf(el) : numberOf(el, 'duration')) ?? Infinity, left - (numberOf(el, 'start') ?? 0)),
-    Infinity,
-  );
+  // what each one's frames count in: the composition it is in
+  let fps = 30;
+  const times = way.map((el) => {
+    if (el.tag === 'Composition') fps = fpsOf({ root: [el] });
+    return { start: timeOf(el, 'start', fps) ?? 0, duration: timeOf(el, 'duration', fps) ?? Infinity };
+  });
+  const duration = times.reduce((left, w) => Math.min(w.duration, left - w.start), Infinity);
   let t = duration / 2;
   let [x, y] = [0, 0];
-  for (const el of [...way].reverse()) {
+  for (const [k, el] of [...way.entries()].reverse()) {
     const now = (k: string, d: number) => {
       const v = valueOf(el.attrs[k] ?? '');
       const n = v.kind === 'number' ? v.n : v.kind === 'keys' && v.numeric ? valueAt(v.stops, t) : d;
@@ -61,7 +59,7 @@ function shown(way: TsxEl[]): { duration: number; x: number; y: number } {
     };
     const scale = now('scale', 1);
     [x, y] = [now('x', 0) + x * scale, now('y', 0) + y * scale];
-    t += numberOf(el, 'start') ?? 0;
+    t += times[k]!.start;
   }
   return { duration, x: Math.round(x), y: Math.round(y) };
 }

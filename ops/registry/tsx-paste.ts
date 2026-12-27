@@ -10,7 +10,8 @@ import { planSlip } from '../../core/tsx-clip-edit.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement, swapAt } from '../../core/tsx-attr.ts';
 import { isFolder, timeEdit, windowOf } from '../../core/tsx-time.ts';
-import { freeId, type TsxEl, type TsxTop, type TsxTree } from '../../core/tsx-tree.ts';
+import { inSeconds } from '../../core/tsx-retime.ts';
+import { freeId, timeSource, type TsxEl, type TsxTop, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -75,6 +76,8 @@ export function tsxPasteElements(
   const at = i.at ?? last;
   const root = tree.root[0]!;
   const fps = fpsOf(tree);
+  // a time in frames is another time at another rate
+  if (fpsOf(source) !== fps) for (const p of picked) p.el = inSeconds(p.el, fpsOf(source));
   // each copy's track: the one given, else the one it was on, where this composition has it
   const ls = tracks ? lanes(tree) : [];
   const trackFor = (p: (typeof picked)[number]) => {
@@ -109,9 +112,9 @@ export function tsxPasteElements(
     if (isFolder(copy)) {
       if (start !== p.w.start) tree = ok(timeEdit(tree, { edit: 'move', elements: [here], by: start - p.w.start }));
     } else {
-      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(start) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: timeSource(copy, 'start', start, fps, true) }));
       if (p.w.end - p.w.start !== Infinity)
-        tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(p.w.end - p.w.start) }));
+        tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: timeSource(copy, 'duration', p.w.end - p.w.start, fps, true) }));
     }
     if (tracks && how) {
       const l = land(tree, id, onto[k]!, how);

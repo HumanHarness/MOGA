@@ -9,7 +9,7 @@ import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { timeEdit, windowOf, type TimeEdit } from '../../core/tsx-time.ts';
-import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+import { fpsOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
@@ -23,10 +23,7 @@ import * as history from '../history.ts';
 type Time = number | string;
 const TRACKS = 'is for track compositions: a TSX composition has a row per element';
 
-export const fpsOf = (tree: TsxTree) => {
-  const v = valueOf(tree.root[0]?.attrs.fps ?? '{30}');
-  return v.kind === 'number' ? v.n : 30;
-};
+export { fpsOf };
 /** A time or a shift ("12f", -0.5) in seconds, snapped to a whole frame. */
 export const seconds = (t: Time, fps: number) => Math.round(toFrames(t, fps) + 1e-9) / fps;
 

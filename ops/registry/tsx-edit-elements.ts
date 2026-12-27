@@ -10,7 +10,7 @@ import type { MappingInput } from '../../core/mapping-input.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { folderAt, isFolder, windowOf } from '../../core/tsx-time.ts';
-import type { TsxTree } from '../../core/tsx-tree.ts';
+import { timeSource, type TsxTree } from '../../core/tsx-tree.ts';
 import { textSource, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
@@ -74,11 +74,12 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     const end = x.end !== undefined ? seconds(x.end, fps) : w.end;
     if (end <= start) throw new Error(`${x.element} would end (${end} s) before it starts (${start} s)`);
     if (start < w.parentStart) throw new Error(`${x.element} cannot start (${start} s) before its parent (${w.parentStart} s)`);
-    const secondsOf = (n: number) => (f.el.tag === 'Camera' ? n : round(n));
+    const el = f.el;
+    const source = (attr: 'start' | 'duration', n: number) => timeSource(el, attr, n, fps, el.tag === 'Camera');
     if (isFolder(f.el)) tree = ok(folderAt(tree, f.path, start, end));
     else {
-      tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(secondsOf(start - w.parentStart)) }));
-      tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(secondsOf(end - start)) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: source('start', start - w.parentStart) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: source('duration', end - start) }));
     }
   }
   if (x.order) {
