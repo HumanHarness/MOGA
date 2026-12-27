@@ -16,6 +16,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::memory::{Aside, Charge, Class, Ledger};
 
+use super::places::Start;
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
 /// Sequential range of the native readers, in source frames ([`Reader::live`]).
@@ -394,6 +395,9 @@ impl Turns {
     /// has to leave time for ([`Way`]).
     pub(super) fn expect(&self, key: u64, cut: Option<Instant>) {
         let mut s = self.state.lock().unwrap();
+        // one whose clip was let go before it opened is taken back by nobody
+        let now = Instant::now();
+        s.expected.retain(|_, cut| *cut > now);
         match cut {
             Some(cut) => s.expected.insert(key, cut),
             None => s.expected.remove(&key),
@@ -606,7 +610,7 @@ impl Reader {
         path: PathBuf,
         colour: Option<crate::colour::Source>,
         project: Option<PathBuf>,
-        overlap: bool,
+        start: Start,
         arrivals: Arc<Arrivals>,
         ledger: Arc<Ledger>,
     ) -> Result<Self, Error> {
@@ -617,11 +621,26 @@ impl Reader {
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             // below the drawing thread, with every thread a decoder starts from here (`cpu`)
             super::cpu::lower();
+            let start = if project.is_some() {
+                start
+            } else {
+                Start::Asks
+            };
+            let ahead = !matches!(start, Start::Asks);
+            let start = std::cell::Cell::new(start);
             let open = |file: &std::path::Path| {
-                if overlap && project.is_some() {
-                    backend.open_preroll(file, colour)
-                } else {
-                    backend.open_clip(file, colour)
+                // a proxy that would not open gave its place back: its original asks for one again
+                let again = || backend.places()?.take_ahead();
+                match start.take() {
+                    Start::Software => {
+                        start.set(Start::Software);
+                        backend.open_preroll(file, colour, Start::Software)
+                    }
+                    Start::With(place) => backend.open_preroll(file, colour, Start::With(place)),
+                    Start::Asks => match ahead.then(again).flatten() {
+                        Some(place) => backend.open_preroll(file, colour, Start::With(place)),
+                        None => backend.open_clip(file, colour),
+                    },
                 }
             };
             // something waits on it opening: the drawing, or a cut soon due

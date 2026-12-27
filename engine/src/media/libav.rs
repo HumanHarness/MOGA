@@ -13,6 +13,7 @@
 //! Frame times are read as `ops/references.ts` reads them (the packets' times from the stream's start), and each frame
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
 
+use super::places::{Place, Places, Start};
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use crate::yuv::Sampling;
 use ffmpeg_sys_next as ff;
@@ -189,11 +190,12 @@ impl Backend for Libav {
         path: &Path,
         colour: Option<crate::colour::Source>,
     ) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, colour, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
+        Clip::open(path, colour, self.hardware, Start::Asks)
+            .map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 
-    fn can_preroll(&self) -> bool {
-        super::places::places().room(super::PREROLL_STEPS)
+    fn places(&self) -> Option<&'static Places> {
+        (self.hardware != Hardware::Off && !devices().is_empty()).then(super::places::places)
     }
 
     fn has_room(&self, clip: u64, software: bool) -> bool {
@@ -208,8 +210,9 @@ impl Backend for Libav {
         &self,
         path: &Path,
         colour: Option<crate::colour::Source>,
+        start: Start,
     ) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, colour, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
+        Clip::open(path, colour, self.hardware, start).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
 
@@ -273,7 +276,7 @@ impl Clip {
         path: &Path,
         interpretation: Option<crate::colour::Source>,
         hardware: Hardware,
-        overlap: bool,
+        start: Start,
     ) -> Result<Self, Error> {
         static QUIET: OnceLock<()> = OnceLock::new();
         QUIET.get_or_init(|| unsafe { ff::av_log_set_level(ff::AV_LOG_ERROR) });
@@ -456,7 +459,13 @@ impl Clip {
             // what the devices put out: 4:2:0, in 8 bits or in 10
             let device = clip.planes.is_some()
                 && matches!(pix, "yuv420p" | "nv12" | "yuv420p10le" | "p010le");
-            clip.open_decoder(hardware == Hardware::Auto && device, overlap)?;
+            let software = matches!(start, Start::Software);
+            let place = match start {
+                Start::With(place) => Some(place),
+                Start::Asks | Start::Software => None,
+            };
+            let hw = hardware == Hardware::Auto && device && !software;
+            clip.open_decoder(hw, place)?;
         }
         Ok(clip)
     }
@@ -486,7 +495,7 @@ impl Clip {
     }
 
     /// A decoder for the stream: on the first hardware device that takes its codec when `hw`, else in software.
-    unsafe fn open_decoder(&mut self, hw: bool, overlap: bool) -> Result<(), Error> {
+    unsafe fn open_decoder(&mut self, hw: bool, place: Option<Place>) -> Result<(), Error> {
         unsafe {
             ff::avcodec_free_context(&mut self.ctx);
             self.hw = None;
@@ -501,7 +510,7 @@ impl Clip {
                 return Err(err(format!("{}: {}", self.path, averr(r))));
             }
             (*self.ctx).pkt_timebase = (*st).time_base;
-            let device = if hw { self.device(overlap) } else { None };
+            let device = if hw { self.device(place) } else { None };
             match device {
                 Some((device, format, session)) => {
                     (*self.ctx).hw_device_ctx = ff::av_buffer_ref(device);
@@ -521,7 +530,7 @@ impl Clip {
             let r = ff::avcodec_open2(self.ctx, self.codec, ptr::null_mut());
             if r < 0 {
                 if self.hw.is_some() {
-                    return self.open_decoder(false, false);
+                    return self.open_decoder(false, None);
                 }
                 return Err(err(format!("{}: {}", self.path, averr(r))));
             }
@@ -534,7 +543,7 @@ impl Clip {
     /// The first device that decodes this codec, its pixel format there, and a place among the sessions.
     unsafe fn device(
         &mut self,
-        overlap: bool,
+        mut place: Option<Place>,
     ) -> Option<(*mut ff::AVBufferRef, ff::AVPixelFormat, Session)> {
         for d in devices() {
             let mut i = 0;
@@ -547,8 +556,7 @@ impl Clip {
                 if c.device_type == d.kind
                     && c.methods & ff::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 {
-                    let place = super::places::places()
-                        .take(usize::from(overlap) * super::PREROLL_STEPS)?;
+                    let place = place.take().or_else(|| super::places::places().take(0))?;
                     #[cfg(target_os = "linux")]
                     if d.kind == ff::AVHWDeviceType::AV_HWDEVICE_TYPE_CUDA {
                         // an eighth stays free, as beside the textures kept (memory/video.rs): decoders up to the brim leave
@@ -1140,7 +1148,7 @@ impl Decoder for Clip {
             // a hardware decoder that failed mid-stream: this clip decodes in software from here on. One given up has
             // not failed.
             Err(e) if self.hw.is_some() && !e.cancelled() => {
-                unsafe { self.open_decoder(false, false)? };
+                unsafe { self.open_decoder(false, None)? };
                 unsafe { self.decode(index)? };
                 unsafe { self.picture() }
             }
