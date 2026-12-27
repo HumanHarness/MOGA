@@ -848,7 +848,18 @@ impl Compiler<'_, '_> {
             },
             _ => vec![],
         };
-        if refs.len() != 1 {
+        if self.in_order.contains(&el.span.start) {
+            if let Some(a) = value {
+                self.error(
+                    "node-stage",
+                    &format!("<{tag}> `{id}` is an effect of `{layer}`, whose effects run in the order written: it takes no `in`"),
+                    a.span,
+                    Some(id),
+                    Some("in"),
+                    Some("take `in` out, and write the effect below the ones it comes after".into()),
+                );
+            }
+        } else if refs.len() != 1 {
             self.error(
                 "node-arity",
                 &format!("<{tag}> `{id}` takes exactly one picture: a <Draw> or another effect"),
@@ -1335,17 +1346,84 @@ impl Compiler<'_, '_> {
         if draw.refs.is_empty() {
             ok = false;
         }
-        let (chain, shown) = self.chain(
-            layer,
-            (&draw.id, draw.span.start),
-            &format!(
-                "in this layer <Draw> `{}` and the effects after it make one",
-                draw.id
-            ),
-            out,
-            &effects,
-        );
-        ok &= shown;
+        // what Output shows: Draw, or the last of a chain of effects that starts at Draw, each written above what
+        // takes it
+        let mut chain: Vec<&Wire> = vec![];
+        if let [(r, span)] = out.refs.as_slice() {
+            let (mut r, mut span, mut by, mut at) =
+                (r.clone(), *span, out.id.clone(), out.span.start);
+            loop {
+                let above = if r == draw.id {
+                    draw.span.start
+                } else if let Some(e) = effects.iter().find(|e| e.id == r) {
+                    e.span.start
+                } else {
+                    ok = false;
+                    self.error(
+                        "node-type",
+                        &format!("`{by}` takes a picture; `{r}` is not one (in this layer <Draw> `{}` and the effects after it make one)", draw.id),
+                        span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("in={{ref(\"{}\")}}", draw.id)),
+                    );
+                    break;
+                };
+                if above > at {
+                    ok = false;
+                    self.error(
+                        "node-order",
+                        &format!("`{r}` is written below `{by}`, which takes it; an input is written above"),
+                        span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("move `{r}` above `{by}`")),
+                    );
+                    break;
+                }
+                if r == draw.id {
+                    break;
+                }
+                let e = effects.iter().find(|e| e.id == r).unwrap();
+                if chain.iter().any(|c| c.id == e.id) {
+                    ok = false;
+                    break;
+                }
+                chain.push(e);
+                match e.refs.as_slice() {
+                    [(next, s)] => {
+                        (by, at) = (r.clone(), e.span.start);
+                        (r, span) = (next.clone(), *s);
+                    }
+                    // said where the effect is read
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+        } else {
+            ok = false;
+        }
+        for e in &effects {
+            if !chain.iter().any(|c| c.id == e.id) {
+                let mut d = self.diag(
+                    Severity::Warning,
+                    "unused",
+                    format!(
+                        "`{}` is not shown: <Output> `{}` does not reach it",
+                        e.id, out.id
+                    ),
+                    e.span,
+                );
+                d.element = Some(layer.to_owned());
+                d.suggestion = Some(format!(
+                    "name `{}` in <Output>'s in, or in the effect after it",
+                    e.id
+                ));
+                self.out.diagnostics.push(d);
+            }
+        }
         if out.span.start < draw.span.start {
             ok = false;
             self.error(
@@ -1472,97 +1550,6 @@ impl Compiler<'_, '_> {
             drawn = through(n, map, drawn);
         }
         drawn
-    }
-
-    /// What `out`, an `<Output>`, shows: the picture `from` (its id and where it is written) or the last of a chain of
-    /// effects that starts there, each written above what takes it. The chain from Output back, and whether it is whole;
-    /// each effect it leaves out is said. `makes` says what makes a picture here.
-    fn chain<'w>(
-        &mut self,
-        layer: &str,
-        from: (&str, u32),
-        makes: &str,
-        out: &Wire,
-        effects: &'w [Wire],
-    ) -> (Vec<&'w Wire>, bool) {
-        let mut ok = true;
-        let mut chain: Vec<&Wire> = vec![];
-        if let [(r, span)] = out.refs.as_slice() {
-            let (mut r, mut span, mut by, mut at) =
-                (r.clone(), *span, out.id.clone(), out.span.start);
-            loop {
-                let above = if r == from.0 {
-                    from.1
-                } else if let Some(e) = effects.iter().find(|e| e.id == r) {
-                    e.span.start
-                } else {
-                    ok = false;
-                    self.error(
-                        "node-type",
-                        &format!("`{by}` takes a picture; `{r}` is not one ({makes})"),
-                        span,
-                        Some(layer),
-                        Some("in"),
-                        Some(format!("in={{ref(\"{}\")}}", from.0)),
-                    );
-                    break;
-                };
-                if above > at {
-                    ok = false;
-                    self.error(
-                        "node-order",
-                        &format!("`{r}` is written below `{by}`, which takes it; an input is written above"),
-                        span,
-                        Some(layer),
-                        Some("in"),
-                        Some(format!("move `{r}` above `{by}`")),
-                    );
-                    break;
-                }
-                if r == from.0 {
-                    break;
-                }
-                let e = effects.iter().find(|e| e.id == r).unwrap();
-                if chain.iter().any(|c| c.id == e.id) {
-                    ok = false;
-                    break;
-                }
-                chain.push(e);
-                match e.refs.as_slice() {
-                    [(next, s)] => {
-                        (by, at) = (r.clone(), e.span.start);
-                        (r, span) = (next.clone(), *s);
-                    }
-                    // said where the effect is read
-                    _ => {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-        } else {
-            ok = false;
-        }
-        for e in effects {
-            if !chain.iter().any(|c| c.id == e.id) {
-                let mut d = self.diag(
-                    Severity::Warning,
-                    "unused",
-                    format!(
-                        "`{}` is not shown: <Output> `{}` does not reach it",
-                        e.id, out.id
-                    ),
-                    e.span,
-                );
-                d.element = Some(layer.to_owned());
-                d.suggestion = Some(format!(
-                    "name `{}` in <Output>'s in, or in the effect after it",
-                    e.id
-                ));
-                self.out.diagnostics.push(d);
-            }
-        }
-        (chain, ok)
     }
 
     /// The references that named no node above them in this layer: one below it (`node-order`), one of another layer
@@ -1807,11 +1794,11 @@ impl Node {
 }
 
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
-fn is_effect(kind: Kind, el: &JSXElement) -> bool {
+fn is_effect(kind: Kind, takes_picture: bool) -> bool {
     matches!(
         kind,
         Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Displace
-    ) || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
+    ) || (matches!(kind, Kind::Grade | Kind::Shader) && takes_picture)
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -5488,6 +5475,7 @@ fn compile_file(
         shader_root: false,
         in_sound: false,
         filter_instance: false,
+        in_order: HashSet::new(),
         locals: vec![],
         controls: HashMap::new(),
         typed: HashMap::new(),
@@ -5671,6 +5659,8 @@ struct Compiler<'s, 'r> {
     shader_root: bool,
     /// reading the attributes of a shader file's instance, which takes `in` as an effect does
     filter_instance: bool,
+    /// where each effect of a `<Video>` or an `<Image>` is written: it takes the picture above it, and names none
+    in_order: HashSet<u32>,
     /// reading what an `<Audio>` or a `<Video>` holds: its sound's effects, and nothing else
     in_sound: bool,
     /// an expression's own `const` names, innermost last, each as what it computes
@@ -7237,7 +7227,7 @@ impl Compiler<'_, '_> {
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
         }
-        if is_effect(kind, el) {
+        if is_effect(kind, self.takes_picture(el)) {
             self.effect_in(el, &tag, &id);
         }
         let boolean = matches!(
@@ -7396,12 +7386,10 @@ impl Compiler<'_, '_> {
             }
             children
         } else if matches!(kind, Kind::Audio | Kind::Video)
-            || (kind == Kind::Image
-                && (picture_effects::holds_effects(el) || picture_effects::holds_notes(el)))
+            || (kind == Kind::Image && picture_effects::holds(el))
         {
-            // a picture's effects are nodes of its layer, each naming what it takes
-            let pictures =
-                kind != Kind::Audio && self.layer.is_none() && picture_effects::holds_effects(el);
+            // a picture's effects are nodes of its layer, each taking the picture above it
+            let pictures = kind != Kind::Audio && self.layer.is_none() && self.in_order(el);
             let errors_before = self.out.errors();
             let outside = pictures.then(|| {
                 self.layer = Some(id.clone());
@@ -7505,7 +7493,7 @@ impl Compiler<'_, '_> {
             );
             match crate::shader::check_as(frag, role) {
                 Err(e) => self.bad_shader(el, &id, &e),
-                Ok(p) if p.takes_in && !has_attr(el, "in") && !in_file => self.error(
+                Ok(p) if p.takes_in && !self.takes_picture(el) && !in_file => self.error(
                     "bad-shader",
                     &format!("<Shader> `{id}` reads `uIn`, a picture, but takes none"),
                     el.opening_element.span,
@@ -7522,7 +7510,7 @@ impl Compiler<'_, '_> {
                 }
             }
             // a box has no layer's picture to work on, and nothing outside it to reach
-            if !has_attr(el, "in") && !in_file {
+            if !self.takes_picture(el) && !in_file {
                 for k in ["reach", "linear"].iter().filter(|k| has_attr(el, k)) {
                     self.error(
                         "unknown-prop",
@@ -7602,7 +7590,7 @@ impl Compiler<'_, '_> {
         nums: &[Expr],
         texts: &[TextArg],
     ) -> Option<Node> {
-        if has_attr(el, "in") {
+        if self.takes_picture(el) {
             self.effect_in(el, tag, &id);
         } else {
             self.error(
@@ -7669,7 +7657,7 @@ impl Compiler<'_, '_> {
         let mut pixels = 0;
         let mut spans = vec![];
         let mut used = HashSet::new();
-        let filter = has_attr(el, "in") || (self.in_component && self.shader_root);
+        let filter = self.takes_picture(el) || (self.in_component && self.shader_root);
         for c in &el.children {
             let step = match c {
                 JSXChild::Text(t) if t.value.trim().is_empty() => continue,
@@ -7796,7 +7784,7 @@ impl Compiler<'_, '_> {
             if is_uniform(&name)
                 && let Some(src) = Self::picture_file(a)
             {
-                if !(has_attr(el, "in") || self.in_component && self.shader_root)
+                if !(self.takes_picture(el) || self.in_component && self.shader_root)
                     && tag_name(el) != "Step"
                 {
                     self.error(

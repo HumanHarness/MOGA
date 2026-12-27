@@ -6,7 +6,7 @@
 // refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
-import { canonValue, freeId, isPicture, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, freeId, isPicture, isPictureEffect, NOTES, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { idsIn, isTrackTree } from './tsx-tracks.ts';
 import { valueOf } from './tsx-values.ts';
 
@@ -39,11 +39,6 @@ const PATHS = new Set([...SHAPES, ...Object.keys(TAKES).filter((k) => !TAKES[k]!
 const SIDE = ['of', 'from', 'path'] as const;
 const sideOf = (n: TsxEl) => SIDE.flatMap((a) => (n.attrs[a] !== undefined && n.tag !== 'Section' ? (refsOf(n.attrs[a]) ?? []) : []));
 const WIRES = new Set(['Draw', 'Output']);
-/** What a file holds for people and agents to read, never drawn (tsx-format.md, notes and markers): a `<Note>` (in a
- * layer or straight in the composition, about the nodes or layers its `about` names), a `<Section>` (the graph view's
- * area around the nodes or layers its `of` names, with a `title`) and a `<Marker>` (straight in
- * the composition, a moment `at` in seconds). Neither is a node: no wire, no Draw, no state. */
-export const NOTES = new Set(['Note', 'Section', 'Marker']);
 /** The attribute naming what a note is about (`about`), or what a section holds (`of`). */
 export const namesAttr = (tag: string) => (tag === 'Section' ? 'of' : 'about');
 export const isNote = (e: TsxEl) => NOTES.has(e.tag);
@@ -95,9 +90,9 @@ export type Graph = {
   /** the layer's `<Note>`s, in the order written: kept where they stand by every write */
   notes: TsxEl[];
 };
-export function graphOf(layer: TsxEl): Graph {
-  // a video or an image is one picture: beside its effects it holds only its sound's, which take no wires
-  const nodes = isPicture(layer) ? [] : layer.children.filter((c) => !WIRES.has(c.tag) && !isNote(c) && !isEffect(c));
+export function graphOf(of: TsxEl): Graph {
+  const layer = wired(of);
+  const nodes = layer.children.filter((c) => !WIRES.has(c.tag) && !isNote(c) && !isEffect(c));
   const takes = new Map<string, string[]>();
   // one that holds its inputs as children (`<Outline><Text … /></Outline>`) takes nothing by wire
   for (const n of nodes) if (takesIn(n.tag) && (n.attrs.in !== undefined || !n.children.length)) takes.set(n.id, refsOf(n.attrs.in) ?? []);
@@ -106,6 +101,25 @@ export function graphOf(layer: TsxEl): Graph {
   const effects = layer.children.filter(isEffect);
   return { nodes, takes, draw, output, effects, drawn: (draw && refsOf(draw.attrs.in)) ?? [], notes: layer.children.filter(isNote) };
 }
+/** A video's or an image's effects with the wires their order stands for: the first takes the layer itself, each the one
+ * above it, and an Output shows the last. The file holds none of these (nodes.md, a picture's effects), so two people
+ * adding and deleting effects at once never leave a wire to nothing. Its sound's effects are left out: they are no part
+ * of the picture. Any other layer is as it is. */
+export function wired(layer: TsxEl): TsxEl {
+  if (!isPicture(layer)) return layer;
+  let from = layer.id;
+  const children = layer.children.flatMap((c) => {
+    if (isNote(c)) return [c];
+    if (WIRES.has(c.tag) || !isPictureEffect(layer.tag, c)) return [];
+    const el = { ...c, attrs: { ...c.attrs, in: refOne(from) } };
+    from = c.id;
+    return [el];
+  });
+  const id = freeId(`${layer.id}-out`, new Set(layer.children.map((c) => c.id)));
+  return { ...layer, children: [...children, { id, tag: 'Output', attrs: { in: refOne(from) }, children: [] }] };
+}
+/** A layer's child as its graph has it: a video's or an image's effect with the wire its place stands for. */
+export const asNode = (layer: TsxEl, child: TsxEl): TsxEl => (isPictureEffect(layer.tag, child) && wired(layer).children.find((c) => c.id === child.id)) || child;
 /** The picture a layer's effects start from: what its Draw stacks, or, for a video or an image, the layer itself. */
 export const pictureOf = (layer: TsxEl, g = graphOf(layer)) => (isPicture(layer) ? layer.id : g.draw?.id);
 /** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`, an `<Instances>`'s `of` (`SIDE`). */
@@ -313,11 +327,11 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
       return refuse(`\`${layer.id}\` (<${layer.tag}>) takes a picture effect with no other inputs`);
     return addNode(layerDrawing(layer, tree), node);
   }
-  if (isPicture(layer) && !NOTES.has(node.tag) && (!EFFECTS.has(node.tag) || node.tag === 'Displace'))
+  if (isPicture(layer) && !NOTES.has(node.tag) && !WIRES.has(node.tag) && (!EFFECTS.has(node.tag) || node.tag === 'Displace'))
     return refuse(`\`${layer.id}\` (<${layer.tag}>) is a picture: it takes effects of a picture with no other inputs, not <${node.tag}>`);
   const g = graphOf(layer);
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
-  if (WIRES.has(node.tag)) return refuse(`a layer has one <${node.tag}>, written with it`);
+  if (WIRES.has(node.tag)) return refuse(isPicture(layer) ? `a <${layer.tag}> has no <${node.tag}>: its effects run in the order written` : `a layer has one <${node.tag}>, written with it`);
   if (NOTES.has(node.tag)) return inputs.length ? refuse(`a <${node.tag}> takes no inputs; its \`about\` names what it is about`) : addNote(layer, node);
   if (EFFECTS.has(node.tag)) return addEffect(layer, node, inputs);
   const takes = TAKES[node.tag];
@@ -341,30 +355,27 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
 function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[]): Written {
   const g = graphOf(layer);
   const source = pictureOf(layer, g);
-  if (source === undefined || (!g.output && !isPicture(layer)))
+  if (source === undefined || !g.output)
     return refuse(`layer \`${layer.id}\` has no <Draw> and <Output> for <${node.tag}> to go between`);
   const pictures = new Set([source, ...g.effects.map((e) => e.id)]);
-  const shown = refsOf(g.output?.attrs.in)?.[0] ?? source;
+  const shown = refsOf(g.output.attrs.in)?.[0] ?? source;
   const from = inputs.length ? inputs : [shown];
   if (from.length !== 1 || !pictures.has(from[0]!))
     return refuse(
       `<${node.tag}> takes exactly one picture: \`${source}\` (${g.draw ? 'the <Draw>' : 'the layer'}) or an effect (${[...pictures].join(', ')}); ${from.join(', ')} given`,
     );
   const after = from[0]!;
+  if (isPicture(layer)) {
+    // its place is its wire: right after the picture it takes
+    const at = after === layer.id ? layer.children.findIndex((c) => c.id === g.effects[0]?.id) : layer.children.findIndex((c) => c.id === after) + 1;
+    const children = layer.children.toSpliced(at < 0 ? layer.children.length : at, 0, { id: node.id, tag: node.tag, attrs: { ...node.attrs }, children: [] });
+    return { ok: true, layer: { ...layer, children } };
+  }
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, in: refOne(after) }, children: [] };
   const children = layer.children.map((c) =>
     (c === g.output || g.effects.includes(c)) && refsOf(c.attrs.in)?.[0] === after ? { ...c, attrs: { ...c.attrs, in: refOne(node.id) } } : c,
   );
-  // a video's or an image's first effect brings the Output that shows it; the sound's effects stay before the picture's
-  if (!g.output)
-    children.push({
-      id: freeId(`${layer.id}-out`, new Set([node.id, ...children.map((c) => c.id)])),
-      tag: 'Output',
-      attrs: { in: refOne(node.id) },
-      children: [],
-    });
-  const feeds = children.findIndex((c) => c.id === after);
-  children.splice(feeds < 0 ? children.findIndex((c) => c.tag === 'Output' || g.effects.some((e) => e.id === c.id)) : feeds + 1, 0, el);
+  children.splice(children.findIndex((c) => c.id === after) + 1, 0, el);
   return { ok: true, layer: { ...layer, children } };
 }
 
@@ -420,9 +431,8 @@ export function deleteNodes(layer: TsxEl, ids: string[]): Written {
 }
 
 /** The layer without these effects: what took one (the next effect, or Output) takes what it took, so the chain from
- * Draw to Output stays whole; a note about one is about the rest. A video or an image without its last effect is written
- * as it was before its first: its own picture, with no Output. */
-export function dropEffects(layer: TsxEl, gone: Set<string>): TsxEl {
+ * Draw to Output stays whole; a note about one is about the rest. */
+function dropEffects(layer: TsxEl, gone: Set<string>): TsxEl {
   const took = new Map(layer.children.filter((c) => gone.has(c.id)).map((c) => [c.id, refsOf(c.attrs.in)?.[0]]));
   const through = (id: string) => {
     let at: string | undefined = id;
@@ -443,8 +453,7 @@ export function dropEffects(layer: TsxEl, gone: Set<string>): TsxEl {
       const to = from?.length === 1 && gone.has(from[0]!) ? through(from[0]!) : undefined;
       return to === undefined ? c : { ...c, attrs: { ...c.attrs, in: refOne(to) } };
     });
-  const bare = isPicture(layer) && !children.some(isEffect);
-  return { ...layer, children: bare ? children.filter((c) => c.tag !== 'Output') : children };
+  return { ...layer, children };
 }
 
 /** The attributes that are wires, written only by the wiring edits (link, unlink, Draw's order), never as a value. */
@@ -618,15 +627,17 @@ export function lookShown(layer: TsxEl, id: string): Set<string> | null {
 
 /** What breaks nodes.md's invariants in a layer, each said as lint says it; `chosen` are the nodes the person took out
  * of Draw's list (unused by choice, N5). Empty when the layer holds. */
-export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] {
-  const g = graphOf(layer);
-  const out: string[] = [];
+export function broken(of: TsxEl, chosen: Set<string> = new Set()): string[] {
+  const picture = isPicture(of);
+  // its effects run in the order written: nothing in it is wired or says what it shows
+  const out = picture ? of.children.filter((c) => WIRES.has(c.tag) || c.attrs.in !== undefined).map((c) => `node-stage: ${c.id}`) : [];
+  const layer = wired(of);
+  const g = graphOf(of);
   const ids = new Set(g.nodes.map((n) => n.id));
   const at = new Map(layer.children.map((c, i) => [c.id, i]));
-  const picture = isPicture(layer);
   const count = (tag: string) => layer.children.filter((c) => c.tag === tag).length;
-  if (count('Draw') !== (picture ? 0 : 1)) out.push(picture ? 'node-stage: Draw' : 'draw-missing');
-  if (count('Output') !== (picture && !g.effects.length ? 0 : 1)) out.push('output-missing');
+  if (!picture && count('Draw') !== 1) out.push('draw-missing');
+  if (count('Output') !== 1) out.push('output-missing');
   const source = pictureOf(layer, g);
   if (g.draw && refsOf(g.draw.attrs.in) === null) out.push(`bad-ref: ${g.draw.id}`);
   // Output shows Draw, or the last of a chain of effects from Draw, each written above what takes it

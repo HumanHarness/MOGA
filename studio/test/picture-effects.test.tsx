@@ -40,7 +40,6 @@ for (const colorScheme of THEMES)
     await shot('palette');
     await app.keyboard.press('enter');
     await app.waitFor('id:tsx-node-glow1', { timeout: 10000 });
-    expect(app.shows('id:tsx-node-coffee-out')).toBe(true);
 
     // the video, by a card let go on its row, then a sound effect from its other button
     await app.press('id:rail-search');
@@ -79,5 +78,5 @@ for (const colorScheme of THEMES)
       await app.keyboard.press('mod+z');
       await quiet(app);
     }
-    await app.waitUntil(() => !app.shows('id:tsx-node-glow1') && !app.shows('id:tsx-node-coffee-out') && !app.shows('id:tsx-node-grade1'), { timeout: 10000 });
+    await app.waitUntil(() => !app.shows('id:tsx-node-glow1') && !app.shows('id:tsx-node-grade1'), { timeout: 10000 });
   }, 180000);

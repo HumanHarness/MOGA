@@ -5,7 +5,7 @@
 // renames nodes is followed by `keepPlaces`, which drops or moves their places in the same step. Pure: every write
 // answers a new file.
 
-import { graphOf, isNote, type Graph } from './node-edits.ts';
+import { graphOf, isNote, wired, type Graph } from './node-edits.ts';
 import { isPicture, type TsxEl } from './tsx-tree.ts';
 
 /** A frame a person drew: where, how big, and its title. Kept by id, so frames merge one by one. */
@@ -28,8 +28,8 @@ const withPlaces = (f: GraphFile, who: PlacesOf, p: LayerPlaces): GraphFile =>
 const whoOf = (el: TsxEl): PlacesOf => (el.tag === 'Composition' ? null : el.id);
 
 /** What a layer's graph has a box, a note or a frame for: its children, and a video or an image itself, where its chain of
- * effects starts. */
-const boxIds = (layer: TsxEl) => new Set([...(isPicture(layer) ? [layer.id] : []), ...layer.children.map((c) => c.id)]);
+ * effects starts, with the Output its order stands for. */
+const boxIds = (layer: TsxEl) => new Set([...(isPicture(layer) ? [layer.id] : []), ...wired(layer).children.map((c) => c.id)]);
 
 /** place_nodes: boxes put where they were let go. Only the layer's own nodes (its Draw and Output too), or the
  * composition's own children, have places: a box another copy deleted while it was held is not put back. */

@@ -18,7 +18,7 @@ import { toFrames } from '../../core/core.ts';
 import { nearest, type NearBox } from '../../core/near.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
-import { importedFile, isTsxPath, isWired, printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { importedFile, isTsxPath, isNode, printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
 import { drawnLang } from '../tsx-target.ts';
 import { untranslated } from './tsx-words.ts';
@@ -401,7 +401,7 @@ export async function tsxElementParams(
   const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
   const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
   const rig = rigControls(el);
-  const soundEffect = (found.parent === 'Audio' || found.parent === 'Video') && !isWired(found.parent, el);
+  const soundEffect = (found.parent === 'Audio' || found.parent === 'Video') && !isNode(found.parent, el);
   const params = Object.entries(soundEffect ? instanceAttrs(el, tree) : attributes(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {

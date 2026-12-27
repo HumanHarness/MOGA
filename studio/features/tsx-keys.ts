@@ -16,7 +16,7 @@ import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../co
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
-import { holdsNodes, isWired, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { holdsNodes, isNode, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
@@ -131,7 +131,7 @@ export function tsxParams(
     }
     rows.set(l, '');
     // a video's sound effects are not on it: they are read with every sound's (effectParams)
-    for (const n of l.children) if (isWired(l.tag, n)) rows.set(n, l.id);
+    for (const n of l.children) if (isNode(l.tag, n)) rows.set(n, l.id);
   }
   for (const [n, layer] of rows) {
     const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);

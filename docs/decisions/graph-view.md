@@ -171,8 +171,8 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   text. Removing the last effect leaves the layer and its drawing available for further edits. See
   `formal/text-effects`, `test/text-effects-monkey.test.ts` and `studio/test/text-effects.test.tsx`.
 - A `<Video>` or an `<Image>` takes these effects as it is ([#2660](https://github.com/HumanHarness/MOGA/issues/2660),
-  [nodes](nodes.md#picture-effects)): they are written in it, and its rows in the tab column hold them and its `Output`
-  after its sound effects. A video's row has two buttons: the wand adds picture effects, the sound wave sound effects.
+  [nodes](nodes.md#picture-effects)): they are written in it in the order they run, and its rows in the tab column hold them beside
+  its sound effects. A video's row has two buttons: the wand adds picture effects, the sound wave sound effects.
   With no effect its graph is its two fixed cards, the Log setting and the colour space transform. With one it is the
   chain, from a box for the layer itself, which shows those settings and opens the layer's values, through each effect
   to `Output`; a box moves in the chain by a drop on a wire as in any layer. Its effects are saved and exported as a

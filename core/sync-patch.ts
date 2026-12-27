@@ -12,7 +12,7 @@ import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
-import { freeId, isTree, isTsxPath, printTree, synced, itemWithId, type TsxTree } from './tsx-tree.ts';
+import { freeId, isTree, isTsxPath, printTree, synced, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 import type { RoomPresence } from './sync-presence.ts';
@@ -658,10 +658,9 @@ function applyOne(files: Files, c: Change): boolean {
     if (there !== undefined && !same(there, c.value)) {
       // already beside it (the same change applied twice): nothing more
       const id = (c.value as Record<string, unknown>).id;
-      if (holder.some((x) => isObj(x) && same(itemWithId(x, id), c.value))) return true;
+      if (holder.some((x) => isObj(x) && same({ ...x, id }, c.value))) return true;
       const taken = new Set(holder.map((x) => (isObj(x) && typeof x.id === 'string' ? x.id : '')));
-      const free = freeId(last.slice(1), taken);
-      holder.push(itemWithId(clone(c.value), free));
+      holder.push({ ...clone(c.value), id: freeId(last.slice(1), taken) });
       return true;
     }
   }
@@ -704,7 +703,7 @@ function addedAt(files: Files, c: Change): string | undefined {
   if (!Array.isArray(holder)) return undefined;
   const value = c.value;
   if (holder.some((x) => same(x, value))) return String(value.id);
-  const x = holder.find((y) => isObj(y) && same(itemWithId(y, value.id), value)) as Record<string, unknown> | undefined;
+  const x = holder.find((y) => isObj(y) && same({ ...y, id: value.id }, value)) as Record<string, unknown> | undefined;
   return typeof x?.id === 'string' ? x.id : undefined;
 }
 
@@ -731,7 +730,7 @@ export function relabel(files: Files, moves: Moved[], ref: Files = files): void 
     const r = valueAt(ref[m.file], m.path);
     if (!Array.isArray(r)) continue;
     const was = r.find((y) => isObj(y) && y.id === m.from);
-    if (!isObj(was) || !same(itemWithId(was, m.value.id), m.value)) continue;
+    if (!isObj(was) || !same({ ...was, id: m.value.id }, m.value)) continue;
     const holder = valueAt(files[m.file], m.path);
     if (!Array.isArray(holder)) continue;
     const x = holder.find((y) => isObj(y) && y.id === m.from) as Record<string, unknown> | undefined;
@@ -746,7 +745,7 @@ export function relabel(files: Files, moves: Moved[], ref: Files = files): void 
       const y = holder[i];
       if (isObj(y) && h.to.has(String(y.id)) && !h.from.has(String(y.id))) holder.splice(i, 1);
     }
-    for (const [x, t] of h.pairs) Object.assign(x, itemWithId(x, t));
+    for (const [x, t] of h.pairs) x.id = t;
   }
 }
 

@@ -5,7 +5,7 @@
 // takes others takes the node picked, when there is one) and the nodes in the graph, to go to. Words narrow the list by
 // kind, id, input and type; chips narrow it by the type a row gives out and by new or already there. Whether a new node
 // can take what is asked of it is the core's own answer (addNode), so the list never offers what would be refused. Pure.
-import { addNode, isEffect, pictureOf, takesIn, type NodeEdit } from '../../core/node-edits.ts';
+import { addNode, graphOf, pictureOf, takesIn, type NodeEdit } from '../../core/node-edits.ts';
 import { isPicture, type TsxEl } from '../../core/tsx-tree.ts';
 import { newId, STARTS, wireChoices } from './graph-gesture.ts';
 import { outType, type Box, type PortType } from './graph-model.ts';
@@ -82,7 +82,7 @@ export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
 }
 
 /** Whether `id` is a picture of the layer an effect can take: the one its chain starts from or one of its effects. */
-const inChain = (layer: TsxEl, id: string) => id === pictureOf(layer) || layer.children.some((x) => x.id === id && isEffect(x));
+const inChain = (layer: TsxEl, id: string) => id === pictureOf(layer) || graphOf(layer).effects.some((x) => x.id === id);
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 /** The words a row is found by: its kind, its node's id and input, its type. */

@@ -4,7 +4,7 @@
 // frame is; what the clip showed after that moment comes on that much later. At the clip's last frame nothing comes
 // after it, and at its first the whole clip comes later. Only the clip itself moves: a composition of layers has no
 // ripple. Pure: ops/registry/tsx-speed.ts reads and writes the file.
-import { freeId, withId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt } from './tsx-attr.ts';
 import { numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
 import type { Refusal } from './error-code.ts';
@@ -70,7 +70,7 @@ export function freezeFrame(tree: TsxTree, element: string, at: number, duration
   // the held copy plays from the cut: keys shared from a file's const are its own, moved with the rest
   const own = inlineShared(tree, f.el);
   const shown = playedIn(own, shiftKeys(own, -cut), cut) as Record<string, string>;
-  const held: TsxEl = { ...withId(f.el, id), attrs: { ...shown, start: num(from - w.parentStart), duration: num(duration), speed: '{0}' } };
+  const held: TsxEl = { ...f.el, id, attrs: { ...shown, start: num(from - w.parentStart), duration: num(duration), speed: '{0}' } };
   // in after the clip it is cut from, before what comes on later
   const before = where === 'first' ? null : f.el.id;
   const place = (list: TsxEl[]) =>

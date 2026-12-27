@@ -2,7 +2,7 @@
 // first general edit of a composition's tree that is not a layer's nodes (core/node-edits.ts keeps those). An element
 // is named by its id, or, where ids repeat under different parents, by the ids from the root down joined with `/`.
 // Pure: ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
-import { canonValue, isWired, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, isPictureEffect, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import type { Refusal } from './error-code.ts';
 import { sharedOf, withShared, writtenValue } from './tsx-shared.ts';
 
@@ -14,8 +14,8 @@ const WIRING = new Set(['in', 'of', 'map']);
 
 type Found = { el: TsxEl; path: string[]; parent?: string };
 /** A tree's elements by each way they are named: `ids` by id, `full` by path from the root, `under` by path from under it;
- * and `beside`, the list each element stands in. */
-type Names = Record<'ids' | 'full' | 'under', Map<string, Found[]>> & { beside: Map<TsxEl, TsxEl[]> };
+ * `beside`, the list each element stands in; and `within`, the tag of what holds it. */
+type Names = Record<'ids' | 'full' | 'under', Map<string, Found[]>> & { beside: Map<TsxEl, TsxEl[]>; within: Map<TsxEl, string> };
 
 /** Each tree's names, worked out once: a panel looks up every row's element, and walking the whole tree for each made a
  * write cost the square of the film's size (#1834). A tree is never changed in place (every edit answers a new `root`),
@@ -24,7 +24,7 @@ const named = new WeakMap<TsxEl[], Names>();
 function namesOf(root: TsxEl[]): Names {
   const kept = named.get(root);
   if (kept) return kept;
-  const names: Names = { ids: new Map(), full: new Map(), under: new Map(), beside: new Map() };
+  const names: Names = { ids: new Map(), full: new Map(), under: new Map(), beside: new Map(), within: new Map() };
   const put = (m: Map<string, Found[]>, name: string, f: Found) => {
     const same = m.get(name);
     if (same) same.push(f);
@@ -34,6 +34,7 @@ function namesOf(root: TsxEl[]): Names {
     for (const el of els) {
       const f: Found = { el, path: [...up, el.id], parent };
       if (!names.beside.has(el)) names.beside.set(el, els);
+      if (parent && !names.within.has(el)) names.within.set(el, parent);
       put(names.ids, el.id, f);
       put(names.full, f.path.join('/'), f);
       put(names.under, f.path.slice(1).join('/'), f);
@@ -50,6 +51,9 @@ export const elementAt = (tree: TsxTree, path: string[]): TsxEl | undefined => n
 
 /** The list of the tree an element stands in, itself included; null for one that is not in the tree. */
 export const besideOf = (tree: TsxTree, el: TsxEl): TsxEl[] | null => namesOf(tree.root).beside.get(el) ?? null;
+
+/** Whether an element of the tree is an effect of the video or the image that holds it. */
+export const inPicture = (tree: TsxTree, el: TsxEl): boolean => isPictureEffect(namesOf(tree.root).within.get(el), el);
 
 /** The element `name` names: an id found once in the tree, or a path of ids from the root (`layers/badge/bar`), or from
  * under the root as timeline_rows names its rows (`badge/bar`). */
@@ -82,7 +86,9 @@ export function setAttr(tree: TsxTree, element: string, attr: string, src: strin
   const at = findElement(tree, element);
   if ('why' in at) return refuse(at);
   if (attr === 'id') return refuse('`id` names the element: rename it instead');
-  if (isWired(at.parent, at.el) && WIRING.has(attr)) return refuse(`\`${attr}\` is a wire of layer \`${at.path.at(-2)}\`: link or unlink the nodes`);
+  if (at.parent === 'Layer' && WIRING.has(attr)) return refuse(`\`${attr}\` is a wire of layer \`${at.path.at(-2)}\`: link or unlink the nodes`);
+  if (src !== null && attr === 'in' && isPictureEffect(at.parent, at.el))
+    return refuse(`\`${at.path.join('/')}\` takes no \`in\`: the effects of a <${at.parent}> run in the order written`);
   // a name, or a namespaced one (`param:speed`, an Html page's parameter: docs/decisions/html-pages.md)
   if (!/^(?:[A-Za-z_]\w*:)?[A-Za-z_][\w-]*$/.test(attr)) return refuse(`\`${attr}\` is not an attribute's name`);
   let value: string | undefined;

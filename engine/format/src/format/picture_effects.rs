@@ -35,33 +35,39 @@ const LAYER_PROPS: [&str; 26] = [
     "when",
 ];
 
-/// Whether a `<Video>` or an `<Image>` is written with effects of its picture: something in it takes a picture.
-pub(super) fn holds_effects(el: &JSXElement) -> bool {
-    el.children.iter().any(|c| match c {
-        JSXChild::Element(e) => {
-            has_attr(e, "in") || matches!(tag_name(e).as_str(), "Draw" | "Output")
-        }
-        _ => false,
-    })
-}
-
-/// Whether all an `<Image>` holds is notes: read by people and agents, never drawn.
-pub(super) fn holds_notes(el: &JSXElement) -> bool {
-    let mut held = el
-        .children
+/// Whether an `<Image>` holds anything: its effects, and notes, read by people and agents and never drawn.
+pub(super) fn holds(el: &JSXElement) -> bool {
+    el.children
         .iter()
-        .filter_map(|c| match c {
-            JSXChild::Element(e) => Some(matches!(tag_name(e).as_str(), "Note" | "Section")),
-            _ => None,
-        })
-        .peekable();
-    held.peek().is_some() && held.all(|note| note)
+        .any(|c| matches!(c, JSXChild::Element(_)))
 }
 
 impl Compiler<'_, '_> {
-    /// The effects a `<Video>` or an `<Image>` draws its picture through, in the order they run: written in it, the
-    /// first taking the layer itself (`in={ref("<its id>")}`), and what its one `<Output>` shows. A layer of shapes says
-    /// with a `<Draw>` what it stacks; this one has one picture, so it has none.
+    /// Whether an element is given a picture: by its `in`, or by its place among a `<Video>`'s or an `<Image>`'s effects.
+    pub(super) fn takes_picture(&self, el: &JSXElement) -> bool {
+        has_attr(el, "in") || self.in_order.contains(&el.span.start)
+    }
+
+    /// Marks what a `<Video>` or an `<Image>` holds beside notes and its sound's effects as effects of its picture. Whether
+    /// it holds any.
+    pub(super) fn in_order(&mut self, el: &JSXElement) -> bool {
+        let before = self.in_order.len();
+        self.in_order
+            .extend(el.children.iter().filter_map(|c| match c {
+                JSXChild::Element(e) => {
+                    let tag = tag_name(e);
+                    let other = matches!(tag.as_str(), "Note" | "Section")
+                        || crate::sound_effects::kind(&tag).is_some();
+                    (!other).then_some(e.span.start)
+                }
+                _ => None,
+            }));
+        self.in_order.len() > before
+    }
+
+    /// The effects a `<Video>` or an `<Image>` draws its picture through: written in it, they run in the order written, the
+    /// first on the layer's own picture. Nothing in the file names one of them, so an effect added, moved or taken away
+    /// by one person never leaves another's without a picture, nor the layer without one.
     pub(super) fn picture_effects(
         &mut self,
         el: &JSXElement,
@@ -72,28 +78,24 @@ impl Compiler<'_, '_> {
         let wires = std::mem::take(&mut self.wires);
         let effects = std::mem::take(&mut self.effects);
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
-        let mut ok = self.unresolved(layer, nodes, &ids);
-        let (outs, draws): (Vec<&Wire>, Vec<&Wire>) = wires.iter().partition(|w| w.output);
-        for d in draws {
-            ok = false;
+        self.unresolved(layer, nodes, &ids);
+        for w in &wires {
             self.error(
                 "node-stage",
                 &format!(
-                    "<{tag}> `{layer}` has one picture, its own: <Draw> `{}` has nothing to stack",
-                    d.id
+                    "<{tag}> `{layer}` runs its effects in the order written: <{}> `{}` has nothing to name",
+                    if w.output { "Output" } else { "Draw" },
+                    w.id
                 ),
-                d.span,
+                w.span,
                 Some(layer),
                 None,
-                Some(format!(
-                    "take it out; the first effect is given in={{ref(\"{layer}\")}}"
-                )),
+                Some("take it out".into()),
             );
         }
         for n in nodes {
             let effect = effects.iter().any(|e| e.id == n.id);
             if !effect && n.kind != Kind::SoundEffect {
-                ok = false;
                 self.error(
                     "node-type",
                     &format!(
@@ -108,7 +110,6 @@ impl Compiler<'_, '_> {
             }
         }
         for e in effects.iter().filter(|e| !e.map.is_empty()) {
-            ok = false;
             self.error(
                 "node-type",
                 &format!(
@@ -121,38 +122,10 @@ impl Compiler<'_, '_> {
                 Some("a <Displace> is an effect of a <Layer>, which holds its map".into()),
             );
         }
-        let [out] = outs[..] else {
-            self.error(
-                "output-missing",
-                &if outs.is_empty() {
-                    format!("<{tag}> `{layer}` has effects and no <Output> naming the picture it shows")
-                } else {
-                    format!("<{tag}> `{layer}` has {}; it takes exactly one: an <Output> naming the picture it shows", outs.len())
-                },
-                el.opening_element.span,
-                Some(layer),
-                None,
-                Some(format!(
-                    "write <Output id=\"{layer}-out\" in={{ref(\"{}\")}} /> before </{tag}>",
-                    effects.last().map_or(layer, |e| &e.id)
-                )),
-            );
-            return vec![];
-        };
-        let (chain, shown) = self.chain(
-            layer,
-            (layer, el.span.start),
-            &format!("in <{tag}> `{layer}`, its own picture and the effects after it are"),
-            out,
-            &effects,
-        );
-        if !(ok && shown) {
-            return vec![];
-        }
-        chain
+        nodes
             .iter()
-            .rev()
-            .filter_map(|e| nodes.iter().find(|n| n.id == e.id).cloned())
+            .filter(|n| effects.iter().any(|e| e.id == n.id))
+            .cloned()
             .collect()
     }
 }
@@ -323,7 +296,7 @@ mod tests {
     }
     #[test]
     fn effects_change_neither_where_a_picture_is_nor_what_it_shows() {
-        let effects = r#"<Glow id="g" in={ref("clip")} radius={8} /><Shadow id="s" in={ref("g")} x={40} y={40} /><Output id="o" in={ref("s")} />"#;
+        let effects = r#"<Glow id="g" radius={8} /><Shadow id="s" x={40} y={40} />"#;
         let image = r#"id="clip" src="a.png" x={[{ at: 0, value: 40 }, { at: 1, value: 300 }]} y={90} w={160} h={90} opacity={0.5} start={1}"#;
         for (tag, attrs) in [("Video", CLIP), ("Image", image)] {
             let bare = comp(&format!("<{tag} {attrs} />"));
@@ -355,12 +328,12 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_runs_from_the_picture_to_output_on_the_layers_own_clock() {
+    fn the_effects_run_in_the_order_written_on_the_layers_own_clock() {
         let c = comp(
             r#"<Video id="clip" src="a.mp4" w={400} h={300} start={2}>
-  <Shader id="wave" in={ref("clip")} frag={`uniform sampler2D uIn; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes.xy) * uT; }`} />
-  <Blur id="soft" in={ref("wave")} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} />
-  <Output id="o" in={ref("soft")} />
+  <Shader id="wave" frag={`uniform sampler2D uIn; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes.xy) * uT; }`} />
+  <Blur id="soft" radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} />
+  
 </Video>"#,
         );
         let items = c.frame(2.5).items;
@@ -381,7 +354,7 @@ mod tests {
     #[test]
     fn a_held_change_to_an_effect_or_its_layer_is_drawn_at_once() {
         let mut c = comp(
-            r#"<Image id="pic" src="a.png" w={100} h={100}><Blur id="soft" in={ref("pic")} radius={2} /><Output id="o" in={ref("soft")} /></Image>"#,
+            r#"<Image id="pic" src="a.png" w={100} h={100}><Blur id="soft" radius={2} /></Image>"#,
         );
         let blurs = |c: &Comp| -> Vec<f64> {
             let items = c.frame(0.0).items;
@@ -404,9 +377,7 @@ mod tests {
     fn a_video_is_heard_through_its_sound_effects_beside_its_pictures() {
         let sounds = r#"<HighPass id="hp" frequency={80} />"#;
         let bare = comp(&format!("<Video {CLIP}>{sounds}</Video>"));
-        let with = comp(&format!(
-            r#"<Video {CLIP}><Glow id="g" in={{ref("clip")}} />{sounds}<Output id="o" in={{ref("g")}} /></Video>"#
-        ));
+        let with = comp(&format!(r#"<Video {CLIP}><Glow id="g" />{sounds}</Video>"#));
         let heard = |c: &Comp| serde_json::to_string(&crate::sounds::track(c)).unwrap();
         assert!(heard(&bare).contains("highPass"));
         assert_eq!(heard(&bare), heard(&with));
@@ -422,23 +393,56 @@ mod tests {
                 r##"<Image id="pic" src="a.png" w={{100}} h={{100}}>{body}</Image><Rect id="r" w={{9}} h={{9}} fill="#fff" />"##
             ))
         };
-        let blur = r#"<Blur id="b" in={ref("pic")} radius={2} />"#;
-        let out = r#"<Output id="o" in={ref("b")} />"#;
-        assert!(with(&format!("{blur}{out}")).is_empty());
+        let blur = r#"<Blur id="b" radius={2} />"#;
+        assert!(with(blur).is_empty());
         for (body, code) in [
-            (blur.to_owned(), "output-missing"),
-            (format!("{out}{blur}"), "node-order"),
-            (format!(r#"{blur}<Output id="o" in={{ref("nope")}} />"#), "node-type"),
-            (format!(r#"{blur}<Output id="o" in={{ref("pic")}} />"#), "unused"),
-            (format!(r#"<Draw id="d" in={{[ref("pic")]}} />{blur}{out}"#), "node-stage"),
-            (format!(r#"<Rect id="x" w={{9}} h={{9}} />{blur}{out}"#), "node-type"),
-            (format!(r#"<HighPass id="x" />{blur}{out}"#), "node-stage"),
             (
-                r#"<Displace id="b" in={ref("pic")} map={ref("pic")} /><Output id="o" in={ref("b")} />"#.to_owned(),
+                r#"<Blur id="b" in={ref("pic")} radius={2} />"#,
+                "node-stage",
+            ),
+            (
+                r#"<Blur id="b" /><Output id="o" in={ref("b")} />"#,
+                "node-stage",
+            ),
+            (
+                r#"<Draw id="d" in={[ref("pic")]} /><Blur id="b" />"#,
+                "node-stage",
+            ),
+            (r#"<Rect id="x" w={9} h={9} /><Blur id="b" />"#, "node-type"),
+            (r#"<HighPass id="x" /><Blur id="b" />"#, "node-stage"),
+            (
+                r#"<Blur id="b" /><Displace id="d" map={ref("b")} />"#,
                 "node-type",
             ),
         ] {
-            assert!(with(&body).contains(&code), "{code}: {:?} {body}", with(&body));
+            assert!(
+                with(body).contains(&code),
+                "{code}: {:?} {body}",
+                with(body)
+            );
         }
+    }
+
+    #[test]
+    fn a_grade_and_a_filter_take_the_picture_above_them() {
+        let c = comp(
+            r#"<Image id="pic" src="a.png" w={100} h={100}><Grade id="warm" temperature={0.5} /><Shader id="dim" frag={`uniform sampler2D uIn; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes.xy) * 0.5; }`} /></Image>"#,
+        );
+        let items = c.frame(0.0).items;
+        let at = |f: fn(&Item) -> bool| items.iter().position(f).expect("drawn");
+        let dim = at(|i| {
+            matches!(
+                i,
+                Item::Push {
+                    filter: Some(_),
+                    ..
+                }
+            )
+        });
+        let warm = at(|i| matches!(i, Item::Push { grade: Some(_), .. }));
+        assert!(
+            dim < warm && warm < at(|i| matches!(i, Item::Image { .. })),
+            "{items:?}"
+        );
     }
 }

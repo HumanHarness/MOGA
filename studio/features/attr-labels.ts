@@ -6,6 +6,7 @@
 // value, which unit-rows.ts names) is shown as it is written in the source, and every row's hint still shows that name.
 import { t as tr } from 'nsh/i18n';
 import type { Param } from '../../core/params.ts';
+import { SOUND_EFFECTS } from '../../core/tsx-tree.ts';
 
 type Key = Parameters<typeof tr>[0];
 
@@ -175,7 +176,6 @@ const ENGINE = new Set(
 
 /** A sound's effects (docs/decisions/media.md#sound-effects, the format's sound_effects.rs): their values are an audio
  * engineer's, named as a mixer names them. */
-const SOUND_TAGS = new Set('Denoise HighPass LowPass Eq Compressor Gate DeEsser DeHum Limiter Reverb PitchShift RingModulator Echo Distortion'.split(' '));
 const SOUND: Record<string, Key> = {
   frequency: 'attr.sound_frequency',
   gain: 'attr.gain',
@@ -238,7 +238,7 @@ export function attrLabel(tag: string | undefined, attr: string): string {
   const t = tag ?? '';
   const ax = axis(t, attr);
   if (ax) return ax;
-  if (SOUND_TAGS.has(t)) {
+  if (SOUND_EFFECTS.has(t)) {
     const key = SOUND_BY_TAG[t]?.[attr] ?? SOUND[attr];
     return key ? tr(key) : attr;
   }

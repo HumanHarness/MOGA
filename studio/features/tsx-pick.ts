@@ -2,7 +2,7 @@
 // several layers (picked in the composition's graph, which stays open on them), one node of a layer, or one wire, and how a pick reads against the file as it is now: a layer or node that is no longer
 // there (deleted here, by an agent or on another device) reads as the nearest thing that still is. Pure; the pick itself
 // is tsx-picked.ts.
-import { refsOf } from '../../core/node-edits.ts';
+import { refsOf, wired } from '../../core/node-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { holdsNodes, isPicture, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { compLayers, namedIn } from './graph-model.ts';
@@ -87,7 +87,7 @@ export function shownPick(pick: TsxPick, tree: TsxTree | null | undefined): TsxP
   const has = (id: string) => layer.children.some((c) => c.id === id);
   if (pick.kind === 'node') return has(pick.node) ? pick : { kind: 'layer', layer: pick.layer };
   // a wire is there while its input still names its output
-  const src = layer.children.find((c) => c.id === pick.to)?.attrs[pick.port];
+  const src = wired(layer).children.find((c) => c.id === pick.to)?.attrs[pick.port];
   const named = src === undefined ? [] : [...(refsOf(src) ?? []), ...namedIn(src)];
   // a picture's first effect takes the layer itself
   const from = has(pick.from) || (isPicture(layer) && pick.from === layer.id);

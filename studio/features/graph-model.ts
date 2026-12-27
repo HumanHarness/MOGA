@@ -14,6 +14,7 @@ import {
   isPath,
   isPoints,
   pictureOf,
+  wired,
   refsOf,
   statesOf,
   takesAny,
@@ -22,7 +23,7 @@ import {
   type NodeState,
 } from '../../core/node-edits.ts';
 import { layerCstAttrs, layerLogAttrs } from '../../core/tsx-inputs.ts';
-import { isPicture, isWired, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { isPicture, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 
 /** What a wire carries, and the colour of the ports that take it (nodes.md §4). */
 export type PortType = 'Path' | 'Vector' | 'Pixel' | 'Points';
@@ -88,10 +89,11 @@ export function namedIn(src: string): string[] {
 
 /** A layer's graph: each of its children a box at its place (graph.json's, else the automatic layout's), each wire
  * one reference. A reference written inside an expression is a wire marked through it. A video's or an image's chain of
- * effects starts at a box for the layer itself, how its file is read on it; its sound's effects take no wires, so they
- * have no boxes. */
-export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph {
-  const g = graphOf(layer);
+ * effects starts at a box for the layer itself, how its file is read on it, and runs in the order written to a box for
+ * what it shows; its sound's effects have none. */
+export function layerGraph(of: TsxEl, places: LayerPlaces | null): LayerGraph {
+  const layer = wired(of);
+  const g = graphOf(of);
   const states = statesOf(g);
   const picture = isPicture(layer);
   const ids = new Set([...(picture ? [layer.id] : []), ...layer.children.map((c) => c.id)]);
@@ -103,7 +105,7 @@ export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph
     boxes.push({ id: layer.id, tag: layer.tag, fixed: true, out: 'Pixel', state: null, ports: [], values, ...(have[layer.id] ?? { x: NaN, y: NaN }) });
   }
   for (const c of layer.children) {
-    if (isNote(c) || (picture && !isWired(layer.tag, c))) continue;
+    if (isNote(c)) continue;
     const ports: Port[] = [];
     const values: BoxValue[] = [];
     for (const [name, src] of Object.entries(c.attrs)) {

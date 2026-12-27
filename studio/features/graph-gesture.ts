@@ -8,7 +8,7 @@
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
 import { machine } from '../../core/machine.ts';
 import { layerRef as refOf } from '../../core/tsx-values.ts';
-import { chainAfter, graphOf, linkNodes, pictureOf, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
+import { chainAfter, graphOf, linkNodes, pictureOf, setDrawn, wired, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { BOX_W, boxHeight, portAt, ROW_H, type Box } from './graph-model.ts';
 
@@ -54,7 +54,7 @@ export type Target = { node: string; port: string } | null;
  * list; a path operation's or a layout's `in` takes it (link_nodes); the other inputs are written in the file. */
 export function linkAsk(layer: TsxEl, from: string, t: Target): { edit: NodeEdit } | { why: string } | null {
   if (!t) return null;
-  const to = layer.children.find((c) => c.id === t.node);
+  const to = wired(layer).children.find((c) => c.id === t.node);
   if (!to) return { why: `\`${t.node}\` is gone` };
   if (to.tag === 'Draw' && t.port === 'in') {
     const w = setDrawn(layer, from, true);
@@ -67,7 +67,7 @@ export function linkAsk(layer: TsxEl, from: string, t: Target): { edit: NodeEdit
 
 /** What cutting a wire writes: taken out of Draw's list, or out of what takes it. */
 export function unlinkAsk(layer: TsxEl, w: { from: string; to: string; port: string }): { edit: NodeEdit } | { why: string } {
-  const to = layer.children.find((c) => c.id === w.to);
+  const to = wired(layer).children.find((c) => c.id === w.to);
   if (to?.tag === 'Draw') return { edit: { edit: 'drawn', node: w.from, drawn: false } };
   if (w.port !== 'in' || to?.tag === 'Output') return { why: `\`${w.to}\`'s ${w.port} is written in the file` };
   return { edit: { edit: 'unlink', from: w.from, to: w.to } };

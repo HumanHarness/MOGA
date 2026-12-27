@@ -392,6 +392,7 @@ test/performance-keys.test.ts
 test/pick-under.test.ts
 test/picked-folder.test.ts
 test/picture-effects-monkey.test.ts
+test/picture-effects-sync.test.ts
 test/picture-effects.test.ts
 test/place-link.test.ts
 test/placed-edits-monkey.test.ts

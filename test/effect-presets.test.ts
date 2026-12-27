@@ -37,11 +37,8 @@ test('each preset fits a layer with Draw and Output, a video and an image, and n
       assert.ok(on.ok);
       assert.deepEqual({ ...on.layer, children: [] }, media(tag), 'the clip itself is as it was');
       assert.deepEqual(
-        on.layer.children.map((c) => [c.tag, c.attrs.in]),
-        [
-          [p.tag, '{ref("photo")}'],
-          ['Output', '{ref("x")}'],
-        ],
+        on.layer.children.map((c) => [c.tag, c.attrs]),
+        [[p.tag, p.attrs]],
       );
       assert.deepEqual(broken(on.layer), []);
     }

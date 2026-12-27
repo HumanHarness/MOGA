@@ -105,7 +105,8 @@ Run `nsh test --target web test/picture-effects.test.tsx` in `studio/` with `MOG
 wand and by a card dropped on the row, adds a sound effect to the video, saves a preset and opens the graph. Check the
 picture keeps its place, size and corners under the effects, and that three undos leave the file as it was. Compare
 `export_frame` with the preview. Run `node formal/picture-effects/check.mjs` and
-`SEED=2660 STEPS=60 node --import ./test/home.ts --test test/picture-effects-monkey.test.ts` for the chain and history.
+`SEED=2660 STEPS=60 node --import ./test/home.ts --test test/picture-effects-monkey.test.ts` for the order and history, and
+`SEEDS=60 node scripts/tests.ts fast test/picture-effects-sync.test.ts` for two copies editing one layer at once.
 
 ## Gotchas
 

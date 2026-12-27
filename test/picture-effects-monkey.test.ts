@@ -1,6 +1,6 @@
 // A video and an image with effects of their picture (issue 2660), edited at random through the registry: effects and
 // presets added, moved, keyframed and taken away, sound effects beside them, the layer renamed, all undone. The file
-// always holds the model's chain, the source, time and sound of the clip are never touched, and the last effect gone
+// always holds the model's effects in their order, the source, time and sound of the clip are never touched, and the last effect gone
 // leaves the element as it was first written. formal/picture-effects models the same.
 // Replay with SEED=2660 STEPS=60 node --import ./test/home.ts --test test/picture-effects-monkey.test.ts
 import assert from 'node:assert/strict';
@@ -167,22 +167,16 @@ for (const [tag, clip] of Object.entries(CLIPS))
     }
   });
 
-/** The element holds the model's sound effects, then its chain, and is otherwise as first written. */
+/** The element holds the model's effects and its sound's, each in the order they run, and is otherwise as first written. */
 function check(now: TsxEl, m: Model, first: TsxEl) {
-  if (!m.sounds.length && !m.effects.length) return assert.deepEqual(now, { ...first, id: m.id });
   assert.deepEqual({ ...now, children: [] }, { ...first, id: m.id });
-  const held = [...now.children];
+  const sound = (c: TsxEl) => c.tag === 'HighPass';
   assert.deepEqual(
-    held.splice(0, m.sounds.length).map((c) => [c.id, c.tag]),
-    m.sounds.map((id) => [id, 'HighPass']),
+    now.children.filter(sound).map((c) => c.id),
+    m.sounds,
   );
-  let from = m.id;
-  for (const fx of m.effects) {
-    assert.deepEqual(held.shift(), { ...fx, attrs: { ...fx.attrs, in: `{ref("${from}")}` }, children: [] });
-    from = fx.id;
-  }
   assert.deepEqual(
-    held.map((c) => [c.tag, c.attrs.in]),
-    m.effects.length ? [['Output', `{ref("${from}")}`]] : [],
+    now.children.filter((c) => !sound(c)),
+    m.effects.map((fx) => ({ ...fx, children: [] })),
   );
 }

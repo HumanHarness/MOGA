@@ -292,7 +292,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   layer's picture, one at most). Inside, a port is named as a node is, `ref("name")`; a port is never also an
   element's id. A preset that draws by itself has no `takes`.
 - Where it applies: a layer with a node of each port's type (`presetFits`; a `Pixel` port fits any layer). A video or an
-  image gives one `Pixel` port, its picture, so it takes any preset of effects alone, written after the effects it has
+  image gives one `Pixel` port, its picture, so it takes any preset of effects alone, written after the effects it has, in
+  their order and without their wires
   ([nodes](nodes.md#picture-effects)).
 - Applying it (`apply_preset`, `core/presets.ts` `applyPreset`) is one write of the layer: each port bound (`bind`, a
   node of the layer of the port's type; a `Pixel` port to the picture the layer shows), the preset's nodes after the

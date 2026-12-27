@@ -4,7 +4,7 @@
 // element, over its own stretch, heard alone; and the tab column lists that element and what it holds.
 import { untracked } from 'nsh';
 import { isEffect } from '../../core/node-edits.ts';
-import { findElement } from '../../core/tsx-attr.ts';
+import { findElement, inPicture } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, openTab } from '../store';
@@ -62,7 +62,10 @@ export const aloneSpan = scopedComputed(
 /** What only means something with the picture it acts on: a grade, a camera, the control others follow. Its tab keeps the
  * whole picture. */
 const ACTS = new Set(['Grade', 'Adjustment', 'Camera', 'Null']);
-const acts = (el: TsxEl) => ACTS.has(el.tag) || isEffect(el);
+const acts = (el: TsxEl) => {
+  const tree = found()?.tree;
+  return ACTS.has(el.tag) || isEffect(el) || (!!tree && inPicture(tree, el));
+};
 /** Whether the tab in front, an element's own, shows the whole picture its element acts on. */
 export const aloneWhole = scopedComputed(() => {
   const el = aloneElement();

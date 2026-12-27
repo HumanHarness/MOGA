@@ -5,6 +5,7 @@
 // sees and drags every axis; writing one writes that attribute. Pure.
 import { instanceAttrs, lensPx, layerLogAttrs, layerCstAttrs } from './tsx-inputs.ts';
 import { isEffect } from './node-edits.ts';
+import { inPicture } from './tsx-attr.ts';
 import { inDepth } from './layer-depth.ts';
 import { pageValuesOf } from './page-values.ts';
 import { textSource } from './tsx-values.ts';
@@ -23,7 +24,7 @@ const ONE = new Set(['scale', 'scaleZ', 'opacity', 'zoom']);
 /** The transform values `el` shows in its tab, in order, each with its source: as written, or the default drawn. */
 export function transformOf(tree: TsxTree | null | undefined, el: TsxEl): [string, string][] {
   if (PLACELESS.has(el.tag)) return [];
-  if (el.tag === 'Grade' || el.tag === 'Adjustment' || isEffect(el)) return [['opacity', el.attrs.opacity ?? '{1}']];
+  if (el.tag === 'Grade' || el.tag === 'Adjustment' || isEffect(el) || (tree && inPicture(tree, el))) return [['opacity', el.attrs.opacity ?? '{1}']];
   const deep = el.tag === 'Camera' || inDepth(tree, el);
   const names = el.tag === 'Camera' ? CAMERA : el.tag === 'Null' ? (deep ? NULL_DEEP : NULL_FLAT) : deep ? DEEP : FLAT;
   const width = Number(tree?.root[0]?.attrs.width?.replace(/^\{(.*)\}$/s, '$1') ?? 1920) || 1920;

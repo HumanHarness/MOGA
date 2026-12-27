@@ -240,40 +240,28 @@ export function freeId(id: string, taken: Set<string>): string {
   for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
 }
 
-/** Whether an element is a picture layer: a `<Video>` or an `<Image>`, whose effects are written in it, the first taking
- * the layer itself (`in={ref("clip")}`; docs/decisions/nodes.md, a picture's effects). */
+/** What a sound holds and runs on it, in the order written (engine/format/src/sound_effects.rs). */
+export const SOUND_EFFECTS: ReadonlySet<string> = new Set(
+  'Denoise HighPass LowPass Eq Compressor Gate DeEsser DeHum Limiter Reverb PitchShift RingModulator Echo Distortion'.split(' '),
+);
+/** What a file holds for people and agents to read, never drawn (docs/decisions/tsx-format.md, notes and markers): a
+ * `<Note>` (in a layer or straight in the composition, about the nodes or layers its `about` names), a `<Section>` (the
+ * graph view's area around the nodes or layers its `of` names, with a `title`) and a `<Marker>` (straight in
+ * the composition, a moment `at` in seconds). Neither is a node: no wire, no Draw, no state. */
+export const NOTES: ReadonlySet<string> = new Set(['Note', 'Section', 'Marker']);
+
+/** Whether an element is a picture layer: a `<Video>` or an `<Image>`, whose effects are written in it and run in the
+ * order written (docs/decisions/nodes.md, a picture's effects). */
 export const isPicture = (el: Pick<TsxEl, 'tag'>) => el.tag === 'Video' || el.tag === 'Image';
-/** Whether a child of a `<parent>` is a node of its graph, wired to the others and with its layer's time: any child of a
- * `<Layer>`, and a picture's effects and their Output. A video's sound effects are not: they run in the order written. */
-export const isWired = (parent: string | undefined, el: Pick<TsxEl, 'tag' | 'attrs'>) =>
-  parent === 'Layer' || (parent !== undefined && isPicture({ tag: parent }) && (el.tag === 'Output' || el.attrs.in !== undefined));
-/** Whether an element has nodes of its own, wired in it: a layer, and a video or an image with effects. */
-export const holdsNodes = (el: TsxEl) => el.tag === 'Layer' || el.children.some((c) => isWired(el.tag, c));
-/** How many of an element's children come before its wired nodes: where a video's sound effects end. */
-export function unwiredEnd(el: TsxEl): number {
-  const i = el.children.findIndex((c) => isWired(el.tag, c));
-  return i < 0 ? el.children.length : i;
-}
-
-/** `ref("x")` in an attribute's source with x named anew; the rest of the text as it is. */
-export const renameRefs = (src: string, to: (id: string) => string) =>
-  src.replace(/ref\(\s*(["'])([^"']*)\1\s*\)/g, (_, q: string, id: string) => `ref(${q}${to(id)}${q})`);
-
-/** An element under another id. A picture's effects name the layer they are written in, so they name it anew. */
-export function withId(el: TsxEl, id: string): TsxEl {
-  if (!isPicture(el) || id === el.id) return { ...el, id };
-  const children = el.children.map((c) =>
-    c.attrs.in === undefined ? c : { ...c, attrs: { ...c.attrs, in: renameRefs(c.attrs.in, (r) => (r === el.id ? id : r)) } },
-  );
-  return { ...el, id, children };
-}
-
-/** Any item of a project's files known by an id (live sync's, core/sync-patch.ts), under another: an element's effects
- * follow it (`withId`). */
-export function itemWithId(item: Record<string, unknown>, id: unknown): Record<string, unknown> {
-  const el = typeof id === 'string' && typeof item.id === 'string' && typeof item.tag === 'string' && Array.isArray(item.children);
-  return el ? withId(item as unknown as TsxEl, id) : { ...item, id };
-}
+/** Whether a child of a `<parent>` is an effect of its picture: all a video or an image holds but notes and the effects
+ * of its sound. */
+export const isPictureEffect = (parent: string | undefined, el: Pick<TsxEl, 'tag'>) =>
+  parent !== undefined && isPicture({ tag: parent }) && !NOTES.has(el.tag) && !SOUND_EFFECTS.has(el.tag);
+/** Whether a child of a `<parent>` is a node of its graph, with its layer's time: any child of a `<Layer>`, and a
+ * picture's effects. */
+export const isNode = (parent: string | undefined, el: Pick<TsxEl, 'tag'>) => parent === 'Layer' || isPictureEffect(parent, el);
+/** Whether an element has nodes of its own: a layer, and a video or an image with effects. */
+export const holdsNodes = (el: TsxEl) => el.tag === 'Layer' || el.children.some((c) => isPictureEffect(el.tag, c));
 
 /** The file a tag is imported from (`compositions/intro.tsx`), in the project, or undefined for a tag of the language's
  * own. `path` is the importing file's. */

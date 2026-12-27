@@ -10,7 +10,7 @@ import { planSlip } from '../../core/tsx-clip-edit.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement, swapAt } from '../../core/tsx-attr.ts';
 import { isFolder, timeEdit, windowOf } from '../../core/tsx-time.ts';
-import { freeId, withId, type TsxEl, type TsxTop, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, type TsxEl, type TsxTop, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -102,7 +102,7 @@ export function tsxPasteElements(
   for (const [k, p] of picked.entries()) {
     const parent = tracks ? `${root.id}/${onto[k]}` : root.id;
     const id = tracks ? freeClipId(tree, p.el.id) : freeId(p.el.id, new Set(tree.root[0]!.children.map((c) => c.id)));
-    const copy: TsxEl = structuredClone(withId(p.el, id));
+    const copy: TsxEl = structuredClone({ ...p.el, id });
     tree = { ...tree, root: swapAt(tree.root, parent.split('/'), (e) => ({ ...e, children: [...e.children, copy] })) };
     const here = `${parent}/${copy.id}`;
     const start = Math.round((at + p.w.start - first) * fps) / fps;

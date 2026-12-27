@@ -10,7 +10,7 @@
 import { editTree } from './tsx-edits.ts';
 import { isTrackTree, numberOf, spanOf, timeEdit, type TimeEdit } from './tsx-time.ts';
 import { swapAt } from './tsx-attr.ts';
-import { freeId, withId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 import type { AttrWritten } from './tsx-attr.ts';
 import { coded, refused } from './error-code.ts';
@@ -232,12 +232,12 @@ export function cutClip(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, at: number
     rest.length === 1
       ? {
           ...e,
-          children: e.children.flatMap((x) => (x.id === part ? (tail ? [withId(x, clock)] : []) : x.id === clock ? (tail ? [] : [x]) : [x])),
+          children: e.children.flatMap((x) => (x.id === part ? (tail ? [{ ...x, id: clock }] : []) : x.id === clock ? (tail ? [] : [x]) : [x])),
         }
       : { ...e, children: e.children.map((x) => (x.id === rest[0] ? keep(x, rest.slice(1), tail) : x)) };
   const root = swapAt(cut.root, [cut.root[0]!.id, c.track], (t) => ({
     ...t,
-    children: t.children.flatMap((x) => (x.id === c.id ? [keep(x, ids, false), withId(keep(x, ids, true), part)] : [x])),
+    children: t.children.flatMap((x) => (x.id === c.id ? [keep(x, ids, false), { ...keep(x, ids, true), id: part }] : [x])),
   }));
   return { tree: { ...cut, root }, part };
 }
