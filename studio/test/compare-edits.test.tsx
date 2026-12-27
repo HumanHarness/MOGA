@@ -43,3 +43,24 @@ for (const colorScheme of THEMES)
     await app.waitUntil(() => !app.shows('id:stage-before') && !app.shows('id:compare-edits'), { timeout: 5000 });
     expect(app.shows(TEASER)).toBe(true);
   }, 90000);
+
+// settings-entry.tsx
+test('a press on an edit is kept while the project gets a newer version under it', async () => {
+  const app = await open('./settings-entry.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) },
+  });
+  const shown = (edit: string) => app.accessibility(`id:compare-edit-${edit}`)?.selected === true;
+  await app.film('teaser');
+  await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
+  await app.press('id:turn-changes-mdemo02');
+  await app.waitFor('id:compare-edits', { timeout: 10000 });
+  await comparing(app);
+  await app.settled();
+  await app.dragAndHold('id:compare-edit-1', { x: 0, y: 0 }, { hold: 50 });
+  await app.keyboard.press('f7');
+  await app.drop();
+  await app.waitUntil(() => shown('1') && !shown('all'), { timeout: 10000 });
+}, 90000);
