@@ -239,6 +239,8 @@ struct Compiled {
     view: Option<DisplayView>,
     /// the file each clip is read from as it opens: its own or a proxy
     read: moga_gpu::media::Read,
+    /// when the loader's steps were done
+    steps: Option<crate::open_stats::Loaded>,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -463,8 +465,11 @@ impl Loader {
                         }
                         answered.push(Fetched::Loading(strip, origin.clone().unwrap_or_default()));
                         let mut stamp_now = None;
+                        let begun = Instant::now();
+                        let mut read = begun;
                         let mut drawn = match fetch(&url) {
                             Ok(body) => {
+                                read = Instant::now();
                                 let hash = hash_of(&body);
                                 // the same source naming files that stand as they did: nothing to open again. A file
                                 // it names replaced is opened again (a new `Media`), as the clips already open read
@@ -507,6 +512,7 @@ impl Loader {
                             Err(message) => Fetched::Failed(message),
                         };
                         // the files it names as they are now, before it is drawn: frames are kept under them
+                        let compiled_at = Instant::now();
                         if let Some(origin) = &origin {
                             let mut now =
                                 stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref(), &plan));
@@ -517,6 +523,14 @@ impl Loader {
                                 media.clone_from(&now.media);
                             }
                             stamped = now;
+                        }
+                        if let Fetched::Compiled(_, compiled, _) = &mut drawn {
+                            compiled.steps = Some(crate::open_stats::Loaded {
+                                asked: begun,
+                                read,
+                                compiled: compiled_at,
+                                told: Instant::now(),
+                            });
                         }
                         answered.push(drawn);
                     }
@@ -918,6 +932,7 @@ fn compile(
             master,
             working,
             view: got.monitor_view,
+            steps: None,
         },
         base,
     ))
@@ -1198,6 +1213,8 @@ pub struct Stage {
     play_corrections: Option<u64>,
     /// how evenly this play's film frames reached the screen, logged when it stops
     stats: crate::play_stats::PlayStats,
+    /// what the view's first whole picture waited for, until it is drawn and logged
+    opening: Option<crate::open_stats::OpenStats>,
     /// what the caches had done when this play started: its draws' sources, logged when it stops
     play_sources: Option<crate::play_stats::Sources>,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
@@ -1301,6 +1318,7 @@ impl Stage {
     pub fn new() -> Self {
         Self {
             disk: shared_disk(),
+            opening: Some(crate::open_stats::OpenStats::new(Instant::now())),
             ..Self::default()
         }
     }
@@ -1564,6 +1582,7 @@ impl Stage {
                     let locked = std::mem::take(&mut compiled.locked);
                     let sounds = std::mem::take(&mut compiled.sounds);
                     let master = std::mem::take(&mut compiled.master);
+                    let steps = compiled.steps;
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
                             // what the Studio last asked to be shown and heard holds for the next source too: an
@@ -1610,6 +1629,10 @@ impl Stage {
                                 loaded.session.handed.swap(&shown.session.handed);
                             }
                             self.shown = Some(loaded);
+                            if let Some(opening) = &mut self.opening {
+                                opening.loaded = steps;
+                                opening.opened = Some(Instant::now());
+                            }
                             self.media = media;
                             self.restamp();
                             self.ahead.opened = None;
@@ -2067,6 +2090,9 @@ impl GpuRenderer for Stage {
 
     fn prepare(&mut self, cx: &GpuContext<'_>) {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
+        if let Some(opening) = &mut self.opening {
+            opening.device = Some(Instant::now());
+        }
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
         let (waker, shelf) = (cx.waker(), self.shelf.clone());
@@ -2322,6 +2348,9 @@ impl GpuRenderer for Stage {
                 Ok(renderer) => {
                     open(&self.shelf).layers = Some(renderer.layer_shed());
                     self.gpu = Some((format, renderer));
+                    if let Some(opening) = &mut self.opening {
+                        opening.renderer = Some(Instant::now());
+                    }
                     self.refused = None;
                 }
                 Err(refused) => {
@@ -2634,6 +2663,13 @@ impl GpuRenderer for Stage {
         };
         // one drawn without a page or clip still to come is not kept, and is drawn again
         self.on_screen = cache.holds_place(place).then_some(picture);
+        if let Some(opening) = &mut self.opening {
+            opening.drew(Instant::now());
+            if self.on_screen.is_some() {
+                log::info!("{}", opening.line(Instant::now()));
+                self.opening = None;
+            }
+        }
         if stands {
             // nothing was submitted, which is when the cache's writes and reads are heard of
             let _ = moga_gpu::gpu::poll(&gpu.device, wgpu::PollType::Poll);
