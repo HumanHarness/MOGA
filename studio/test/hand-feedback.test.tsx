@@ -33,6 +33,8 @@ async function note(app: App, t: string, words: string) {
 
 /** Starts with nothing kept: a batch an earlier run left is handed over first. */
 async function handLeft(app: App) {
+  // the notes are read as the composition opens: until then none shows as left
+  await app.settled();
   if (!app.texts().some((x) => x.startsWith('交给 Agent · '))) return;
   await app.press('id:hand-feedback');
   await app.press('id:batch-send-all');
@@ -120,4 +122,23 @@ test('a press on a note is kept while the list is read again under it', async ()
   await app.drop();
   await app.waitUntil(() => app.texts().includes('待发送 · 1'), { timeout: 5000 });
   expect(app.texts().includes(`按住 ${RUN}，改过`)).toBe(false);
+}, 90000);
+
+test('the list opened again just after the batch is handed stays open', async () => {
+  const app = await open('./hand-feedback-entry.tsx', { width: 1440, height: 900, colorScheme: 'light', locale: 'zh-CN', storage: storage(false) });
+  await app.staged({ timeout: 20000 });
+  await quiet(app);
+  await handLeft(app);
+  await note(app, '1.2', `交出 ${RUN}`);
+  await app.waitUntil(() => app.texts().includes('交给 Agent · 1'), { timeout: 5000 });
+  await app.keyboard.press('f7');
+  await app.press('id:hand-feedback');
+  await app.waitFor('id:batch-popup', { timeout: 5000 });
+  await app.press('id:batch-send-all');
+  await app.waitFor('label:批注记录', { timeout: 5000 });
+  await app.press('id:hand-feedback');
+  await app.waitFor('id:batch-popup', { timeout: 5000 });
+  // past the answer kept back
+  await app.wait(4000);
+  expect(app.shows('id:batch-popup')).toBe(true);
 }, 90000);
