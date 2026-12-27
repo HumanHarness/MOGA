@@ -206,6 +206,7 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
     'slow.html': `<!doctype html><style>body{margin:0;background:red}</style><script>window.moga?.onFrame(async () => { if (!window.up) { await new Promise((r) => { const c = new MessageChannel(); const end = performance.timeOrigin; let n = 0; c.port1.onmessage = () => ++n < 40000 ? c.port2.postMessage(0) : r(); c.port2.postMessage(0) }); window.up = true } })</script>`,
     'gone.html': `<!doctype html><script type=module src="gone.js"></script>`,
     'blank.html': '<!doctype html><p>',
+    'mistake.html': '<!doctype html><style>body{background:red}</style><script type=module>const a = ;</script>',
   });
   if (!can) return t.skip('this browser draws no page');
   const rows = await draw(page, 'slow.html', Array(200).fill(4), undefined, 20);
@@ -220,6 +221,7 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
     Array(3).fill('the page imports gone.js, which is not in the project'),
   );
   assert.equal(s.asked.filter((u) => u === '/project/gone.js').length, 1);
+  for (const r of await draw(page, 'mistake.html', [1, 2, 1])) assert.match(r.error ?? 'drawn', /loading a script failed: SyntaxError/);
   assert.deepEqual(
     (await draw(page, 'blank.html', [1])).map((r) => r.at),
     [['0000']],

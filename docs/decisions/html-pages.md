@@ -108,6 +108,14 @@ model's depth by it, since the engine stretches only the picture's x and y.
   the page knows them by the end of the path and reads its own. So a project moved to another folder or computer draws
   the same, and so does a page written before this rule, which holds the path to the MOGA that converted it. Reading
   them does not keep a page's frames from being kept.
+- `three` and `three/addons/…` are the three.js MOGA ships, by name, with no import map in the page and no network (#3029).
+  A page's own import map still says what the names in it are. The desktop puts a map of the names the page's maps do not
+  have before the rest of the document's head, and answers the two addresses MOGA's pages name that version by from its own
+  copy (`engine/src/outside/three.rs`); the web version resolves the names as it reads the page (`runtime/page-files.ts`).
+  The version is in the names of kept frames, since the page does not hold it.
+- A script the browser cannot load fails the page, in the preview and in an export, with the browser's own words: a name
+  with no address, a module without what is imported from it, a mistake in how it is written. An error the page's own code
+  meets as it runs does not: the page goes on as it would in a browser.
 - A network load goes only to the domains the project names (moga.json `pageDomains`, `page_domains`; #2521): a page
   runs its author's code, and whoever opens the project sees where it reads. `core/page-domains.ts` holds the web to
   it and `engine/src/outside/domains.rs` the desktop, by the cases in `engine/fixture/outside/domains.json`. Anything

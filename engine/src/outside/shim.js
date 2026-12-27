@@ -20,6 +20,7 @@
     waiting = 0,
     asks = 0,
     state = null,
+    broken = null,
     dirty = false;
   // which ask the page was sent last, and which the picture shown is of: a frame asked for again with other
   // parameters has the same number
@@ -256,6 +257,21 @@
     console.error('moga: ' + what + ' failed: ' + ((e && e.stack) || e));
     shown = FAILED;
   };
+  // A script the browser could not load at all: a name it has no address for, a module without what is imported from it,
+  // a mistake in how it is written. The page goes on without it, so its picture lacks what the script draws. The browser
+  // raises such an error itself, so its stack has no call of the page's, save for a name in an import() nobody waits for:
+  // only the calls this script was run by, where one writes the page's document (runtime/page-document.ts). One the
+  // page's own code meets as it runs is the page's affair.
+  const calls = (e) => String(e.stack).match(/^\s+at .*/gm) || [];
+  const writer = calls(new Error());
+  const unloaded = (e) => {
+    if (broken || !(e instanceof TypeError || e instanceof SyntaxError)) return;
+    if (calls(e).some((c) => !writer.includes(c)) && !e.message.startsWith('Failed to resolve module specifier')) return;
+    broken = e;
+    fail('loading a script', e);
+  };
+  window.addEventListener('error', (e) => unloaded(e.error), true);
+  window.addEventListener('unhandledrejection', (e) => unloaded(e.reason), true);
   const apply = (s) => {
     const root = document.documentElement;
     for (const [k, v] of Object.entries(s.css || {})) root.style.setProperty('--' + k, v);
@@ -423,7 +439,7 @@
     for (let i = 0; i < 16; i++)
       cells[i].style.background = 'rgb(' + ((of >> (15 - i)) & 1) * 255 + ' ' + ((v >> (15 - i)) & 1) * 255 + ' ' + (contexts.length ? 255 : 0) + ')';
   };
-  const says = () => (gone ? LOST : ready ? shown : 0);
+  const says = () => (gone ? LOST : broken ? FAILED : ready ? shown : 0);
   window.__moga = {
     goto(n, fps, s, of) {
       if (fps > 0) step = 1000 / fps;
