@@ -13,6 +13,7 @@ import { registry } from '../ops/registry.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { denoiseBinary, denoiseOf, denoiseParam, readyDenoised, untar, wantDenoise } from '../ops/denoise.ts';
 import { denoised } from '../ops/denoise-job.ts';
+import { holdRenderPlace } from '../ops/proxy-jobs.ts';
 import { tmpProject } from './helpers.ts';
 
 const built = fs.existsSync(engineBinary()) && fs.existsSync(denoiseBinary());
@@ -114,3 +115,24 @@ test(
     assert.deepEqual([after.ready, after.sound.file], [true, asked.file]);
   },
 );
+
+test("a preview's denoise waits for an export to end, then runs (#3041)", { skip: !built && 'moga-denoise or moga-gpu is not built' }, async () => {
+  const file = path.join(dir, 'media', 'room.wav');
+  const d = { model: 'rnnoise' as const, reduce: 70 };
+  const stop = new AbortController();
+  try {
+    const exporting = await holdRenderPlace({ signal: stop.signal });
+    wantDenoise(dir, file, d);
+    // longer than the whole run takes on its own (the test above): it has not started
+    await new Promise((r) => setTimeout(r, 3000));
+    assert.equal((await readyDenoised(dir, file, d)).ready, false, 'it ran beside the export');
+    exporting();
+    const limit = Date.now() + 60_000;
+    while (!(await readyDenoised(dir, file, d)).ready) {
+      assert.ok(Date.now() < limit, 'it never ran once the export ended');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  } finally {
+    stop.abort();
+  }
+});

@@ -5,8 +5,9 @@
 //   asked  a render, an export's mix or the loudness meter needs the sound now: it borrows memory at once, as part of
 //          that work, and takes no place in the heavy-job queue (a render holds that queue, so waiting in it there
 //          would wait for itself)
-//   later  a preview plays the sound as recorded meanwhile (ops/stage-server.ts /sound): it takes a place in the queue
-//          proxies and transcriptions share (ops/proxy-jobs.ts), so it never starts during a render or a gesture, and
+//   later  a preview plays the sound as recorded meanwhile (ops/stage-server.ts /sound): it takes a `later` place in the
+//          queue proxies, transcriptions and exports share (ops/proxy-jobs.ts), so it never starts during a render or a
+//          gesture or beside other heavy work, never makes one wait, and
 //          gives its memory back when a more pressing borrowing asks: it stops after the block it is on, and the next
 //          run picks up from there (the program keeps its finished blocks)
 // Both run the program on the two threads a job of that queue is counted for; how many is the caller's to say, never
@@ -84,7 +85,13 @@ async function lent(job: Job, args: string[], signal?: AbortSignal): Promise<boo
   let leave = () => {};
   if (job.cls === 'later') {
     try {
-      leave = await holdPlace({ gib: DENOISE_GIB, signal: signal ? AbortSignal.any([signal, job.asked.signal]) : job.asked.signal });
+      // nobody waits on it (the preview plays the sound as recorded), so it is work for later: it waits for an export
+      // and never holds a place one waits for (#3041)
+      leave = await holdPlace({
+        gib: DENOISE_GIB,
+        class: 'later',
+        signal: signal ? AbortSignal.any([signal, job.asked.signal]) : job.asked.signal,
+      });
     } catch (e) {
       // a render needs it now: lent again as the render's
       if (job.asked.signal.aborted && !signal?.aborted) return false;

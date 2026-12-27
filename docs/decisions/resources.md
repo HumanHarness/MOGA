@@ -12,13 +12,13 @@ linked from #2100.
 <a id="classes"></a>
 _Accepted._
 
-| Class    | Means                                                                                       | Today                                                                                    |
-| -------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `now`    | what a person waits on this moment: the frame the playhead shows, the UI answering          | the drawing thread, `Due::Now`                                                           |
-| `ahead`  | what playback needs next: on-screen clips' next frames, read-ahead, the pages shown         | `Due::OnScreen`, `Due::Coming`, `AHEAD_BYTES`                                            |
-| `asked`  | a job a person started and waits for: an export, a transcription, a proxy playback waits on | proxy rank 0 and 1, render jobs, transcription                                           |
-| `later`  | work for later: baking ahead, covers, filling a frame cache, proxies nobody waits on        | `studio/background.ts`, the frame caches, a transcription's second reader and kept model |
-| `upkeep` | sweeps, indexing, sync uploads                                                              | cache sweeps, cloud transfers                                                            |
+| Class    | Means                                                                                       | Today                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `now`    | what a person waits on this moment: the frame the playhead shows, the UI answering          | the drawing thread, `Due::Now`                                                                                |
+| `ahead`  | what playback needs next: on-screen clips' next frames, read-ahead, the pages shown         | `Due::OnScreen`, `Due::Coming`, `AHEAD_BYTES`                                                                 |
+| `asked`  | a job a person started and waits for: an export, a transcription, a proxy playback waits on | proxy rank 0 and 1, render jobs, transcription                                                                |
+| `later`  | work for later: baking ahead, covers, filling a frame cache, proxies nobody waits on        | `studio/background.ts`, the frame caches, a transcription's second reader and kept model, a preview's denoise |
+| `upkeep` | sweeps, indexing, sync uploads                                                              | cache sweeps, cloud transfers                                                                                 |
 
 A higher class may make a lower one give back (a cache lets go of its lowest class first, a job of a lower class
 waits); a lower class never makes a higher one wait. Each place that ranks work today keeps its own words for now
