@@ -890,6 +890,9 @@ fn run() -> Result<(), String> {
     let (adapter, device, queue) = pollster::block_on(gpu::device(None))?;
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
+    if export.path.is_some() {
+        gpu.for_export();
+    }
     gpu.output = colour;
     painter.draws_with(&gpu);
     // how many <Html> frames were read from disk, drawn, kept and not kept, said when the run ends

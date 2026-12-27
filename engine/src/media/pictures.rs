@@ -5,6 +5,8 @@
 //! pictures held 4.8 GB that no other job on the computer knew of (#3026). There the ones on screen count as
 //! [`Class::Now`]. The others are what a renderer keeps beside its frames, as its layers are ([`Class::Layers`]): they go,
 //! the one drawn longest ago first, while more is held than [`Ledger::fills_to`], and are decoded again if drawn again.
+//! Should those on screen still be too much, they let go of their pixels ([`Picture::light`]): the texture made from them
+//! is what is drawn. So a frame of any number of pictures holds the pixels of one at a time.
 
 use super::{Error, Picture};
 use crate::memory::{Charge, Class, Ledger, Spare};
@@ -41,6 +43,16 @@ impl Kept {
     }
 }
 
+impl Kept {
+    /// Lets go of its pixels, which are read again if they are needed.
+    fn lighten(&mut self) {
+        if let Some(light) = self.picture.as_ref().ok().and_then(|p| p.light()) {
+            self.picture = Ok(Arc::new(light));
+            self.held = None;
+        }
+    }
+}
+
 impl Pictures {
     pub fn contains_key(&self, src: &str) -> bool {
         self.kept.contains_key(src)
@@ -66,6 +78,9 @@ impl Pictures {
         kept.drawn = frame;
         if let Some(ledger) = ledger {
             kept.count(ledger, true);
+            if ledger.used() > ledger.fills_to() {
+                kept.lighten();
+            }
         }
         kept.picture.clone()
     }
@@ -87,6 +102,14 @@ impl Pictures {
                 break;
             }
             bytes -= self.kept.remove(&src).map_or(0, |k| k.bytes());
+        }
+        for kept in self.kept.values_mut() {
+            if ledger.used() <= ledger.fills_to() {
+                break;
+            }
+            if kept.held.as_ref().is_some_and(|(_, shown)| *shown) {
+                kept.lighten();
+            }
         }
         self.spare
             .get_or_insert_with(|| Spare::new(ledger.clone()))
@@ -153,8 +176,8 @@ mod tests {
     }
 
     /// A film of any order of pictures, some seen once and some over and over, beside others that take and give back
-    /// room: every frame has its own pictures, those on screen are never let go, and what is held beside them stays
-    /// within what the caches fill the budget to.
+    /// room: every frame has its own pictures, and what is held of them, on screen or not, stays within what the caches
+    /// fill the budget to. One that let go of its pixels reads the same ones again.
     #[test]
     fn a_monkey_exporting_pictures_stays_within_the_ledger() {
         for seed in 1..=40u64 {
@@ -168,6 +191,7 @@ mod tests {
             let ledger = Arc::new(Ledger::new(10 * ONE));
             let (mut m, opened) = export(&ledger);
             let mut others = None;
+            let mut light = 0;
             for frame in 0..300 {
                 if random(10) == 0 {
                     others = Some(ledger.charge(Class::Ahead, random(9) * ONE));
@@ -187,7 +211,16 @@ mod tests {
                     .collect();
                 for n in &shown {
                     let p = m.picture(&format!("{n}.png")).unwrap();
-                    assert_eq!(p.pixels[0], value(&n.to_string()));
+                    light += usize::from(p.pixels.is_empty());
+                    let again = p.whole().unwrap();
+                    let pixels = &again.as_ref().unwrap_or(&p).pixels;
+                    assert_eq!(*pixels, vec![value(&n.to_string()); ONE as usize]);
+                    let used = ledger.used();
+                    let beside = used - ledger.held(Class::Now) - ledger.held(Class::Layers);
+                    assert!(
+                        used <= ledger.fills_to().max(beside),
+                        "seed {seed}, {frame}"
+                    );
                 }
                 let mut each = shown.clone();
                 each.sort_unstable();
@@ -197,8 +230,8 @@ mod tests {
                 each.iter()
                     .for_each(|n| drop(m.picture(&format!("{n}.png"))));
                 assert_eq!(opened.load(Ordering::Relaxed), before);
-                assert!(ledger.held(Class::Now) >= each.len() as u64 * ONE);
             }
+            assert!(light > 0, "seed {seed}: the budget was never short");
             drop((m, others));
             assert_eq!(ledger.used(), 0, "seed {seed}");
         }
