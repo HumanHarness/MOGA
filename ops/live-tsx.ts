@@ -10,21 +10,8 @@
 // as the file, nor as every element removed (formal/sync/CrashWrite.tla Guard). The status says which and why.
 import fs from 'node:fs';
 import { log } from '../core/log.ts';
-import {
-  applyAll,
-  diff,
-  diffFiles,
-  formatFile,
-  hasTsxParser,
-  same,
-  tsxReady,
-  movedAdds,
-  parseFile,
-  relabel,
-  type Change,
-  type Files,
-  type Moved,
-} from '../core/sync-patch.ts';
+import { applyAll, diff, diffFiles, formatFile, hasTsxParser, same, tsxReady, parseFile, type Change, type Files } from '../core/sync-patch.ts';
+import { movedAdds, relabel, type Moved } from '../core/sync-moved.ts';
 import { byMeaning } from '../core/sync-names.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { unsound, type HeldWhy } from '../core/unsound.ts';
