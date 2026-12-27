@@ -63,6 +63,7 @@ test/chat.test.ts
 test/check-scope.test.ts
 test/ci-apt.test.ts
 test/ci-base.test.ts
+test/cli-help.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-fetch.test.ts

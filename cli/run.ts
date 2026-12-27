@@ -50,9 +50,28 @@ function coerce(v: unknown, schema: Schema = {}): unknown {
   }
 }
 
+/** The commands that are no operation, as `help` tells them. */
+const COMMANDS: Record<string, string> = {
+  serve: `moga serve
+
+Studio + HTTP API (POST /api/ops/<name>). Outside a project it starts on the project opened last. One serve runs for a
+MOGA home: when one is there already, it is used.
+
+  --project    string   the project it starts on
+  --port       number   default 8790, or a free one when that is taken
+  --background          start it on its own and return once it answers
+  --leave-when-idle     end it when nobody has used it for a while`,
+  mcp: `moga mcp
+
+MCP server over stdio, one tool per operation. It passes the messages on to the one moga serve, and starts it if needed.
+
+  --project    string   the project it works on`,
+};
+
 async function help(name?: string) {
   // what an agent working from a terminal reads first: the same guide an MCP client gets as the server's instructions
   if (name === 'guide') return console.log((await import('../mcp/server.ts')).guide());
+  if (name && Object.hasOwn(COMMANDS, name)) return console.log(COMMANDS[name]);
   if (name && OPS[name]) {
     const o = OPS[name];
     console.log(`moga ${name.replace(/_/g, '-')} ${(o.positional || []).map((p) => `<${p}>`).join(' ')}\n\n${o.description}\n`);
@@ -114,6 +133,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
 
 (async () => {
   if (cmd === 'help') return help(pos[0] && pos[0].replace(/-/g, '_'));
+  // before anything is opened: asking how a command works never runs it
+  if (flags.help) return help(cmd);
   // every MOGA process on the computer keeps its steps in the same daily log (logs, export_logs)
   setSource(cmd === 'serve' ? 'server' : 'cli');
   keepLogOnDisk();
