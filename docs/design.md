@@ -207,6 +207,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sync-told.ts`
   - `core/sync-index.ts`
   - `core/sync-beside.ts`
+  - `core/sync-moved.ts`
   - `core/sync-names.ts`
   - `core/sync-format.ts`
   - `core/project-format.ts`

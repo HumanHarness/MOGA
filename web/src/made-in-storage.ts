@@ -113,20 +113,20 @@ export async function makeInStorage(abs: string, make: (put: Put) => Promise<voi
     },
   });
   try {
-    try {
-      h.truncate(0);
-      await make((b, at) => {
-        live();
-        for (let done = 0; done < b.length;) done += h.write(b.subarray(done), { at: at + done });
-      });
+    h.truncate(0);
+    await make((b, at) => {
       live();
-      h.flush();
-    } catch (e) {
-      h.close();
-      await dir.removeEntry(part).catch(() => {});
-      throw e;
-    }
+      for (let done = 0; done < b.length;) done += h.write(b.subarray(done), { at: at + done });
+    });
+    live();
+    h.flush();
     await moveIn();
+  } catch (e) {
+    // wherever it ended, also whole and waiting to be put in its place (#3078): nothing else looks for a part before the
+    // next start
+    h.close();
+    await dir.removeEntry(part).catch(() => {});
+    throw e;
   } finally {
     making.delete(me);
   }

@@ -22,6 +22,11 @@ const EXPECT = {
   // a change says nothing of which element it was made to, only its id: an element removed and made again under its id
   // is removed again by a copy that removed the old one and had not yet heard so
   NoBorn: 'NoLostAdd violated',
+  // three adds: a copy adds a second element before it hears that its first went in under another id, the one it gives
+  // the second; every rule holds
+  AddAgain: 'pass',
+  // the element at an id a moved one takes goes, whether the room had it or it was added here since (#3046)
+  AddLost: 'NoLostAdd violated',
 };
 
 check(here, 'Tsx', EXPECT, [

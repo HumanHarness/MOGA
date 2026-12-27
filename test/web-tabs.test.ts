@@ -197,7 +197,8 @@ test('two tabs say nothing to each other once both have the last edit', { timeou
     Object.assign(globalThis, { told });
   });
   const told = () => a.evaluate(() => (globalThis as unknown as { told: string[] }).told.splice(0));
-  assert.ok((await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  const first = await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE });
+  assert.ok(first.ok, JSON.stringify(first));
   const until = Date.now() + 20_000;
   while (!(await source(b))) {
     assert.ok(Date.now() < until, 'b heard a');
@@ -660,6 +661,29 @@ test('two tabs make, write over, delete and read the same large files at once, a
     assert.deepEqual(a!.inMemory, [], why);
     await context.close();
   }
+});
+
+test('an edit is said to be stored though another tab’s files came in while it was made', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const [a, b] = await openTwo(context);
+  const edit = a.evaluate(() => (globalThis as unknown as Tab).heardMidway());
+  await b.evaluate(() => (globalThis as unknown as Tab).tellShared());
+  const { saved, own } = await edit;
+  assert.ok(saved);
+  assert.equal(own, 'own');
+});
+
+test('a film whose folder is deleted while it waits to be put in place leaves nothing in storage', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  const page = await context.newPage();
+  await page.goto(base);
+  const worker = await openWorker(page);
+  const { how, stored } = await worker.evaluate(() => (globalThis as unknown as Tab).deletedWaiting());
+  assert.match(how, /its folder was deleted/);
+  assert.deepEqual(stored, ['new.txt']);
 });
 
 test('files made straight in storage are what was made, whatever is written or deleted meanwhile', { skip: !!real, timeout: 120000 }, async (t) => {

@@ -2,8 +2,8 @@
 import type { MirrorTab } from './mirror-api.ts';
 import fs, { touched, vol } from '../src/node/fs.ts';
 import { boot, ensureProject, flush, PROJECT } from '../src/store.ts';
-import { makeFiles } from './made-exercise.ts';
-import { askedMidway, makeShared, openShared, shareFiles, sharedNow } from './shared-exercise.ts';
+import { deletedWaiting, makeFiles } from './made-exercise.ts';
+import { askedMidway, heardMidway, makeShared, openShared, shareFiles, sharedNow, tellShared } from './shared-exercise.ts';
 import { deletionTest, exercise, heldInTheWay, madeAgain, reopen } from './mirror-exercise.ts';
 import { remember } from '../src/tabs.ts';
 import { exclusiveDir } from '../../ops/history.ts';
@@ -86,5 +86,20 @@ async function mirrorTest() {
   return { dirty, heard: memory, stored, pending, edited, loaded, late, inside, last: await (await file.getFile()).text() };
 }
 
-const tab: MirrorTab = { askedMidway, deletionTest, exercise, heldInTheWay, madeAgain, makeFiles, makeShared, openShared, reopen, shareFiles, sharedNow };
+const tab: MirrorTab = {
+  deletedWaiting,
+  askedMidway,
+  deletionTest,
+  exercise,
+  heardMidway,
+  heldInTheWay,
+  madeAgain,
+  makeFiles,
+  makeShared,
+  openShared,
+  reopen,
+  shareFiles,
+  sharedNow,
+  tellShared,
+};
 Object.assign(globalThis, { mirrorTest, ...tab });

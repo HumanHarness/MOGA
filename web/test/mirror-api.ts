@@ -9,7 +9,10 @@ export type MirrorTab = {
   makeShared(name: string, mib: number, fill: number): Promise<void>;
   askedMidway(name: string): Promise<{ wrote: string[]; now: Awaited<ReturnType<MirrorTab['sharedNow']>> }>;
   shareFiles(seed: number): Promise<string[]>;
+  heardMidway(): Promise<{ saved: boolean; own: string }>;
+  tellShared(): Promise<void>;
   sharedNow(): Promise<{ here: Record<string, string>; stored: Record<string, string>; inMemory: string[]; unsaved: boolean }>;
+  deletedWaiting(): Promise<{ how: string; stored: string[] }>;
   deletionTest(): Promise<string>;
   madeAgain(): Promise<Record<string, string>[]>;
   /** In a worker, where a handle can hold a file. */

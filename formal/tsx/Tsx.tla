@@ -28,7 +28,7 @@
 \*   NoLostEdit an edit made in a copy's file is never written over before it was sent (while it did not parse too)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Copies, Ids, Values, MaxEdits, MaxAdds, Hold, Rebase, AddFree, Move, Born
+CONSTANTS Copies, Ids, Values, MaxEdits, MaxAdds, Hold, Rebase, AddFree, Move, Born, KeepNew
 
 Absent == [tag |-> 0, v |-> 0, born |-> 0]
 \* the same element with the same value (its birth stamp aside: a copy's own add has none until the room's answer)
@@ -90,13 +90,23 @@ ApplyIds(t, d, todo) ==
 Apply(t, d) == ApplyIds(t, d, DOMAIN d)
 
 \* LiveSync.measure: elements this copy added, each moved from the id it had to the id it has now (both by content,
-\* core/sync-patch.ts whereAdded), all at once; what was at an id one moves to goes (the room removed it, or it is
-\* another of these). ms is a set of <<from, to, element>>, applied to t where t still has the element at `from`
+\* core/sync-moved.ts movedAdds), all at once; what was at an id one moves to goes (the room removed it, or it is
+\* another of these), unless `ref` has nothing there: then it was added here since, and stays under a free id (KeepNew).
+\* ms is a set of <<from, to, element>>, applied to t where t still has the element at `from`
 \* the same, keeping the element as it is in t (edited since it was sent) and judging only by `ref`
 RelabelBy(ref, t, ms) ==
-  LET ok == IF Move THEN {m \in ms : Eq(ref[m[1]], m[3])} ELSE {} IN
-  [i \in Ids |-> IF \E m \in ok : m[2] = i THEN t[(CHOOSE m \in ok : m[2] = i)[1]]
-                ELSE IF \E m \in ok : m[1] = i THEN Absent ELSE t[i]]
+  LET ok == IF Move THEN {m \in ms : Eq(ref[m[1]], m[3])} ELSE {}
+      moved == [i \in Ids |-> IF \E m \in ok : m[2] = i THEN t[(CHOOSE m \in ok : m[2] = i)[1]]
+                             ELSE IF \E m \in ok : m[1] = i THEN Absent ELSE t[i]]
+      new == IF KeepNew THEN {i \in Ids : Present(t, i) /\ ~Present(ref, i) /\ \E m \in ok : m[2] = i} ELSE {}
+      RECURSIVE Beside(_, _)
+      Beside(u, todo) ==
+        IF todo = {} THEN u
+        ELSE LET i == CHOOSE i \in todo : \A k \in todo : i <= k
+                 free == {j \in Free(u) \cap Free(ref) \cap Free(t) : ~\E m \in ok : m[2] = j}
+             IN IF free = {} THEN Beside(u, todo \ {i})
+                ELSE Beside([u EXCEPT ![CHOOSE j \in free : \A k \in free : j <= k] = t[i]], todo \ {i})
+  IN Beside(moved, new)
 \* a held file's moves, in the order they came: the tree its edit started from and the file, moved alike
 RECURSIVE HeldPair(_, _, _)
 HeldPair(f, l, ms) == IF ms = <<>> THEN <<f, l>>
@@ -203,7 +213,7 @@ Hear(c) ==
          sh == Apply(shadow[c], m.d)
          landed == IF answered THEN sh ELSE Apply(sh, sent[c])
          before == Apply(shadow[c], sent[c])
-         \* where each element this copy's change on its way added was, and is now (whereAdded)
+         \* where each element this copy's change on its way added was, and is now (movedAdds)
          moves == {<<p, q, e>> \in Ids \X Ids \X {sent[c][i].e : i \in {k \in DOMAIN sent[c] : sent[c][k].k = "add"}} :
                      p # q /\ Eq(before[p], e) /\ Eq(landed[q], e)}
          base == RelabelBy(before, before, moves)

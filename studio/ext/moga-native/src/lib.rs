@@ -7,6 +7,8 @@ use nsh_core::prelude::*;
 
 mod camera;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod open_stats;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod outside;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod pages;

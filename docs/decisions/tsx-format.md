@@ -604,7 +604,8 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
   beside it under the next free id (`title-2`), on the room and on every copy alike. Without this, the later add
   would replace the earlier element whole. The copy that added it gives it the new id in what it measures its own
   edits between too, so an edit it made to its element after adding it lands on it and not on the other (also while
-  the file is held). Ids are unique among an element's children (the parser refuses two), which is where the free id
+  the file is held). Where the copy has meanwhile added another element under that new id, which no one else has heard
+  of, that one stays too, under the next free id (`title-2-2`). Ids are unique among an element's children (the parser refuses two), which is where the free id
   is taken. References to the renamed id elsewhere in the file are not renamed: none exist in 1.0's format.
 - **An id given again after its element was removed** names another element (_decided 2026-12-13 by VeReach_): the
   room stamps every item of an id-keyed array with the revision it was made at (`$born`, kept in the room and the
@@ -670,7 +671,7 @@ of layout or of anything that compiles the same keeps every cached frame.
   `TsxFiles.ready`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every file to the tree Node reads.
   It replaced oxc's own Wasm build, which reserved 256 MB of Wasm memory and slowed each frame of the heavy poster
   from 145 to 234 ms (`pnpm ui:heavy`).
-- `core/sync-patch.ts`: `add`, `movedAdds` and `relabel`; a TSX file's value is its tree where a parser is set
+- `core/sync-moved.ts`: `movedAdds` and `relabel`. `core/sync-patch.ts`: `add`; a TSX file's value is its tree where a parser is set
   (`parseFile`), its text where none is (the room).
 - `ops/live-tsx.ts`: held files, putting them back on top, canonical bytes, the moves a held file keeps;
   `ops/live-copy.ts` reads and writes through it. `ops/sync-kinds.ts` has the row `compositions/*.tsx`, live.
@@ -683,10 +684,12 @@ of layout or of anything that compiles the same keeps every cached frame.
   every agent picks first, values set, removals, a file breaking and parsing again, every order of sends, answers and
   hearings. Invariants: every copy ends with the room's tree; no element added and kept is lost; a copy never sends a
   change to an element it did not touch; an edit is never written over before it was sent, while held too. The
-  correct design passes (48,668 states, ids given again after a removal included); five configs each take one piece
+  correct design passes (48,668 states, ids given again after a removal included), and passes with a third add made
+  before the first is answered (`AddAgain`); six configs each take one piece
   out and fail as they should: no holding (`NoLostEdit`), no putting back on top (`Meant`), an add over the other
   (`Meant`), no moving an added element in what the copy measures from (`NoLostEdit`), no birth stamps
-  (`NoLostAdd`: a late removal of the old element takes the new one). The model found four bugs in the first version of the code, each now
+  (`NoLostAdd`: a late removal of the old element takes the new one), the element at an id a moved one takes removed
+  even when it was just added here (`NoLostAdd`, #3046). The model found four bugs in the first version of the code, each now
   fixed: an edit made after adding an element that went in beside another landed on the other; an element at the old
   id that was not this copy's was moved; a held file's edit was put back on the wrong element after a move; an added
   element moved twice (beside another, then back when that one was removed) lost the edit made in between.

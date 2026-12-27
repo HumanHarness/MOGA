@@ -65,6 +65,11 @@ check(here, 'OpfsMirror', EXPECT, [
     expect: { TabNews: 'pass', TabNewsStamp: 'temporal violated' },
   },
   {
+    // #3080: another tab's files come in while an edit is made; counted as the edit's own, it is never confirmed
+    module: 'TabReceipt',
+    expect: { TabReceipt: 'pass', TabReceiptTaken: 'temporal violated' },
+  },
+  {
     // #3066: a tab replaces a large file another tab reads through a handle
     module: 'LetGo',
     expect: {
