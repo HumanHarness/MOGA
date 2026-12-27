@@ -29,7 +29,7 @@ impl Backend for WebCodecs {
         )))
     }
 
-    fn open_picture(&self, path: &Path) -> Result<super::Picture, Error> {
+    fn open_picture(&self, path: &Path, _: u64) -> Result<super::Picture, Error> {
         Err(err(format!(
             "{}: on the web the page decodes a picture and hands it in",
             path.display()

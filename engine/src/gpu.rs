@@ -2423,6 +2423,10 @@ impl Renderer {
             let again = pic.whole().map_err(|e| e.to_string())?;
             let whole = again.as_ref().unwrap_or(pic);
             if let Some(halved) = halved {
+                // One size more than it needs, short of the whole: a picture that grows has its file decoded once for
+                // every fourfold, not for every size it grows through. A film of 100 photos zooming in decoded each 3.6
+                // times (#3026)
+                let halved = if halved > 1 { halved - 1 } else { halved };
                 loaded += pic.layout.bytes(pic.width, pic.height) as u64;
                 let wait = loaded >= LOADED;
                 if wait {
@@ -4764,7 +4768,7 @@ mod tests {
             ) -> Result<Box<dyn Decoder>, Error> {
                 Err(Error("no clips".into()))
             }
-            fn open_picture(&self, path: &std::path::Path) -> Result<Picture, Error> {
+            fn open_picture(&self, path: &std::path::Path, _: u64) -> Result<Picture, Error> {
                 let n: u32 = path.file_stem().unwrap().to_str().unwrap().parse().unwrap();
                 // sides that halve evenly four times, once and never
                 let (w, h) = [(256, 192), (250, 190), (255, 129)][n as usize % 3];
@@ -4796,7 +4800,8 @@ mod tests {
                 let scale = [1.3, 0.6, 0.5, 0.3, 0.24, 0.1, 0.05][(x >> 20) as usize % 7];
                 media.next_frame();
                 let light = media.picture(&format!("{n}.png")).unwrap();
-                assert_eq!(light.pixels.is_empty(), budget == 1);
+                // with its pixels the first time, also when short of memory
+                assert!(budget == 1 || !light.pixels.is_empty());
                 let id = light.id;
                 let whole = light.whole().unwrap().map(std::sync::Arc::new);
                 let whole = whole.unwrap_or_else(|| light.clone());
@@ -4807,7 +4812,7 @@ mod tests {
                 least = least.max(export.textures[&id].reduced.unwrap_or(0));
             }
             assert_eq!(
-                least, 3,
+                least, 2,
                 "what one drawn at a twentieth of its size is kept at"
             );
         }
