@@ -603,6 +603,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
     while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
     A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
+    One that failed before the last load and draws in it is told too (`playable`), which takes the Studio's notice away;
+    so does showing another composition.
     The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures

@@ -103,6 +103,7 @@ export function studio() {
     tick: noop,
     proxyFeedback: noop,
     unplayable: noop,
+    letGoUnplayable: noop,
     stopStageSound: noop,
     note: noop,
   };

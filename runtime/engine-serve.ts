@@ -28,7 +28,9 @@ export type PlayEvent =
   /** The browser took the graphics device away: this engine draws nothing more, and another has to be opened. */
   | { moga: 'lost'; error: string }
   /** `missing`: an `<Html>` page drawn, but without these files, which the project does not have */
-  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string[] };
+  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string[] }
+  /** What `unplayable` said of `src` is over: it is drawn after all, since a later load */
+  | { moga: 'playable'; src: string };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
   width: number;
@@ -155,6 +157,7 @@ export async function serveEngine(
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
     const began = performance.now();
+    const epoch = pageEpoch;
     const res = await fetch(pagesUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pages: list, budget }) });
     const buf = new Uint8Array(await res.arrayBuffer());
     const n = new DataView(buf.buffer).getUint32(0, true);
@@ -178,7 +181,8 @@ export async function serveEngine(
     for (const p of head.pages ?? [])
       await ask({ op: 'outside', key: p.key, frame: p.frame, width: p.width, height: p.height }, bytes.slice(p.offset, p.offset + p.len));
     stats.handMs += performance.now() - fetched;
-    for (const e of head.errors ?? []) pageFailed(e.key.split('#')[0]!, e.error);
+    // a failure of a composition no longer shown is nobody's to hear
+    if (epoch === pageEpoch) for (const e of head.errors ?? []) pageFailed(e.key.split('#')[0]!, e.error);
     return head.pages ?? [];
   };
   let shim = '';
@@ -299,10 +303,14 @@ export async function serveEngine(
    * its composition is open: an edit loads it again, and does not say it again. The frames go on without it, and the
    * person is told why. */
   const failedSaid = new Set<string>();
+  /** The load each page last failed in, or was drawn without a file in. One drawn whole in a later load is mended. */
+  const failedIn = new Map<string, number>();
+  let loads = 0;
   /** The composition loaded, by its file. */
   let entry: unknown;
   const pageFailed = (src: string, error: string) => {
     console.warn(`moga: html ${src || 'pages'}: ${error}`);
+    failedIn.set(src, loads);
     if (failedSaid.has(src + '\n' + error)) return;
     failedSaid.add(src + '\n' + error);
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
@@ -321,12 +329,22 @@ export async function serveEngine(
   const pageWithout = (src: string, missing: string[] | undefined) => {
     if (!missing?.length) return;
     unkept.add(src);
+    failedIn.set(src, loads);
     const fresh = missing.filter((file) => !failedSaid.has(`${src}\nwithout ${file}`));
     if (!fresh.length) return;
     for (const file of fresh) failedSaid.add(`${src}\nwithout ${file}`);
     const error = `not in the project: ${missing.join(', ')}. The page is drawn without`;
     console.warn(`moga: html ${src}: ${error}`);
     emit({ moga: 'unplayable', src, error, html: true, missing });
+  };
+  /** Pages drawn, those that failed in this load too: one that failed only before it is said to be drawn after all. */
+  const mended = (srcs: Iterable<string>) => {
+    for (const src of new Set(srcs)) {
+      if ((failedIn.get(src) ?? loads) === loads) continue;
+      failedIn.delete(src);
+      for (const said of failedSaid) if (said.startsWith(src + '\n')) failedSaid.delete(said);
+      emit({ moga: 'playable', src });
+    }
   };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
   const bring = (list: PageWanted[], budget: number, signal?: AbortSignal, whole = false): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
@@ -384,6 +402,7 @@ export async function serveEngine(
         return;
       }
       const came = [...fromFile, ...drawn];
+      if (epoch === pageEpoch) mended(pages.filter((p) => came.some((c) => c.key === p.key)).map((p) => p.src));
       // the frame still shown is drawn again with its pages: a still one with whatever came, a playing one when a page
       // came at its time (an older picture waits for the next frame)
       if (lastAt === at && (isPlaying() ? came.some((p) => p.frame === at.frame) : came.length > 0)) await draw(at);
@@ -462,7 +481,13 @@ export async function serveEngine(
         }
       });
     },
-    { planes: !opts.browserRgb, opfs: opts.opfs, files: opts.files, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
+    {
+      planes: !opts.browserRgb,
+      opfs: opts.opfs,
+      files: opts.files,
+      unplayable: (src, error) => emit({ moga: 'unplayable', src, error }),
+      playable: (src) => emit({ moga: 'playable', src }),
+    },
   );
   /** Draws a frame and takes up what it wants: clip frames to decode, pages to draw. */
   const draw = async (at: At) => {
@@ -669,7 +694,11 @@ export async function serveEngine(
           restRate = null;
           market = req.market === true;
           // read back (a still, an export), each load is a work of its own, which says all it lacks
-          if (!target || req.entry !== entry) failedSaid.clear();
+          loads++;
+          if (!target || req.entry !== entry) {
+            failedSaid.clear();
+            failedIn.clear();
+          }
           entry = req.entry;
           unkept.clear();
         }

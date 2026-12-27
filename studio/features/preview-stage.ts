@@ -15,6 +15,7 @@ import { noteStageFormat } from './preview-format';
 import { previewMapping } from './held-mapping';
 import {
   fetchStageHtml,
+  letGoUnplayable,
   loadRevision,
   loadWhat,
   nativeStageShown,
@@ -406,6 +407,8 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     // A late hello from the page of the project shown before cannot authorize a load on the next one's, still fetched.
     if (!untracked(stageHtml)) return;
     st().helloAt = now();
+    // it says itself what it draws without
+    letGoUnplayable();
     // nothing to show: drawn as far as the preview needs
     if (!untracked(trace)) st().restarts = 0;
     // a new page plays nothing: what the one before handed over stops with it
@@ -514,6 +517,8 @@ export function load() {
   const named = reference() ? `reference ${reference()}` : (tsxShown() ?? '');
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
+  // another composition: what the last one was drawn without is no word on this one
+  if (own.loadKey !== untracked(target)) letGoUnplayable();
   own.loadKey = untracked(target);
   if (own.loadKey !== own.drawnKey) own.headT = own.lastT = -1;
   own.componentTags = null;
