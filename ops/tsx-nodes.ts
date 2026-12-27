@@ -4,7 +4,7 @@
 // composition lives: the engine preview reloads from it, live sync sends it, the history keeps it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { printTree, type TsxEl, type TsxLines, type TsxTop, type TsxTree } from '../core/tsx-tree.ts';
+import { holdsNodes, isPicture, printTree, type TsxEl, type TsxLines, type TsxTop, type TsxTree } from '../core/tsx-tree.ts';
 import {
   addNode,
   deleteNodes,
@@ -71,7 +71,7 @@ export function readTsx(
   return { path: p, tree: withPages(dir, definitions(dir, p, parseTsx(text))), text, lines: tsxLines(text), ...readPlaces(dir, p) };
 }
 
-/** The layer of this id anywhere in the tree (`oneNode`: one with no graph of its own yet too, oneDrawing), and a way to put a changed one in its place. */
+/** The layer of this id anywhere in the tree, a `<Layer>`, or a video or an image, which holds effects (`oneNode`: one with no graph of its own yet too, oneDrawing), and a way to put a changed one in its place. */
 export function layerOf(tree: TsxTree, id: string, oneNode = false): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
   // One nested in another drawing is a node, even when a Group holds it.
   const drawing = oneNode ? compLayers(tree).find((e) => e.id === id && oneDrawing(e, tree)) : undefined;
@@ -79,7 +79,7 @@ export function layerOf(tree: TsxTree, id: string, oneNode = false): { layer: Ts
     for (let i = 0; i < els.length; i++) {
       const e = els[i]!;
       const swap = (x: TsxEl) => put(els.map((y, j) => (j === i ? x : y)));
-      if ((e.tag === 'Layer' && e.id === id) || e === drawing) return { layer: e, put: swap };
+      if (((e.tag === 'Layer' || isPicture(e)) && e.id === id) || e === drawing) return { layer: e, put: swap };
       const inner = find(e.children, (children) => swap({ ...e, children }));
       if (inner) return inner;
     }
@@ -121,8 +121,8 @@ const topOf = (tree: TsxTree, renamed: Record<string, string> = {}) => ({
   renamed,
 });
 
-/** The layers of a tree, wherever they are in it. */
-const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersIn(e.children)] : layersIn(e.children)));
+/** The layers of a tree with a graph of their own, wherever they are in it: a video or an image has one once it has effects. */
+const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (holdsNodes(e) ? [e, ...layersIn(e.children)] : layersIn(e.children)));
 
 /** One edit of one layer's nodes, written to the file (printed canonically) when node-edits takes it; refused, with
  * why, when it does not, and the file is left as it was. The composition's graph.json, when it has one, follows in the
@@ -165,7 +165,7 @@ export function writeLayer(
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   // no layer: what is written straight in the composition, its notes and markers
   const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId, oneNode);
-  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
+  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer>, <Video> or <Image> "${layerId}"`);
   const w = write(found.layer, tree);
   if (!w.ok) throw refused(w);
   // what it names may need imports the file did not have (tops)
@@ -302,7 +302,7 @@ export function placeTsxNodes(
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   if (placesWhy) throw new Error(placesWhy);
   const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
-  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
+  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer>, <Video> or <Image> "${layerId}"`);
   if (!edit.at && !edit.frame) throw new Error('place_nodes needs at (boxes by node id) or frame (a frame edit)');
   let f = places ?? emptyFile();
   if (edit.at) f = placeNodes(f, found.layer, edit.at);

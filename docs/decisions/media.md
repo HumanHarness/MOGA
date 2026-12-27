@@ -935,7 +935,7 @@ spectral model and are left for later.
 **Picked by name, on the clip, without a mixer panel or a wire.** Most people want a voice, not a recipe, so the six
 voices (chipmunk, giant, robot, telephone, megaphone, a hall's echo) are named once, in `core/voice-presets.ts`, and put
 on a sound in one edit, one undo: `add_voice_preset` for an agent, a clip's right-click menu (变声, and 添加音效 for any one
-effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). A wand on the clip's row in
+effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). A sound-wave button on the clip's row in
 the tab column, for a person who does not know the menu is there (`effect-add.tsx`), opens the palette on the sound
 cards instead (`palette-sounds.ts`, 2026-12-20 for VeReach: a name alone does not say what an effect sounds like): each
 voice, and each effect with values a person hears (`core/sound-presets.ts`: a low-pass at its 12 kHz default changes

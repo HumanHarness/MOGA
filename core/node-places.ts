@@ -5,8 +5,8 @@
 // renames nodes is followed by `keepPlaces`, which drops or moves their places in the same step. Pure: every write
 // answers a new file.
 
-import { graphOf, isNote, type Graph } from './node-edits.ts';
-import type { TsxEl } from './tsx-tree.ts';
+import { graphOf, isNote, wired, type Graph } from './node-edits.ts';
+import { isPicture, type TsxEl } from './tsx-tree.ts';
 
 /** A frame a person drew: where, how big, and its title. Kept by id, so frames merge one by one. */
 export type Frame = { id: string; x: number; y: number; w: number; h: number; title: string };
@@ -27,12 +27,16 @@ const withPlaces = (f: GraphFile, who: PlacesOf, p: LayerPlaces): GraphFile =>
 /** Whose places an element's children have: the composition's own, or its layer's. */
 const whoOf = (el: TsxEl): PlacesOf => (el.tag === 'Composition' ? null : el.id);
 
+/** What a layer's graph has a box, a note or a frame for: its children, and a video or an image itself, where its chain of
+ * effects starts, with the Output its order stands for. */
+const boxIds = (layer: TsxEl) => new Set([...(isPicture(layer) ? [layer.id] : []), ...wired(layer).children.map((c) => c.id)]);
+
 /** place_nodes: boxes put where they were let go. Only the layer's own nodes (its Draw and Output too), or the
  * composition's own children, have places: a box another copy deleted while it was held is not put back. */
 export function placeNodes(f: GraphFile, layer: TsxEl, at: Record<string, { x: number; y: number }>): GraphFile {
   const who = whoOf(layer);
   const p = placesOf(f, who);
-  const ids = new Set(layer.children.map((c) => c.id));
+  const ids = boxIds(layer);
   const nodes = { ...p.nodes };
   for (const [id, xy] of Object.entries(at)) if (ids.has(id)) nodes[id] = { x: Math.round(xy.x), y: Math.round(xy.y) };
   return withPlaces(f, who, { ...p, nodes });
@@ -102,12 +106,18 @@ export function keepPlaces(
     const p = placesOf(f, layer.id);
     const re = renamed[layer.id] ?? {};
     const nodes: LayerPlaces['nodes'] = {};
-    const ids = new Set(layer.children.map((c) => c.id));
+    const ids = boxIds(layer);
     for (const [id, xy] of Object.entries(p.nodes)) {
       const now = re[id] ?? id;
       if (ids.has(now)) nodes[now] = xy;
     }
-    out.layers[layer.id] = { nodes: { ...autoPlace(graphOf(layer), layer, nodes, heightOf && ((id) => heightOf(layer.id, id))), ...nodes }, frames: p.frames };
+    // its chain is laid out by the graph view, where nobody placed it
+    if (isPicture(layer)) out.layers[layer.id] = { nodes, frames: p.frames };
+    else
+      out.layers[layer.id] = {
+        nodes: { ...autoPlace(graphOf(layer), layer, nodes, heightOf && ((id) => heightOf(layer.id, id))), ...nodes },
+        frames: p.frames,
+      };
   }
   return out;
 }

@@ -4,6 +4,7 @@
 // read; pickTsx hands each pick here, so a node becomes the Studio's selection and anything else lets it go.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
+import { wired } from '../../core/node-edits.ts';
 import { selection, type Selection } from '../store';
 import { scoped } from '../scope';
 import { layerName } from './labels';
@@ -52,7 +53,8 @@ export function carryNodePick(was: Selection | null, next: Selection) {
 /** A node of the file open in front, as its box in the graph is drawn: its kind's icon and the colour of what it gives
  * out (a box when it is not there). */
 export function nodeLook(layer: string, node: string): { icon: IconName; look?: Label } {
-  const n = layerAt(tsxOpen()?.tree, layer)?.children.find((c) => c.id === node);
+  const of = layerAt(tsxOpen()?.tree, layer);
+  const n = of && wired(of).children.find((c) => c.id === node);
   if (!n) return { icon: 'box' as IconName };
   const look = nodeLabel(n);
   return { icon: nodeIcon(n) as IconName, ...(look ? { look } : {}) };

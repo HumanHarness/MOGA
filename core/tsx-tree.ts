@@ -240,6 +240,29 @@ export function freeId(id: string, taken: Set<string>): string {
   for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
 }
 
+/** What a sound holds and runs on it, in the order written (engine/format/src/sound_effects.rs). */
+export const SOUND_EFFECTS: ReadonlySet<string> = new Set(
+  'Denoise HighPass LowPass Eq Compressor Gate DeEsser DeHum Limiter Reverb PitchShift RingModulator Echo Distortion'.split(' '),
+);
+/** What a file holds for people and agents to read, never drawn (docs/decisions/tsx-format.md, notes and markers): a
+ * `<Note>` (in a layer or straight in the composition, about the nodes or layers its `about` names), a `<Section>` (the
+ * graph view's area around the nodes or layers its `of` names, with a `title`) and a `<Marker>` (straight in
+ * the composition, a moment `at` in seconds). Neither is a node: no wire, no Draw, no state. */
+export const NOTES: ReadonlySet<string> = new Set(['Note', 'Section', 'Marker']);
+
+/** Whether an element is a picture layer: a `<Video>` or an `<Image>`, whose effects are written in it and run in the
+ * order written (docs/decisions/nodes.md, a picture's effects). */
+export const isPicture = (el: Pick<TsxEl, 'tag'>) => el.tag === 'Video' || el.tag === 'Image';
+/** Whether a child of a `<parent>` is an effect of its picture: all a video or an image holds but notes and the effects
+ * of its sound. */
+export const isPictureEffect = (parent: string | undefined, el: Pick<TsxEl, 'tag'>) =>
+  parent !== undefined && isPicture({ tag: parent }) && !NOTES.has(el.tag) && !SOUND_EFFECTS.has(el.tag);
+/** Whether a child of a `<parent>` is a node of its graph, with its layer's time: any child of a `<Layer>`, and a
+ * picture's effects. */
+export const isNode = (parent: string | undefined, el: Pick<TsxEl, 'tag'>) => parent === 'Layer' || isPictureEffect(parent, el);
+/** Whether an element has nodes of its own: a layer, and a video or an image with effects. */
+export const holdsNodes = (el: TsxEl) => el.tag === 'Layer' || el.children.some((c) => isPictureEffect(el.tag, c));
+
 /** The file a tag is imported from (`compositions/intro.tsx`), in the project, or undefined for a tag of the language's
  * own. `path` is the importing file's. */
 export function importedFile(tree: TsxTree, path: string, tag: string): string | undefined {

@@ -1,5 +1,5 @@
 import { layerRef } from './tsx-values.ts';
-import { importedTags } from './tsx-tree.ts';
+import { importedTags, isNode } from './tsx-tree.ts';
 import { refsOf, isNote } from './node-edits.ts';
 import type { TsxTree, TsxEl } from './tsx-tree.ts';
 
@@ -61,7 +61,7 @@ export function dependencies(tree: TsxTree) {
       all.set(node, place);
       index.set(node.id, [...(index.get(node.id) ?? []), place]);
     }
-    for (const c of node.children) visit(c, path + '/' + c.id, layer, node.tag === 'Layer' ? path : local);
+    for (const c of node.children) visit(c, path + '/' + c.id, layer, isNode(node.tag, c) ? path : local);
   };
   const root = tree.root[0];
   for (const node of root?.children ?? []) visit(node, root!.id + '/' + node.id);
@@ -110,7 +110,7 @@ export function layoutTargets(tree: TsxTree, reader: string, attr: string) {
   const ids = new Map<string, string | null>();
   const add = (el: TsxEl, owner: string) => {
     ids.set(el.id, ids.has(el.id) ? null : owner);
-    if (el.tag !== 'Layer') for (const c of el.children) add(c, owner);
+    for (const c of el.children) if (!isNode(el.tag, c)) add(c, owner);
   };
   for (const layer of layers) add(layer, layer.id);
   return [...ids].flatMap(([value, owner]) =>

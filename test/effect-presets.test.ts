@@ -1,5 +1,5 @@
 // The effects ready to add (core/effect-presets.ts): every preset is a node the core writes on a layer with a chain from
-// Draw to Output (its effect after the last picture, before Output) and refuses on a picture, and every one has its
+// Draw to Output (its effect after the last picture, before Output) or inside a video or an image, and every one has its
 // name and what it does in each of the Studio's languages (studio/locales/effects.yml), so the palette never shows a
 // key or an empty card.
 import { test } from 'node:test';
@@ -23,15 +23,26 @@ import { soundEffectKinds } from '../ops/tsx-compile.ts';
 const root = path.join(import.meta.dirname, '..');
 const LANGS = ['en', 'zh', 'zh-Hant', 'ja', 'ko', 'es', 'de', 'fr', 'pt'];
 
-test('each preset fits a layer with Draw and Output and not a picture', () => {
+test('each preset fits a layer with Draw and Output, a video and an image, and not a sound', () => {
   const tree = parseTsx(fs.readFileSync(path.join(root, 'engine/fixture/source/layers.tsx'), 'utf8'));
   const badge = tree.root[0]!.children.find((c) => c.id === 'badge')!;
   const title = tree.root[0]!.children.find((c) => c.id === 'title')!;
-  const picture = { id: 'photo', tag: 'Image', attrs: { src: '"media/picture.png"' }, children: [] };
+  const media = (tag: string) => ({ id: 'photo', tag, attrs: { src: '"media/picture.png"' }, children: [] });
   assert.equal(new Set(EFFECT_PRESETS.map((p) => p.id)).size, EFFECT_PRESETS.length, 'ids are unique');
   for (const p of EFFECT_PRESETS) {
     assert.deepEqual(presetFits(badge, p), { ok: true }, p.id);
-    assert.equal(presetFits(picture, p).ok, false, p.id);
+    for (const tag of ['Image', 'Video']) {
+      assert.deepEqual(presetFits(media(tag), p), { ok: true }, `${p.id} ${tag}`);
+      const on = addNode(media(tag), { id: 'x', tag: p.tag, attrs: p.attrs });
+      assert.ok(on.ok);
+      assert.deepEqual({ ...on.layer, children: [] }, media(tag), 'the clip itself is as it was');
+      assert.deepEqual(
+        on.layer.children.map((c) => [c.tag, c.attrs]),
+        [[p.tag, p.attrs]],
+      );
+      assert.deepEqual(broken(on.layer), []);
+    }
+    assert.equal(presetFits(media('Audio'), p).ok, false, p.id);
     assert.ok(presetFits(title, p).ok);
     const appended = addNode(title, { id: 'next', tag: p.tag, attrs: p.attrs });
     assert.ok(appended.ok);

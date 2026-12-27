@@ -3,6 +3,7 @@
 // write_tsx_nodes (tsx-open.ts editTsx), and tuned on the stage until the stage has loaded what was written.
 import { instanceAttrs } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
+import { holdsNodes } from '../../core/tsx-tree.ts';
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
@@ -45,7 +46,7 @@ export function tsxHeld(at: TsxValueAt): Adapter {
       }
       const find = (els: NonNullable<ReturnType<typeof tsxState>['tree']>['root']): string | undefined => {
         for (const e of els) {
-          if (e.tag === 'Layer' && e.id === at.layer) return e.children.find((c) => c.id === at.node)?.attrs[at.attr];
+          if (holdsNodes(e) && e.id === at.layer) return e.children.find((c) => c.id === at.node)?.attrs[at.attr];
           const inner = find(e.children);
           if (inner !== undefined) return inner;
         }

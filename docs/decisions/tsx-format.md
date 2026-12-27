@@ -291,7 +291,10 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   type is `Path` (a shape or a path operation), `Vector` (anything drawn), `Points` (particles) or `Pixel` (the
   layer's picture, one at most). Inside, a port is named as a node is, `ref("name")`; a port is never also an
   element's id. A preset that draws by itself has no `takes`.
-- Where it applies: a layer with a node of each port's type (`presetFits`; a `Pixel` port fits any layer).
+- Where it applies: a layer with a node of each port's type (`presetFits`; a `Pixel` port fits any layer). A video or an
+  image gives one `Pixel` port, its picture, so it takes any preset of effects alone, written after the effects it has, in
+  their order and without their wires
+  ([nodes](nodes.md#picture-effects)).
 - Applying it (`apply_preset`, `core/presets.ts` `applyPreset`) is one write of the layer: each port bound (`bind`, a
   node of the layer of the port's type; a `Pixel` port to the picture the layer shows), the preset's nodes after the
   layer's, its Draw's list stacked on top of the layer's, its effects after the layer's taking the picture the layer
@@ -303,7 +306,8 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
   applies to a layer made to stand in for its ports with the layer holding: the same rules as any layer, checked
   before it is shared rather than when someone applies it.
 - Saving one (`save_preset`): a layer's graph as it is; with `cut`, nodes taken out and made ports of their type
-  (each must be taken by a node, not drawn itself); with `effects`, only the layer's effects, taking the picture.
+  (each must be taken by a node, not drawn itself); with `effects`, only the layer's effects, taking the picture, which is all
+  a video or an image saves.
 - The files it uses come with it: `apply_preset` imports each shader file or component the preset names into the
   composition, by the name the composition has for that file already, else the preset's, else that name written free
   (`Duotone2`). One that is not in the project is refused by its path, with nothing written.

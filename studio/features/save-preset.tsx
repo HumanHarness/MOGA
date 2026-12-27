@@ -6,7 +6,7 @@ import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { isEffect } from '../../core/node-edits.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { isPicture, type TsxEl } from '../../core/tsx-tree.ts';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { op, rpc, stillInProject } from '../api';
 import { here, scoped } from '../scope';
@@ -39,7 +39,7 @@ export async function exportPreset(from: Omit<RpcInput<'pack_preset'>, 'to'>): P
   }
 }
 
-type Draft = { path: string; layer: string; hasEffects: boolean; to: 'save' | 'export'; current: () => boolean };
+type Draft = { path: string; layer: string; asks: boolean; to: 'save' | 'export'; current: () => boolean };
 const dialog = scoped<Draft | null>(null);
 const name = scoped('');
 const takes = scoped<'graph' | 'effects'>('graph');
@@ -52,12 +52,13 @@ const shown = () => !!dialog()?.current();
 const named = () => PRESET_NAME.test(name().trim());
 const replacing = () => dialog()?.to === 'save' && taken().includes(presetPath(name().trim()));
 
-/** Opens the dialog on a `<Layer>` of the composition at `path`. */
+/** Opens the dialog on a layer with nodes of the composition at `path`. */
 export function openSavePreset(path: string, layer: TsxEl, to: Draft['to']) {
   const w = here();
-  const d: Draft = { path, layer: layer.id, hasEffects: layer.children.some(isEffect), to, current: stillInProject(w) };
+  const d: Draft = { path, layer: layer.id, asks: !isPicture(layer) && layer.children.some(isEffect), to, current: stillInProject(w) };
   name.set(layer.id.replace(/[^\w-]+/g, '-').replace(/^[-_]+|-+$/g, '') || 'preset');
-  takes.set('graph');
+  // a video's or an image's effects are all it has to give
+  takes.set(isPicture(layer) ? 'effects' : 'graph');
   taken.set([]);
   error.set('');
   busy.set(false);
@@ -123,7 +124,7 @@ export function SavePresetDialog() {
             testID="preset-name"
           />
         </Labeled>
-        <If when={dialog()?.hasEffects}>
+        <If when={dialog()?.asks}>
           <Segmented
             value={takes()}
             items={[

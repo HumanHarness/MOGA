@@ -7,5 +7,5 @@ import { RowSwitch } from '../ui/button';
 import { openEffects } from './palette-effects';
 
 export function EffectAdd(props: { id: string }) {
-  return <RowSwitch icon="wand-sparkles" label={tr('timeline.effect_add')} onPress={() => openEffects(props.id, 'sound')} testID={`effect-add-${props.id}`} />;
+  return <RowSwitch icon="audio-lines" label={tr('timeline.effect_add')} onPress={() => openEffects(props.id, 'sound')} testID={`effect-add-${props.id}`} />;
 }

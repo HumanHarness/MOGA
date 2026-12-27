@@ -16,15 +16,15 @@ import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../co
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
-import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+import { holdsNodes, isNode, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
 import { sourceOf, textSource, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
 
-/** The layers of a file, wherever they are in it. */
+/** The layers of a file with nodes of their own, wherever they are in it: a video or an image is one once it has effects. */
 export function layersOf(els: TsxEl[]): TsxEl[] {
-  return els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersOf(e.children)] : layersOf(e.children)));
+  return els.flatMap((e) => (holdsNodes(e) ? [e, ...layersOf(e.children)] : layersOf(e.children)));
 }
 
 /** A number the composition's root writes as a literal (`fps={30}`), else `or`. */
@@ -130,7 +130,8 @@ export function tsxParams(
       if ('start' in span) offsets.set(l.id, span.start);
     }
     rows.set(l, '');
-    for (const n of l.children) rows.set(n, l.id);
+    // a video's sound effects are not on it: they are read with every sound's (effectParams)
+    for (const n of l.children) if (isNode(l.tag, n)) rows.set(n, l.id);
   }
   for (const [n, layer] of rows) {
     const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);

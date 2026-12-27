@@ -5,8 +5,24 @@
 // node of the layer of its type), writes the preset's nodes, effects, notes and sections into the layer, ids kept free,
 // and refuses with why what would break the layer. Whether a preset is sound is whether it applies to a layer made
 // to stand in for its ports. Pure: nothing here reads or writes a file.
-import { aboutOf, broken, graphOf, isEffect, isNote, isPath, isPoints, namesAttr, newLayer, refList, refOne, refsOf, type Written } from './node-edits.ts';
-import type { TsxEl } from './tsx-tree.ts';
+import {
+  aboutOf,
+  broken,
+  graphOf,
+  isEffect,
+  isNote,
+  isPath,
+  isPoints,
+  namesAttr,
+  newLayer,
+  pictureOf,
+  refList,
+  refOne,
+  refsOf,
+  wired,
+  type Written,
+} from './node-edits.ts';
+import { isPicture, type TsxEl } from './tsx-tree.ts';
 
 /** What a port takes: a Path (a shape or a path operation), a Vector (anything drawn), particles, or a picture. */
 export type PortType = 'Path' | 'Vector' | 'Points' | 'Pixel';
@@ -57,16 +73,21 @@ function free(id: string, taken: Set<string>): string {
   return `${id}-${k}`;
 }
 
+/** Whether a preset draws something of its own beside its effects: a video or an image, which is one picture, cannot
+ * hold it. */
+const draws = (preset: TsxEl) => graphOf(preset).nodes.length > 0;
+
 /** What a preset needs of a layer to apply to it: for each port, the nodes of the layer that fit it (a Pixel port: the
- * picture the layer shows, named by its Output's id). It applies when every port has one. */
+ * picture the layer shows, named by its Output's id, or a video's or an image's by the layer's). It applies when every port has one. */
 export function presetFits(preset: TsxEl, layer: TsxEl): { fits: boolean; ports: Record<string, { type: PortType; candidates: string[] }> } | { why: string } {
   const t = takesOf(preset);
   if ('why' in t) return t;
   const g = graphOf(layer);
   const ports: Record<string, { type: PortType; candidates: string[] }> = {};
+  const picture = isPicture(layer) ? [layer.id] : g.output ? [g.output.id] : [];
   for (const [name, type] of Object.entries(t.ports))
-    ports[name] = { type, candidates: type === 'Pixel' ? (g.output ? [g.output.id] : []) : g.nodes.filter((n) => fitsPort(type, n.tag)).map((n) => n.id) };
-  return { fits: Object.values(ports).every((p) => p.candidates.length > 0), ports };
+    ports[name] = { type, candidates: type === 'Pixel' ? picture : g.nodes.filter((n) => fitsPort(type, n.tag)).map((n) => n.id) };
+  return { fits: Object.values(ports).every((p) => p.candidates.length > 0) && !(isPicture(layer) && draws(preset)), ports };
 }
 
 /** What applying wrote besides the layer: each of the preset's ids as it is now called in the layer. */
@@ -78,11 +99,15 @@ export type Applied = Written & { renamed?: Record<string, string> };
  * its Pixel port (the layer then shows what the preset's Output shows), its notes and sections with them. A node bound to a port is taken by the preset and leaves Draw's list. An id
  * the layer already has is written free (`id-2`). Refused, with why, when a port is unbound or bound to what does not
  * fit, or when the layer would break; the layer is then unchanged. */
-export function applyPreset(layer: TsxEl, preset: TsxEl, bind: Record<string, string> = {}): Applied {
+export function applyPreset(of: TsxEl, preset: TsxEl, bind: Record<string, string> = {}): Applied {
   const t = takesOf(preset);
   if ('why' in t) return { ok: false, why: t.why };
-  const g = graphOf(layer);
-  if (!g.draw || !g.output) return { ok: false, why: `layer \`${layer.id}\` has no Draw and Output to take a preset` };
+  const layer = wired(of);
+  const g = graphOf(of);
+  const pixels = isPicture(layer);
+  if (!g.output || !(pixels || g.draw)) return { ok: false, why: `layer \`${layer.id}\` has no Draw and Output to take a preset` };
+  if (pixels && draws(preset))
+    return { ok: false, why: `\`${layer.id}\` (<${layer.tag}>) is a picture: it takes effects, and this preset draws \`${graphOf(preset).nodes[0]!.id}\`` };
   const picture = refsOf(g.output.attrs.in)?.[0];
   const to = new Map<string, string>();
   const bound = new Set<string>();
@@ -101,7 +126,7 @@ export function applyPreset(layer: TsxEl, preset: TsxEl, bind: Record<string, st
     bound.add(id);
   }
   // the preset's own ids, free in the layer
-  const taken = new Set([...layer.children.map((c) => c.id), layer.id]);
+  const taken = new Set([...of.children.map((c) => c.id), layer.id]);
   const renamed: Record<string, string> = {};
   for (const c of preset.children) {
     // the preset's Draw and Output are the layer's own once applied: they are never written
@@ -138,20 +163,36 @@ export function applyPreset(layer: TsxEl, preset: TsxEl, bind: Record<string, st
   pNodes.push(...held);
   const drawn = [...g.drawn.filter((d) => !bound.has(d)), ...((pDraw && refsOf(pDraw.attrs.in)) ?? [])];
   const children: TsxEl[] = [];
+  // the layer shows what the preset's Output shows when that is one of its effects
+  const shows = pOut ? refsOf(pOut.attrs.in)?.[0] : undefined;
   for (const c of layer.children) {
     if (c === g.draw) children.push(...pNodes, { ...c, attrs: { ...c.attrs, in: refList(drawn) } });
-    else if (c === g.output) {
+    else if (c.id === g.output.id) {
       children.push(...pEffects);
-      // the layer shows what the preset's Output shows when that is one of its effects
-      const shows = pOut ? refsOf(pOut.attrs.in)?.[0] : undefined;
       children.push(shows && pEffects.some((e) => e.id === shows) ? { ...c, attrs: { ...c.attrs, in: refOne(shows) } } : c);
     } else children.push(c);
   }
-  const after: TsxEl = { ...layer, children };
-  const before = new Set(broken(layer));
+  const after: TsxEl = pixels ? { ...of, children: [...of.children, ...inOrder([...pEffects, ...pNodes], shows)] } : { ...layer, children };
+  const before = new Set(broken(of));
   const wrong = broken(after).filter((b) => !before.has(b));
   if (wrong.length) return { ok: false, why: `the preset would break layer \`${layer.id}\`: ${wrong.join('; ')}` };
   return { ok: true, layer: after, ...(Object.keys(renamed).length ? { renamed } : {}) };
+}
+
+/** A preset's effects, notes and sections as a video or an image holds them, which has no wires: the effects that lead to
+ * `shows`, in the order they run. */
+function inOrder(els: TsxEl[], shows: string | undefined): TsxEl[] {
+  const run = new Set<string>();
+  for (let e = els.find((x) => x.id === shows); e && !run.has(e.id);) {
+    run.add(e.id);
+    const from: string | undefined = refsOf(e.attrs.in)?.[0];
+    e = els.find((x) => x.id === from);
+  }
+  return els.flatMap((e) => {
+    if (isNote(e)) return [e];
+    const { in: _in, ...attrs } = e.attrs;
+    return run.has(e.id) ? [{ ...e, attrs }] : [];
+  });
 }
 
 /** Why a preset is not sound, each said as lint says it: its `takes`, a port named as one of its elements, a port
@@ -206,19 +247,20 @@ const portOf = (tag: string): PortType => (isPath(tag) ? 'Path' : isPoints(tag) 
 /** A layer saved as a preset named `name`: its graph (its nodes, effects, notes and sections, Draw and Output; none of
  * its own placement, which belongs to where it is applied), with `cut` nodes taken out and made ports of their type,
  * so what took them takes the node bound there; or, with `effects`, only its effects and the notes beside them, its
- * picture made the port `in` (Pixel). Refused, with why, when the preset would not be sound. */
+ * picture made the port `in` (Pixel). A video or an image is one picture, so its effects are all there is to save. Refused, with why, when the preset would not be sound. */
 export function presetFromLayer(
-  layer: TsxEl,
+  of: TsxEl,
   name: string,
   how: { cut?: string[]; effects?: boolean } = {},
 ): { ok: true; preset: TsxEl } | { ok: false; why: string } {
-  const g = graphOf(layer);
+  const layer = wired(of);
+  const g = graphOf(of);
   const ports: Record<string, PortType> = {};
   let children = layer.children;
-  if (how.effects) {
+  if (how.effects || isPicture(layer)) {
     if (!g.effects.length) return { ok: false, why: `layer \`${layer.id}\` has no effects to save` };
     if (how.cut?.length) return { ok: false, why: 'a preset of effects takes the picture alone: nothing is cut' };
-    const draw = g.draw?.id;
+    const draw = pictureOf(of, g);
     // the effects and the notes just above them; the first effect takes the picture
     const kept: TsxEl[] = [];
     let held: TsxEl[] = [];

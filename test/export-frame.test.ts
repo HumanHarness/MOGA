@@ -215,3 +215,37 @@ export default (
     assert.deepEqual(files(view), before);
   },
 );
+
+test('a picture’s effect is exported where the picture is, and softens it once it has a radius', { skip }, async () => {
+  const source = `export default (<Composition id="cover" width={480} height={270} fps={30} duration={2}>
+    <Image id="photo" src="/media/photo.png" x={240} y={135} w={200} h={100} rotate={8} opacity={0.8} />
+  </Composition>);`;
+  const { dir, ctx } = project(source);
+  const photo = new PNG({ width: 8, height: 4 });
+  photo.data.fill(255);
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media/photo.png'), PNG.sync.write(photo));
+  const frame = async (t: number) => {
+    const out = 'out/photo.png';
+    await registry.run('export_frame', { composition: 'cover', t, transparent: true, out }, ctx);
+    return PNG.sync.read(fs.readFileSync(path.join(dir, out))).data;
+  };
+  const edges = (pixels: Buffer) => pixels.filter((a, i) => i % 4 === 3 && a > 0 && a < 150).length;
+  try {
+    const bare = await frame(0);
+    assert.ok(
+      bare.some((a, i) => i % 4 === 3 && a > 0),
+      'the picture is drawn',
+    );
+    const node = { id: 'soft', tag: 'Blur', attrs: { radius: '{[{at:0,value:0},{at:1,value:10}]}' } };
+    await registry.run('write_tsx_nodes', { path: 'compositions/cover.tsx', layer: 'photo', edit: { edit: 'add', node } }, ctx);
+    const none = await frame(0);
+    assert.ok(
+      bare.every((v, i) => i % 4 !== 3 || Math.abs(v - none[i]!) <= 2),
+      'at no radius it is the picture as it was',
+    );
+    assert.ok(edges(await frame(1)) > edges(bare) * 2, 'the blur spreads its edges');
+  } finally {
+    await ctx.renderer.close();
+  }
+});

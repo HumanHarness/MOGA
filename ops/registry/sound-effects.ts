@@ -5,7 +5,7 @@
 // away with delete_elements. Part of the operation registry (DP6).
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, SOUND_EFFECTS, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { VOICE_PRESETS, type VoicePreset } from '../../core/voice-presets.ts';
 import { coded, refused } from '../../core/error-code.ts';
 import type { Context } from '../context.ts';
@@ -16,24 +16,6 @@ import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-run.ts';
 import { S } from './inputs.ts';
-
-/** The tags a sound may hold, as `list_sound_effects` names them. */
-const TAGS = [
-  'Denoise',
-  'HighPass',
-  'LowPass',
-  'Eq',
-  'Compressor',
-  'Gate',
-  'DeEsser',
-  'DeHum',
-  'Limiter',
-  'Reverb',
-  'PitchShift',
-  'RingModulator',
-  'Echo',
-  'Distortion',
-];
 
 const ids = (els: TsxEl[]): string[] => els.flatMap((e) => [e.id, ...ids(e.children)]);
 
@@ -122,7 +104,7 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         element: { type: 'string', minLength: 1, description: 'The <Audio> or <Video> whose sound it changes, by id or path' },
-        effect: { enum: TAGS },
+        effect: { enum: [...SOUND_EFFECTS] },
         values: { type: 'object', additionalProperties: { type: 'number' } },
         choice: {
           type: 'string',

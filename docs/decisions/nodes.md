@@ -118,11 +118,44 @@ inside its `<Audio>` or `<Video>` and run on its samples in the order written, b
 no wires. Each value is keyable unless its effect says otherwise (`list_sound_effects`; [media](media.md#sound-effects)).
 A `Denoise` works on the whole file before the others run, so it comes first ([media](media.md#denoise)).
 
-Every wire is written; nothing is implicit ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
+Every wire is written; nothing is implicit, but in a video or an image (below) ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
 layer holds one `Draw` and one `Output`; a pixel layer with effects holds one `Output`; a layer with no nodes is its
 own picture. A layer's transform, track matte and blend (stages 4 to 6) are the layer's own values, shown on its
 `Output` box, not nodes
 ([layers and nodes](tsx-expressions.md#layers-and-nodes)).
+
+<a id="picture-effects"></a>
+
+**A picture's effects** ([#2660](https://github.com/HumanHarness/MOGA/issues/2660)). A `<Video>` or an `<Image>` holds
+its effects itself, so its source, cut, speed, sound and place stay where every operation reads them:
+
+```tsx
+<Video id="clip" src="media/a.mp4" start={1} duration={4} speed={1.5}>
+  <HighPass id="low" />
+  <Grade id="warm" temperature={0.2} />
+  <Glow id="glow" radius={12} />
+</Video>
+```
+
+- They run in the order written, the first on the element's own picture, and the last is what the layer shows. Nothing
+  is wired: an effect here has no `in`, and there is no `Draw` and no `Output`. This is the one place of the graph
+  whose wires are not written, because two people can edit it at once. With an `Output`, two first effects added at
+  once brought two of them, and one deleted as another was added left a wire to nothing: either way the video was not
+  drawn. An order has no such state, so every merge of two edits draws.
+- It holds only `Grade`, `Blur`, `Glow`, `Shadow` and shader filters; a `Displace` needs a map, which a `<Layer>` holds.
+- A video's sound effects run on the sound alone, in their own order; the two kinds may stand between each other. With
+  the last effect deleted the element is as it was first written.
+- The graph view draws the wires the order means, and an `Output` box, neither of them in the file. A preset saved from
+  it is a `<Layer>` with its wires written, as every preset is; applying one writes its effects here in their order.
+- Keyframes of an effect are on the layer's own time, as those of the element are; its `speed` and `offset` change what
+  the source plays, not them.
+- Its box on the frame, its handles and what moves with it (transform, opacity, `blend`, `matte`, `blur`) are the
+  layer's, around the effects; `fit`, `radius` and the colour settings of its file are its picture's, under them.
+- `Html` holds no effects yet.
+
+Enforced by `engine/format/src/format/picture_effects.rs`, `core/node-edits.ts`; `test/picture-effects.test.ts`,
+`test/picture-effects-monkey.test.ts`, `test/picture-effects-sync.test.ts` (two copies at once),
+`studio/test/picture-effects.test.tsx`, `formal/picture-effects`.
 
 ## 5. Lint: what stops a layer from drawing
 

@@ -101,7 +101,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list; for an effect, after: the picture it comes after, Draw or another effect, moving it in the chain to Output), drawn (put in or take out of Draw). Adding Blur, Glow, Shadow or Grade to a <Text> layer turns it into a <Layer> with the same id and placement, drawing its editable text as a node. A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list; for an effect, after: the picture it comes after, Draw or another effect, moving it in the chain to Output), drawn (put in or take out of Draw). Adding Blur, Glow, Shadow or Grade to a <Text> layer turns it into a <Layer> with the same id and placement, drawing its editable text as a node. A <Video> or an <Image> takes them too, written in it with no in and no <Output>: they run in the order written, the first on its own picture (order with after moves one, after naming the element itself or another effect); its source, cut, speed and sound stay as they are. A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
@@ -112,7 +112,7 @@ export const TSX_OPERATIONS: Operation[] = [
         layer: {
           type: ['string', 'null'],
           description:
-            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its notes, sections and markers, or add a Rect, Ellipse, Polygon, Star or Path in a new Layer (node id names the layer, start goes on the layer)',
+            'The id of the <Layer> whose nodes change, or of the <Video> or <Image> whose effects do; null for what is written straight in the composition, its notes, sections and markers, or add a Rect, Ellipse, Polygon, Star or Path in a new Layer (node id names the layer, start goes on the layer)',
         },
         edit: {
           type: 'object',
@@ -212,7 +212,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'edit_tsx',
     fr: 'FR4',
     description:
-      "Change the elements of a composition written in TSX, one edit a call, printed back to the file: attr (one attribute set, or taken away with null), add (an element under a parent, at a place among its children; its id made free from its tag when not given), delete (elements and all they hold), move (an element to another parent or place), rename (an element's id). Elements are named by id, or where ids repeat by the ids from the root joined with / (layers/badge/bar). A layer's nodes are edited with write_tsx_nodes, which keeps their wires. Refused with why, and the file left as it was. Answers the file's new tree and text, like read_tsx.",
+      "Change the elements of a composition written in TSX, one edit a call, printed back to the file: attr (one attribute set, or taken away with null), add (an element under a parent, at a place among its children; its id made free from its tag when not given), delete (elements and all they hold), move (an element to another parent or place), rename (an element's id). Elements are named by id, or where ids repeat by the ids from the root joined with / (layers/badge/bar). A layer's nodes are edited with write_tsx_nodes, which keeps their wires; the effects written in a <Video>, an <Image> or an <Audio> have none and run in the order written, so any edit here fits them. Refused with why, and the file left as it was. Answers the file's new tree and text, like read_tsx.",
     mutates: true,
     input: {
       type: 'object',
@@ -280,12 +280,12 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'list_presets',
     fr: 'FR4',
     description:
-      "The project's presets (presets/<name>.layer.tsx: one <Layer> saved to reuse and share, its takes={{name: 'Path' | 'Vector' | 'Points' | 'Pixel'}} the ports it needs from the layer it is applied to): each with its ports and what is wrong with it (empty when sound). Given a composition and a layer, also whether each fits it and which nodes each port could take. Read-only.",
+      "The project's presets (presets/<name>.layer.tsx: one <Layer> saved to reuse and share, its takes={{name: 'Path' | 'Vector' | 'Points' | 'Pixel'}} the ports it needs from the layer it is applied to): each with its ports and what is wrong with it (empty when sound). Given a composition and a layer, also whether each fits it and which nodes each port could take (a <Video> or an <Image> gives one Pixel port, its picture). Read-only.",
     input: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx, to say which presets fit its layer' },
-        layer: { type: 'string', description: 'The id of the <Layer> to fit' },
+        layer: { type: 'string', description: 'The id of the <Layer>, <Video> or <Image> to fit' },
       },
     },
     run: (ctx, i) => ({ presets: listPresets(ctx.project.dir, i.path && i.layer ? { path: i.path, layer: i.layer } : undefined) }),
@@ -294,14 +294,14 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'save_preset',
     fr: 'FR4',
     description:
-      'Save a layer of a TSX composition as a preset, presets/<name>.layer.tsx: its nodes, effects, notes and frames (not its placement). cut: nodes taken out and made ports of their type, so the preset takes a node of the layer it is applied to in their place (each must be taken by a node, not drawn itself). effects: only its effects, taking the picture of the layer they are applied to (a Pixel port, in). Refused with why when the preset would not be sound, or when the name is taken and replace is not set.',
+      'Save a layer of a TSX composition as a preset, presets/<name>.layer.tsx: its nodes, effects, notes and frames (not its placement). cut: nodes taken out and made ports of their type, so the preset takes a node of the layer it is applied to in their place (each must be taken by a node, not drawn itself). effects: only its effects, taking the picture of the layer they are applied to (a Pixel port, in); of a <Video> or an <Image> it is always these. Refused with why when the preset would not be sound, or when the name is taken and replace is not set.',
     mutates: true,
     input: {
       type: 'object',
       required: ['path', 'layer', 'name'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> to save' },
+        layer: { type: 'string', description: 'The id of the <Layer>, <Video> or <Image> to save' },
         name: { type: 'string', description: "The preset's name: its file is presets/<name>.layer.tsx" },
         cut: { type: 'array', items: { type: 'string' }, description: 'Nodes made ports' },
         effects: { type: 'boolean', description: 'Only its effects, taking the picture' },
@@ -323,7 +323,7 @@ export const TSX_OPERATIONS: Operation[] = [
       required: ['path', 'layer', 'preset'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> it is applied to' },
+        layer: { type: 'string', description: 'The id of the <Layer>, <Video> or <Image> it is applied to' },
         preset: { type: 'string', description: "presets/<name>.layer.tsx, or an imported package's, as list_presets names it" },
         bind: { type: 'object', additionalProperties: { type: 'string' }, description: 'For each port, the node of the layer it takes' },
       },

@@ -1,7 +1,7 @@
 // The layers an effect can go on, in the palette under its effect cards (VeReach, 2026-12-20: with nothing picked, add
 // an effect to one layer): a press on one adds the highlighted effect to that layer alone, as a card dragged onto the
 // layer in the tab column, the timeline or the preview does (palette-effects.ts). One that cannot take the effect (a
-// picture or a video for a picture effect, anything but a sound clip for a sound effect) is shown faded and says why.
+// sound for a picture effect, anything but a sound clip for a sound effect) is shown faded and says why.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { compLayers } from '../../core/tsx-dependencies.ts';

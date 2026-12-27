@@ -2,7 +2,7 @@
 // coloured by what it is, a press on a line picking what that line writes (the shared pick, tsx-picked.ts), the pick
 // showing its lines, and the lines a write changed flashed once. What each line writes comes from read_tsx's `lines`
 // (ops/tsx-parse.ts tsxLines), worked out from the same parse as the tree. Pure.
-import type { TsxLines } from '../../core/tsx-tree.ts';
+import { isPicture, type TsxLines } from '../../core/tsx-tree.ts';
 import type { TsxPick } from './tsx-pick.ts';
 
 /** A run of one line's text and what it is, for its colour. */
@@ -60,16 +60,19 @@ export function elementAt(lines: TsxLines[], n: number): TsxLines | null {
   return best;
 }
 
-/** What a press on line `n` picks: the layer the line is in (a `<Layer>` anywhere, or an element straight under the
+/** The kinds whose children a pick names as nodes: a layer, and a video or an image, which holds effects. */
+const hasGraph = (tag: string) => tag === 'Layer' || isPicture({ tag });
+
+/** What a press on line `n` picks: the layer the line is in (a `<Layer>`, a video or an image anywhere, or an element straight under the
  * composition) and, on a line of one of its nodes, that node. A line of the composition's own (its tag, an import)
  * picks nothing. */
 export function lineToPick(lines: TsxLines[], n: number): TsxPick {
   const e = elementAt(lines, n);
   if (!e || e.path.length < 2) return { kind: 'none' };
   const tagOf = new Map(lines.map((l) => [l.path.join('/'), l.tag]));
-  // the deepest <Layer> on the path, else the element straight under the composition
+  // the deepest of them on the path, else the element straight under the composition
   let at = 1;
-  for (let i = 1; i < e.path.length; i++) if (tagOf.get(e.path.slice(0, i + 1).join('/')) === 'Layer') at = i;
+  for (let i = 1; i < e.path.length; i++) if (hasGraph(tagOf.get(e.path.slice(0, i + 1).join('/')) ?? '')) at = i;
   const layer = e.path[at]!;
   return e.path.length > at + 1 ? { kind: 'node', layer, node: e.path[at + 1]! } : { kind: 'layer', layer };
 }
@@ -78,7 +81,7 @@ export function lineToPick(lines: TsxLines[], n: number): TsxPick {
  * when the file has none of it. */
 export function pickLines(lines: TsxLines[], pick: TsxPick): [number, number] | null {
   if (pick.kind === 'none') return null;
-  const layerLines = (id: string) => lines.find((l) => l.path.length >= 2 && l.path.at(-1) === id && (l.tag === 'Layer' || l.path.length === 2));
+  const layerLines = (id: string) => lines.find((l) => l.path.length >= 2 && l.path.at(-1) === id && (hasGraph(l.tag) || l.path.length === 2));
   if (pick.kind === 'layers') {
     // several layers: the span from the first picked one to the last
     const found = pick.layers.map(layerLines).filter((l) => l !== undefined);

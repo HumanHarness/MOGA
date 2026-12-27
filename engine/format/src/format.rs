@@ -635,6 +635,7 @@ mod motion_path;
 mod noise;
 mod particle_forces;
 mod particle_limit;
+mod picture_effects;
 mod repeat;
 mod steady;
 #[cfg(test)]
@@ -847,7 +848,18 @@ impl Compiler<'_, '_> {
             },
             _ => vec![],
         };
-        if refs.len() != 1 {
+        if self.in_order.contains(&el.span.start) {
+            if let Some(a) = value {
+                self.error(
+                    "node-stage",
+                    &format!("<{tag}> `{id}` is an effect of `{layer}`, whose effects run in the order written: it takes no `in`"),
+                    a.span,
+                    Some(id),
+                    Some("in"),
+                    Some("take `in` out, and write the effect below the ones it comes after".into()),
+                );
+            }
+        } else if refs.len() != 1 {
             self.error(
                 "node-arity",
                 &format!("<{tag}> `{id}` takes exactly one picture: a <Draw> or another effect"),
@@ -1782,11 +1794,11 @@ impl Node {
 }
 
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
-fn is_effect(kind: Kind, el: &JSXElement) -> bool {
+fn is_effect(kind: Kind, takes_picture: bool) -> bool {
     matches!(
         kind,
         Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Displace
-    ) || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
+    ) || (matches!(kind, Kind::Grade | Kind::Shader) && takes_picture)
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -2161,6 +2173,8 @@ pub struct Memo(
     /// (`particle_limit::Table`), grown as later times are asked for; one table for a rate of the time alone, one
     /// for each copy and unit a rate reading `i` or a unit is read in
     std::sync::Mutex<HashMap<[u64; 3], particle_limit::Table>>,
+    /// what a picture with effects draws, on its own clock (`Node::layered`)
+    std::sync::OnceLock<Vec<Node>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -5461,6 +5475,7 @@ fn compile_file(
         shader_root: false,
         in_sound: false,
         filter_instance: false,
+        in_order: HashSet::new(),
         locals: vec![],
         controls: HashMap::new(),
         typed: HashMap::new(),
@@ -5644,6 +5659,8 @@ struct Compiler<'s, 'r> {
     shader_root: bool,
     /// reading the attributes of a shader file's instance, which takes `in` as an effect does
     filter_instance: bool,
+    /// where each effect of a `<Video>` or an `<Image>` is written: it takes the picture above it, and names none
+    in_order: HashSet<u32>,
     /// reading what an `<Audio>` or a `<Video>` holds: its sound's effects, and nothing else
     in_sound: bool,
     /// an expression's own `const` names, innermost last, each as what it computes
@@ -7210,7 +7227,7 @@ impl Compiler<'_, '_> {
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
         }
-        if is_effect(kind, el) {
+        if is_effect(kind, self.takes_picture(el)) {
             self.effect_in(el, &tag, &id);
         }
         let boolean = matches!(
@@ -7368,11 +7385,37 @@ impl Compiler<'_, '_> {
                 }
             }
             children
-        } else if matches!(kind, Kind::Audio | Kind::Video) {
+        } else if matches!(kind, Kind::Audio | Kind::Video)
+            || (kind == Kind::Image && picture_effects::holds(el))
+        {
+            // a picture's effects are nodes of its layer, each taking the picture above it
+            let pictures = kind != Kind::Audio && self.layer.is_none() && self.in_order(el);
+            let errors_before = self.out.errors();
+            let outside = pictures.then(|| {
+                self.layer = Some(id.clone());
+                (
+                    std::mem::take(&mut self.wires),
+                    std::mem::take(&mut self.read),
+                    std::mem::take(&mut self.pending),
+                )
+            });
             // a sound's effects, in the order they run
-            let outer = std::mem::replace(&mut self.in_sound, true);
-            let held = self.children(el, &id);
+            let outer = std::mem::replace(&mut self.in_sound, kind != Kind::Image);
+            let mut held = self.children(el, &id);
             self.in_sound = outer;
+            let mut effects = vec![];
+            if let Some((wires, read, pending)) = outside {
+                effects = self.picture_effects(el, &tag, &id, &held);
+                self.layer = None;
+                (self.wires, self.read, self.pending) = (wires, read, pending);
+                // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
+                let found = self.out.errors() - errors_before;
+                if found > 0 {
+                    self.contained += found;
+                    self.broken.insert(id.clone());
+                }
+                held.retain(|n| n.kind == Kind::SoundEffect);
+            }
             // worked out for the whole file before anything runs on it, so nothing comes before it
             for ch in held.iter().skip(1).filter(|c| {
                 matches!(c.props.get("effect"), Some(Param::Fixed(Value::Str(e))) if e == crate::sound_effects::OFFLINE)
@@ -7403,9 +7446,9 @@ impl Compiler<'_, '_> {
                     Some("put it beside this layer, in the composition".into()),
                 );
             }
-            held.into_iter()
-                .filter(|c| c.kind == Kind::SoundEffect)
-                .collect()
+            held.retain(|c| c.kind == Kind::SoundEffect);
+            held.extend(effects);
+            held
         } else if kind == Kind::Shader {
             self.steps(el, &id, &mut props)
         } else {
@@ -7450,7 +7493,7 @@ impl Compiler<'_, '_> {
             );
             match crate::shader::check_as(frag, role) {
                 Err(e) => self.bad_shader(el, &id, &e),
-                Ok(p) if p.takes_in && !has_attr(el, "in") && !in_file => self.error(
+                Ok(p) if p.takes_in && !self.takes_picture(el) && !in_file => self.error(
                     "bad-shader",
                     &format!("<Shader> `{id}` reads `uIn`, a picture, but takes none"),
                     el.opening_element.span,
@@ -7467,7 +7510,7 @@ impl Compiler<'_, '_> {
                 }
             }
             // a box has no layer's picture to work on, and nothing outside it to reach
-            if !has_attr(el, "in") && !in_file {
+            if !self.takes_picture(el) && !in_file {
                 for k in ["reach", "linear"].iter().filter(|k| has_attr(el, k)) {
                     self.error(
                         "unknown-prop",
@@ -7547,7 +7590,7 @@ impl Compiler<'_, '_> {
         nums: &[Expr],
         texts: &[TextArg],
     ) -> Option<Node> {
-        if has_attr(el, "in") {
+        if self.takes_picture(el) {
             self.effect_in(el, tag, &id);
         } else {
             self.error(
@@ -7614,7 +7657,7 @@ impl Compiler<'_, '_> {
         let mut pixels = 0;
         let mut spans = vec![];
         let mut used = HashSet::new();
-        let filter = has_attr(el, "in") || (self.in_component && self.shader_root);
+        let filter = self.takes_picture(el) || (self.in_component && self.shader_root);
         for c in &el.children {
             let step = match c {
                 JSXChild::Text(t) if t.value.trim().is_empty() => continue,
@@ -7741,7 +7784,7 @@ impl Compiler<'_, '_> {
             if is_uniform(&name)
                 && let Some(src) = Self::picture_file(a)
             {
-                if !(has_attr(el, "in") || self.in_component && self.shader_root)
+                if !(self.takes_picture(el) || self.in_component && self.shader_root)
                     && tag_name(el) != "Step"
                 {
                     self.error(
@@ -15537,6 +15580,7 @@ impl Node {
         // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
         let blend = match self.kind {
             Kind::Group => LayerBlend::Normal,
+            _ if self.has_picture_effects() => LayerBlend::Normal,
             _ => self.layer_blend(t),
         };
         let own = blend != LayerBlend::Normal;
@@ -15577,7 +15621,11 @@ impl Node {
                         start,
                         end: items.len(),
                         anchor,
-                        container: !self.children.is_empty()
+                        size: self
+                            .has_picture_effects()
+                            .then(|| [self.num("w", t, 100.0), self.num("h", t, 100.0)]),
+                        // a sound's effects are held, not drawn
+                        container: self.children.iter().any(|c| c.kind != Kind::SoundEffect)
                             && !matches!(
                                 self.kind,
                                 Kind::Union
@@ -15727,6 +15775,7 @@ impl Node {
             | Kind::Trim => {
                 self.draw_path(place, t, cx, items);
             }
+            _ if self.has_picture_effects() => return self.draw_layered(&place, t, cx, items),
             Kind::Image => items.push(Item::Image {
                 log: self.log_reading(t),
                 cst: self.cst_reading(t),
@@ -16883,6 +16932,7 @@ fn contents(
                         end: items.len(),
                         container: false,
                         anchor: [0.0; 2],
+                        size: None,
                     });
                 }
             })
@@ -17203,6 +17253,7 @@ fn contents(
                         container: true,
                         folded: true,
                         anchor: [0.0; 2],
+                        size: None,
                     }));
                 }
             });

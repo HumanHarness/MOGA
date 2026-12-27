@@ -9,11 +9,13 @@ import { scoped } from '../scope';
 import { IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { TextField } from '../ui/field';
-import { movedTo } from './graph-gesture';
+import { movedTo, newId } from './graph-gesture';
 import { drag, gestureNow, type ViewCtl } from './graph-surface';
 import { unplaced } from './held-graph';
-import type { GraphFrame } from './graph-model';
-import { editTsx, placeTsx } from './tsx-open';
+import { layerGraph, placesFor, type GraphFrame } from './graph-model';
+import { editTsx, placeTsx, tsxState } from './tsx-open';
+import { pickedNode } from './tsx-pick';
+import { tsxPick } from './tsx-picked';
 import { Icon } from '../ui/icon';
 
 /** A group's title chip: its height on screen, whatever the zoom, and the gap under it. */
@@ -212,4 +214,22 @@ export async function removeFrame(layer: string, f: GraphFrame) {
   framePicked.set(null);
   if (!(await editTsx({ layer, edit: { edit: 'delete', nodes: [f.id] } }))) return;
   if (f.placed) await placeTsx(layer, { frame: { remove: f.id } });
+}
+
+/** A frame drawn around the box picked (a `<Section>` holding it, written just above it in the TSX), or an empty one at
+ * the top left of what is in view; then where it sits, so it is drawn where it was made. */
+export async function addFrame(layer: TsxEl, ctl: ViewCtl) {
+  const g = layerGraph(layer, placesFor(tsxState().places, layer.id));
+  const id = newId(
+    'section',
+    layer.children.map((c) => c.id),
+  );
+  const b = g.boxes.find((x) => x.id === pickedNode(tsxPick()));
+  const title = tr('graph.frame_title');
+  const attrs: Record<string, string> = { title: JSON.stringify(title), of: b ? `{[ref(${JSON.stringify(b.id)})]}` : '{[]}' };
+  framePicked.set(`${layer.id}/${id}`);
+  if (!(await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Section', attrs } } }))) return;
+  if (b) return;
+  const fr: Frame = { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24 + FRAME_HEAD, w: 320, h: 200, title };
+  void placeTsx(layer.id, { at: unplaced(layer), frame: { add: fr } });
 }

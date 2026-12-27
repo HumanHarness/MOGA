@@ -2,6 +2,7 @@
 // element's children under it, shown while it is open (its chevron, `opened` in timeline-rows.ts, the same press that
 // shows its values). A layer's nodes come in the order they are written, as its nodes run down to its Output; any other
 // element's children come top first, as they are drawn. Pure: timeline-group.tsx arrange() lays the panel out with it.
+import { isPicture } from '../../core/tsx-tree.ts';
 import { textSource } from '../../core/tsx-values.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 
@@ -31,9 +32,9 @@ export function treeRows(rows: readonly TimelineRow[], open: (id: string) => boo
   return out;
 }
 
-/** A row's children as the panel shows them: a layer's in the order written (its `tsx.children`), others as given. */
+/** A row's children as the panel shows them: a layer's, a video's or an image's in the order written (its `tsx.children`), others as given. */
 function childrenOf(r: TimelineRow, kids: TimelineRow[]): TimelineRow[] {
-  if (r.tsx?.tag !== 'Layer') return kids;
+  if (!r.tsx || (r.tsx.tag !== 'Layer' && !isPicture(r.tsx))) return kids;
   // a child row's id is its parent's and its own id
   const at = (c: TimelineRow) => {
     const own = c.id.slice(r.id.length + 1).split('/')[0]!;

@@ -43,8 +43,8 @@ export const EFFECT_PRESETS: readonly EffectPreset[] = [
   p('grade-film', 'Grade', { saturation: 0.85, contrast: 0.15, temperature: 0.1 }),
 ];
 
-/** Whether a preset's effect can go on this layer of the tree as it is now, and why not when it cannot (a picture or a video, which
- * has no chain from Draw to Output, refuses the core's write). */
+/** Whether a preset's effect can go on this layer of the tree as it is now, and why not when it cannot (a sound has no
+ * picture, and refuses the core's write). */
 export function presetFits(layer: TsxEl, preset: EffectPreset, tree?: TsxTree): { ok: true } | { ok: false; why: string } {
   const w = addNode(layer, { id: `${preset.id}-check`, tag: preset.tag, attrs: preset.attrs }, [], tree);
   return w.ok ? { ok: true } : { ok: false, why: w.why };
