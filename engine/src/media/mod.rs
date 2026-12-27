@@ -64,6 +64,8 @@ mod pictures;
 pub mod places;
 mod proxy;
 mod reading;
+#[cfg(any(windows, test))]
+mod reuse;
 pub mod staging;
 #[cfg(target_arch = "wasm32")]
 mod web;
