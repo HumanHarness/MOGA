@@ -43,6 +43,12 @@ export async function pickFilter(app: App, chip: string) {
   await app.keyboard.press('escape');
   await app.wait(300);
 }
+/** Waits until compare mode is up in the preview: its two frames stand as soon as the composition's tab is in front, its
+ * bar and the play bar come once the composition's file is read. */
+export async function comparing(app: App) {
+  await app.waitFor('id:stage-before', { timeout: 10000 });
+  await app.waitFor('id:compare-bar', { timeout: 10000 });
+}
 /** Opens a version from History in the preview header (its whole project's tab), so the tab in front compares it before
  * and after; the popover is shut again so what follows sees the preview. */
 export async function openVersion(app: App, title: string) {
@@ -52,7 +58,7 @@ export async function openVersion(app: App, title: string) {
   if (app.shows('id:history-scope-project')) await app.press('id:history-scope-project');
   await app.waitFor(`id:history-popup >> text:${title}`, { timeout: 10000 });
   await app.press(`id:history-popup >> text:${title}`);
-  await app.waitFor('id:stage-before', { timeout: 10000 });
+  await comparing(app);
   await app.keyboard.press('Escape');
   await app.waitUntil(() => !app.shows('id:history-popup'), { timeout: 5000 });
 }
@@ -92,10 +98,9 @@ export async function quiet(app: App) {
 }
 
 export async function openHistoryMenu(app: App) {
-  if (!app.shows('id:history-open')) {
-    await app.waitFor('id:header-more-preview', { timeout: 30000 });
-    await app.press('id:header-more-preview');
-  }
+  // in the header, or in its menu where the header is narrow; neither while the composition's file is read
+  await app.waitUntil(() => app.shows('id:history-open') || app.shows('id:header-more-preview'), { timeout: 30000 });
+  if (!app.shows('id:history-open')) await app.press('id:header-more-preview');
   await app.waitFor('id:history-open');
   await app.press('id:history-open');
 }
