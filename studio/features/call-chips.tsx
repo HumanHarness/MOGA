@@ -15,7 +15,7 @@ import { Chip } from '../ui/chip';
 import type { Label } from '../ui/labels';
 import { compositionIcon, compositionLabel, lookOfHit } from './labels';
 import { hitNamed, ownId } from '../../core/element-search.ts';
-import { ask, elementsIn } from './element-types';
+import { ask, asked, elementsIn } from './element-types';
 import { itemsOf, touchesOf, type Item, type Touch, type TouchKind } from './call-touches';
 import { openElement } from './open-element';
 import { unitsOf } from './review';
@@ -109,7 +109,7 @@ export function CallChips(props: { c: ToolCall; m: Message; inset: string }) {
   });
   // the compositions of what it touched, read as the project is now
   effect(() => {
-    for (const c of new Set(touches().map((t) => t.composition))) untracked(() => ask(c));
+    for (const c of new Set(touches().map((t) => t.composition))) if (!asked(c)) untracked(() => ask(c));
   });
   const items = computed(() => {
     const tools = props.m.tools ?? [];
