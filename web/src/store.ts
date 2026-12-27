@@ -335,7 +335,7 @@ const queue = mirrorQueue(alone, prepare, (active) => local.writing(waiting() ||
 // that one is taken as ever
 const reaches = (dir: string, abs: string) => !fs.existsSync(dir) || wentAway.has(dir) || (fs.existsSync(abs) && !inStorage(abs));
 const progress = trackMirror(ROOT, local, written, touched, owner, queue, () => look || sentinel.idle(), reaches);
-const { failed, failures, parked } = progress;
+const { failed, failures, parked, taken } = progress;
 /** Whether a write or removal of the file is still on its way to storage. */
 export const { pendingChange } = progress;
 export const { mirror, flush } = progress;
@@ -689,14 +689,14 @@ async function intoMemory(want: Map<string, Take>) {
         const { expect, data, on } = want.get(abs)!;
         if (on === undefined && pendingChange(abs)) continue;
         if (expect !== undefined && (fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null) !== expect) continue;
-        if (data === null) fs.rmSync(abs, { recursive: true, force: true });
-        else if (on !== undefined) {
+        if (on !== undefined) {
           const at = mineAt(abs);
-          put(abs, data);
+          put(abs, data!);
           remember(abs, new TextEncoder().encode(on));
           rebased(abs, fileOf(abs), on, data as string, at);
           continue; // this tab's own part goes at its next mirror
-        } else put(abs, data);
+        }
+        taken(() => (data === null ? fs.rmSync(abs, { recursive: true, force: true }) : put(abs, data)));
         // already in storage: nothing for this tab's own mirror to write back
         touched.delete(abs);
         wentAway.delete(abs);
@@ -710,7 +710,7 @@ async function intoMemory(want: Map<string, Take>) {
   }
 }
 
-const { takeStored } = shareStored({ ROOT, pendingChange, intoMemory });
+const { takeStored } = shareStored({ ROOT, pendingChange, taken, intoMemory });
 
 // another tab wrote files to storage: taken into memory where this tab has not changed them since it last read them
 hear(({ paths, times }) => {

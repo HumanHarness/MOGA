@@ -19,12 +19,13 @@ export function trackMirror(
   const revisions = new Map<string, { latest: number; through: number }>();
   let revision = 0;
   let capturing: Changes | undefined;
+  let taking = false;
   const mirror: Mirror = {
     capture(changes) {
       const previous = capturing;
       capturing = changes;
       const note = (p: string) => {
-        if (capturing !== changes || local.memory || !p.startsWith(ROOT + '/')) return;
+        if (capturing !== changes || taking || local.memory || !p.startsWith(ROOT + '/')) return;
         const progress = revisions.get(p) ?? { latest: 0, through: 0 };
         progress.latest = ++revision;
         revisions.set(p, progress);
@@ -49,6 +50,18 @@ export function trackMirror(
       return [...changes.values()].every((v) => v.progress.through >= v.revision);
     },
   };
+
+  /** Puts files storage has already into memory: no write of the edit going on here, which would wait for a mirror that
+   * has nothing to store (#3080, formal/opfs/TabReceipt.tla). */
+  function taken(run: () => void) {
+    const was = taking;
+    taking = true;
+    try {
+      run();
+    } finally {
+      taking = was;
+    }
+  }
 
   async function flush(wait = true): Promise<void> {
     if (local.memory) {
@@ -103,5 +116,5 @@ export function trackMirror(
     // A lock and its owner can disappear in the same pass. Advance their receipts together under complete’s version check.
     for (const f of revisions.keys()) if (f.startsWith(p + '/')) completed.add(f);
   }
-  return { mirror, flush, failed, failures, parked, pendingChange, complete, removed, version: () => revision };
+  return { mirror, flush, taken, failed, failures, parked, pendingChange, complete, removed, version: () => revision };
 }

@@ -2,7 +2,8 @@
 // while the other reads them from storage (shared-files.ts, let-go.ts).
 import fs, { touched } from '../src/node/fs.ts';
 import { handleOf } from '../src/node/handles.ts';
-import { boot, ensureProject, flush, local, PROJECT, resumeMirror, writeInStorage } from '../src/store.ts';
+import { acknowledgement, captureEdits } from '../src/acknowledge.ts';
+import { boot, ensureProject, flush, HOME, local, mirror, PROJECT, resumeMirror, writeInStorage } from '../src/store.ts';
 
 // sched: exempt the size a file is left in storage from, which the files here are larger than
 const MIB = 1 << 20;
@@ -104,6 +105,31 @@ export async function askedMidway(name: string) {
     FileSystemFileHandle.prototype.createWritable = create;
   }
   return { wrote, now: await sharedNow() };
+}
+
+// a project's file, one of the MOGA home, and a film left in storage: each is taken in its own way
+const told = [`${PROJECT}/told.txt`, `${HOME}/told.json`, `${OUT}/a.mp4`];
+
+/** An operation of this tab, going on until it has heard the files the other tab stores meanwhile (tellShared): whether
+ * its own write is said to be stored, and how storage has it then. */
+export async function heardMidway() {
+  const { changes } = await captureEdits(mirror.capture)(async () => {
+    fs.writeFileSync(`${PROJECT}/own.txt`, 'own');
+    while (!told.every((p) => fs.existsSync(p))) await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+  const saved = await acknowledgement(mirror)(true, changes).then(
+    () => true,
+    () => false,
+  );
+  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga');
+  const own = await (await (await root.getDirectoryHandle('project')).getFileHandle('own.txt')).getFile();
+  return { saved, own: await own.text() };
+}
+export async function tellShared() {
+  fs.writeFileSync(told[0]!, 'told');
+  fs.mkdirSync(HOME, { recursive: true });
+  fs.writeFileSync(told[1]!, '{}');
+  await makeShared('a.mp4', 3, 1);
 }
 
 const said = (b: Uint8Array) => `${b.length} of ${b[0]}${b.every((v) => v === b[0]) ? '' : ' mixed'}`;
