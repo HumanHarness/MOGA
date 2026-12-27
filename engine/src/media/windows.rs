@@ -57,9 +57,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
-    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter3, IDXGIDevice,
-    IDXGIDevice3, IDXGIResource1,
+    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
+    IDXGIAdapter3, IDXGIDevice, IDXGIDevice3, IDXGIResource1,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
@@ -672,11 +671,8 @@ fn video_memory(g: &Gpu) -> Option<(u64, u64)> {
             .ok()?
             .cast::<IDXGIAdapter3>()
             .ok()?;
-        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-        adapter
-            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
-            .ok()?;
-        Some((info.CurrentUsage, info.Budget))
+        let figure = crate::memory::video::adapter(&adapter)?;
+        Some((figure.used, figure.budget))
     }
 }
 
