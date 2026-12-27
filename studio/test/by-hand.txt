@@ -116,7 +116,6 @@ studio/test/guide-panels.test.tsx
 studio/test/guide.test.tsx
 studio/test/history-compact.test.tsx
 studio/test/history-rows.test.tsx
-studio/test/history.test.tsx
 studio/test/home-account.test.tsx
 studio/test/home-activity.test.tsx
 studio/test/home-back-long.test.tsx
@@ -183,7 +182,6 @@ studio/test/media-sound.test.tsx
 studio/test/media-state-shots.test.tsx
 studio/test/media.test.tsx
 studio/test/mention-sources.test.tsx
-studio/test/menus.test.tsx
 studio/test/missing-shots.test.tsx
 studio/test/model-limit-shots.test.tsx
 studio/test/models.test.tsx
@@ -290,7 +288,6 @@ studio/test/time-zoom.test.tsx
 studio/test/timeline-camera.test.tsx
 studio/test/timeline-clip-face.test.tsx
 studio/test/timeline-gaps.test.tsx
-studio/test/timeline-group.test.tsx
 studio/test/timeline-halves.test.tsx
 studio/test/timeline-key-pick.test.tsx
 studio/test/timeline-kinds.test.tsx
