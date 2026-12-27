@@ -162,9 +162,11 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s.
-- **On Windows the Studio's preview stays on D3D12, exports on Vulkan** (decided 2026-12-24, #2401). The preview draws on
-  the device NSH opens for the Studio, D3D12; `moga-gpu` and `moga-play` draw on what wgpu picks there, Vulkan. The same packaged app with the
-  preview on each, medians of five starts on an i5-12600KF with an RTX 3090, launch animation off:
+- **On Windows everything goes to D3D12, in steps** (decided 2026-12-27, #1459; the preview has drawn there since
+  2026-12-24, #2401). The preview draws on the device NSH opens for the Studio, D3D12, which hands frames to the window
+  without a copy; on Vulkan every frame would be read back. `moga-gpu` and `moga-play` still draw on what wgpu picks
+  there, Vulkan, and move once an export on D3D12 is no slower and its pictures are within 1/255. The same packaged app
+  with the preview on each, medians of five starts on an i5-12600KF with an RTX 3090, launch animation off:
 
   |                                             | D3D12   | Vulkan  |
   | ------------------------------------------- | ------- | ------- |
@@ -173,9 +175,14 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   | app CPU until then, an ordinary start       | 3.1 s   | 1.8 s   |
   | app memory at rest                          | 500 MB  | 457 MB  |
 
-  They draw the same film to within 1/255 in every channel. D3D12's price is about 1.3 s of CPU on shaders at every
-  start, as nothing keeps what its compiler made; that is taken down by compiling less (#2681, #2712), and by keeping
-  it once wgpu can.
+  They draw the same film to within 1/255 in every channel. D3D12's price there was about 1.3 s of CPU on shaders at
+  every start, as nothing kept what its compiler made.
+
+- **D3D12's compiled shaders are kept in the MOGA home** (`engine/src/gpu/kept.rs`, `~/.moga/shaders/`). A wgpu pipeline
+  cache holds what DXC made, keyed by the shader's own text; the file is read as a renderer is made, and written once its
+  first pipelines are, and after a person's own shader or a blend mode adds one. One file for each engine's shaders,
+  begun anew past 64 MB; a day-old file of another version goes. Vulkan and Metal keep their own. wgpu has this for
+  Vulkan only, so `engine/vendor` carries it for D3D12 until a release does (gfx-rs/wgpu 8526).
 
 - **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
   the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
