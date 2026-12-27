@@ -5,7 +5,7 @@
 // meant. Only what the file open in front holds is opened: its tree is the one the Studio has read.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { holdsNodes, type TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { nodeIcon } from './node-look';
 import type { El, Entry, Item } from './palette-results';
@@ -36,7 +36,7 @@ export function frontLayers(): El[] {
   const m = o && /^compositions\/(.+)\.tsx$/.exec(o.path);
   const root = o?.tree.root.find((e) => e.tag === 'Composition');
   if (!m || !root) return [];
-  return root.children.filter((e) => e.id && e.tag === 'Layer').map((e) => ({ composition: m[1]!, id: e.id, type: e.tag }));
+  return root.children.filter((e) => e.id && holdsNodes(e)).map((e) => ({ composition: m[1]!, id: e.id, type: e.tag }));
 }
 
 /** Whether → opens this card: a layer with nodes, or a node with values. */

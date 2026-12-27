@@ -142,7 +142,7 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   palette on its 效果 chip: effects ready to add (`core/effect-presets.ts`: blurs, glows, shadows and colour looks, each
   one of the four effects with its values set), searched by name, what it does and the effect's kind, as the node search
   searches nodes. The palette's own search finds them too. Enter adds the one highlighted to the wand's layer, else to
-  each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a picture, a video, a
+  each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a sound, a
   generic layer missing Draw or Output) is skipped, and one notice says how many were added and which were not. Each add is
   written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer its row opens,
   so its values open under the layer. Each card shows what its effect does: one sample picture drawn by the engine
@@ -157,7 +157,7 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   `formal/effect-drag`). A layer pressed in the row under the cards takes the highlighted one. Each place shows, while
   the card is over it, what letting go does (VeReach, 2026-12-20): the row or the lane is filled in the primary colour
   where the card goes and in the destructive one where it cannot, the preview outlines what is under the hand, and the
-  chip under the hand says 加到 badge, why it cannot (photo 不支持画面效果), or over nothing that letting go cancels.
+  chip under the hand says 加到 badge, why it cannot (music 不支持画面效果), or over nothing that letting go cancels.
   A layer's graph takes a card too: let go on a wire of the chain from Draw to Output, it goes into the chain there in
   one write, the wire lit with a + on it as a box held over a wire is; elsewhere on the graph, at the chain's end.
   Enforced by: `studio/features/palette-effects.ts`, `studio/features/effect-aim.ts`,
@@ -170,6 +170,13 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   the effect and Output shows it. A second drop on the glyphs adds to the same chain. One undo restores the standalone
   text. Removing the last effect leaves the layer and its drawing available for further edits. See
   `formal/text-effects`, `test/text-effects-monkey.test.ts` and `studio/test/text-effects.test.tsx`.
+- A `<Video>` or an `<Image>` takes these effects as it is ([#2660](https://github.com/HumanHarness/MOGA/issues/2660),
+  [nodes](nodes.md#picture-effects)): they are written in it, and its rows in the tab column hold them and its `Output`
+  after its sound effects. A video's row has two buttons: the wand adds picture effects, the sound wave sound effects.
+  With no effect its graph is its two fixed cards, the Log setting and the colour space transform. With one it is the
+  chain, from a box for the layer itself, which shows those settings and opens the layer's values, through each effect
+  to `Output`; a box moves in the chain by a drop on a wire as in any layer. Its effects are saved and exported as a
+  preset from its row's menu. See `studio/test/picture-effects.test.tsx`.
 - A composition or component placed in another (`<Card />`, what `nest_elements` writes among them) takes these effects
   the same way (#2726). It has no children to hold a chain, so the first effect writes a `<Layer>` with its id, times,
   switches and transform around one node that draws it, `<id>-comp`. That node keeps the component's parameters, also

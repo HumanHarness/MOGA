@@ -28,7 +28,7 @@ import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
 import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { isPicture, isWired, type TsxEl } from '../../core/tsx-tree.ts';
 import { oneDrawing } from '../../core/node-edits.ts';
 import { activeTab, playhead } from '../store';
 import { perScope, scopedComputed } from '../scope';
@@ -488,10 +488,10 @@ function LayerRow(props: { layer: TsxEl }) {
   const source = computed(() => sourceComposition(props.layer.id));
   // what compare mode's change did to the layer, or to something inside it
   const change = computed((): DiffStatus | undefined => diffStatus().get(props.layer.id) ?? (rowUnits(props.layer.id).length ? 'changed' : undefined));
-  // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
+  // a clip's effects are its rows as a layer's nodes are: its sound's (sound-menu.ts), then its picture's and their Output
   const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
-  const nodes = () =>
-    props.layer.tag === 'Layer' ? props.layer.children : sound() ? props.layer.children.filter((c) => isSoundEffect(c.tag, soundKinds())) : [];
+  const effect = (c: TsxEl) => sound() && !isWired(props.layer.tag, c) && isSoundEffect(c.tag, soundKinds());
+  const nodes = () => (props.layer.tag === 'Layer' ? props.layer.children : props.layer.children.filter((c) => effect(c) || isWired(props.layer.tag, c)));
   const visible = computed(() => (keys() ? nodes().filter((n) => count(props.layer.id + '/' + n.id)) : nodes()));
   const composition = () => /^compositions\/(.+)\.tsx$/.exec(tsxState().path ?? '')?.[1];
   // by its path where its id is also another's (the composition's own, often)
@@ -522,7 +522,7 @@ function LayerRow(props: { layer: TsxEl }) {
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
                 <EffectAdd id={props.layer.id} />
               </If>
-              <If when={(props.layer.tag === 'Layer' || oneDrawing(props.layer, tsxOpen()?.tree)) && !viewOnlyNow() && !keys()}>
+              <If when={(props.layer.tag === 'Layer' || isPicture(props.layer) || oneDrawing(props.layer, tsxOpen()?.tree)) && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />
               </If>
               <If when={own() && !keys() && canSwitchDepth(props.layer)}>
@@ -587,7 +587,7 @@ function LayerRow(props: { layer: TsxEl }) {
         <List viewport="parent" each={visible()} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={NODE_HEIGHT}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
-            if (sound())
+            if (effect(n()))
               return (
                 <EffectRow
                   clip={props.layer}

@@ -70,6 +70,7 @@ studio/test/peek.test.tsx
 studio/test/pen-timeline.test.tsx
 studio/test/phone-start.test.tsx
 studio/test/phone-web.test.tsx
+studio/test/picture-effects.test.tsx
 studio/test/pin-windows.test.tsx
 studio/test/playbar-rows.test.tsx
 studio/test/popout.test.tsx

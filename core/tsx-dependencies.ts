@@ -1,5 +1,5 @@
 import { layerRef } from './tsx-values.ts';
-import { importedTags } from './tsx-tree.ts';
+import { importedTags, isWired } from './tsx-tree.ts';
 import { refsOf, isNote } from './node-edits.ts';
 import type { TsxTree, TsxEl } from './tsx-tree.ts';
 
@@ -61,7 +61,7 @@ export function dependencies(tree: TsxTree) {
       all.set(node, place);
       index.set(node.id, [...(index.get(node.id) ?? []), place]);
     }
-    for (const c of node.children) visit(c, path + '/' + c.id, layer, node.tag === 'Layer' ? path : local);
+    for (const c of node.children) visit(c, path + '/' + c.id, layer, isWired(node.tag, c) ? path : local);
   };
   const root = tree.root[0];
   for (const node of root?.children ?? []) visit(node, root!.id + '/' + node.id);
@@ -73,7 +73,9 @@ export function dependencies(tree: TsxTree) {
       for (const r of reads) {
         const candidates = index.get(r.id) ?? [];
         const local = candidates.filter((x) => x.local && x.local === to.local);
-        const found = local.length ? local : candidates.filter((x) => !x.local);
+        // a picture's first effect takes the video or the image that holds it
+        const own = local.length ? [] : candidates.filter((x) => x.path === to.local);
+        const found = local.length ? local : own.length ? own : candidates.filter((x) => !x.local);
         if (found.length !== 1) {
           diagnostics.add(to.path + '.' + attr + ' → ' + r.id + ' (' + found.length + ')');
           continue;
@@ -110,7 +112,7 @@ export function layoutTargets(tree: TsxTree, reader: string, attr: string) {
   const ids = new Map<string, string | null>();
   const add = (el: TsxEl, owner: string) => {
     ids.set(el.id, ids.has(el.id) ? null : owner);
-    if (el.tag !== 'Layer') for (const c of el.children) add(c, owner);
+    for (const c of el.children) if (!isWired(el.tag, c)) add(c, owner);
   };
   for (const layer of layers) add(layer, layer.id);
   return [...ids].flatMap(([value, owner]) =>

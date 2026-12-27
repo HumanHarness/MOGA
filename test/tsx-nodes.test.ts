@@ -117,7 +117,7 @@ test("the graph view's places: none until placed, written to graph.json alone, k
 test('place_nodes refuses with why: a missing layer, nothing to do, a graph.json that cannot be read', () => {
   const dir = project();
   const rel = 'compositions/layers.tsx';
-  assert.throws(() => placeTsxNodes(dir, rel, 'nope', { at: { bar: { x: 0, y: 0 } } }), /no <Layer> "nope"/);
+  assert.throws(() => placeTsxNodes(dir, rel, 'nope', { at: { bar: { x: 0, y: 0 } } }), /no <Layer>, <Video> or <Image> "nope"/);
   assert.throws(() => placeTsxNodes(dir, rel, 'badge', {}), /needs at/);
   fs.writeFileSync(path.join(dir, graphPath(rel)), '{ not json');
   const r = readTsx(dir, rel);

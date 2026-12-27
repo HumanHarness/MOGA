@@ -135,6 +135,8 @@ pub struct Mark {
     pub container: bool,
     /// A container places this point in its own coordinates, before measuring its children.
     pub anchor: [f64; 2],
+    /// A picture drawn through effects: the size of its own box, which what an effect draws around it does not change.
+    pub size: Option<[f64; 2]>,
 }
 
 /// Where an element stands in the space of the camera filming the composition, as it was drawn
@@ -452,7 +454,7 @@ pub fn boxes(
                 for (k, item) in
                     runs.flat_map(|o| (o.start..o.end).zip(&frame.items[o.start..o.end]))
                 {
-                    if fills[k] {
+                    if fills[k] || m.size.is_some() {
                         continue;
                     }
                     let Some((place, r, _)) = shape(item, text) else {
@@ -467,8 +469,12 @@ pub fn boxes(
                         bounds = Some(bounds.map_or(p, |b| b.union(p)));
                     }
                 }
-                bounds.map(|r| {
-                    let (flat, opacity) = (own.warped, space[m.start].opacity);
+                let (opacity, sized) = match m.size {
+                    Some([w, h]) => (own.opacity, Some(Rect::new(0.0, 0.0, w, h))),
+                    None => (space[m.start].opacity, None),
+                };
+                sized.or(bounds).map(|r| {
+                    let flat = own.warped;
                     let shift = Affine::translate((r.x0, r.y0));
                     let matrix = inner * shift;
                     let size = Rect::new(0.0, 0.0, r.width(), r.height());

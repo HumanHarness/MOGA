@@ -5,7 +5,7 @@
 // until another is pressed), and the ids it had to write anew are said. The file is read again after either.
 import { cleanup, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { isPicture, type TsxEl } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { scoped } from '../scope';
 import { Button, IconButton } from '../ui/button';
@@ -87,14 +87,16 @@ export function PresetsRow(props: { layer: TsxEl }) {
             testID="graph-preset-name"
           />
         </View>
-        <Button
-          size="sm"
-          variant={effects() ? 'tonal' : 'text'}
-          icon={effects() ? 'check' : 'sparkles'}
-          label={tr('graph.preset_effects')}
-          onPress={() => effects.set(!effects())}
-          testID={`graph-preset-effects${effects() ? '-on' : ''}`}
-        />
+        <If when={!isPicture(props.layer)}>
+          <Button
+            size="sm"
+            variant={effects() ? 'tonal' : 'text'}
+            icon={effects() ? 'check' : 'sparkles'}
+            label={tr('graph.preset_effects')}
+            onPress={() => effects.set(!effects())}
+            testID={`graph-preset-effects${effects() ? '-on' : ''}`}
+          />
+        </If>
         <Button
           size="sm"
           variant="filled"

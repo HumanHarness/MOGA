@@ -4,7 +4,7 @@
 // is tsx-picked.ts.
 import { refsOf } from '../../core/node-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+import { holdsNodes, isPicture, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { compLayers, namedIn } from './graph-model.ts';
 
 export type TsxPick =
@@ -71,10 +71,10 @@ export const rowsNamed = (tree: TsxTree | null | undefined, names: string[]): st
   ),
 ];
 
-/** A `<Layer>` of the composition by id, or null (findLayer's match that is a layer). */
+/** A layer of the composition with nodes of its own, by id, or null: a `<Layer>`, or a video or an image with effects. */
 export function layerAt(tree: TsxTree | null | undefined, id: string): TsxEl | null {
   const l = findLayer(tree, id);
-  return l?.tag === 'Layer' ? l : null;
+  return l && holdsNodes(l) ? l : null;
 }
 
 /** The pick, read against the file now open: what is gone falls back to what holds it. */
@@ -89,7 +89,9 @@ export function shownPick(pick: TsxPick, tree: TsxTree | null | undefined): TsxP
   // a wire is there while its input still names its output
   const src = layer.children.find((c) => c.id === pick.to)?.attrs[pick.port];
   const named = src === undefined ? [] : [...(refsOf(src) ?? []), ...namedIn(src)];
-  return has(pick.from) && named.includes(pick.from) ? pick : { kind: 'layer', layer: pick.layer };
+  // a picture's first effect takes the layer itself
+  const from = has(pick.from) || (isPicture(layer) && pick.from === layer.id);
+  return from && named.includes(pick.from) ? pick : { kind: 'layer', layer: pick.layer };
 }
 
 /** The layer the pick is in, or null (nothing, or several layers). */

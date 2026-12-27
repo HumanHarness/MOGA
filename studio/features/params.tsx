@@ -14,7 +14,7 @@ import { paramWrites } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { holdsNodes, type TsxEl } from '../../core/tsx-tree.ts';
 import { aloneIds } from './alone';
 import { tsxParamAt } from './tsx-sample';
 import { colorOf, tokenList } from './choices';
@@ -373,7 +373,7 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
 }
 function findNode(els: TsxEl[], layer: string, node: string): TsxEl | undefined {
   for (const e of els) {
-    if (e.tag === 'Layer' && e.id === layer) return e.children.find((c) => c.id === node);
+    if (holdsNodes(e) && e.id === layer) return e.children.find((c) => c.id === node);
     const inner = findNode(e.children, layer, node);
     if (inner) return inner;
   }

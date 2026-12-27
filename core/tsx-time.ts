@@ -6,7 +6,7 @@
 // back by as much, so what is on screen stays at its time. A layer's node has no time of its own: its layer's. Each
 // edit is taken or refused with why, and a refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the
 // file.
-import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, freeId, isWired, withId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { checkKeyStops, keyDomain, shiftKeyStops } from './keyframe-domain.ts';
 import { elementAt, findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
@@ -183,7 +183,7 @@ function shiftChildren(el: TsxEl, by: number, onSharedClock?: (child: TsxEl, att
   if (el.attrs.time !== undefined) return el.children;
   return el.children.map((c) => {
     const s = numberOf(c, 'start');
-    if (el.tag === 'Layer' || (s === undefined && c.attrs.duration === undefined && !playsIn(c))) {
+    if (isWired(el.tag, c) || (s === undefined && c.attrs.duration === undefined && !playsIn(c))) {
       const attrs = shiftKeys(c, by);
       onSharedClock?.(c, attrs);
       return { ...c, attrs, children: shiftChildren(c, by, onSharedClock) };
@@ -208,7 +208,7 @@ function found(tree: TsxTree, names: string[]): { path: string[]; el: TsxEl }[] 
     if ('why' in f) return f;
     if (f.path.length < 2) return { code: 'timeline/no_time', args: { id: f.el.id }, why: 'the composition itself has no place on its own timeline' };
     const up = f.path.length > 2 ? findElement(tree, f.path.slice(0, -1).join('/')) : null;
-    if (up && !('why' in up) && up.el.tag === 'Layer')
+    if (up && !('why' in up) && isWired(up.el.tag, f.el))
       return { code: 'timeline/no_time', args: { id: f.el.id }, why: `\`${f.el.id}\` is a node of \`${up.el.id}\` and has its time: move or trim the layer` };
     if (!hasTime(f.el)) return { code: 'timeline/no_time', args: { id: f.el.id }, why: `\`${f.el.id}\` has no time of its own` };
     if (!out.some((o) => o.path.join('/') === f.path.join('/'))) out.push(f);
@@ -403,7 +403,12 @@ function splitHeld(tree: TsxTree, path: string[], el: TsxEl, at: number): { head
       if ('why' in cut) return cut;
       head.push(cut.el.children.find((x) => x.id === c.id)!);
       // told apart by the folder it is in (core/tsx-attr.ts findElement)
-      tail.push({ ...cut.el.children.find((x) => x.id === id)!, id: c.id });
+      tail.push(
+        withId(
+          cut.el.children.find((x) => x.id === id)!,
+          c.id,
+        ),
+      );
     }
   }
   return { head, tail };
@@ -460,7 +465,7 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   };
   const children = nodes ? second.children : shiftChildren(own, -cut, layer ? retime : undefined);
   if (failure) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: failure.why });
-  return place(head, { ...own, id, attrs: tailAttrs, children });
+  return place(head, withId({ ...own, attrs: tailAttrs, children }, id));
 }
 
 function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritten {

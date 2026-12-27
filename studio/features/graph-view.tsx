@@ -1,5 +1,5 @@
 // The graph view (节点图, docs/decisions/graph-view.md, nodes.md TB10–11) shows layers and their references.
-// Pick a layer to edit its nodes, or its fixed Log node for a video or picture. Node positions come from
+// Pick a layer to edit its nodes; a video or a picture with no effects shows its fixed Log node. Node positions come from
 // graph.json or the input layout. Dashed wires mark references in expressions. Draw lists the top node last.
 // Picks are shared across panels through tsx-pick.ts.
 //
@@ -17,13 +17,12 @@ export { nearestWire } from './graph-wires';
 import { Canvas, Scroll, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import type { Frame } from '../../core/node-places.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { holdsNodes, isPicture, type TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { COMP, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
 import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
 import { crossed, cutWires, fitView, graphHere, graphTool, nearView, relayout, toggleCut, viewRect, type GraphHere } from './graph-tools';
-import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
+import { addFrame, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, Hint, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
@@ -31,7 +30,7 @@ import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
 import { inWords, outWords, PortDot } from './graph-ports';
 import { RightMenu } from '../ui/menu';
 import { staggered } from '../ui/stagger';
-import { linkAsk, movedTo, newId, targetAt, unlinkAsk } from './graph-gesture';
+import { linkAsk, movedTo, targetAt, unlinkAsk } from './graph-gesture';
 import { dropEnd, dropOver, dropWire } from './graph-drop';
 import { graphEffectDrop } from './graph-effect-drop';
 import { NodeFind, openFind } from './graph-search';
@@ -57,8 +56,8 @@ import { CompView, compWire, compWireHint, cutCompWire } from './graph-comp';
 import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
 import { revealMapping } from './tsx-nodes';
-import { reveal } from './tsx-opened';
-import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
+import { reveal, revealAttribute } from './tsx-opened';
+import { editTsx, tsxOpen, tsxState } from './tsx-open';
 import { LogNode } from './log-node';
 import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
@@ -146,8 +145,19 @@ function GraphOverview() {
                       <Trace wire={compWire()} layer={layer()?.id} locate={locateEndpoint} />
                     </If>
                     <If when={layer()} else={<CompView ctl={ctl} />}>
-                      <If when={layer()?.tag === 'Image' || layer()?.tag === 'Video'} else={<LayerView layer={layer()!} ctl={ctl} />}>
-                        <LogNode layer={layer()!} />
+                      <If when={isPicture(layer()!) && !holdsNodes(layer()!)} else={<LayerView layer={layer()!} ctl={ctl} />}>
+                        {/* its first effect is added here as in any graph: by the search or a card let go on it */}
+                        <View
+                          class="flex-1"
+                          {...graphEffectDrop(
+                            () => layer()!,
+                            ctl,
+                            () => [],
+                          )}
+                        >
+                          <LogNode layer={layer()!} />
+                          <NodeFind layer={layer()!} ctl={ctl} boxes={() => []} />
+                        </View>
                       </If>
                     </If>
                   </>
@@ -354,24 +364,6 @@ async function cut(layer: TsxEl, p: TsxPick) {
   if (await editTsx({ layer: layer.id, edit: a.edit })) pickTsx({ kind: 'layer', layer: layer.id });
 }
 const tsxStateSay = (why: string) => graphSaid.set(why);
-
-/** A frame drawn around the box picked (a `<Section>` holding it, written just above it in the TSX), or an empty one at
- * the top left of what is in view; then where it sits, so it is drawn where it was made. */
-async function addFrame(layer: TsxEl, ctl: ViewCtl) {
-  const g = layerGraph(layer, placesFor(placesNow(), layer.id));
-  const id = newId(
-    'section',
-    layer.children.map((c) => c.id),
-  );
-  const b = g.boxes.find((x) => x.id === pickedNode(tsxPick()));
-  const title = tr('graph.frame_title');
-  const attrs: Record<string, string> = { title: JSON.stringify(title), of: b ? `{[ref(${JSON.stringify(b.id)})]}` : '{[]}' };
-  framePicked.set(`${layer.id}/${id}`);
-  if (!(await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Section', attrs } } }))) return;
-  if (b) return;
-  const fr: Frame = { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24 + FRAME_HEAD, w: 320, h: 200, title };
-  void placeTsx(layer.id, { at: unplaced(layer), frame: { add: fr } });
-}
 
 /** F and L for one layer's graph: fit it into view (the node picked, when one is), and lay it out again (the group
  * picked only, when one is). */
@@ -708,6 +700,11 @@ function NodeBox(props: {
           graphSaid.set(null);
           framePicked.set(null);
           notePicked.set(null);
+          // a video's or an image's own box is the layer: its values open
+          if (b().id === layer() && isPicture(props.layer)) {
+            pickTsx({ kind: 'layer', layer: layer() });
+            return revealAttribute(layer());
+          }
           pickMany(layer(), nextSel(selected(layer(), pickedNode(tsxPick())), b().id, howOf(e.modifiers)), b().id);
           reveal(layer(), b().id);
         }}

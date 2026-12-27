@@ -5,8 +5,8 @@
 // takes others takes the node picked, when there is one) and the nodes in the graph, to go to. Words narrow the list by
 // kind, id, input and type; chips narrow it by the type a row gives out and by new or already there. Whether a new node
 // can take what is asked of it is the core's own answer (addNode), so the list never offers what would be refused. Pure.
-import { addNode, isEffect, takesIn, type NodeEdit } from '../../core/node-edits.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { addNode, isEffect, pictureOf, takesIn, type NodeEdit } from '../../core/node-edits.ts';
+import { isPicture, type TsxEl } from '../../core/tsx-tree.ts';
 import { newId, STARTS, wireChoices } from './graph-gesture.ts';
 import { outType, type Box, type PortType } from './graph-model.ts';
 
@@ -58,12 +58,13 @@ export type FindFrom = { from: string | null; taking: string[] };
 export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
   const ids = layer.children.map((c) => c.id);
   const out: Found[] = [];
-  for (const tag of FIND_KINDS) {
+  // a video or an image is one picture, which only effects go on
+  for (const tag of isPicture(layer) ? FIND_EFFECTS : FIND_KINDS) {
     const id = newId(tag, ids);
     const attrs = STARTS[tag] ?? {};
     // an effect picked from elsewhere goes after the picture picked (Draw or an effect), else at the end of the chain
     const last = at.taking[at.taking.length - 1];
-    const inputs = at.from ? [at.from] : takesIn(tag) ? at.taking : isFindEffect(tag) && last && pictureOf(layer, last) ? [last] : [];
+    const inputs = at.from ? [at.from] : takesIn(tag) ? at.taking : isFindEffect(tag) && last && inChain(layer, last) ? [last] : [];
     const w = addNode(layer, { id, tag, attrs }, inputs);
     // a Grade is an effect, and gives a picture, once it takes one
     const gives = isFindEffect(tag) ? 'Pixel' : outType({ id, tag, attrs, children: [] });
@@ -80,11 +81,8 @@ export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
   return out;
 }
 
-/** Whether `id` is a picture of the layer an effect can take: its Draw or one of its effects. */
-function pictureOf(layer: TsxEl, id: string) {
-  const c = layer.children.find((x) => x.id === id);
-  return !!c && (c.tag === 'Draw' || isEffect(c));
-}
+/** Whether `id` is a picture of the layer an effect can take: the one its chain starts from or one of its effects. */
+const inChain = (layer: TsxEl, id: string) => id === pictureOf(layer) || layer.children.some((x) => x.id === id && isEffect(x));
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 /** The words a row is found by: its kind, its node's id and input, its type. */

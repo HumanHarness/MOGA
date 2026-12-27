@@ -93,7 +93,7 @@ export function nodeLabel(e: TsxEl): Label | null {
 
 /** A box's icon in a layer's graph: its node's, found in the layer. */
 export const boxIcon = (layer: TsxEl, b: { id: string; tag: string }): IconName =>
-  nodeIcon(layer.children.find((c) => c.id === b.id) ?? { tag: b.tag, attrs: {} });
+  nodeIcon((b.id === layer.id && b.tag === layer.tag ? layer : layer.children.find((c) => c.id === b.id)) ?? { tag: b.tag, attrs: {} });
 
 /** An icon in the colour of what its node gives out, or quiet (picked, marked, or no type). */
 export const iconTone = (out: PortType | null | undefined, quiet = false): 'muted-foreground' | `label-${Label}` =>

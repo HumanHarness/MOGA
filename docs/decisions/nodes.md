@@ -124,6 +124,34 @@ own picture. A layer's transform, track matte and blend (stages 4 to 6) are the 
 `Output` box, not nodes
 ([layers and nodes](tsx-expressions.md#layers-and-nodes)).
 
+<a id="picture-effects"></a>
+
+**A picture's effects** ([#2660](https://github.com/HumanHarness/MOGA/issues/2660)). A `<Video>` or an `<Image>` holds
+its effects itself, so its source, cut, speed, sound and place stay where every operation reads them:
+
+```tsx
+<Video id="clip" src="media/a.mp4" start={1} duration={4} speed={1.5}>
+  <HighPass id="low" />
+  <Grade id="warm" in={ref('clip')} temperature={0.2} />
+  <Glow id="glow" in={ref('warm')} radius={12} />
+  <Output id="clip-out" in={ref('glow')} />
+</Video>
+```
+
+- The first effect takes the element by its own id. There is no `Draw`: it has one picture, its own. It holds only
+  `Grade`, `Blur`, `Glow`, `Shadow` and shader filters; a `Displace` needs a map, which a `<Layer>` holds.
+- The first effect added brings the `Output`; the last one deleted takes it away, and the element is as it was first
+  written. A video's sound effects come before them and run on the sound alone.
+- Keyframes of an effect are on the layer's own time, as those of the element are; its `speed` and `offset` change what
+  the source plays, not them.
+- Its box on the frame, its handles and what moves with it (transform, opacity, `blend`, `matte`, `blur`) are the
+  layer's, around the effects; `fit`, `radius` and the colour settings of its file are its picture's, under them.
+- A copy or the second part of a split has an id of its own, and its first effect then takes that one.
+- `Html` holds no effects yet.
+
+Enforced by `engine/format/src/format/picture_effects.rs`, `core/node-edits.ts`; `test/picture-effects.test.ts`,
+`test/picture-effects-monkey.test.ts`, `studio/test/picture-effects.test.tsx`, `formal/picture-effects`.
+
 ## 5. Lint: what stops a layer from drawing
 
 <a id="lint"></a>

@@ -1,8 +1,8 @@
 // The effects ready to add, in the palette (studio/features/palette-effects.ts): a layer's wand opens the palette on
 // its 效果 chip, typed words find a preset and Enter adds it to that layer, picked; with layers picked, the palette's
-// search finds effects too and Enter adds one to each that takes it, saying in one notice which could not (a picture).
+// search finds effects too and Enter adds one to each that takes it, saying in one notice which could not (a sound).
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as
-// compositions/layers.tsx, a picture `photo` added at its end>` on port 8793:
+// compositions/layers.tsx, a picture `photo` and a sound `music` added at its end>` on port 8793:
 // nsh test --target web test/palette-effects.test.tsx. Pictures land in out/studio-nsh/palette-effects-*.png.
 import { expect, open, test } from 'nsh/test';
 
@@ -49,7 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => !app.shows('id:tsx-node-glow1'), { timeout: 5000 });
 
-    // two picked, one a picture: the search finds the effect, Enter adds it where it can and says where it could not
+    // two picked, one a sound: the search finds the effect, Enter adds it where it can and says where it could not
     await app.keyboard.press('f8');
     await app.press('id:rail-search');
     await app.waitFor('id:palette-input', { timeout: 3000 });
@@ -58,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     await app.screenshot(out(`palette-effects-search-${colorScheme}`));
     await app.keyboard.press('enter');
-    await app.waitUntil(() => app.texts().some((t: string) => t.includes('1 个已添加，1 个不支持画面效果：photo')), { timeout: 10000 });
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes('1 个已添加，1 个不支持画面效果：music')), { timeout: 10000 });
     await app.wait(300);
     await app.screenshot(out(`palette-effects-skipped-${colorScheme}`));
     await app.keyboard.press('mod+z');
@@ -88,12 +88,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('escape');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
 
-    // a picture effect let go on a picture's row says why nothing was added
+    // a picture effect let go on a sound's row says why nothing was added
     await app.press('id:rail-search');
     await app.type('id:palette-input', '金色');
     await app.waitFor('id:palette-row-effect:glow-gold', { timeout: 5000 });
-    await app.drag('id:palette-row-effect:glow-gold', 'id:tsx-layer-photo');
-    await app.waitUntil(() => app.texts().some((t: string) => t.includes('不支持画面效果：photo')), { timeout: 10000 });
+    await app.drag('id:palette-row-effect:glow-gold', 'id:tsx-layer-music');
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes('不支持画面效果：music')), { timeout: 10000 });
     expect(app.shows('id:palette')).toBe(false);
 
     // carried out of the palette, the palette steps aside; let go over nothing it comes back as it was

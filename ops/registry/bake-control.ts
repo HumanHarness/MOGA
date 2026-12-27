@@ -3,7 +3,7 @@ import { coded } from '../../core/error-code.ts';
 import { recordingSource } from '../../core/performance-keys.ts';
 import { inlineTarget, mappedTime } from '../../core/tool-panel.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import type { TsxTree } from '../../core/tsx-tree.ts';
+import { isWired, type TsxTree } from '../../core/tsx-tree.ts';
 import type { Stop } from '../../core/tsx-values.ts';
 import { controlTracks, expressionTracks, type ControlTrack } from '../tsx-compile.ts';
 import { prepareTsxAttrs, readTsx } from '../tsx-nodes.ts';
@@ -71,7 +71,7 @@ function destination(tree: TsxTree, element: string, attr: string) {
   const parent = root.children.find((e) => e.id === found.path[1]);
   if (
     !parent ||
-    !(found.path.length === 2 || (found.path.length === 3 && parent.tag === 'Layer' && found.el.attrs.start === undefined)) ||
+    !(found.path.length === 2 || (found.path.length === 3 && isWired(parent.tag, found.el) && found.el.attrs.start === undefined)) ||
     [parent, found.el].some((e) => ['time', 'fps', 'speed', 'offset'].some((k) => e.attrs[k] !== undefined))
   )
     throw coded('bake/clock', { element }, 'Cannot bake on a remapped clock');

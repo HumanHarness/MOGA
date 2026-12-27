@@ -2,7 +2,7 @@
 // first general edit of a composition's tree that is not a layer's nodes (core/node-edits.ts keeps those). An element
 // is named by its id, or, where ids repeat under different parents, by the ids from the root down joined with `/`.
 // Pure: ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
-import { canonValue, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, isWired, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import type { Refusal } from './error-code.ts';
 import { sharedOf, withShared, writtenValue } from './tsx-shared.ts';
 
@@ -82,7 +82,7 @@ export function setAttr(tree: TsxTree, element: string, attr: string, src: strin
   const at = findElement(tree, element);
   if ('why' in at) return refuse(at);
   if (attr === 'id') return refuse('`id` names the element: rename it instead');
-  if (at.parent === 'Layer' && WIRING.has(attr)) return refuse(`\`${attr}\` is a wire of layer \`${at.path.at(-2)}\`: link or unlink the nodes`);
+  if (isWired(at.parent, at.el) && WIRING.has(attr)) return refuse(`\`${attr}\` is a wire of layer \`${at.path.at(-2)}\`: link or unlink the nodes`);
   // a name, or a namespaced one (`param:speed`, an Html page's parameter: docs/decisions/html-pages.md)
   if (!/^(?:[A-Za-z_]\w*:)?[A-Za-z_][\w-]*$/.test(attr)) return refuse(`\`${attr}\` is not an attribute's name`);
   let value: string | undefined;

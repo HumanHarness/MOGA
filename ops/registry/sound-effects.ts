@@ -5,7 +5,7 @@
 // away with delete_elements. Part of the operation registry (DP6).
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, unwiredEnd, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { VOICE_PRESETS, type VoicePreset } from '../../core/voice-presets.ts';
 import { coded, refused } from '../../core/error-code.ts';
 import type { Context } from '../context.ts';
@@ -76,7 +76,7 @@ function putEffects(tree: TsxTree, element: string, kinds: SoundEffectKind[], pu
     if (i.choice) attrs[kind.choice!.id] = `"${i.choice}"`;
     for (const [k, v] of Object.entries(i.values ?? {})) attrs[k] = attrSource(v);
     const parent = found.path.join('/');
-    const n = (findElement(tree, parent) as { el: TsxEl }).el.children.length;
+    const n = unwiredEnd((findElement(tree, parent) as { el: TsxEl }).el);
     const place = kind.tag === 'Denoise' ? 0 : Math.min(at ?? n, n);
     tree = ok(editTree(tree, { edit: 'add', parent, element: { tag: kind.tag, id, attrs }, at: place }));
     if (at !== undefined && kind.tag !== 'Denoise') at = place + 1;

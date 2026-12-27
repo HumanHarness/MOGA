@@ -110,7 +110,7 @@ export function listPresets(
   fit?: { path: string; layer: string },
 ): { path: string; id: string; ports: Record<string, PortType> | null; why?: string; problems: string[]; fits?: ReturnType<typeof presetFits> }[] {
   const target = fit ? layerOf(readTsx(dir, fit.path).tree, fit.layer) : null;
-  if (fit && !target) throw new Error(`${fit.path} has no <Layer> "${fit.layer}"`);
+  if (fit && !target) throw new Error(`${fit.path} has no <Layer>, <Video> or <Image> "${fit.layer}"`);
   return presetFiles(dir).map((rel) => {
     try {
       const { preset } = readPreset(dir, rel);
@@ -141,7 +141,7 @@ export function presetOf(
   if (!NAME.test(name)) throw new Error(`"${name}" is not a preset's name: a letter or digit first, then letters, digits, - or _`);
   const { tree, path: p } = readTsx(dir, rel);
   const found = layerOf(tree, layerId);
-  if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
+  if (!found) throw new Error(`${p} has no <Layer>, <Video> or <Image> "${layerId}"`);
   // a shared value the layer names goes into the preset written out: the preset carries no const of the file's
   const made = presetFromLayer(inlineShared(tree, found.layer), name, how);
   if (!made.ok) throw refused(made);

@@ -20,7 +20,7 @@
 // step, built by hand) and with 2.0's. What cannot be carried over is named in `notes`. Pure.
 
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
-import { freeId } from './tsx-tree.ts';
+import { freeId, withId } from './tsx-tree.ts';
 import { earlier } from './tsx-retime.ts';
 import { valueOf } from './tsx-values.ts';
 
@@ -184,6 +184,6 @@ function unique(els: TsxEl[]): TsxEl[] {
   return els.map((e) => {
     const id = taken.has(e.id) ? freeId(e.id, taken) : e.id;
     taken.add(id);
-    return { ...e, id, children: unique(e.children) };
+    return withId({ ...e, children: unique(e.children) }, id);
   });
 }

@@ -635,6 +635,7 @@ mod motion_path;
 mod noise;
 mod particle_forces;
 mod particle_limit;
+mod picture_effects;
 mod repeat;
 mod steady;
 #[cfg(test)]
@@ -1334,84 +1335,17 @@ impl Compiler<'_, '_> {
         if draw.refs.is_empty() {
             ok = false;
         }
-        // what Output shows: Draw, or the last of a chain of effects that starts at Draw, each written above what
-        // takes it
-        let mut chain: Vec<&Wire> = vec![];
-        if let [(r, span)] = out.refs.as_slice() {
-            let (mut r, mut span, mut by, mut at) =
-                (r.clone(), *span, out.id.clone(), out.span.start);
-            loop {
-                let above = if r == draw.id {
-                    draw.span.start
-                } else if let Some(e) = effects.iter().find(|e| e.id == r) {
-                    e.span.start
-                } else {
-                    ok = false;
-                    self.error(
-                        "node-type",
-                        &format!("`{by}` takes a picture; `{r}` is not one (in this layer <Draw> `{}` and the effects after it make one)", draw.id),
-                        span,
-                        Some(layer),
-                        Some("in"),
-                        Some(format!("in={{ref(\"{}\")}}", draw.id)),
-                    );
-                    break;
-                };
-                if above > at {
-                    ok = false;
-                    self.error(
-                        "node-order",
-                        &format!("`{r}` is written below `{by}`, which takes it; an input is written above"),
-                        span,
-                        Some(layer),
-                        Some("in"),
-                        Some(format!("move `{r}` above `{by}`")),
-                    );
-                    break;
-                }
-                if r == draw.id {
-                    break;
-                }
-                let e = effects.iter().find(|e| e.id == r).unwrap();
-                if chain.iter().any(|c| c.id == e.id) {
-                    ok = false;
-                    break;
-                }
-                chain.push(e);
-                match e.refs.as_slice() {
-                    [(next, s)] => {
-                        (by, at) = (r.clone(), e.span.start);
-                        (r, span) = (next.clone(), *s);
-                    }
-                    // said where the effect is read
-                    _ => {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-        } else {
-            ok = false;
-        }
-        for e in &effects {
-            if !chain.iter().any(|c| c.id == e.id) {
-                let mut d = self.diag(
-                    Severity::Warning,
-                    "unused",
-                    format!(
-                        "`{}` is not shown: <Output> `{}` does not reach it",
-                        e.id, out.id
-                    ),
-                    e.span,
-                );
-                d.element = Some(layer.to_owned());
-                d.suggestion = Some(format!(
-                    "name `{}` in <Output>'s in, or in the effect after it",
-                    e.id
-                ));
-                self.out.diagnostics.push(d);
-            }
-        }
+        let (chain, shown) = self.chain(
+            layer,
+            (&draw.id, draw.span.start),
+            &format!(
+                "in this layer <Draw> `{}` and the effects after it make one",
+                draw.id
+            ),
+            out,
+            &effects,
+        );
+        ok &= shown;
         if out.span.start < draw.span.start {
             ok = false;
             self.error(
@@ -1538,6 +1472,97 @@ impl Compiler<'_, '_> {
             drawn = through(n, map, drawn);
         }
         drawn
+    }
+
+    /// What `out`, an `<Output>`, shows: the picture `from` (its id and where it is written) or the last of a chain of
+    /// effects that starts there, each written above what takes it. The chain from Output back, and whether it is whole;
+    /// each effect it leaves out is said. `makes` says what makes a picture here.
+    fn chain<'w>(
+        &mut self,
+        layer: &str,
+        from: (&str, u32),
+        makes: &str,
+        out: &Wire,
+        effects: &'w [Wire],
+    ) -> (Vec<&'w Wire>, bool) {
+        let mut ok = true;
+        let mut chain: Vec<&Wire> = vec![];
+        if let [(r, span)] = out.refs.as_slice() {
+            let (mut r, mut span, mut by, mut at) =
+                (r.clone(), *span, out.id.clone(), out.span.start);
+            loop {
+                let above = if r == from.0 {
+                    from.1
+                } else if let Some(e) = effects.iter().find(|e| e.id == r) {
+                    e.span.start
+                } else {
+                    ok = false;
+                    self.error(
+                        "node-type",
+                        &format!("`{by}` takes a picture; `{r}` is not one ({makes})"),
+                        span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("in={{ref(\"{}\")}}", from.0)),
+                    );
+                    break;
+                };
+                if above > at {
+                    ok = false;
+                    self.error(
+                        "node-order",
+                        &format!("`{r}` is written below `{by}`, which takes it; an input is written above"),
+                        span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("move `{r}` above `{by}`")),
+                    );
+                    break;
+                }
+                if r == from.0 {
+                    break;
+                }
+                let e = effects.iter().find(|e| e.id == r).unwrap();
+                if chain.iter().any(|c| c.id == e.id) {
+                    ok = false;
+                    break;
+                }
+                chain.push(e);
+                match e.refs.as_slice() {
+                    [(next, s)] => {
+                        (by, at) = (r.clone(), e.span.start);
+                        (r, span) = (next.clone(), *s);
+                    }
+                    // said where the effect is read
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+        } else {
+            ok = false;
+        }
+        for e in effects {
+            if !chain.iter().any(|c| c.id == e.id) {
+                let mut d = self.diag(
+                    Severity::Warning,
+                    "unused",
+                    format!(
+                        "`{}` is not shown: <Output> `{}` does not reach it",
+                        e.id, out.id
+                    ),
+                    e.span,
+                );
+                d.element = Some(layer.to_owned());
+                d.suggestion = Some(format!(
+                    "name `{}` in <Output>'s in, or in the effect after it",
+                    e.id
+                ));
+                self.out.diagnostics.push(d);
+            }
+        }
+        (chain, ok)
     }
 
     /// The references that named no node above them in this layer: one below it (`node-order`), one of another layer
@@ -2161,6 +2186,8 @@ pub struct Memo(
     /// (`particle_limit::Table`), grown as later times are asked for; one table for a rate of the time alone, one
     /// for each copy and unit a rate reading `i` or a unit is read in
     std::sync::Mutex<HashMap<[u64; 3], particle_limit::Table>>,
+    /// what a picture with effects draws, on its own clock (`Node::layered`)
+    std::sync::OnceLock<Vec<Node>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -7368,11 +7395,39 @@ impl Compiler<'_, '_> {
                 }
             }
             children
-        } else if matches!(kind, Kind::Audio | Kind::Video) {
+        } else if matches!(kind, Kind::Audio | Kind::Video)
+            || (kind == Kind::Image
+                && (picture_effects::holds_effects(el) || picture_effects::holds_notes(el)))
+        {
+            // a picture's effects are nodes of its layer, each naming what it takes
+            let pictures =
+                kind != Kind::Audio && self.layer.is_none() && picture_effects::holds_effects(el);
+            let errors_before = self.out.errors();
+            let outside = pictures.then(|| {
+                self.layer = Some(id.clone());
+                (
+                    std::mem::take(&mut self.wires),
+                    std::mem::take(&mut self.read),
+                    std::mem::take(&mut self.pending),
+                )
+            });
             // a sound's effects, in the order they run
-            let outer = std::mem::replace(&mut self.in_sound, true);
-            let held = self.children(el, &id);
+            let outer = std::mem::replace(&mut self.in_sound, kind != Kind::Image);
+            let mut held = self.children(el, &id);
             self.in_sound = outer;
+            let mut effects = vec![];
+            if let Some((wires, read, pending)) = outside {
+                effects = self.picture_effects(el, &tag, &id, &held);
+                self.layer = None;
+                (self.wires, self.read, self.pending) = (wires, read, pending);
+                // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
+                let found = self.out.errors() - errors_before;
+                if found > 0 {
+                    self.contained += found;
+                    self.broken.insert(id.clone());
+                }
+                held.retain(|n| n.kind == Kind::SoundEffect);
+            }
             // worked out for the whole file before anything runs on it, so nothing comes before it
             for ch in held.iter().skip(1).filter(|c| {
                 matches!(c.props.get("effect"), Some(Param::Fixed(Value::Str(e))) if e == crate::sound_effects::OFFLINE)
@@ -7403,9 +7458,9 @@ impl Compiler<'_, '_> {
                     Some("put it beside this layer, in the composition".into()),
                 );
             }
-            held.into_iter()
-                .filter(|c| c.kind == Kind::SoundEffect)
-                .collect()
+            held.retain(|c| c.kind == Kind::SoundEffect);
+            held.extend(effects);
+            held
         } else if kind == Kind::Shader {
             self.steps(el, &id, &mut props)
         } else {
@@ -15537,6 +15592,7 @@ impl Node {
         // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
         let blend = match self.kind {
             Kind::Group => LayerBlend::Normal,
+            _ if self.has_picture_effects() => LayerBlend::Normal,
             _ => self.layer_blend(t),
         };
         let own = blend != LayerBlend::Normal;
@@ -15577,7 +15633,11 @@ impl Node {
                         start,
                         end: items.len(),
                         anchor,
-                        container: !self.children.is_empty()
+                        size: self
+                            .has_picture_effects()
+                            .then(|| [self.num("w", t, 100.0), self.num("h", t, 100.0)]),
+                        // a sound's effects are held, not drawn
+                        container: self.children.iter().any(|c| c.kind != Kind::SoundEffect)
                             && !matches!(
                                 self.kind,
                                 Kind::Union
@@ -15727,6 +15787,7 @@ impl Node {
             | Kind::Trim => {
                 self.draw_path(place, t, cx, items);
             }
+            _ if self.has_picture_effects() => return self.draw_layered(&place, t, cx, items),
             Kind::Image => items.push(Item::Image {
                 log: self.log_reading(t),
                 cst: self.cst_reading(t),
@@ -16883,6 +16944,7 @@ fn contents(
                         end: items.len(),
                         container: false,
                         anchor: [0.0; 2],
+                        size: None,
                     });
                 }
             })
@@ -17203,6 +17265,7 @@ fn contents(
                         container: true,
                         folded: true,
                         anchor: [0.0; 2],
+                        size: None,
                     }));
                 }
             });

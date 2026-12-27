@@ -4,7 +4,7 @@ import { scoped } from '../scope';
 import { Button } from '../ui/button';
 import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { isWired, type TsxEl } from '../../core/tsx-tree.ts';
 import { type Definition, instanceAttrs } from '../../core/tsx-inputs.ts';
 import { valueOf, sourceOf } from '../../core/tsx-values.ts';
 import { layoutTargets, type Dependency } from '../../core/tsx-dependencies.ts';
@@ -25,7 +25,8 @@ export function locateEndpoint(e: Dependency['to']) {
   traced.set({ file: tsxOpen()!.path, layer: e.layer, attr: e.attr });
   const node = leaf(e.path);
   const parent = findElement(tree(), e.layer);
-  if ('el' in parent && parent.el.tag === 'Layer' && node !== e.layer) {
+  const inner = 'el' in parent && node !== e.layer ? parent.el.children.find((c) => c.id === node) : undefined;
+  if ('el' in parent && inner && isWired(parent.el.tag, inner)) {
     pickTsx({ kind: 'node', layer: e.layer, node });
     reveal(e.layer, node);
   } else {

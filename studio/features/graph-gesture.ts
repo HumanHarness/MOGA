@@ -8,7 +8,7 @@
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
 import { machine } from '../../core/machine.ts';
 import { layerRef as refOf } from '../../core/tsx-values.ts';
-import { chainAfter, graphOf, linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
+import { chainAfter, graphOf, linkNodes, pictureOf, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { BOX_W, boxHeight, portAt, ROW_H, type Box } from './graph-model.ts';
 
@@ -75,11 +75,11 @@ export function unlinkAsk(layer: TsxEl, w: { from: string; to: string; port: str
 
 /** What letting a held effect's box go over wire `w` writes: the effect moved into the chain there, after the picture
  * the wire comes from (Blender and Nuke splice a node dropped on a wire the same way). Only a wire of the chain from
- * Draw to Output takes one, and not a wire into or out of the effect itself; null when this wire takes none. */
+ * the layer's picture to Output takes one, and not a wire into or out of the effect itself; null when this wire takes none. */
 export function insertAsk(layer: TsxEl, node: string, w: { from: string; to: string; port: string }): { edit: NodeEdit } | null {
   const g = graphOf(layer);
   if (w.port !== 'in' || w.from === node || w.to === node || !g.effects.some((e) => e.id === node)) return null;
-  const pictures = new Set([g.draw?.id, ...g.effects.map((e) => e.id)]);
+  const pictures = new Set([pictureOf(layer, g), ...g.effects.map((e) => e.id)]);
   const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
   if (!pictures.has(w.from) || !takers.has(w.to)) return null;
   return chainAfter(layer, node, w.from).ok ? { edit: { edit: 'order', node, after: w.from } } : null;
@@ -89,7 +89,7 @@ export function insertAsk(layer: TsxEl, node: string, w: { from: string; to: str
  * of the chain from Draw to Output (an effect card carried from the palette, graph-effect-drop.ts). */
 export function spliceFits(layer: TsxEl, w: { from: string; to: string; port: string }): boolean {
   const g = graphOf(layer);
-  const pictures = new Set([g.draw?.id, ...g.effects.map((e) => e.id)]);
+  const pictures = new Set([pictureOf(layer, g), ...g.effects.map((e) => e.id)]);
   const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
   return w.port === 'in' && pictures.has(w.from) && takers.has(w.to);
 }

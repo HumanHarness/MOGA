@@ -1,5 +1,5 @@
 import { t as tr } from 'nsh/i18n';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { holdsNodes, type TsxEl } from '../../core/tsx-tree.ts';
 import { here } from '../scope';
 import { rpc, stillInProject } from '../api';
 import { tellError } from '../store';
@@ -12,8 +12,8 @@ import { openSavePreset } from './save-preset';
 import { editsAnswered, tsxState } from './tsx-open';
 import { errorWords } from './error-words';
 
-/** An element as a package: exported to a file, or shared. A `<Layer>`'s nodes also go alone, as a preset for other
- * layers: to a file, or into the project. The menu has these while the file is read again or an edit is on its way too:
+/** An element as a package: exported to a file, or shared. A layer's nodes, or a video's or an image's effects, also go
+ * alone, as a preset for other layers: to a file, or into the project. The menu has these while the file is read again or an edit is on its way too:
  * each reads the project's file once the edits made so far are in it, and stops if the window has gone to another
  * project by then. */
 export function layerMenu(layer: TsxEl): MenuEntries {
@@ -45,7 +45,7 @@ export function layerMenu(layer: TsxEl): MenuEntries {
   }
   return [
     { label: tr('publish.export_layer'), icon: 'download', testID: 'export-layer', onSelect: () => void prepare(false) },
-    ...(layer.tag === 'Layer'
+    ...(holdsNodes(layer)
       ? [
           { label: tr('graph.preset_export'), icon: 'download' as const, testID: 'export-preset', onSelect: () => openSavePreset(path!, layer, 'export') },
           { label: tr('graph.preset_save_as'), icon: 'bookmark' as const, testID: 'save-preset', onSelect: () => openSavePreset(path!, layer, 'save') },

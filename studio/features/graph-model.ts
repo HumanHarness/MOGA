@@ -13,6 +13,7 @@ import {
   isNote,
   isPath,
   isPoints,
+  pictureOf,
   refsOf,
   statesOf,
   takesAny,
@@ -20,7 +21,8 @@ import {
   type Graph,
   type NodeState,
 } from '../../core/node-edits.ts';
-import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+import { layerCstAttrs, layerLogAttrs } from '../../core/tsx-inputs.ts';
+import { isPicture, isWired, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 
 /** What a wire carries, and the colour of the ports that take it (nodes.md §4). */
 export type PortType = 'Path' | 'Vector' | 'Pixel' | 'Points';
@@ -33,7 +35,7 @@ export type BoxValue = { name: string; src: string };
 export type Box = {
   id: string;
   tag: string;
-  /** Draw and Output: the layer's own boxes, written like any node */
+  /** Draw and Output, written like any node, and a video or an image itself: the layer's own boxes */
   fixed: boolean;
   out: PortType | null;
   state: NodeState | null;
@@ -85,16 +87,23 @@ export function namedIn(src: string): string[] {
 }
 
 /** A layer's graph: each of its children a box at its place (graph.json's, else the automatic layout's), each wire
- * one reference. A reference written inside an expression is a wire marked through it. */
+ * one reference. A reference written inside an expression is a wire marked through it. A video's or an image's chain of
+ * effects starts at a box for the layer itself, how its file is read on it; its sound's effects take no wires, so they
+ * have no boxes. */
 export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph {
   const g = graphOf(layer);
   const states = statesOf(g);
-  const ids = new Set(layer.children.map((c) => c.id));
+  const picture = isPicture(layer);
+  const ids = new Set([...(picture ? [layer.id] : []), ...layer.children.map((c) => c.id)]);
   const have = places?.nodes ?? {};
   const boxes: Box[] = [];
   const wires: Wire[] = [];
+  if (picture) {
+    const values = Object.entries({ ...layerLogAttrs(layer), ...layerCstAttrs(layer) }).map(([name, src]) => ({ name, src }));
+    boxes.push({ id: layer.id, tag: layer.tag, fixed: true, out: 'Pixel', state: null, ports: [], values, ...(have[layer.id] ?? { x: NaN, y: NaN }) });
+  }
   for (const c of layer.children) {
-    if (isNote(c)) continue;
+    if (isNote(c) || (picture && !isWired(layer.tag, c))) continue;
     const ports: Port[] = [];
     const values: BoxValue[] = [];
     for (const [name, src] of Object.entries(c.attrs)) {
@@ -125,7 +134,7 @@ export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph
       y: xy.y,
     });
   }
-  placeRest(g, boxes);
+  placeRest(g, boxes, pictureOf(layer, g));
   return { layer: layer.id, boxes, wires, frames: framesOf(layer, boxes, places), notes: notesOf(layer, boxes, have) };
 }
 
@@ -256,7 +265,7 @@ export function splicePlaces(
 /** Places for the boxes the file gives none, as the automatic layout of core/node-places.ts does (a column per step
  * from the nodes that take nothing; Draw, then each effect in its chain, then Output after them), stepping down a column
  * by each box's own height so none overlaps. A box placed keeps its place; this never moves one. */
-function placeRest(g: Graph, boxes: Box[]) {
+function placeRest(g: Graph, boxes: Box[], picture?: string) {
   const depth = new Map<string, number>();
   const d = (id: string): number => {
     if (depth.has(id)) return depth.get(id)!;
@@ -268,7 +277,7 @@ function placeRest(g: Graph, boxes: Box[]) {
   for (const n of g.nodes) d(n.id);
   const last = Math.max(-1, ...depth.values()) + 1;
   const col = (id: string) => {
-    if (id === g.draw?.id) return last;
+    if (id === picture) return last;
     const fx = g.effects.findIndex((e) => e.id === id);
     if (fx >= 0) return last + 1 + fx;
     if (id === g.output?.id) return last + 1 + g.effects.length;

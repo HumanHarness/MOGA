@@ -1,7 +1,7 @@
 // An edit_tsx or move_element can relocate an element with a single operation. Other
 // combinations of removal and creation are separate identities, even with identical contents.
 import { BORN, same, unborn, valueAt, type Applied, type Change, type Files, type Origin, type ToRoom } from './sync-patch.ts';
-import { isTree, isTsxPath } from './tsx-tree.ts';
+import { isTree, isTsxPath, itemWithId } from './tsx-tree.ts';
 
 type Write = Extract<ToRoom, { t: 'change' }>;
 const elementPath = (p: string[]) => p.length >= 4 && p.length % 2 === 0 && p.every((s, i) => (i % 2 ? /^#.+/.test(s) : s === (i ? 'children' : 'root')));
@@ -49,7 +49,7 @@ export function tsxIntent(files: Files, rev: number, changes: Change[], from: Or
     const old = valueAt(files[p.remove.file], p.remove.path);
     const into = valueAt(files[p.add.file], p.add.path.slice(0, -2)) as Record<string, unknown> | undefined;
     const birth = into?.[BORN];
-    if (typeof birth === 'number' && element(old) && element(p.add.value) && same({ ...old, id: p.add.value.id }, p.add.value)) return { rev, into: birth };
+    if (typeof birth === 'number' && element(old) && element(p.add.value) && same(itemWithId(old, p.add.value.id), p.add.value)) return { rev, into: birth };
   }
   return { rev };
 }
@@ -108,14 +108,14 @@ export function escaped(files: Files, was: Removal[], changes: Change[], rev: nu
     if (!changes.includes(change)) continue;
     const there = valueAt(files[change.file], change.path);
     if (element(there) && there[BORN] === old[BORN]) continue;
-    const like = unborn({ ...old, id: '' });
+    const like = unborn(itemWithId(old, ''));
     // a moved subtree's top is born at the move, what is inside it keeps its stamps
     const holds = (list: unknown, fresh: boolean): boolean =>
       Array.isArray(list) &&
       list.some((x) => {
         if (!element(x)) return false;
         const since = fresh || (x[BORN] as number) > rev;
-        return (since && (x.id === old.id || same(unborn({ ...x, id: '' }), like))) || holds(x.children, since);
+        return (since && (x.id === old.id || same(unborn(itemWithId(x, '')), like))) || holds(x.children, since);
       });
     if (Object.values(files).some((f) => isTree(f) && holds(f.root, false))) out.push(change);
   }
@@ -173,7 +173,7 @@ export function projectMove(files: Files, changes: Change[], intent: Refactor, b
     source.tag !== add.value.tag
   )
     return { changes: changes.filter((c) => c.file !== remove.file) };
-  const value: Record<string, unknown> = { ...source, id: add.value.id };
+  const value: Record<string, unknown> = itemWithId(source, add.value.id);
   if (birth !== undefined) value[BORN] = birth;
   else delete value[BORN];
   return { changes: changes.map((c) => (c === add ? { ...add, value } : c)), moved: true };

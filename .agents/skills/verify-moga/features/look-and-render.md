@@ -98,6 +98,15 @@ glyphs. Check one layer still draws one editable text through both effects. Comp
 preview at zero and positive radius. Run `node formal/text-effects/check.mjs` and
 `SEED=2308 STEPS=60 node --import ./test/home.ts --test test/text-effects-monkey.test.ts` for the chain and history.
 
+### Picture effects on a video and an image
+
+Run `nsh test --target web test/picture-effects.test.tsx` in `studio/` with `MOGA_SERVER` on a copy of the demo
+(`node scripts/studio-seed.ts --tracks`): it writes a video, an image and a sound, puts effects on both pictures by the
+wand and by a card dropped on the row, adds a sound effect to the video, saves a preset and opens the graph. Check the
+picture keeps its place, size and corners under the effects, and that three undos leave the file as it was. Compare
+`export_frame` with the preview. Run `node formal/picture-effects/check.mjs` and
+`SEED=2660 STEPS=60 node --import ./test/home.ts --test test/picture-effects-monkey.test.ts` for the chain and history.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.

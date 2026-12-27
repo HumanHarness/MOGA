@@ -2,8 +2,7 @@
 // search does, and the global search finding them too): each preset of core/effect-presets.ts is a card under the 效果
 // chip, found by its name, what it does and its effect's kind. Enter adds it to the layers picked (the tab column, the
 // timeline and the graph pick the same, tsx-picked.ts), or to the one layer whose wand opened the palette; a layer
-// that cannot take a picture effect (a picture or a video) is skipped, and one notice
-// says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
+// that cannot take a picture effect (a sound) is skipped, and one notice says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
 // goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
 // The sound effects' cards (palette-sounds.ts) sit under the same chip and go on sound clips the same way.
 import { untracked, type ViewRef } from 'nsh';

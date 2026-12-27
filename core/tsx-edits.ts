@@ -3,7 +3,7 @@
 // refused with why, and a refused one changes nothing. A layer's nodes are not edited here: they are wired to each other
 // (in, of, map), and core/node-edits.ts adds, deletes and renames them with their wires (write_tsx_nodes). Pure:
 // ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
-import { importedTags, canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { importedTags, canonValue, freeId, isPicture, isWired, unwiredEnd, withId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf, sourceOf } from './tsx-values.ts';
 import { findElement, findPlace, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import type { Refusal } from './error-code.ts';
@@ -22,6 +22,9 @@ const ID = /^[A-Za-z_][\w-]*$/;
 const TAG = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/;
 const NAME = /^(?:[A-Za-z_]\w*:)?[A-Za-z_][\w-]*$/;
 
+/** The kinds that are a picture's effect whatever they are written with. */
+const PICTURE_EFFECTS = new Set(['Grade', 'Blur', 'Glow', 'Shadow', 'Displace', 'Output', 'Draw']);
+
 /** The element at this path of ids. */
 const at = (tree: TsxTree, path: string[]): TsxEl => {
   let els = tree.root;
@@ -37,9 +40,6 @@ const at = (tree: TsxTree, path: string[]): TsxEl => {
 const withChildren = (tree: TsxTree, path: string[], change: (c: TsxEl[]) => TsxEl[]): TsxTree =>
   path.length ? { ...tree, root: swapAt(tree.root, path, (e) => ({ ...e, children: change(e.children) })) } : { ...tree, root: change(tree.root) };
 
-/** A layer's own nodes are edited with their wires (write_tsx_nodes), never here. */
-const inLayer = (parentTag: string | undefined) => parentTag === 'Layer';
-
 function add(tree: TsxTree, e: Extract<TsxEdit, { edit: 'add' }>): AttrWritten {
   const p = findPlace(tree, e.parent);
   if ('why' in p) return refuse(p);
@@ -47,6 +47,8 @@ function add(tree: TsxTree, e: Extract<TsxEdit, { edit: 'add' }>): AttrWritten {
   if (p.el.tag === '{map}') return refuse(`\`${p.path.join('/')}\` is a list drawn item by item: it holds one element, its template`);
   const { tag } = e.element;
   if (!TAG.test(tag)) return refuse(`\`${tag}\` is not an element's tag`);
+  if (isPicture(p.el) && (PICTURE_EFFECTS.has(tag) || isWired(p.el.tag, { tag, attrs: e.element.attrs ?? {} })))
+    return refuse(`<${tag}> is a picture effect: add it to \`${p.path.join('/')}\` with write_tsx_nodes, which wires it`);
   const taken = new Set(p.el.children.map((c) => c.id));
   const id = e.element.id ?? freeId(tag.toLowerCase().replace(/\./g, '-'), taken);
   if (!ID.test(id)) return refuse(`\`${id}\` is not an id: a letter first, then letters, digits, - or _`);
@@ -59,7 +61,8 @@ function add(tree: TsxTree, e: Extract<TsxEdit, { edit: 'add' }>): AttrWritten {
     if (!/^(".*"|\{[\s\S]*\})$/.test(v)) return refuse(`a value is written "text" or {expression}; \`${src}\` is neither`);
     attrs[k] = v;
   }
-  const n = p.el.children.length;
+  // a video's sound effects are written before its picture's
+  const n = unwiredEnd(p.el);
   const i = e.at ?? n;
   if (!Number.isInteger(i) || i < 0 || i > n) return refuse(`at is a place among \`${p.path.join('/')}\`'s ${n} children: 0 to ${n}`);
   const el: TsxEl = { id, tag, attrs, children: [] };
@@ -73,7 +76,8 @@ function del(tree: TsxTree, names: string[]): AttrWritten {
     const f = findElement(t, name);
     if ('why' in f) return refuse(f);
     if (f.path.length === 1) return refuse(`\`${name}\` is the file's root: delete the composition instead`);
-    if (inLayer(f.parent)) return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: delete it with write_tsx_nodes, which unwires it`);
+    if (isWired(f.parent, f.el))
+      return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: delete it with write_tsx_nodes, which unwires it`);
     t = withChildren(t, f.path.slice(0, -1), (c) => c.filter((x) => x.id !== f.el.id));
   }
   return { ok: true, tree: t };
@@ -83,7 +87,7 @@ function move(tree: TsxTree, e: Extract<TsxEdit, { edit: 'move' }>): AttrWritten
   const f = findElement(tree, e.element);
   if ('why' in f) return refuse(f);
   if (f.path.length === 1) return refuse(`\`${e.element}\` is the file's root: it has nowhere to move`);
-  if (inLayer(f.parent)) return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: its place is its wires (write_tsx_nodes)`);
+  if (isWired(f.parent, f.el)) return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: its place is its wires (write_tsx_nodes)`);
   const to = findPlace(tree, e.to);
   if ('why' in to) return refuse(to);
   if (to.path.length >= f.path.length && f.path.every((id, k) => to.path[k] === id))
@@ -94,7 +98,7 @@ function move(tree: TsxTree, e: Extract<TsxEdit, { edit: 'move' }>): AttrWritten
   if (!same && to.el.children.some((c) => c.id === f.el.id)) return refuse(`\`${f.el.id}\` is taken under \`${to.path.join('/')}\`: rename one first`);
   // out of where it is, then in at its place among the children left
   const out = withChildren(tree, f.path.slice(0, -1), (c) => c.filter((x) => x.id !== f.el.id));
-  const left = at(out, to.path).children.length;
+  const left = unwiredEnd(at(out, to.path));
   const i = e.at ?? left;
   if (!Number.isInteger(i) || i < 0 || i > left) return refuse(`at is a place among \`${to.path.join('/')}\`'s ${left} other children: 0 to ${left}`);
   return { ok: true, tree: withChildren(out, to.path, (c) => [...c.slice(0, i), f.el, ...c.slice(i)]) };
@@ -126,14 +130,14 @@ function cameraRefs(root: TsxEl[], path: string[], to: string): TsxEl[] {
 function rename(tree: TsxTree, e: Extract<TsxEdit, { edit: 'rename' }>): AttrWritten {
   const f = findElement(tree, e.element);
   if ('why' in f) return refuse(f);
-  if (inLayer(f.parent))
+  if (isWired(f.parent, f.el))
     return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: rename it with write_tsx_nodes, which renames its wires too`);
   if (!ID.test(e.to)) return refuse(`\`${e.to}\` is not an id: a letter first, then letters, digits, - or _`);
   if (e.to === f.el.id) return refuse(`\`${e.element}\` is already \`${e.to}\``);
   const siblings = f.path.length === 1 ? tree.root : at(tree, f.path.slice(0, -1)).children;
   if (siblings.some((c) => c.id === e.to)) return refuse(`\`${e.to}\` is taken beside \`${f.el.id}\``);
   const root = cameraRefs(
-    swapAt(tree.root, f.path, (x) => ({ ...x, id: e.to })),
+    swapAt(tree.root, f.path, (x) => withId(x, e.to)),
     f.path,
     e.to,
   );
