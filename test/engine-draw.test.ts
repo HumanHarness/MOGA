@@ -344,8 +344,7 @@ test('a TSX composition’s render carries its sounds, each faded out where it e
     // fading from 1 s to 0 at 1.5 s, where its file ends, not where the composition does
     assert.ok(Math.abs(rms(1.2, 1.3) / full - 0.5) < 0.1, `half way out: ${rms(1.2, 1.3) / full}`);
     assert.ok(rms(1.55, 1.95) < full / 50, `after it ends: ${rms(1.55, 1.95)}`);
-    // at half size: drawn at it and encoded once with its sound (moga-gpu --size, --sound), the sound as long as the
-    // picture
+    // at half size: drawn at it (moga-gpu --size), the sound as long as the picture
     const half = (await registry.run('render', { composition: 'film', to: 2, scale: 0.5, out: 'out/half.mp4' }, ctx)) as { out: string; width: number };
     assert.equal(half.width, 160);
     const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,duration', '-of', 'json', path.join(dir, half.out)], {

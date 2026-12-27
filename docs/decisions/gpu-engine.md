@@ -840,17 +840,19 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- **Sound and size, one encode** (#2238): `render` mixes the film's sound first (`moga-gpu --mix … mix.wav`, 32-bit
-  float) and hands it to the encoder with the picture (`--sound`, `--audio-bitrate`): AAC by AVAssetWriter, Media
-  Foundation's sink writer (which takes 16-bit PCM only, at 96/128/160/192 kbps) or ffmpeg, cut at the last frame
-  (`encode/sound.rs`, formal/export). A scale below 1 draws each frame at the film's size (`--size`,
+- **Sound beside the picture** (#3086): the encoders write the picture alone. Once it is whole, `moga-gpu --mix … -` mixes
+  the film's sound to its standard output and ffmpeg reads it from there, encodes it and writes it beside the picture,
+  which is copied (`ops/sound-mix.ts` muxFilmSound, formal/export). One route for every system, codec and bitrate. The
+  mix is never in a file: as a WAVE, whose sizes are 32-bit, it could be 3 h 6 min long at most, and AVAssetWriter and
+  Media Foundation read their sound from one. The copy keeps the colour tags, HDR10's light levels, the timecode track and
+  VP9's alpha. It costs the time to encode the sound after the picture (6 hours of it: about 8 minutes on a
+  4-core cloud machine) and, while it is written, a second copy of the picture on disk.
+- **Size, one encode** (#2238): a scale below 1 draws each frame at the film's size (`--size`,
   `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
-  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. Nothing runs after
-  the encoder: no ffmpeg mux, no libx264 resize, no second generation of loss.
+  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. The picture is encoded
+  once: no libx264 resize, no second generation of loss.
 - **Which sound** (`encode.audioCodec`, `export_sound`): an MP4 from the engine carries AAC or no sound
-  (`audioCodec: "none"` skips the mix). On Windows an AAC rate Media Foundation does not take (above 192 kbps, or
-  between its steps) is not snapped to one: the picture is encoded without sound and ffmpeg muxes the mix as AAC at that
-  rate beside it, the video copied (`ops/engine-draw.ts` MF_AAC_KBPS). The sound alone (`export_sound`) is the same mix
+  (`audioCodec: "none"` skips the mix), at any bitrate. The sound alone (`export_sound`) is the same mix
   written by ffmpeg as WAV, FLAC, M4A, MP3 or Opus (`ops/sound-export.ts`), and in the browser by Mediabunny as WAV,
   M4A or Opus (`web/src/sound-export.ts`). The hardware backends' other codecs (ALAC and HE-AAC on Apple, MP3 and
   AC-3 in Media Foundation) are not offered yet.
