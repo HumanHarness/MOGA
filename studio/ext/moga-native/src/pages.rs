@@ -529,7 +529,9 @@ pub(crate) struct Pages {
     /// the pages it is asked for to stay open, until it gives them, and how many times
     warming: Option<(Vec<Wanted>, u32)>,
     /// what was said to the Studio already (a page's src and its error), said once
-    said: HashSet<String>,
+    said: HashSet<(String, String)>,
+    /// the pages that failed before the last load and have not since: one that draws now is said to (`playable`)
+    lost: HashSet<String>,
 }
 
 impl Pages {
@@ -613,11 +615,13 @@ impl Pages {
             warm: None,
             warming: None,
             said: HashSet::new(),
+            lost: HashSet::new(),
         })
     }
 
     /// Collect the latest delivery for layout validation. Report pages that could not be drawn
-    /// (`unplayable`, as the engine page says it: studio/features/stage-page.ts `unplayable`).
+    /// (`unplayable`, as the engine page says it: studio/features/stage-page.ts `unplayable`), and those drawn after all
+    /// (`playable`).
     pub(crate) fn take(
         &mut self,
         playing: bool,
@@ -650,6 +654,7 @@ impl Pages {
             }
             match got {
                 Answer::Drawn { mut pages, errors } => {
+                    self.mended(&pages, &errors, events);
                     let deliveries: Vec<Delivery> = demands
                         .into_iter()
                         .map(|demand| {
@@ -1098,8 +1103,30 @@ impl Pages {
     pub(crate) fn reset(&mut self) {
         self.cancel();
         self.failed = None;
-        self.said.clear();
+        self.lost.extend(self.said.drain().map(|(src, _)| src));
         self.still = (i64::MIN, 0);
+    }
+
+    /// The pages drawn that failed before this load, and the page server itself, which answers again: what was said of
+    /// them is over.
+    fn mended(
+        &mut self,
+        pages: &[Page],
+        errors: &[(String, String)],
+        events: &mut Vec<(&'static str, serde_json::Value)>,
+    ) {
+        let src = |key: &str| key.split('#').next().unwrap_or_default().to_owned();
+        let failed: HashSet<String> = errors.iter().map(|(key, _)| src(key)).collect();
+        for drawn in pages.iter().map(|p| src(&p.key)) {
+            if !failed.contains(&drawn) && self.lost.remove(&drawn) {
+                events.push(("playable", json!({ "src": drawn })));
+            }
+        }
+        let known = self.said.len();
+        self.said.retain(|(src, _)| !src.is_empty());
+        if self.lost.remove("") || self.said.len() < known {
+            events.push(("playable", json!({ "src": "" })));
+        }
     }
 
     fn say(
@@ -1112,7 +1139,8 @@ impl Pages {
             "stage: html {}: {error}",
             if src.is_empty() { "pages" } else { &src }
         );
-        if self.said.insert(format!("{src}\n{error}")) {
+        self.lost.remove(&src);
+        if self.said.insert((src.clone(), error.clone())) {
             events.push((
                 "unplayable",
                 json!({ "src": src, "message": error, "html": true, "failed": true }),
@@ -1967,6 +1995,7 @@ mod tests {
         pages.take(false, &mut events);
         assert_eq!(events.len(), 1, "said once: {events:?}");
         assert_eq!(events[0].1["src"], "media/a.html");
+        let failed = events[0].clone();
         pages.follow(90, false);
         assert!(pages.arrived(90), "the good page is shown");
         let mut handed = Handed::default();
@@ -1978,8 +2007,23 @@ mod tests {
         // the files changed, or the composition loaded again: it may draw now
         pages.reset();
         pages.follow(90, false);
+        pages.want("o", two.clone(), 90, false, true);
+        let demand = server.asked.try_recv().unwrap();
+        // it fails there too: said again, and not as drawn
+        server.give(demand, |i| (i == 0).then_some(true));
+        pages.take(false, &mut events);
+        assert_eq!(events, [failed.clone(), failed.clone()]);
+        // mended: said to be drawn, once, and the page that never failed is not
+        pages.reset();
+        pages.follow(90, false);
         pages.want("o", two, 90, false, true);
-        assert!(server.asked.try_recv().is_ok());
+        let demand = server.asked.try_recv().unwrap();
+        server.give(demand, |_| Some(true));
+        pages.take(false, &mut events);
+        assert_eq!(
+            events[2..],
+            [("playable", json!({ "src": "media/a.html" }))]
+        );
     }
 
     #[test]
@@ -2130,7 +2174,9 @@ mod tests {
             began.elapsed() >= left_alone(1) && draws < 6,
             "{draws} draws"
         );
-        assert_eq!(events.len(), 1, "said once: {events:?}");
+        // said once, and that it is over once it answers again
+        let said: Vec<_> = events.iter().map(|(name, _)| *name).collect();
+        assert_eq!(said, ["unplayable", "playable"], "{events:?}");
         assert!(left_alone(3) > left_alone(2) && left_alone(40) == left_alone(30));
     }
 
