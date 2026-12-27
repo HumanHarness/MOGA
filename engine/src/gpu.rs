@@ -385,6 +385,8 @@ pub struct Renderer {
     refused_frame: Option<String>,
     /// how much of a frame one submission holds ([`submissions`]); a test makes it smaller
     most: Load,
+    /// the passes the GPU may still have to draw
+    flight: submissions::Flight,
     /// keeps a picture only at the sizes it is drawn at ([`Renderer::for_export`])
     export: bool,
     pub device: wgpu::Device,
@@ -973,6 +975,7 @@ impl Renderer {
             layer_batching: true,
             refused_frame: None,
             most: Load::MOST,
+            flight: submissions::Flight::default(),
             presents,
             #[cfg(windows)]
             opened,
@@ -2205,16 +2208,20 @@ impl Renderer {
                 })
         };
         let mut enc = encoder();
+        let mut recorded = 0;
         for (n, part) in parts.iter().enumerate() {
             if n > 0 {
                 let before = std::mem::replace(&mut enc, encoder());
-                self.queue.submit([before.finish()]);
+                let passes = std::mem::take(&mut recorded);
+                self.flight
+                    .submit(&self.device, &self.queue, before, passes);
             }
             for pass in part {
                 // a filter's steps, each into its picture, before the pass that reads them
                 if let [(Kind::Filter(i), _)] = pass.draws[..] {
                     let j = &filter_jobs[i];
                     let shaders = filters[j.filter].steps.iter().map(|s| &s.shader);
+                    recorded += j.steps.len();
                     for ((job, groups), shader) in
                         j.steps.iter().zip(&filter_groups[i].0).zip(shaders)
                     {
@@ -2241,6 +2248,7 @@ impl Renderer {
                         rp.draw(0..3, 0..1);
                     }
                 }
+                recorded += 1;
                 let target = &surface(pass.target).view;
                 let load = match pass.clear {
                     Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
@@ -2373,7 +2381,9 @@ impl Renderer {
             rp.set_bind_group(1, &surface(0).read, &[]);
             rp.draw(0..3, 0..1);
         }
-        let last = self.queue.submit([enc.finish()]);
+        let last = self
+            .flight
+            .submit(&self.device, &self.queue, enc, recorded + 1);
         drop(cache);
         // a browser gives no index
         if cfg!(not(target_arch = "wasm32"))
@@ -2399,7 +2409,7 @@ impl Renderer {
     fn upload(&mut self, prims: &Prims) -> Result<(), String> {
         let frame = self.frame;
         let mut copies = 0;
-        // every picture's copies and conversions, in one submission
+        // every picture's copies, conversions and mip chain
         let mut enc = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -2473,15 +2483,23 @@ impl Renderer {
                 },
             );
         }
-        self.queue.submit([enc.finish()]);
-        if let Some(yuv) = self.yuv.as_mut() {
-            yuv.submitted();
-        }
+        let mut passes = copies;
         for id in small_pictures(prims) {
             if (self.textures.get(&id)).is_some_and(|t| t.mips.is_none() && t.reduced.is_none()) {
-                let mips = self.mipped(id);
-                self.textures.get_mut(&id).unwrap().mips = Some(mips);
+                let (mips, group) = self.mipped(&mut enc, id);
+                passes += mips.mip_level_count() as usize;
+                self.textures.get_mut(&id).unwrap().mips = Some((mips, group));
+                if passes >= self.most.passes {
+                    let next = self.device.create_command_encoder(&Default::default());
+                    let full = std::mem::replace(&mut enc, next);
+                    self.flight.submit(&self.device, &self.queue, full, passes);
+                    passes = 0;
+                }
             }
+        }
+        self.flight.submit(&self.device, &self.queue, enc, passes);
+        if let Some(yuv) = self.yuv.as_mut() {
+            yuv.submitted(0);
         }
         self.draw_shaders(prims);
         self.outside_got.clear();
@@ -2653,8 +2671,9 @@ impl Renderer {
                 && (load.passes == self.most.passes || load.reads + reads > self.most.reads)
             {
                 let next = self.device.create_command_encoder(&Default::default());
-                self.queue
-                    .submit([std::mem::replace(&mut enc, next).finish()]);
+                let full = std::mem::replace(&mut enc, next);
+                self.flight
+                    .submit(&self.device, &self.queue, full, load.passes);
                 load = Load::NONE;
             }
             load.passes += 1;
@@ -3057,8 +3076,12 @@ impl Renderer {
     }
 
     /// Picture `id`'s mip chain, drawn from its texture: a spare one of its size, or a new one.
-    fn mipped(&mut self, id: u64) -> (wgpu::Texture, wgpu::BindGroup) {
-        let mips = self.chain(&self.textures[&id].texture.clone());
+    fn mipped(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        id: u64,
+    ) -> (wgpu::Texture, wgpu::BindGroup) {
+        let mips = self.chain(enc, &self.textures[&id].texture.clone());
         let group = self.picture_group(&mips);
         (mips, group)
     }
@@ -3089,13 +3112,11 @@ impl Renderer {
     /// the next picture is uploaded.
     fn reduced(&mut self, pic: &crate::media::Picture, halved: u32, wait: bool) -> wgpu::Texture {
         let mut enc = self.device.create_command_encoder(&Default::default());
+        // other pictures of the frame are recorded on the caller's encoder and still need their planes
+        let earlier = self.yuv.as_ref().map_or(0, |yuv| yuv.recorded());
         let taken = crate::media::staging::take(pic, &self.staging);
         let whole = self.uploaded(&mut enc, pic, taken.as_ref());
-        self.queue.submit([enc.finish()]);
-        if let Some(yuv) = self.yuv.as_mut() {
-            yuv.submitted();
-        }
-        let chain = self.chain(&whole);
+        let chain = self.chain(&mut enc, &whole);
         let size = |level| (chain.size()).mip_level_size(level, wgpu::TextureDimension::D2);
         let levels = chain.mip_level_count() - halved;
         let kept = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -3109,7 +3130,6 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let mut enc = self.device.create_command_encoder(&Default::default());
         for level in 0..levels {
             let from = wgpu::TexelCopyTextureInfo {
                 mip_level: halved + level,
@@ -3121,7 +3141,11 @@ impl Renderer {
             };
             enc.copy_texture_to_texture(from, to, size(halved + level));
         }
-        self.queue.submit([enc.finish()]);
+        let passes = 1 + chain.mip_level_count() as usize;
+        self.flight.submit(&self.device, &self.queue, enc, passes);
+        if let Some(yuv) = self.yuv.as_mut() {
+            yuv.submitted(earlier);
+        }
         // the next picture of this size is made in the same two
         self.spare.extend([whole, chain]);
         let over = self.spare.len().saturating_sub(SPARE);
@@ -3132,8 +3156,8 @@ impl Renderer {
         kept
     }
 
-    /// The mip chain of a picture's texture, drawn from it: a spare one of its size, or a new one.
-    fn chain(&mut self, base: &wgpu::Texture) -> wgpu::Texture {
+    /// The mip chain of a picture's texture, drawn from it on `enc`: a spare one of its size, or a new one.
+    fn chain(&mut self, enc: &mut wgpu::CommandEncoder, base: &wgpu::Texture) -> wgpu::Texture {
         // 8-bit pictures stay 8-bit; deeper ones keep their bits in half floats, which filter everywhere
         let format = match base.format() {
             wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => {
@@ -3182,7 +3206,6 @@ impl Renderer {
                 ..Default::default()
             })
         };
-        let mut enc = device.create_command_encoder(&Default::default());
         for l in 0..levels {
             let from = if l == 0 {
                 level(base, 0)
@@ -3230,7 +3253,6 @@ impl Renderer {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.queue.submit([enc.finish()]);
         mips
     }
 
