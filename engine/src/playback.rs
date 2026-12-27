@@ -266,19 +266,20 @@ impl Playback {
             return None;
         }
         self.cued = true;
-        Some(painter.cue(t, PREROLL, until, |p, s| comp.clip_frame_lay(s, &mut *p)))
+        Some(painter.cue(t, PREROLL, until, |p, s| comp.media_frame_lay(s, &mut *p)))
     }
 
-    /// Reads ahead the clips of the cuts the film shows in the next [`crate::media::PREROLL_STEPS`] × [`PREROLL`]
+    /// Reads ahead the clips and pictures of the cuts the film shows in the next [`crate::media::PREROLL_STEPS`] × [`PREROLL`]
     /// seconds after `t`, so a cut waits on nothing ([`Painter::preroll_from`]). A play that stops reads nothing past
     /// the end; a looping one reads on from the start.
     ///
     /// Each time ahead is a whole frame sampled, as dear as sampling the frame drawn, so a draw samples one at most,
     /// and each only once the film has moved [`READ_EVERY`] since it was last: on a film whose frames the cache holds,
-    /// sampling three frames ahead every draw cost thirty times what showing the frame did. A film without clips has
-    /// nothing to read and samples nothing.
+    /// sampling three frames ahead every draw cost thirty times what showing the frame did. A film without clips or
+    /// pictures has nothing to read and samples nothing.
     pub fn read_ahead(&mut self, painter: &mut Painter, comp: &Comp, t: f64) {
-        if !comp.has_clips() {
+        let pictures = painter.media.as_ref().is_some_and(|m| m.reads_pictures());
+        if !comp.has_clips() && !(pictures && comp.has_pictures()) {
             return;
         }
         let anew = self.read.iter().all(Option::is_none);
@@ -287,9 +288,9 @@ impl Playback {
             media.look_ahead(due.is_some(), anew);
         }
         if let Some(at) = due {
-            let soon = comp.clip_frame_lay(at, &mut *painter);
+            let soon = comp.media_frame_lay(at, &mut *painter);
             let lead = (at - t).rem_euclid(comp.duration);
-            painter.preroll_from(t, at, lead, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
+            painter.preroll_from(t, at, lead, &soon, |p, s| comp.media_frame_lay(s, &mut *p));
         }
     }
 

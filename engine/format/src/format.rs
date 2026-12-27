@@ -12400,6 +12400,11 @@ impl Comp {
         self.nodes.iter().any(Node::has_video)
     }
 
+    /// Whether any element is a picture file.
+    pub fn has_pictures(&self) -> bool {
+        self.nodes.iter().any(Node::has_picture)
+    }
+
     /// Whether an element may be drawn with a blend mode whose shader reads what is under it (moga-gpu's `blend_fs`):
     /// any but `screen` and `add`, which the GPU's own blending does. `multiply` counts, as over a ground that is not
     /// opaque it reads it. So does a mode worked out while the film plays.
@@ -12412,7 +12417,15 @@ impl Comp {
     pub fn clip_frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
         let measured = lay.measured();
         self.with_lay(lay, |measure| {
-            self.sample_roots(t, Some(measure), Some(measured), true)
+            self.sample_roots(t, Some(measure), Some(measured), Holding::Clips)
+        })
+    }
+
+    /// [`Comp::clip_frame_lay`], with the whole subtrees of picture files too: what a preview reads ahead.
+    pub fn media_frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        let measured = lay.measured();
+        self.with_lay(lay, |measure| {
+            self.sample_roots(t, Some(measure), Some(measured), Holding::Media)
         })
     }
 
@@ -12580,7 +12593,7 @@ impl Comp {
     /// The frame at `t`, its steady elements handed out as sampled before (`steady`) when `measured` names
     /// how its texts are measured; with None, and while the preview asks where each element is drawn, sampled anew.
     fn sampled_as(&self, t: f64, measure: Option<&Measure>, measured: Option<u64>) -> Frame {
-        self.sample_roots(t, measure, measured, false)
+        self.sample_roots(t, measure, measured, Holding::Anything)
     }
 
     fn sample_roots(
@@ -12588,7 +12601,7 @@ impl Comp {
         t: f64,
         measure: Option<&Measure>,
         measured: Option<u64>,
-        clips: bool,
+        only: Holding,
     ) -> Frame {
         // the preview asking where each element is drawn reads every element's own run of items: nothing is steady
         let marking = MARKS.with(|m| m.borrow().is_some()) && !steady::Shown::now();
@@ -12617,9 +12630,11 @@ impl Comp {
         };
         let _drawing = Drawing::enter(&cx);
         let view = self.viewpoint.map(|v| v.cam(at.size));
-        let clips =
-            clips && view.is_none() && !self.nodes.iter().any(|node| node.kind == Kind::Camera);
-        let whole = Whole { view, clips };
+        let only = match self.nodes.iter().any(|node| node.kind == Kind::Camera) {
+            false if view.is_none() => only,
+            _ => Holding::Anything,
+        };
+        let whole = Whole { view, only };
         contents(&self.nodes, at, false, &cx, &mut items, Some(whole));
         Frame {
             width: self.width,
@@ -14016,6 +14031,10 @@ impl Node {
 
     fn has_video(&self) -> bool {
         self.kind == Kind::Video || self.children.iter().any(Node::has_video)
+    }
+
+    fn has_picture(&self) -> bool {
+        self.kind == Kind::Image || self.children.iter().any(Node::has_picture)
     }
 
     fn may_read_backdrop(&self) -> bool {
@@ -16632,8 +16651,28 @@ mod wind {
 struct Whole {
     /// the Studio's viewpoint, in place of the composition's camera
     view: Option<Cam>,
-    /// only what holds a video
-    clips: bool,
+    only: Holding,
+}
+
+/// The elements of a composition a frame is sampled of: those that hold, in themselves or in what is in them, ...
+#[derive(Clone, Copy, Default)]
+enum Holding {
+    #[default]
+    Anything,
+    /// a video
+    Clips,
+    /// a video or a picture file
+    Media,
+}
+
+impl Holding {
+    fn takes(self, node: &Node) -> bool {
+        match self {
+            Holding::Anything => true,
+            Holding::Clips => node.has_video(),
+            Holding::Media => node.has_video() || node.has_picture(),
+        }
+    }
 }
 
 /// A container's elements as its camera sees them: under a camera with perspective, a folder (`Node::folds`) gives way to
@@ -16668,7 +16707,7 @@ fn contents(
     items: &mut Vec<Item>,
     whole: Option<Whole>,
 ) {
-    let Whole { view, clips } = whole.unwrap_or_default();
+    let Whole { view, only } = whole.unwrap_or_default();
     let _scope = Scope::enter(children, inner);
     // the composition's own elements may be steady (`steady`); the containers inside them are not
     let shared = steady::Frame::take();
@@ -16741,7 +16780,7 @@ fn contents(
         let c = *c;
         let whole = c;
         let _folders = Scope::folders(folders, inner);
-        if clips && !c.has_video() {
+        if !only.takes(c) {
             continue;
         }
         // what is kept on the frame is the camera's: a viewpoint leaves it out

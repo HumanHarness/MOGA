@@ -7,25 +7,52 @@
 //! the one drawn longest ago first, while more is held than [`Ledger::fills_to`], and are decoded again if drawn again.
 //! Should those on screen still be too much, they let go of their pixels ([`Picture::light`]): the texture made from them
 //! is what is drawn. So a frame of any number of pictures holds the pixels of one at a time.
+//!
+//! A preview counts and lets go of them alike, with two differences, as its drawing thread is not to wait on a decode.
+//! Those a look ahead sees coming ([`Pictures::read`]) are decoded on threads, a few at once, and stay until their cut.
+//! And the frame cache makes room before they do: a photo decoded again holds up a draw for 100 ms, a frame drawn again
+//! costs a few.
 
 use super::{Error, Picture};
 use crate::memory::{Charge, Class, Ledger, Spare};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::thread::JoinHandle;
+
+/// Pictures decoded ahead at once: each takes a core, and its pixels are not counted until it has come.
+const READS: usize = 2;
+
+type Got = Result<Picture, Error>;
 
 #[derive(Default)]
 pub(super) struct Pictures {
     kept: HashMap<String, Kept>,
     /// those off the screen, which a frame cache may count on
     spare: Option<Spare>,
+    /// those being read ahead
+    coming: HashMap<String, Receiver<Got>>,
+    /// the threads that read them, also those of pictures no longer wanted
+    threads: Vec<JoinHandle<()>>,
+}
+
+/// As a clip's opening thread is: no decode runs on while the process takes down what it uses.
+impl Drop for Pictures {
+    fn drop(&mut self) {
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
 }
 
 struct Kept {
     picture: Result<Arc<Picture>, Error>,
     /// the frame that last drew it
     drawn: u64,
-    /// its bytes in the ledger, and whether they count as on screen
-    held: Option<(Charge, bool)>,
+    /// the look ahead that saw it last ([`super::Looks`]), while no draw has shown it since
+    look: Option<u64>,
+    /// its bytes in the ledger, and the class they count in
+    held: Option<(Charge, Class)>,
 }
 
 impl Kept {
@@ -33,14 +60,19 @@ impl Kept {
         (self.picture.as_ref()).map_or(0, |p| p.pixels.len() as u64)
     }
 
-    fn count(&mut self, ledger: &Arc<Ledger>, shown: bool) {
-        if self.held.as_ref().is_none_or(|(_, was)| *was != shown) && self.bytes() > 0 {
-            let class = if shown { Class::Now } else { Class::Layers };
+    fn count(&mut self, ledger: &Arc<Ledger>, class: Class) {
+        if self.held.as_ref().is_none_or(|(_, was)| *was != class) && self.bytes() > 0 {
             // the old charge goes first, so that the picture never counts twice
             self.held = None;
-            self.held = Some((ledger.charge(class, self.bytes()), shown));
+            self.held = Some((ledger.charge(class, self.bytes()), class));
         }
     }
+}
+
+/// Whether the pictures are to make room. In a preview the frame cache is, before them.
+fn short(ledger: &Ledger, live: bool) -> bool {
+    let first = if live { ledger.held(Class::Later) } else { 0 };
+    ledger.used().saturating_sub(first) > ledger.fills_to()
 }
 
 impl Kept {
@@ -62,66 +94,144 @@ impl Pictures {
         let kept = Kept {
             picture,
             drawn: 0,
+            look: None,
             held: None,
         };
         self.kept.insert(src.to_owned(), kept);
     }
 
-    /// The picture of `src`, which is kept, drawn by `frame`; counted in `ledger` when there is one.
+    /// Reads `src` ahead with `open`, as `look` saw it coming, unless it is here already. One there is no room or no
+    /// thread for now is asked for again by the next looks, and read by the draw that shows it if none does.
+    pub fn read(
+        &mut self,
+        src: &str,
+        frame: u64,
+        look: u64,
+        ledger: &Arc<Ledger>,
+        open: impl FnOnce() -> Got + Send + 'static,
+    ) {
+        if let Some(kept) = self.kept.get(src) {
+            let shown = kept.drawn + 1 >= frame && kept.drawn > 0;
+            if shown || kept.picture.is_err() || kept.bytes() > 0 {
+                return self.await_cut(src, look, ledger);
+            }
+        }
+        // what is kept for no draw in sight gives way to it
+        let held = ledger.used().saturating_sub(ledger.below(Class::Asked));
+        if self.coming.contains_key(src) || self.threads.len() >= READS || held >= ledger.fills_to()
+        {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let read = move || drop(tx.send(open()));
+        if let Ok(thread) = crate::parallel::spawn("moga-picture".into(), read) {
+            self.threads.push(thread);
+            self.coming.insert(src.to_owned(), rx);
+        }
+    }
+
+    /// Those read ahead that have come since the last call.
+    pub fn come(&mut self) -> Vec<(String, Got)> {
+        self.threads.retain(|t| !t.is_finished());
+        let mut got = Vec::new();
+        self.coming.retain(|src, rx| match rx.try_recv() {
+            Err(TryRecvError::Empty) => true,
+            Ok(picture) => {
+                got.push((src.clone(), picture));
+                false
+            }
+            // its thread panicked: the draw that shows it reads it
+            Err(TryRecvError::Disconnected) => false,
+        });
+        got
+    }
+
+    /// `src` as it is being read ahead, waited for: it comes sooner than read again.
+    pub fn arrived(&mut self, src: &str) -> Option<Got> {
+        self.coming.remove(src)?.recv().ok()
+    }
+
+    /// The picture of `src`, which is kept, is to stay for the cut `look` saw.
+    pub fn await_cut(&mut self, src: &str, look: u64, ledger: &Arc<Ledger>) {
+        if let Some(kept) = self.kept.get_mut(src) {
+            kept.look = Some(look);
+            if kept.held.as_ref().is_none_or(|(_, c)| *c != Class::Now) {
+                kept.count(ledger, Class::Ahead);
+            }
+        }
+    }
+
+    /// The picture of `src`, which is kept, drawn by `frame`.
     pub fn drawn(
         &mut self,
         src: &str,
         frame: u64,
-        ledger: Option<&Arc<Ledger>>,
+        ledger: &Arc<Ledger>,
+        live: bool,
     ) -> Result<Arc<Picture>, Error> {
         let kept = self.kept.get_mut(src).expect("kept");
         kept.drawn = frame;
-        if let Some(ledger) = ledger {
-            kept.count(ledger, true);
-            if ledger.used() > ledger.fills_to() {
-                kept.lighten();
-            }
+        kept.look = None;
+        kept.count(ledger, Class::Now);
+        // a preview's keeps them for its texture to be made from (`give_way` has it let go)
+        if !live && short(ledger, live) {
+            kept.lighten();
         }
         kept.picture.clone()
     }
 
-    /// `frame` is about to be drawn: those the frame before it did not draw make room.
-    pub fn give_way(&mut self, frame: u64, ledger: &Arc<Ledger>) {
+    /// `frame` is about to be drawn: those the frame before it did not draw make room. `look`: in a preview, the count
+    /// of its looks ahead, or past any while it does not read ahead.
+    pub fn give_way(&mut self, frame: u64, ledger: &Arc<Ledger>, look: Option<u64>) {
+        let live = look.is_some();
         let mut off: Vec<(u64, String)> = Vec::new();
         let mut bytes = 0;
         for (src, kept) in &mut self.kept {
             if kept.drawn + 1 < frame && kept.held.is_some() {
-                kept.count(ledger, false);
+                // two rounds of looks without it say its cut is gone (`Looks::expect`)
+                let rounds = 2 * super::PREROLL_STEPS as u64;
+                if let (Some(seen), Some(now)) = (kept.look, look)
+                    && now < seen.saturating_add(rounds)
+                {
+                    kept.count(ledger, Class::Ahead);
+                    continue;
+                }
+                kept.count(ledger, Class::Layers);
                 bytes += kept.bytes();
                 off.push((kept.drawn, src.clone()));
             }
         }
         off.sort_unstable();
         for (_, src) in off {
-            if ledger.used() <= ledger.fills_to() {
+            if !short(ledger, live) {
                 break;
             }
             bytes -= self.kept.remove(&src).map_or(0, |k| k.bytes());
         }
         for kept in self.kept.values_mut() {
-            if ledger.used() <= ledger.fills_to() {
+            if !short(ledger, live) {
                 break;
             }
-            if kept.held.as_ref().is_some_and(|(_, shown)| *shown) {
+            if matches!(kept.held, Some((_, Class::Now))) {
                 kept.lighten();
             }
         }
-        self.spare
-            .get_or_insert_with(|| Spare::new(ledger.clone()))
-            .set(bytes);
+        // a preview's frame cache is not to count on them
+        if !live {
+            self.spare
+                .get_or_insert_with(|| Spare::new(ledger.clone()))
+                .set(bytes);
+        }
     }
 
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.kept.retain(|src, _| keep(src));
+        self.coming.retain(|src, _| keep(src));
     }
 
     pub fn clear(&mut self) {
         self.kept.clear();
+        self.coming.clear();
     }
 }
 
@@ -235,6 +345,112 @@ mod tests {
             drop((m, others));
             assert_eq!(ledger.used(), 0, "seed {seed}");
         }
+    }
+
+    /// A preview that plays, stops and jumps about, with looks ahead that come true or do not, a file replaced now and
+    /// then, beside others that take and give back room: every draw has its own pixels, what is kept for no draw in
+    /// sight never holds more than the budget leaves, and nothing stays counted.
+    #[test]
+    fn a_monkey_previewing_pictures_stays_within_the_ledger() {
+        let mut ahead = 0;
+        for seed in 1..=40u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = move |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 20) % n
+            };
+            let ledger = Arc::new(Ledger::new(10 * ONE));
+            let mut m = Media::new(Box::new(Files::default()), "/")
+                .pace(Pace::Live)
+                .with_ledger(ledger.clone());
+            let (mut others, mut cache) = (None, None);
+            let (mut at, mut playing) = (0, false);
+            for frame in 0..300 {
+                match random(40) {
+                    0 => at = random(60),
+                    1 => playing = !playing,
+                    2 => m.interpret(&format!("{}.png", random(60)), None),
+                    3 => others = Some(ledger.charge(Class::Ahead, random(9) * ONE)),
+                    4 => cache = Some(ledger.charge(Class::Later, random(9) * ONE)),
+                    _ => at += u64::from(playing && frame % 5 == 0),
+                }
+                m.next_frame();
+                assert!(
+                    ledger.held(Class::Layers) == 0 || !short(&ledger, true),
+                    "seed {seed}, frame {frame}"
+                );
+                let mut shown = 0;
+                for n in (at..at + random(4)).map(|n| n % 60) {
+                    let p = m.picture(&format!("{n}.png")).unwrap();
+                    let again = p.whole().unwrap();
+                    let pixels = &again.as_ref().unwrap_or(&p).pixels;
+                    assert_eq!(*pixels, vec![value(&n.to_string()); ONE as usize]);
+                    shown += ONE;
+                }
+                assert!(ledger.held(Class::Now) <= shown + 3 * ONE);
+                if playing {
+                    m.look_ahead(true, false);
+                    // of the pictures coming, now and then one that will not be shown
+                    let n = [at + 1 + random(4), random(60)][usize::from(random(8) == 0)];
+                    m.read_picture(&format!("{}.png", n % 60));
+                    ahead += u64::from(!m.pictures.coming.is_empty());
+                    assert!(m.pictures.threads.len() <= READS);
+                }
+            }
+            drop((m, others, cache));
+            assert_eq!(ledger.used(), 0, "seed {seed}");
+        }
+        assert!(ahead > 0);
+    }
+
+    /// Photos that take longer to decode than a frame lasts, one after another: only the first, which nothing came
+    /// before, is decoded by the draw that shows it.
+    #[test]
+    fn a_preview_reads_a_photo_before_its_cut() {
+        struct Slow(Arc<std::sync::Mutex<Vec<bool>>>, std::thread::ThreadId);
+        impl Backend for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                Err(Error("no clips".into()))
+            }
+            fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                let drawing = std::thread::current().id() == self.1;
+                self.0.lock().unwrap().push(drawing);
+                Ok(Picture::new(1, 1, Layout::Rgba8, vec![255; 4], 0))
+            }
+        }
+        let photos: String = (0..5)
+            .map(|n| {
+                format!(r#"<Image id="p{n}" src="{n}.png" w={{16}} h={{10}} start={{{n}}} duration={{1}} />"#)
+            })
+            .collect();
+        let out = crate::parts::compile(&format!(
+            "export default (<Composition id=\"film\" width={{16}} height={{10}} fps={{30}} duration={{5}}>{photos}</Composition>);"
+        ));
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let opened = Arc::default();
+        let backend = Slow(Arc::clone(&opened), std::thread::current().id());
+        let mut painter = crate::Painter::new(false);
+        painter.media = Some(Media::new(Box::new(backend), "/").pace(Pace::Live));
+        let mut playback = crate::playback::Playback::default();
+        for frame in 0..150 {
+            let t = f64::from(frame) / 30.0;
+            let sampled = comp.frame_lay(t, &mut painter);
+            painter.paint(&sampled);
+            playback.read_ahead(&mut painter, &comp, t);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*opened.lock().unwrap(), [true, false, false, false, false]);
     }
 
     /// With room for it, a picture that comes back is not decoded again.
