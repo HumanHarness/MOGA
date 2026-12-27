@@ -6,7 +6,7 @@
 // back by as much, so what is on screen stays at its time. A layer's node has no time of its own: its layer's. Each
 // edit is taken or refused with why, and a refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the
 // file.
-import { canonValue, freeId, isNode, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, freeId, isNode, lengthOf, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { checkKeyStops, keyDomain, shiftKeyStops } from './keyframe-domain.ts';
 import { elementAt, findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
@@ -50,7 +50,7 @@ export function windowOf(tree: TsxTree, path: string[], endless = false): Window
   for (const [k, id] of path.entries()) {
     el = elementAt(tree, path.slice(0, k + 1))!;
     const s = numberOf(el, 'start');
-    const d = numberOf(el, 'duration');
+    const d = k === 0 ? lengthOf(el) : numberOf(el, 'duration');
     if (s === null) return { code: 'timeline/time_written', args: { id }, why: `\`${id}\`'s start is not a number: change it in the file` };
     if (d === null) return { code: 'timeline/time_written', args: { id }, why: `\`${id}\`'s duration is not a number: change it in the file` };
     // the root is the composition: its duration is its length, it has no start

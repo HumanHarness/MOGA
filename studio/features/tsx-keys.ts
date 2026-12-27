@@ -16,7 +16,7 @@ import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../co
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
-import { holdsNodes, isNode, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { holdsNodes, isNode, lengthOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
@@ -146,7 +146,7 @@ export function tsxParams(
     element: path,
     type: 'tsx',
     start: 0,
-    end: rootNumber(tree, 'duration', 1),
+    end: (tree.root[0] && lengthOf(tree.root[0])) || 1,
     fps,
     params,
     keys: keysOf(Object.fromEntries(params.filter((x) => x.stops!.length).map((x) => [x.name, x.stops!])), fps),

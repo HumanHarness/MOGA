@@ -5,6 +5,7 @@
 // room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (the engine's own reader,
 // engine/format as Wasm, whose printer gives these same bytes).
 
+import { framesSeconds } from './rate.ts';
 import { inPackage } from './source-package-file.ts';
 
 /** One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
@@ -222,16 +223,33 @@ export function printTree(t: TsxTree): string {
   return out.join('\n') + '\n';
 }
 
-/** A composition's format from its root's attributes as written (`width`, `height`, `fps`, `duration`); a value
- * written as an expression, or left out, counts as 0. Null for a file with no root. */
+/** A number as an attribute writes it, `{3}` or `"3"`, or null. */
+function written(src: string | undefined): number | null {
+  const text = (src ?? '')
+    .replace(/^\{(.*)\}$/s, '$1')
+    .trim()
+    .replace(/^(["'])(.*)\1$/s, '$2')
+    .trim();
+  return text !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
+}
+
+/** How long a composition is, in seconds, as its root writes it: seconds, or whole frames at its fps (`"90f"`), as the
+ * engine reads both (engine/format/src/parse.rs `frame_seconds`). The one reader of a composition's length. Undefined
+ * when it writes none, null when it is written another way. */
+export function lengthOf(root: TsxEl): number | undefined | null {
+  const src = root.attrs.duration;
+  if (src === undefined) return undefined;
+  const frames = /^(?:\{\s*)?(["'])(\d+)f\1(?:\s*\})?$/.exec(src);
+  return frames ? framesSeconds(Number(frames[2]), written(root.attrs.fps) || 30) : written(src);
+}
+
+/** A composition's format from its root's attributes as written (`width`, `height`, `fps`, `duration` in seconds); a
+ * value written as an expression, or left out, counts as 0. Null for a file with no root. */
 export function formatOf(t: TsxTree): { width: number; height: number; fps: number; duration: number } | null {
   const root = t.root[0];
   if (!root) return null;
-  const num = (k: string) => {
-    const v = Number(root.attrs[k]?.replace(/^\{(.*)\}$/s, '$1') ?? '');
-    return Number.isFinite(v) ? v : 0;
-  };
-  return { width: num('width'), height: num('height'), fps: num('fps'), duration: num('duration') };
+  const num = (k: string) => written(root.attrs[k]) ?? 0;
+  return { width: num('width'), height: num('height'), fps: num('fps'), duration: lengthOf(root) ?? 0 };
 }
 
 /** A free id among these: the id itself, else `<id>-2`, `<id>-3`… */

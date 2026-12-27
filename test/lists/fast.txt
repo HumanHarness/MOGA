@@ -92,6 +92,7 @@ test/colour-views.test.ts
 test/compare-marks.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
+test/composition-length.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
 test/convert-core.test.ts

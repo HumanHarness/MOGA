@@ -10,7 +10,7 @@
 import { editTree } from './tsx-edits.ts';
 import { isTrackTree, numberOf, spanOf, timeEdit, type TimeEdit } from './tsx-time.ts';
 import { swapAt } from './tsx-attr.ts';
-import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { freeId, lengthOf, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 import type { AttrWritten } from './tsx-attr.ts';
 import { coded, refused } from './error-code.ts';
@@ -82,7 +82,7 @@ export function clipSpan(tree: TsxTree, c: TsxEl): { from: number; to: number } 
   const fps = fpsOf(tree);
   const fr = (s: number) => Math.round(s * fps + 1e-9);
   const clock = clockOf(c);
-  const length = numberOf(tree.root[0]!, 'duration');
+  const length = lengthOf(tree.root[0]!);
   const end = typeof length === 'number' ? fr(length) : Infinity;
   if (clock.tag === 'Group') {
     const held = spanOf(clock.children, 0, Infinity);
