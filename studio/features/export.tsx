@@ -15,7 +15,8 @@ import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
-import type { RenderedVideo } from '../../core/render-rpc.ts';
+import { errorCode, type ErrorCode } from '../../core/error-code.ts';
+import type { RenderedVideo, UnfinishedExport } from '../../core/render-rpc.ts';
 import { info, playhead, selection, shownComposition, tabs, tell, tellError } from '../store';
 import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
@@ -50,6 +51,7 @@ import {
   typedOk,
 } from './export-encoding';
 import { errorWords } from './error-words';
+import { readUnfinished } from './export-kept';
 import { Loudness, resetLoudness } from './export-loudness';
 import { resetSound, soundExt, soundInput, soundLine, SoundOptions } from './export-sound';
 
@@ -86,6 +88,8 @@ export type Entry = CloudFields & {
   job?: string;
   out?: string;
   error?: string;
+  /** what kind of error, where MOGA names it (core/error-code.ts) */
+  code?: ErrorCode;
 };
 
 /** Every video asked for since the app started, of every project: exports outlive the window they were asked for in, and
@@ -96,7 +100,7 @@ export const queue = scopedComputed(() => {
   const project = projectOf(here());
   return all().filter((e) => e.project === project);
 });
-const active = (e: Entry) => e.status === 'waiting' || e.status === 'running';
+export const active = (e: Entry) => e.status === 'waiting' || e.status === 'running';
 export const patch = (key: number, p: Partial<Entry>) => all.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
 /** An entry as it is now. */
 const now = (e: Entry) => untracked(all).find((x) => x.key === e.key) ?? e;
@@ -400,7 +404,7 @@ async function runEntry(e: Entry): Promise<Entry> {
     }
     if (j.status !== 'done') {
       const error = j.code ? errorWords(j) : j.error;
-      p({ status: j.status, error });
+      p({ status: j.status, error, code: j.code });
       if (j.status === 'failed') failed(e, error);
     } else {
       // a finished render job holds what render answers: its video, or one a language
@@ -423,9 +427,11 @@ async function runEntry(e: Entry): Promise<Entry> {
     }
   } catch (err) {
     const error = errorWords(err);
-    p({ status: 'failed', error });
+    p({ status: 'failed', error, code: errorCode(err)?.code });
     failed(e, error);
   }
+  // cut off, it is among those that can go on; gone on with, it no longer is
+  await w.run(() => readUnfinished());
   return now(e);
 }
 
@@ -447,16 +453,58 @@ export async function stop(e: Entry) {
   if (e.status === 'waiting') return patch(e.key, { status: 'cancelled' });
   if (e.status === 'running' && e.job) await rpc('cancel', { job: e.job }).catch(() => {});
 }
-/** A retry renders the composition as it is now, in the window it is asked in. */
-export function retry(e: Entry) {
+/** A retry, in the window it is asked in: it goes on with what the last try kept, of the composition as it is now;
+ * `how` says what to do when that has changed since (ops/export-run.ts). */
+export function retry(e: Entry, how?: 'continue' | 'restart') {
   patch(e.key, {
     win: here(),
     status: 'waiting',
     done: 0,
     total: 0,
     error: undefined,
-    input: { ...e.input, composition: e.composition, ...(e.lang ? { lang: e.lang } : {}) },
+    code: undefined,
+    input: { ...e.input, composition: e.composition, ...(e.lang ? { lang: e.lang } : {}), unfinished: how },
   });
+  void drain();
+}
+/** Queues an export that was cut off before MOGA was opened, with the settings it began with. */
+export function resume(u: UnfinishedExport, how?: 'continue' | 'restart') {
+  const input = u.input as RpcInput<'render'>;
+  const d = formatOf(u.composition);
+  const fps = d?.fps ?? 30;
+  const k = input.scale ?? 1;
+  const { encode } = input;
+  all.update((q) => [
+    ...q,
+    {
+      key: nextKey(),
+      project: projectOf(here()),
+      win: here(),
+      composition: u.composition,
+      title: titleOf(u.composition),
+      lang: input.lang,
+      file: u.out.split(/[\\/]/).pop()!,
+      part: input.element
+        ? tr('export.range_element', { id: input.element })
+        : input.from !== undefined
+          ? tr('export.range_selection')
+          : tr('export.range_whole'),
+      seconds: u.total / fps,
+      frames: u.total,
+      quality: input.quality ?? 'final',
+      encoding: [encode?.codec ?? 'h264', encode?.bitrate ? `${encode.bitrate / 1000} Mbps` : encode?.crf !== undefined ? `CRF ${encode.crf}` : '']
+        .filter(Boolean)
+        .join(' · '),
+      width: even((d?.width ?? 0) * k),
+      height: even((d?.height ?? 0) * k),
+      fps,
+      at: clock(),
+      input: { ...input, ...(!WEB && { absolute_out: true }), unfinished: how, background: true },
+      status: 'waiting',
+      done: u.done,
+      total: u.total,
+    },
+  ]);
   void drain();
 }
 export const clearFinished = () => {
