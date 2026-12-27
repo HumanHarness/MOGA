@@ -1050,7 +1050,9 @@ impl Renderer {
     pub fn let_go_of_pictures(&mut self) {
         self.textures.clear();
         self.spare.clear();
-        // imports of a closed decoder's textures (`shared_texture`)
+        #[cfg(windows)]
+        crate::media::windows::free_frames();
+        // the imports of those let go (`shared_texture`)
         #[cfg(windows)]
         if let Some(opened) = &mut self.opened {
             opened.retain(|_, (keep, _)| keep.strong_count() > 0);
@@ -3241,7 +3243,7 @@ impl Renderer {
             return None;
         };
         let opened = self.opened.as_mut()?;
-        // a clip closed lets go of its textures: so are their imports
+        // the imports of frames let go (`media::reuse`) go with them
         opened.retain(|_, (keep, _)| keep.strong_count() > 0);
         let textures = match opened.get(&s.key) {
             Some((_, t)) => t.clone(),

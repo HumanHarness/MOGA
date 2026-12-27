@@ -64,6 +64,9 @@ by the renderer's device, Vulkan (exports; `VK_KHR_external_memory_win32`) or D3
 turned into RGB by the same pass (`windows_surface`). The planes are shared as plain textures because Vulkan's import of
 a whole NV12 texture makes a two-plane image in the driver's own layout: on an RTX 3090 a 640×360 frame came out in
 shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
+The textures belong to no clip: one no picture holds is used again by the next clip of its size (`media/reuse.rs`). Made
+anew for each clip opened, they left video memory behind that neither device gave back: an export that opened 4K clips
+over and over held 1.4 GB more for every minute of film, 16.6 GB after five (BEAR-PC, #3026).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
 

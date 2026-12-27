@@ -31,9 +31,9 @@ use crate::clock::Instant;
 use crate::colour::{Primaries, Source, Transfer};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -322,8 +322,7 @@ fn decoder_fence() -> Option<&'static Fence> {
 /// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
 /// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
 /// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
-/// (`crate::windows_surface`). Each clip has as many as its pictures have held at once, which its reader's read-ahead
-/// budget bounds (`super::Media`), and reuses one no picture holds any more.
+/// (`crate::windows_surface`). The clips share them ([`FRAMES`]): one no picture holds any more is used again.
 ///
 /// The planes are shared as two plain textures, not as one NV12 texture: Vulkan's import of a D3D11 NV12 texture
 /// (`VK_KHR_external_memory_win32`) makes a two-plane image of the driver's own layout and binds D3D11's memory to it,
@@ -337,6 +336,17 @@ pub struct Shared {
     pub height: u32,
     /// Y′, then CbCr
     pub planes: [Plane; 2],
+}
+
+/// Every clip's frames, used again by the next of their size. As many are in use as pictures hold at once (12 or 13 for a
+/// 4K clip on BEAR-PC), which the readers' read-ahead budget bounds (`super::Media`): the frames read ahead, those pinned
+/// for a cut and those drawn. A fixed ring of 8 a clip left half of one 4K clip's frames copied back, and keeping only
+/// two free made and imported some 17 frames a second again for six clips (#1587).
+static FRAMES: super::reuse::Reuse<Shared> = super::reuse::Reuse::new();
+
+/// Lets go of the frames no picture holds: a preview rests, and may not decode again.
+pub fn free_frames() {
+    FRAMES.free();
 }
 
 /// One plane of a [`Shared`] frame.
@@ -1173,7 +1183,6 @@ fn open_video(
         seat: decode.seat,
         cpu: decode.cpu,
         staging: None,
-        ring: Vec::new(),
         split: None,
         done: None,
         way: None,
@@ -1214,8 +1223,6 @@ struct Clip {
     wants_gpu: bool,
     /// the texture a frame decoded on the GPU is copied into for the CPU to read, and how it was made
     staging: Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
-    /// the textures frames are handed to the renderer in, on the GPU ([`Shared`])
-    ring: Vec<Arc<Shared>>,
     /// where a frame is split into the planes it is handed over in
     split: Option<Split>,
     /// set by the decoders' [`Fence`] once what this clip waits for is done, for its thread to wait on
@@ -1475,7 +1482,7 @@ impl Clip {
     }
 
     /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: split (on the GPU, the shown size
-    /// only) into the planes of one of the clip's [`Shared`] frames no picture holds, once that is done. None when
+    /// only) into the planes of one of the [`Shared`] frames no picture holds, once that is done. None when
     /// sharing is off or the sample is in memory (then it is copied back into memory as before).
     fn share(&mut self, sample: &IMFSample, layout: Layout) -> Result<Option<Picture>, Error> {
         if !SHARING.load(Ordering::Acquire) {
@@ -1494,24 +1501,9 @@ impl Clip {
         let (Some(shader), Some(fence)) = (splitter(), decoder_fence()) else {
             return Ok(None);
         };
-        // as many as pictures have held at once (12 or 13 for a 4K clip on BEAR-PC): the frames read ahead, those
-        // pinned for a cut and those drawn. A fixed ring of 8 left half of one 4K clip's frames copied back, and
-        // keeping only two free made and imported some 17 frames a second again for six clips (#1587)
-        self.ring.retain(|s| (s.width, s.height) == (w, h));
-        let free = self
-            .ring
-            .iter()
-            .find(|s| Arc::strong_count(s) == 1)
-            .cloned();
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;
-        let shared = match free {
-            Some(s) => s,
-            None => {
-                let s = Arc::new(Shared::new(&device, w, h)?);
-                self.ring.push(s.clone());
-                s
-            }
-        };
+        let bytes = Layout::Nv12(YuvMatrix::Bt709).bytes(w, h) as u64;
+        let shared = FRAMES.take((w, h), bytes, || Shared::new(&device, w, h))?;
         if self.split.as_ref().is_none_or(|s| s.size != (w, h)) {
             self.split = Some(Split::new(&device, (w, h))?);
         }
