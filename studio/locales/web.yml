@@ -71,6 +71,16 @@ web.export_no_colour:
   de: 'Dieser Browser kann HDR (10-Bit-H.265) nicht kodieren. Exportiere hier SDR oder Display P3, oder HDR mit der MOGA-Desktop-App.'
   fr: "Ce navigateur ne peut pas encoder en HDR (H.265 10 bits). Exportez ici en SDR ou en Display P3, ou en HDR depuis l'app de bureau MOGA."
   pt: 'Este navegador não consegue codificar HDR (H.265 de 10 bits). Exporte aqui em SDR ou Display P3, ou em HDR pelo app desktop do MOGA.'
+web.export_no_room:
+  en: 'There is no room left in this browser’s storage for the export. Free some disk space or delete old exports, or export from the MOGA desktop app.'
+  zh: '浏览器的存储空间不够，放不下导出的文件。请清理磁盘或删掉旧的导出文件，或用 MOGA 桌面版导出。'
+  zh-Hant: '瀏覽器的儲存空間不夠，放不下匯出的檔案。請清理磁碟或刪除舊的匯出檔案，或用 MOGA 桌面版匯出。'
+  ja: 'ブラウザの保存領域が足りず、書き出したファイルを保存できません。ディスクの空きを増やすか、古い書き出しを削除するか、MOGA デスクトップ版で書き出してください。'
+  ko: '브라우저 저장 공간이 부족하여 내보낸 파일을 저장할 수 없습니다. 디스크 공간을 확보하거나 이전 내보내기를 삭제하거나 MOGA 데스크톱 앱에서 내보내세요.'
+  es: 'No queda espacio en el almacenamiento del navegador para la exportación. Libera espacio en el disco, borra exportaciones antiguas o exporta desde la app de escritorio de MOGA.'
+  de: 'Im Speicher dieses Browsers ist kein Platz mehr für den Export. Gib Speicherplatz frei, lösche alte Exporte oder exportiere mit der MOGA-Desktop-App.'
+  fr: "Il n'y a plus de place dans le stockage du navigateur pour l'export. Libérez de l'espace disque, supprimez d'anciens exports ou exportez depuis l'app de bureau MOGA."
+  pt: 'Não há mais espaço no armazenamento do navegador para a exportação. Libere espaço em disco, apague exportações antigas ou exporte pelo app desktop do MOGA.'
 web.boot.download:
   en: 'Downloading MOGA…'
   zh: '正在下载 MOGA…'

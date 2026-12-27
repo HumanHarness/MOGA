@@ -4,7 +4,6 @@
 import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
-import fs from 'node:fs';
 import path from 'node:path';
 import type { DisplayView } from '../../core/project-colour.ts';
 import type { Range } from '../../core/types.ts';
@@ -29,8 +28,6 @@ export type VideoResult = {
   cached: number;
   seconds: number;
 };
-/** A video's file, and what is said of it. */
-export type Film = { bytes: Uint8Array; result: VideoResult };
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
   id: string;
@@ -46,7 +43,7 @@ export type Job = {
   error?: string;
 };
 /** What a program is here: work that starts when it is given a signal to stop it by. */
-type Write = (run: () => void) => void;
+export type Write = (run: () => void) => void;
 type Task<A> = (signal?: AbortSignal, write?: Write) => Promise<A>;
 type VideoItem = {
   target: Target;
@@ -112,8 +109,8 @@ export class Renderer extends EventEmitter {
       return out;
     };
   }
-  /** One item's video, drawn by the engine (EngineRenderer) and not written yet. */
-  film(_item: VideoItem, _signal?: AbortSignal, _onFrame?: Progress): Promise<Film> {
+  /** One item's video, drawn by the engine (EngineRenderer) into its file, which `write` says is there. */
+  film(_item: VideoItem, _write: Write, _signal?: AbortSignal, _onFrame?: Progress): Promise<VideoResult> {
     return Promise.reject(new Error('videos are drawn by EngineRenderer'));
   }
   /** Each item's video, one after another; progress counts frames across all of them. A file is written through the
@@ -124,14 +121,9 @@ export class Renderer extends EventEmitter {
       let before = 0;
       const out: VideoResult[] = [];
       for (const it of items) {
-        const { bytes, result } = await this.film(it, signal, onFrame && ((done, _, stage, why) => onFrame(before + done, total, stage, why)));
-        const file = result.out;
-        write(() => {
-          fs.mkdirSync(path.dirname(file), { recursive: true });
-          fs.writeFileSync(file, bytes);
-        });
+        const result = await this.film(it, write, signal, onFrame && ((done, _, stage, why) => onFrame(before + done, total, stage, why)));
         // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
-        await probe(file);
+        await probe(result.out);
         out.push(result);
         before += it.options.range.toFrame - it.options.range.fromFrame;
       }

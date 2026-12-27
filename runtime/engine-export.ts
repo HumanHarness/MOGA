@@ -44,6 +44,9 @@ export type FilmExport = {
   master?: SoundMaster;
   /** the sounds' samples, which a film with sound needs */
   samples?: FilmSamples;
+  /** takes the file's bytes as they are made, each at its place in the file: what is written last may lie before what
+   * was written first. A promise is waited for, and the encoders with it */
+  write: (bytes: Uint8Array, at: number) => void | Promise<void>;
   /** the film's size when not the composition's (a render's scale), even sides: each frame drawn at it by the engine */
   size?: { width: number; height: number };
   /** the sound's bits a second, 192 kbps (the desktop's) unless set */
@@ -77,7 +80,6 @@ export type FilmSamples = {
 
 /** `rate`: how the encoder was told to spend (`quantizer`, else `variable` at a bitrate), as it was configured. */
 export type FilmExported = {
-  bytes: ArrayBuffer;
   width: number;
   height: number;
   frames: number;
@@ -217,10 +219,10 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const {
     AudioSample,
     AudioSampleSource,
-    BufferTarget,
     Mp4OutputFormat,
     Output,
     Quality,
+    StreamTarget,
     VideoSample,
     VideoSampleSource,
     WebMOutputFormat,
@@ -263,10 +265,11 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const fullCodecString = hdr ? main10(width, height, bitrate) : undefined;
   if (!(await canEncodeVideo(track, { width, height, bitrate, fullCodecString })))
     throw new Error(`this browser cannot encode ${hdr ? '10-bit H.265' : name} at ${width}×${height}: export from the desktop app`);
-  const target = new BufferTarget();
+  // an MP4's index comes first, so that it plays while it downloads, as the desktop's does: room is left for it, as
+  // much as this many packets could need, and it is written there last (docs/decisions/web.md#export-memory)
   const output = new Output({
-    format: film === 'vp9' ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }),
-    target,
+    format: film === 'vp9' ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'reserve' }),
+    target: new StreamTarget(fileStream(o.write)),
   });
   let codec = '';
   let rate = '';
@@ -282,7 +285,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
       rate = c.bitrateMode === 'quantizer' ? `quantizer ${o.crf}` : `${c.bitrateMode ?? 'variable'} ${c.bitrate} b/s`;
     },
   });
-  output.addVideoTrack(source, { frameRate: o.rate.num / o.rate.den });
+  output.addVideoTrack(source, { frameRate: o.rate.num / o.rate.den, maximumPacketCount: total });
   const step = o.rate.den / o.rate.num;
   const audioBitrate = o.audioBitrate ?? 192_000;
   // lossy sound at a low rate peaks higher once decoded: the master's ceiling comes down a dB (ops/encode.ts ceilingAt)
@@ -294,7 +297,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const audioCodec = mixed ? await getFirstEncodableAudioCodec([...kinds], { numberOfChannels: 2, sampleRate: 48_000, bitrate: audioBitrate }) : null;
   if (mixed && !audioCodec) throw new Error(`this browser cannot encode ${film === 'vp9' ? 'Opus' : 'AAC or Opus'}: export from the desktop app`);
   const audio = mixed && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: audioBitrate }) : null;
-  if (audio) output.addAudioTrack(audio);
+  if (audio) output.addAudioTrack(audio, { maximumPacketCount: soundPackets(total * step) });
   // the sound under the picture so far and a second more, so that neither waits long in the muxer for the other
   let sounded = 0;
   const sound = async (until: number) => {
@@ -344,7 +347,6 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     mixed?.free();
   }
   return {
-    bytes: target.buffer!,
     width,
     height,
     frames: total,
@@ -357,6 +359,14 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
 
 /** Samples a second of every mix. */
 const RATE = 48_000;
+
+/** The most packets `seconds` of sound come to: an Opus packet holds 20 ms and an AAC one 21, with a few more for what
+ * the encoder leads in and out with. */
+export const soundPackets = (seconds: number) => Math.ceil(seconds * 50) + 16;
+
+/** A file being written, as Mediabunny's StreamTarget takes one. */
+export const fileStream = (write: FilmExport['write']) =>
+  new WritableStream<{ data: Uint8Array; position: number }>({ write: ({ data, position }) => write(data, position) });
 
 /** The engine's `FilmMix` (engine/src/web.rs). */
 type FilmMix = { next(): Float32Array | undefined; finish(): string; free(): void };

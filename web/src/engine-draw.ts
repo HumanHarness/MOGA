@@ -31,10 +31,11 @@ import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts
 import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
 import { fileSource } from './media-read.ts';
 import { soundSamples } from './denoise-job.ts';
+import { exportFile } from './export-file.ts';
 import { usedClip } from '../../ops/footage-cache.ts';
 import { FRAME_BYTES, RATE, type Conformed } from '../../ops/sound-conform.ts';
 import { say } from './words.ts';
-import { Renderer, type Film, type Progress, type Still } from './render.ts';
+import { Renderer, type Progress, type Still, type VideoResult, type Write } from './render.ts';
 
 type VideoItem = Parameters<Renderer['videosE']>[0][number];
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
@@ -358,7 +359,7 @@ export function engineSound<A>(
 /** A video of a TSX composition's range, drawn by the engine and encoded by this browser (an MP4 in H.264 or H.265, or a
  * WebM in VP9, which can be transparent).
  * With `onFrame` somebody follows it: it waits for a tab in the background, and says so. */
-export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
+export async function engineVideo(what: Drawn, o: VideoItem['options'], write: Write, signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
   let drawn = 0;
   const total = o.range.toFrame - o.range.fromFrame;
   let mine = false;
@@ -372,7 +373,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
     stop();
     signal?.removeEventListener('abort', stopped);
   }
-  async function film(): Promise<Film> {
+  async function film(): Promise<VideoResult> {
     mine = true;
     const t0 = performance.now();
     const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
@@ -397,31 +398,37 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
       throw new Error(say('web.export_no_colour'));
     // a film asked for without sound (audioCodec none) gets no track, nor does one element by itself
     const track = e0.audioCodec === 'none' || o.solo ? null : await filmSound(e);
-    const film = await exportFilm(e.ask, {
-      codec,
-      colour,
-      alpha: o.alpha,
-      crop,
-      rate: meta.rate,
-      from: range.fromFrame,
-      to: range.toFrame,
-      crf: e0.bitrate ? undefined : (e0.crf ?? d.crf),
-      bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
-      keyframe: e0.keyframe ?? d.keyframe,
-      size,
-      sounds: track?.sounds,
-      master: track?.master,
-      samples: track?.samples,
-      audioBitrate: (e0.audio ?? d.audio) * 1000,
-      signal,
-      onProgress: (n, total) => {
-        drewAll(what.rel);
-        drawn = n;
-        onFrame?.(n, total);
-      },
-    }).finally(() => track?.done());
+    const film = await exportFile(
+      o.out,
+      (put) =>
+        exportFilm(e.ask, {
+          write: put,
+          codec,
+          colour,
+          alpha: o.alpha,
+          crop,
+          rate: meta.rate,
+          from: range.fromFrame,
+          to: range.toFrame,
+          crf: e0.bitrate ? undefined : (e0.crf ?? d.crf),
+          bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
+          keyframe: e0.keyframe ?? d.keyframe,
+          size,
+          sounds: track?.sounds,
+          master: track?.master,
+          samples: track?.samples,
+          audioBitrate: (e0.audio ?? d.audio) * 1000,
+          signal,
+          onProgress: (n, total) => {
+            drewAll(what.rel);
+            drawn = n;
+            onFrame?.(n, total);
+          },
+        }),
+      write,
+    ).finally(() => track?.done());
     drewAll(what.rel);
-    const result = {
+    return {
       out: o.out,
       width: film.width,
       height: film.height,
@@ -434,7 +441,6 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], signal?:
       ...without(),
       ...(film.sound && { sound: soundReport(film.sound) }),
     };
-    return { bytes: Buffer.from(film.bytes), result };
   }
 }
 
@@ -447,7 +453,7 @@ export class EngineRenderer extends Renderer {
   ): Promise<Still[]> {
     return engineStills(drawnOf(this.project, target, o.sources), frames, o);
   }
-  override async film(it: VideoItem, signal?: AbortSignal, onFrame?: Progress): Promise<Film> {
-    return engineVideo(drawnOf(this.project, it.target), it.options, signal, onFrame);
+  override async film(it: VideoItem, write: Write, signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
+    return engineVideo(drawnOf(this.project, it.target), it.options, write, signal, onFrame);
   }
 }

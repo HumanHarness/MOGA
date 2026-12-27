@@ -142,13 +142,17 @@ try {
         return base64(new Uint8Array(await new Blob(parts).arrayBuffer()));
       };
       window.mogaExport = async (o) => {
+        const parts = [];
         const done = await exportFilm(engine.ask, {
           rate: meta.rate,
           ...o,
+          write: (bytes, at) => void parts.push([bytes.slice(), at]),
           samples: await samplesOf(o.sounds ?? []),
           onProgress: (n, total) => say(`${n} of ${total} frames`),
         });
-        return { ...done, bytes: base64(new Uint8Array(done.bytes)) };
+        const file = new Uint8Array(Math.max(...parts.map(([b, at]) => at + b.length)));
+        for (const [b, at] of parts) file.set(b, at);
+        return { ...done, bytes: base64(file) };
       };
       window.moga = {
         ready: true,
