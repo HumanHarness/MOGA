@@ -33,8 +33,17 @@ const sizes: ProxySize[] = [720, 540, 1080];
  * its values are not squeezed into limited range, so a clip in camera Log, whose curve is read from its code values
  * as recorded (engine/src/yuv.rs `Planes::codes`), reads the same from its proxy. ProRes and DNxHR proxies are limited
  * range whatever is asked (their encoders' own), so a full-range source's values are squeezed into it there.
+ * `vaapi` is the render node `h264_vaapi` encodes on (`vaapiNode`).
  */
-export function proxyArgs(f: string, to: string, timeBase: string, encoder: Encoder = 'libx264', size: ProxySize = 720, fullRange = false): string[] {
+export function proxyArgs(
+  f: string,
+  to: string,
+  timeBase: string,
+  encoder: Encoder = 'libx264',
+  size: ProxySize = 720,
+  fullRange = false,
+  vaapi?: string,
+): string[] {
   const format = formatOf(encoder);
   const { pixFmt, tag } = formats[format];
   const long = (size * 16) / 9;
@@ -53,7 +62,7 @@ export function proxyArgs(f: string, to: string, timeBase: string, encoder: Enco
     '2',
     '-threads',
     '2',
-    ...(encoder === 'h264_vaapi' ? ['-vaapi_device', '/dev/dri/renderD128'] : []),
+    ...(vaapi ? ['-vaapi_device', vaapi] : []),
     '-i',
     f,
     '-map',
