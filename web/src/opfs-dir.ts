@@ -27,6 +27,33 @@ export async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
   }
 }
 
+/** What storage has at `rel` and under it that is not there now, for a path that went and came back; `now` says what is
+ * at a path. Its files one by one, so what is there still stays in storage throughout, and a folder or file only where
+ * the other kind has taken its place. A file being written (TMP) is left to whoever writes it. */
+export async function staleIn(root: FileSystemDirectoryHandle, rel: string, now: (rel: string) => 'file' | 'folder' | null): Promise<string[]> {
+  const stale: string[] = [];
+  const look = async (at: string, h: FileSystemHandle) => {
+    const is = now(at);
+    if (h.kind === 'file') {
+      if (is !== 'file' && !at.endsWith(TMP)) stale.push(at);
+    } else if (is === 'file') stale.push(at);
+    else for await (const [name, inside] of h as unknown as AsyncIterable<[string, FileSystemHandle]>) await look(`${at}/${name}`, inside);
+  };
+  try {
+    const { dir, name } = await dirFor(root, rel, false);
+    await look(
+      rel,
+      await dir.getDirectoryHandle(name).catch((err: Error) => {
+        if (err.name === 'TypeMismatchError') return dir.getFileHandle(name);
+        throw err;
+      }),
+    );
+  } catch (err) {
+    if ((err as Error).name !== 'NotFoundError') throw err;
+  }
+  return stale;
+}
+
 export async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<[string, File, FileSystemFileHandle]> {
   for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
     if (h.kind === 'directory') yield* walk(h as FileSystemDirectoryHandle, `${prefix}${name}/`);

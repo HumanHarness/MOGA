@@ -126,8 +126,6 @@ export async function makeFiles(seed: number) {
         );
         if (!ended) fail('made in a folder that went');
         expected.clear();
-        // before anything is written there again: a folder made again before the mirror keeps its old files in storage
-        await check();
       }
       if (upTo(3) === 0) await check();
     }

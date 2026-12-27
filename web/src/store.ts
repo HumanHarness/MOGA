@@ -6,7 +6,7 @@ import { trackMirror } from './mirror-progress.ts';
 export { TRIES } from './mirror-progress.ts';
 import { mirrorQueue } from './mirror-queue.ts';
 import { Buffer } from 'buffer';
-import fs, { touched, vol, written } from './node/fs.ts';
+import fs, { touched, vol, wentAway, written } from './node/fs.ts';
 import { backCold, backed, backWith, forget, handleOf, type ColdSource } from './node/handles.ts';
 import { budgetSoon, type LetGoFrames } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
@@ -25,6 +25,7 @@ import { writeWithFrameEviction } from './opfs-baked.ts';
 import { keepFrames, makeRoom } from './site-frames.ts';
 import { heldFrames } from './held-frames.ts';
 import { dirFor, opfs, OPFS_DIR, removeOpfs, storedAt, TMP, walk } from './opfs-dir.ts';
+import { wentBefore } from './went-before.ts';
 import { writeOpfs } from './opfs-write.ts';
 import { sessionKey } from './session-file.ts';
 
@@ -134,6 +135,7 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
     log('warn', 'web.storage.memory', { data: { why: local.memory } });
     await seed(null);
     touched.clear();
+    wentAway.clear();
     local.writing(false);
     return { fresh: true };
   }
@@ -185,6 +187,7 @@ async function readStart(root: FileSystemDirectoryHandle, kept: string | null | 
     }
   }
   touched.clear();
+  wentAway.clear();
   // storage holds no project while the last visit's mark says it held some: the browser cleared it since (its storage
   // reclaimed, site data removed). Said once in the Studio, with the ones the cloud still has (moga.ts marks)
   const lost = local.lostAtStart(kept, any || unloaded.size > 0);
@@ -411,22 +414,68 @@ const frameUse = (writing: (abs: string) => boolean = () => false) =>
   );
 const letGoFrames: LetGoFrames = (most, over, recentMs) => alone(async () => keepFrames(await opfs(), most, over, frameUse(), recentMs));
 
+/** Nothing about this path itself, a folder perhaps, is still to be done or said; what is under it has its own. */
+function settled(p: string) {
+  failures.delete(p);
+  parked.delete(p);
+  local.stored(p, false);
+}
+
+/** What is at a path in memory. */
+const inMemory = (abs: string) => {
+  const st = fs.statSync(abs, { throwIfNoEntry: false });
+  return !st ? null : st.isDirectory() ? 'folder' : 'file';
+};
+
+/** What a path waits for: a folder it was in that is gone and not removed from storage yet, or a change of its own since
+ * this pass began. Left with it, touched or parked, for the pass that takes both. */
+function waitsWith(p: string): Set<string> | undefined {
+  if (touched.has(p)) return touched;
+  for (let d = p.slice(0, p.lastIndexOf('/')); d.length > ROOT.length; d = d.slice(0, d.lastIndexOf('/'))) {
+    if (!fs.existsSync(d)) {
+      if (touched.has(d)) return touched;
+      if (parked.has(d)) return parked;
+    }
+  }
+  return undefined;
+}
+
 async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
-  // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
-  // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
-  // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
-  const gone = (p: string) => !fs.existsSync(p);
-  paths.sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
+  // a path that went and is there again, as a folder deleted and made again: what the first one held is gone too
+  for (const p of paths) parked.delete(p);
+  const { gone: old, inTheWay, unread } = await wentBefore(root, paths, { ROOT, wentAway, now: inMemory, settled, failed });
+  paths = [...new Set([...paths, ...old])];
+  /** Removes what is in the way of a path, itself or a folder it is in. Refused (another tab reads it), it is the
+   * path's own failure, and looked for again when the path is tried again. */
+  const makeWay = async (p: string) => {
+    for (const w of inTheWay) {
+      if (p !== w && !p.startsWith(w + '/')) continue;
+      wentAway.add(w);
+      await removeOpfs(root, w.slice(ROOT.length + 1));
+      wentAway.delete(w);
+      inTheWay.delete(w);
+      if (w !== p) settled(w);
+    }
+  };
+  // what is gone first, a folder before what was in it (it goes whole), then what is written, moga.json first: in the
+  // order they were touched, a project's moga.json could go before its folder or come after its files, and a tab ended
+  // between the two left a folder with files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
+  const jsonFirst = (p: string) => (p.endsWith('/moga.json') ? 1 : 2);
+  const gone = new Set(paths.filter((p) => !fs.existsSync(p)));
+  const rank = (p: string) => (gone.has(p) ? 0 : jsonFirst(p));
+  paths.sort((a, b) => rank(a) - rank(b) || (gone.has(a) ? a.length - b.length : 0));
   const told: string[] = [];
   const completed = new Set<string>();
   const mergedHere = new Map<string, Take>();
   const times: Record<string, Times> = {};
-  for (const p of paths) parked.delete(p);
+  // each file once in a pass, by itself or with its folder
+  const tried = new Set<string>();
   for (const p of paths) {
     // A recursive deletion may have arrived during an earlier close. Leave
     // its children for the next pass, after the folder itself.
-    if (pendingChange(p)) {
-      touched.add(p);
+    const waits = unread.has(p) ? undefined : waitsWith(p);
+    if (waits) {
+      waits.add(p);
       continue;
     }
     if (hubSession(p)) {
@@ -442,11 +491,18 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       }
       continue;
     }
-    const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
+    // made again since the look above
+    if (wentAway.has(p) && !unread.has(p) && !inTheWay.has(p) && fs.existsSync(p)) {
+      touched.add(p);
+      continue;
+    }
+    const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p).sort((a, b) => jsonFirst(a) - jsonFirst(b)) : [p];
     if (!files) {
+      wentAway.delete(p);
       try {
         await removeOpfs(root, p.slice(ROOT.length + 1));
       } catch (err) {
+        wentAway.add(p);
         failed(p, err);
         continue;
       }
@@ -459,7 +515,18 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       told.push(p);
       continue;
     }
+    if (files[0] !== p) {
+      // a folder, maybe an empty one, where storage has a file
+      try {
+        await makeWay(p);
+        if (!unread.has(p)) settled(p);
+      } catch (err) {
+        failed(p, err);
+      }
+    }
     for (const f of files) {
+      if (tried.has(f)) continue;
+      tried.add(f);
       // made straight in storage, and not written since (a write lets the handle go): it is there already
       if (madeThere.delete(f) && handleOf(f)) {
         parked.delete(f);
@@ -471,6 +538,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
         continue;
       }
       try {
+        await makeWay(f);
         let data = fs.readFileSync(f) as Uint8Array;
         const was = agreed(f);
         const at = mineAt(f);
@@ -484,7 +552,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
           // A delayed delivery can land under the project lock while OPFS is being read.
           // Never compare the old bytes against its new baseline. A new local edit
           // retains its own place in the next mirror.
-          if (agreed(f) !== was || pendingChange(f)) {
+          if (agreed(f) !== was || waitsWith(f)) {
             touched.add(f);
             continue;
           }
@@ -625,6 +693,7 @@ async function intoMemory(want: Map<string, Take>) {
         } else put(abs, data);
         // already in storage: nothing for this tab's own mirror to write back
         touched.delete(abs);
+        wentAway.delete(abs);
         remember(abs, data === null ? null : typeof data === 'string' ? new TextEncoder().encode(data) : data);
       }
     };
@@ -713,6 +782,7 @@ export async function reset(): Promise<void> {
   forget(ROOT);
   await top.removeEntry(OPFS_DIR, { recursive: true }).catch(() => {});
   vol.reset();
+  wentAway.clear();
   parked.clear();
   failures.clear();
   unloaded.clear();
