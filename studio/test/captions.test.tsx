@@ -70,7 +70,7 @@ test('a transcription that fails makes no captions', async () => {
 /** Asks for the track's captions, and its transcription fails; every job asked for is a new one. */
 const failed = async () => {
   let n = 0;
-  const app = await started(() => ok({ ...job, id: `transcribe-${++n}` }));
+  const app = await started(() => ok({ ...job, id: `transcribe-${++n}`, started: `2026-12-2${n}` }));
   await choose(app, 'track', '为整条轨道生成字幕');
   await app.waitUntil(() => says(app, '完成后会自动生成字幕'));
   await app.keyboard.press('f6');
