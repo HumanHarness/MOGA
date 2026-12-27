@@ -19,11 +19,7 @@ for (const colorScheme of THEMES)
       storage: { 'moga.settings': ZH },
     });
     // the timeline needs no stage: its preview may still be loading
-    await app.waitFor('id:rail-chat', { timeout: 60000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'street');
-    await app.waitFor('id:palette-row-composition:street', { timeout: 5000 });
-    await app.press('id:palette-row-composition:street');
+    await app.film('street');
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-stills-v1/street', { timeout: 15000 });
     // its stills come, each inside the clip's bar

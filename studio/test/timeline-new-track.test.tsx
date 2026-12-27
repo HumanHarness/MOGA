@@ -30,10 +30,9 @@ for (const colorScheme of THEMES)
     // half a lane up: the clip's middle on the line between track 3 and track 2 (the line it shows while held is
     // checked in test/timeline-new-track.test.ts: the web target cannot hold a drag)
     await app.drag('id:timeline-clip-v2/title', { x: 0, y: -lane / 2 });
-    await app.wait(2000);
-    expect(app.shows('id:timeline-new-track-line')).toBe(false);
     // a new track (v4) between them, the title on it at the same time, and track 2 kept, empty
-    expect(app.shows('id:timeline-row-v4')).toBe(true);
+    await app.waitFor('id:timeline-clip-v4/title', { timeout: 5000 });
+    await app.waitFor('id:timeline-new-track-line', { state: 'gone', timeout: 5000 });
     const after = app.layout('id:timeline-clip-v4/title')!;
     expect(Math.abs(after.x - before.x)).toBeLessThan(2);
     expect(Math.abs(after.y - before.y)).toBeLessThan(2);
@@ -44,16 +43,13 @@ for (const colorScheme of THEMES)
     await app.screenshot(out(`timeline-new-track-after-${colorScheme}`));
     // one undo takes the track and the move back
     await app.keyboard.press('mod+z');
-    await app.wait(2000);
-    expect(app.shows('id:timeline-row-v4')).toBe(false);
+    await app.waitFor('id:timeline-row-v4', { state: 'gone', timeout: 5000 });
     expect(Math.abs(app.layout('id:timeline-clip-v2/title')!.y - before.y)).toBeLessThan(2);
 
     // above the top track: a new track on top
     await app.drag('id:timeline-clip-v2/title', { x: 0, y: -lane * 1.5 });
-    await app.wait(2000);
-    expect(app.shows('id:timeline-row-v4')).toBe(true);
+    await app.waitFor('id:timeline-clip-v4/title', { timeout: 5000 });
     expect(app.layout('id:timeline-clip-v4/title')!.y).toBeLessThan(app.layout('id:timeline-clip-v3/nest')!.y);
     await app.keyboard.press('mod+z');
-    await app.wait(2000);
-    expect(app.shows('id:timeline-row-v4')).toBe(false);
+    await app.waitFor('id:timeline-row-v4', { state: 'gone', timeout: 5000 });
   }, 120000);

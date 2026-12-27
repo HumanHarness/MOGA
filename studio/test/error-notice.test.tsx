@@ -17,16 +17,17 @@ for (const colorScheme of THEMES)
       clock: {},
     });
     await app.staged({ timeout: 20000 });
+    // held still from here on: a clock that runs draws every frame of every wait, and the limits are real time
+    await app.clock!.pause();
     await app.press('id:rail-library');
     await app.press('id:project-menu');
     await app.press('label:把整个工程复制一份到工程文件夹');
     await app.waitFor('id:error-notice', { timeout: 10000 });
     // a notice would be gone by now
-    await app.wait(4000);
+    await app.clock!.fastForward(4000);
     expect(app.shows('id:error-notice')).toBe(true);
     await app.screenshot(out(`error-notice-${colorScheme}`));
-    // a button says it is done for 2 s, and a press may take that long to settle while the preview loads: held still here
-    await app.clock!.pause();
+    // a button says it is done for 2 s, and a press may take that long to settle while the preview loads: the clock stands
     // the error to paste into a report: what was said, the error's own words and its reference
     await app.press('id:error-notice-copy');
     await app.waitFor('id:error-notice-copy >> text:已复制', { timeout: 3000 });

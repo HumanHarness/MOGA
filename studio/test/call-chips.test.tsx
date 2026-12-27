@@ -56,7 +56,38 @@ for (const colorScheme of THEMES)
     await app.waitFor('id:selection-toolbar', { timeout: 10000 });
     await app.wait(1000);
     await app.screenshot(out(`call-chips-picked-${colorScheme}`));
+    // the words float over the window, beside the frame once it is drawn, so they can lie over the conversation: put away
+    await app.press('id:toolbar-close');
+    await app.waitUntil(() => !app.shows('id:selection-toolbar'), { timeout: 5000 });
     // the look's moment (the mark before it is at 6.2 s too): its composition at 6.2 s
     await app.press('id:tool-call-item-composition-teaser-6.2 >> nth=1');
     await app.waitFor('text:0:06.20', { timeout: 10000 });
+  }, 90000);
+
+for (const [key, what] of [
+  ['f6', 'the project is read again'],
+  ['f7', 'the project gets a newer version'],
+] as const)
+  // settings-entry.tsx
+  test(`a press on a chip is kept while ${what} under it`, async () => {
+    const app = await open('./settings-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) },
+    });
+    await app.waitFor('id:messages', { timeout: 20000 });
+    await app.press('id:sessions');
+    await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
+    await app.waitFor('id:reply-work', { timeout: 15000 });
+    await app.press('id:reply-work-toggle >> nth=0');
+    const cta = 'id:tool-call-element-edited-action/action-look/action-frame/cta';
+    await app.waitFor(cta, { timeout: 10000 });
+    await app.wait(3000);
+    await app.scroll('id:messages', -4000);
+    await app.wait(500);
+    await app.dragAndHold(cta, { x: 0, y: 0 }, { hold: 50 });
+    await app.keyboard.press(key);
+    await app.drop();
+    await app.waitFor('id:tab-tsx-compositions/teaser/action-frame.tsx', { timeout: 10000 });
   }, 90000);

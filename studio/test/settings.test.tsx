@@ -56,3 +56,16 @@ test('a press on a section is kept while the project is read again under it', as
   await app.drop();
   await app.waitFor('id:preset-simple', { timeout: 5000 });
 }, 60000);
+
+test('a press on a layout is kept while the project is read again under it', async () => {
+  const app = await open('./settings-entry.tsx', { locale: 'zh-CN', width: 1440, height: 900, storage: { 'moga.settings': ZH } });
+  await app.staged({ timeout: 20000 });
+  await app.press('id:rail-settings');
+  await app.press('id:settings-nav-panels');
+  await app.waitFor('id:preset-pro');
+  await app.dragAndHold('id:preset-pro', { x: 0, y: 0 }, { hold: 50 });
+  await app.keyboard.press('f6');
+  await app.drop();
+  await app.press('id:settings-close');
+  await app.waitFor('id:panel-timeline', { timeout: 5000 });
+}, 90000);

@@ -17,10 +17,7 @@ const STORAGE = { 'moga.keys.presets': MOGA_KEYS, 'moga.settings': ZH };
 const cut = (app: App) => app.shows('id:timeline-clip-v1/shot-a-2');
 
 async function openComposition(app: App, name: string, clip: string) {
-  await app.keyboard.press('mod+k');
-  await app.type('id:palette-input', name);
-  await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
-  await app.press(`id:palette-row-composition:${name}`);
+  await app.film(name);
   await app.wait(1000);
   if (!app.shows('id:timeline-ruler')) await app.press('id:rail-timeline');
   await app.waitFor(`id:timeline-clip-${clip}`, { timeout: 10000 });

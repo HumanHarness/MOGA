@@ -29,10 +29,7 @@ for (const colorScheme of THEMES)
     });
     // the values need no drawn stage
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'type');
-    await app.waitFor('id:palette-row-composition:type', { timeout: 5000 });
-    await app.press('id:palette-row-composition:type');
+    await app.film('type');
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.waitFor('id:tsx-layer-title', { timeout: 15000 });
     await quiet(app);

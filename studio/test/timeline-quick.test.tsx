@@ -41,10 +41,7 @@ for (const colorScheme of THEMES)
     });
     // the timeline reads the project, not the preview's stage, so a machine without a GPU runs this too
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'cut');
-    await app.waitFor('id:palette-row-composition:cut', { timeout: 5000 });
-    await app.press('id:palette-row-composition:cut');
+    await app.film('cut');
     await app.wait(1000);
     if (!app.shows('id:timeline-ruler')) await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-v1/shot-b', { timeout: 10000 });
