@@ -112,16 +112,16 @@ pub fn stage_sheets(runtime: &Path) -> Result<Vec<PathBuf>, String> {
         .collect())
 }
 
-/// A stylesheet of a package (`../node_modules/<package>/…`) that is not in MOGA's own `node_modules`. Installed with
+/// A file of a package (`../node_modules/<package>/…`) that is not in MOGA's own `node_modules`. Installed with
 /// npm, MOGA is itself in a `node_modules`, and npm puts what it depends on beside it: looked for as Node finds a
 /// package, in each folder up from MOGA's (ops/stage-server.ts `fromModules` does the same for the browser).
-fn installed(runtime: &Path, href: &str) -> Option<PathBuf> {
+pub(crate) fn installed(runtime: &Path, href: &str) -> Option<PathBuf> {
     let package = href.strip_prefix("../node_modules/")?;
     runtime
         .ancestors()
         .skip(1)
         .map(|dir| dir.join("node_modules").join(package))
-        .find(|sheet| sheet.exists())
+        .find(|file| file.exists())
 }
 
 /// The stylesheets read so far with the faces each declares. One is parsed again only when its file was written since,

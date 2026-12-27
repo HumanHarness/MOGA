@@ -653,15 +653,15 @@ fn run() -> Result<(), String> {
                 any(target_os = "macos", target_os = "linux", windows)
             ))]
             Some("cef") => {
-                use moga_gpu::outside::cef::Cef;
-                let sheets = stage_runtime(Some(std::path::Path::new(&project)))
-                    .map_or(Ok(vec![]), |r| moga_gpu::fonts::stage_sheets(&r))?;
+                use moga_gpu::outside::cef::{Cef, Shipped};
+                let runtime = stage_runtime(Some(std::path::Path::new(&project)));
+                let shipped = Shipped::with(runtime.as_deref())?;
                 // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
                 match page_cache.as_deref().filter(|_| !unexact) {
                     Some(dir) => {
                         let base = project.clone();
                         let cached = moga_gpu::outside::cache::Cached::new(
-                            move || Ok(Box::new(Cef::new(base, &sheets)?)),
+                            move || Ok(Box::new(Cef::new(base, &shipped)?)),
                             &project,
                             dir,
                             page_budget,
@@ -671,7 +671,7 @@ fn run() -> Result<(), String> {
                         Some(counts)
                     }
                     None => {
-                        gpu.outside = Some(Box::new(Cef::new(project.clone(), &sheets)?));
+                        gpu.outside = Some(Box::new(Cef::new(project.clone(), &shipped)?));
                         None
                     }
                 }
@@ -1564,15 +1564,14 @@ fn pages(
         stop: bool,
         decimals: Option<Vec<Vec<String>>>,
     }
-    use moga_gpu::outside::cef::Cef;
+    use moga_gpu::outside::cef::{Cef, Shipped};
     let base = project.to_owned();
-    let sheets = stage_runtime(Some(std::path::Path::new(project)))
-        .map_or(Ok(vec![]), |r| moga_gpu::fonts::stage_sheets(&r))?;
+    let shipped = Shipped::with(stage_runtime(Some(std::path::Path::new(project))).as_deref())?;
     let mut counts = None;
     let mut cef: Box<dyn OutsideRenderer> = match cache {
         Some(dir) => {
             let cached = moga_gpu::outside::cache::Cached::new(
-                move || Ok(Box::new(Cef::new(base, &sheets)?)),
+                move || Ok(Box::new(Cef::new(base, &shipped)?)),
                 project,
                 dir,
                 budget,
@@ -1580,7 +1579,7 @@ fn pages(
             counts = Some(cached.counts());
             Box::new(cached)
         }
-        None => Box::new(Cef::new(base, &sheets)?),
+        None => Box::new(Cef::new(base, &shipped)?),
     };
     let mut held: std::collections::HashMap<String, Held> = Default::default();
     let mut pace = Default::default();

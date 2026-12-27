@@ -266,6 +266,141 @@ fn a_page_whose_file_does_not_load_is_named() {
     }
 }
 
+/// A project with a film of `pages` (name, html), 80 px wide each and side by side.
+fn film_of(name: &str, pages: &[(&str, &str)]) -> PathBuf {
+    let project = scratch(name);
+    std::fs::create_dir_all(&project).unwrap();
+    let mut layers = String::new();
+    for (i, (page, html)) in pages.iter().enumerate() {
+        std::fs::write(project.join(format!("{page}.html")), html).unwrap();
+        let x = i * 80 + 40;
+        layers += &format!(
+            r#"<Html id="{page}" x={{{x}}} y={{40}} w={{80}} h={{80}} src="{page}.html" />"#
+        );
+    }
+    let width = pages.len() * 80;
+    let film = format!(
+        r##"export default (<Composition id="film" width={{{width}}} height={{80}} fps={{30}} duration={{0.1}} background="#000000">{layers}</Composition>);"##
+    );
+    std::fs::write(project.join("film.tsx"), film).unwrap();
+    project
+}
+
+/// A page imports three.js by name with no import map of its own (#3029), and MOGA's own copy is what it gets: there is
+/// no network here. A page's own import map still says what the names it has are.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_has_the_three_js_moga_ships_by_name() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let scene = "<!doctype html><style>body{margin:0}</style><script type=module>
+        import * as THREE from 'three';
+        import { Pass } from 'three/addons/postprocessing/Pass.js';
+        const scene = new THREE.Scene(), gl = new THREE.WebGLRenderer();
+        scene.background = new THREE.Color(new Pass().isPass ? 0xff0000 : 0xffffff);
+        gl.setSize(80, 84);
+        document.body.append(gl.domElement);
+        moga.onFrame(() => gl.render(scene, new THREE.PerspectiveCamera()));
+        </script>";
+    let own = r#"<!doctype html>
+        <script type="importmap">{"imports":{"three":"data:text/javascript,export default 'rgb(0,0,255)'"}}</script>
+        <script type="module">import colour from 'three'; document.documentElement.style.background = colour;</script>"#;
+    let pages = [("scene", scene, [255, 0, 0]), ("own", own, [0, 0, 255])];
+    let project = film_of("three", &pages.map(|(name, html, _)| (name, html)));
+    let offline = |command: &mut Command| {
+        for proxy in ["http_proxy", "https_proxy"] {
+            command.env(proxy, "http://127.0.0.1:9");
+        }
+        command.env_remove("no_proxy");
+    };
+
+    let out = project.join("out");
+    let mut export = Command::new(env!("CARGO_BIN_EXE_moga-gpu"));
+    offline(&mut export);
+    let done = export
+        .arg("--source")
+        .arg(project.join("film.tsx"))
+        .args(["--outside", "cef", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{said}");
+    for frame in frames_in(&out) {
+        let frame = pixels(&frame);
+        for (i, (name, _, colour)) in pages.iter().enumerate() {
+            near(at(&frame, i * 80 + 40, 40), *colour, name);
+        }
+    }
+
+    let mut preview = Command::new(env!("CARGO_BIN_EXE_moga-gpu"));
+    offline(&mut preview);
+    let mut child = preview
+        .arg("--pages")
+        .arg(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    for (name, _, colour) in pages {
+        let ask = serde_json::json!({ "budget": 200, "pages": [{
+            "key": name, "src": format!("{name}.html"), "t": 0.1, "frame": 3, "fps": 30.0, "css": [80, 80],
+            "scale": 1.0, "width": 80, "height": 80, "params": [], "duration": 2.0, "owed": true,
+        }]});
+        let (answer, bytes) = (0..150)
+            .find_map(|_| {
+                stdin.write_all(&framed(&ask, &[])).unwrap();
+                stdin.flush().unwrap();
+                let (answer, bytes) = read_framed(&mut stdout).expect("an answer");
+                assert_eq!(answer["errors"], serde_json::json!([]), "{name}");
+                (answer["pages"][0]["frame"] == 3).then_some((answer, bytes))
+            })
+            .unwrap_or_else(|| panic!("{name}: no picture"));
+        let from = answer["pages"][0]["offset"].as_u64().unwrap() as usize;
+        near(at(&(bytes[from..].to_vec(), 80), 40, 40), colour, name);
+    }
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// A page goes on without a script the browser cannot load, so the picture lacks what the script draws (#3029).
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_whose_script_cannot_load_says_why() {
+    let module = |script: &str| format!("<!doctype html><script type=module>{script}</script>");
+    let export = |name: &str, html: &str| {
+        let project = film_of(name, &[(name, html)]);
+        let said = run(project.join("film.tsx").to_str().unwrap(), &[]);
+        let _ = std::fs::remove_dir_all(&project);
+        said
+    };
+    for (name, script, why) in [
+        ("name", "import 'nobody-has-this'", "nobody-has-this"),
+        ("late-name", "import('nobody-has-this')", "nobody-has-this"),
+        (
+            "export",
+            "import { gone } from 'data:text/javascript,export default 1'",
+            "gone",
+        ),
+        ("written", "const a = ;", "Unexpected token"),
+        ("addon", "import 'three/addons/gone.js'", "gone.js"),
+    ] {
+        let (ok, said) = export(name, &module(script));
+        assert!(!ok, "{name} exported");
+        assert!(said.contains(&format!("{name}.html")), "{said}");
+        assert!(said.contains(why), "{said}");
+    }
+    // what the page's own code meets, or waits for, is the page's affair
+    let (ok, said) = export(
+        "own",
+        &module("import('nobody-has-this').catch(() => {}); JSON.parse('{')"),
+    );
+    assert!(ok, "{said}");
+}
+
 #[test]
 #[ignore = "needs CEF"]
 fn a_page_with_seek_goes_back_in_time_without_a_reload() {
