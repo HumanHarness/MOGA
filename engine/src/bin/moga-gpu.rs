@@ -124,6 +124,135 @@ struct Line {
     frame: Frame,
 }
 
+/// The frames asked for.
+enum Film {
+    /// Each as it was read or sampled before the first is drawn.
+    List(Vec<Line>),
+    Source(Box<Source>),
+}
+
+/// The frames of a composition, each sampled as it is drawn. An export sampled all of them first and kept them to its
+/// end: 48 s in which 40 lines drew themselves took 9 GB (#3026).
+struct Source {
+    comp: format::Comp,
+    wanted: Vec<u64>,
+    solo: Option<String>,
+    no_ground: bool,
+}
+
+impl Source {
+    fn time(&self, i: usize) -> f64 {
+        self.comp.time_of(self.wanted[i] as i64)
+    }
+
+    fn frame(&self, i: usize, painter: &mut Painter) -> Frame {
+        let solo: Vec<&str> = self.solo.as_deref().into_iter().collect();
+        let mut frame = self.comp.frame_shown_lay(self.time(i), &solo, &[], painter);
+        if self.no_ground {
+            frame.ground = None;
+        }
+        frame
+    }
+
+    /// What shows the `i`th frame's video clips; None when the film has none.
+    fn clips(&self, i: usize, painter: &mut Painter) -> Option<Frame> {
+        self.comp.has_clips().then(|| match self.solo {
+            Some(_) => self.frame(i, painter),
+            None => self.comp.clip_frame_lay(self.time(i), painter),
+        })
+    }
+}
+
+impl Film {
+    fn len(&self) -> usize {
+        match self {
+            Self::List(list) => list.len(),
+            Self::Source(source) => source.wanted.len(),
+        }
+    }
+
+    /// The number in the composition of the `i`th of them.
+    fn number(&self, i: usize) -> u64 {
+        match self {
+            Self::List(list) => list[i].n,
+            Self::Source(source) => source.wanted[i],
+        }
+    }
+
+    fn size(&self) -> (u32, u32) {
+        let (w, h) = match self {
+            Self::List(list) => (list[0].frame.width, list[0].frame.height),
+            Self::Source(source) => (source.comp.width, source.comp.height),
+        };
+        (w.round() as u32, h.round() as u32)
+    }
+
+    fn paint(&self, i: usize, painter: &mut Painter, size: Option<(u32, u32)>) -> moga_gpu::Prims {
+        match self {
+            Self::List(list) => painter.paint_at(&list[i].frame, size).0,
+            Self::Source(source) => {
+                let frame = source.frame(i, painter);
+                painter.paint_at(&frame, size).0
+            }
+        }
+    }
+
+    /// Reads ahead the clips the `i`th frame shows.
+    fn preroll(&self, i: usize, painter: &mut Painter) {
+        match self {
+            Self::List(list) => painter.preroll(&list[i].frame),
+            Self::Source(source) => {
+                if let Some(soon) = source.clips(i, painter) {
+                    painter.preroll(&soon);
+                }
+            }
+        }
+    }
+
+    /// Painting tolerates missing media for preview. Check the whole selected range
+    /// before opening an encoder, which can replace a previous export immediately.
+    fn require_originals(&self, painter: &mut Painter) -> Result<(), String> {
+        let mut checked = std::collections::HashSet::new();
+        let mut check = |n: u64, frame: &Frame, painter: &Painter| {
+            for item in &frame.items {
+                if let (Item::Video { src, .. }, Some(media)) = (item, &painter.media)
+                    && !checked.contains(src)
+                {
+                    media
+                        .require_original(src)
+                        .map_err(|e| format!("frame {n}: {e}"))?;
+                    checked.insert(src.clone());
+                }
+            }
+            Ok(())
+        };
+        match self {
+            Self::List(list) => list
+                .iter()
+                .try_for_each(|line| check(line.n, &line.frame, painter)),
+            Self::Source(source) => {
+                (0..source.wanted.len()).try_for_each(|i| match source.clips(i, painter) {
+                    Some(frame) => check(source.wanted[i], &frame, painter),
+                    None => Ok(()),
+                })
+            }
+        }
+    }
+
+    /// All of them sampled now.
+    fn listed(self, painter: &mut Painter) -> Vec<Line> {
+        match self {
+            Self::List(list) => list,
+            Self::Source(source) => (0..source.wanted.len())
+                .map(|i| Line {
+                    n: source.wanted[i],
+                    frame: source.frame(i, painter),
+                })
+                .collect(),
+        }
+    }
+}
+
 /// What `--mix` is asked to mix.
 #[derive(serde::Deserialize)]
 struct MixSpec {
@@ -601,40 +730,34 @@ fn run() -> Result<(), String> {
     }
     loaded?;
 
-    if let Some((comp, wanted)) = pending {
-        let t = Instant::now();
-        let solo: Vec<&str> = solo.as_deref().into_iter().collect();
-        list = wanted
-            .into_iter()
-            .map(|n| Line {
-                n,
-                frame: comp.frame_shown_lay(comp.time_of(n as i64), &solo, &[], &mut painter),
-            })
-            .collect();
-        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
-    }
-    if list.is_empty() {
-        return Err("no frames".into());
-    }
-    if no_ground {
-        for line in &mut list {
-            line.frame.ground = None;
-        }
-    }
-    // Painting tolerates missing media for preview. Check the whole selected range
-    // before opening an encoder, which can replace a previous export immediately.
-    if let (Some(_), Some(media)) = (&export.path, &painter.media) {
-        let mut checked = std::collections::HashSet::new();
-        for line in &list {
-            for item in &line.frame.items {
-                if let Item::Video { src, .. } = item
-                    && checked.insert(src)
-                {
-                    media
-                        .require_original(src)
-                        .map_err(|e| format!("frame {}: {e}", line.n))?;
+    let mut film = match pending {
+        Some((comp, wanted)) => Film::Source(Box::new(Source {
+            comp,
+            wanted,
+            solo,
+            no_ground,
+        })),
+        None => {
+            if no_ground {
+                for line in &mut list {
+                    line.frame.ground = None;
                 }
             }
+            Film::List(list)
+        }
+    };
+    if film.len() == 0 {
+        return Err("no frames".into());
+    }
+    if export.path.is_some() {
+        film.require_originals(&mut painter)?;
+    } else {
+        // drawn over and over, and timed without their sampling
+        let t = Instant::now();
+        let sampled = matches!(film, Film::Source(_));
+        film = Film::List(film.listed(&mut painter));
+        if sampled {
+            sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / film.len() as f64);
         }
     }
 
@@ -693,24 +816,15 @@ fn run() -> Result<(), String> {
     };
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
-    let (w, h) = (
-        list[0].frame.width.round() as u32,
-        list[0].frame.height.round() as u32,
-    );
+    let (w, h) = film.size();
     if let Some(path) = &export.path {
-        let done = export.run(
-            path,
-            &mut painter,
-            &mut gpu,
-            &adapter,
-            list.iter().map(|l| (l.n, &l.frame)),
-            w,
-            h,
-            json,
-        );
+        let done = export.run(path, &mut painter, &mut gpu, &adapter, &film, w, h, json);
         say_pages();
         return done.and_then(|()| outside_done(&mut gpu));
     }
+    let Film::List(list) = film else {
+        unreachable!("listed above")
+    };
     let target = gpu.target(w, h);
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(dir) = &out {
@@ -1031,13 +1145,13 @@ impl Export {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run<'a>(
+    fn run(
         &self,
         path: &str,
         painter: &mut Painter,
         gpu: &mut Renderer,
         adapter: &wgpu::Adapter,
-        frames: impl ExactSizeIterator<Item = (u64, &'a Frame)>,
+        film: &Film,
         w: u32,
         h: u32,
         json: bool,
@@ -1061,7 +1175,7 @@ impl Export {
         s.threads = self.threads;
         s.alpha = self.alpha;
         s.crop = self.crop;
-        s.frame_count = Some(frames.len());
+        s.frame_count = Some(film.len());
         s.sound = self.sound.as_ref().map(Into::into);
         if let Some(k) = self.audio_kbps {
             s.audio_kbps = k;
@@ -1071,8 +1185,7 @@ impl Export {
         let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
         let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
-        let frames: Vec<_> = frames.collect();
-        let count = frames.len();
+        let count = film.len();
         // the clips a frame half a second on shows, read ahead while these are drawn and encoded, so a cut to one
         // does not wait on a seek
         let lead = (s.fps * 0.5).round().max(1.0) as usize;
@@ -1080,15 +1193,16 @@ impl Export {
         let mut first = None;
         // asked for by ops/engine-run.ts: how far it is, on stderr, at most every PROGRESS
         let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
-        // per frame, milliseconds: painting (with the wait for its clips' frames), then drawing
+        // per frame, milliseconds: sampling and painting (with the wait for its clips' frames), then drawing
         let mut times = Vec::with_capacity(count);
-        for (i, &(n, frame)) in frames.iter().enumerate() {
+        for i in 0..count {
+            let n = film.number(i);
             let base = *first.get_or_insert(n);
             let a = Instant::now();
-            let (prims, _) = painter.paint_at(frame, self.size);
+            let prims = film.paint(i, painter, self.size);
             prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
-            if let Some(&(_, soon)) = frames.get(i + lead) {
-                painter.preroll(soon);
+            if i + lead < count {
+                film.preroll(i + lead, painter);
             }
             let b = Instant::now();
             let working = gpu.draw_working(&prims);
@@ -1102,7 +1216,7 @@ impl Export {
                 *at = Instant::now();
             }
         }
-        let last = frames.last().map_or(0, |f| f.0);
+        let last = film.number(count - 1);
         encoder
             .drain(&gpu.device, &gpu.queue)
             .map_err(|e| lost_at(last, e))?;
