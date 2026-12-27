@@ -197,13 +197,13 @@ impl Film {
         }
     }
 
-    /// Reads ahead the clips the `i`th frame shows.
-    fn preroll(&self, i: usize, painter: &mut Painter) {
+    /// Reads ahead the clips the `i`th frame shows, drawn `draws` from now.
+    fn preroll(&self, i: usize, draws: u64, painter: &mut Painter) {
         match self {
-            Self::List(list) => painter.preroll(&list[i].frame),
+            Self::List(list) => painter.preroll(&list[i].frame, draws),
             Self::Source(source) => {
                 if let Some(soon) = source.clips(i, painter) {
-                    painter.preroll(&soon);
+                    painter.preroll(&soon, draws);
                 }
             }
         }
@@ -1202,7 +1202,7 @@ impl Export {
             let prims = film.paint(i, painter, self.size);
             prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
             if i + lead < count {
-                film.preroll(i + lead, painter);
+                film.preroll(i + lead, lead as u64, painter);
             }
             let b = Instant::now();
             let working = gpu.draw_working(&prims);
