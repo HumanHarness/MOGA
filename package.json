@@ -126,7 +126,7 @@
     "@types/node": "^26.6.12",
     "@types/path-browserify": "^1.0.3",
     "@types/pngjs": "^6.0.5",
-    "@zumer/snapdom": "3.10.1",
+    "@zumer/snapdom": "3.11.0",
     "buffer": "^6.0.3",
     "esbuild-wasm": "0.28.2",
     "json-schema-to-ts": "3.1.1",
