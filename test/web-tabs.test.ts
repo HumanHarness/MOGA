@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import type { Page } from 'playwright';
+import type { BrowserContext, Page, Worker } from 'playwright';
 import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -566,6 +566,59 @@ test('what another tab holds where a file and a folder traded places waits alone
   assert.ok(seen.unsaved);
   assert.deepEqual(seen.after, { 'before.txt': 'new', 'later.txt': 'new', 'file/in.txt': 'new', folder: 'new' });
   assert.ok(seen.saved);
+});
+
+/** Two tabs with one project open, each with the store alone in a worker. */
+async function openTwo(context: BrowserContext) {
+  await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  const tabs = [];
+  for (let i = 0; i < 2; i++) {
+    const page = await context.newPage();
+    await page.goto(base);
+    const worker = await openWorker(page);
+    await worker.evaluate(() => (globalThis as unknown as Tab).openShared());
+    tabs.push(worker);
+  }
+  return tabs as [Worker, Worker];
+}
+/** Both tabs, once neither has anything left to store or to hear. */
+async function settledTabs(tabs: Worker[]) {
+  let last = '';
+  for (let i = 0; i < 50; i++) {
+    const now = [];
+    for (const w of tabs) now.push(await w.evaluate(() => (globalThis as unknown as Tab).sharedNow()));
+    const text = JSON.stringify(now);
+    if (text === last && now.every((t) => !t.unsaved)) return now;
+    last = text;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw Error('never settled: ' + last);
+}
+
+test('a film one tab makes, and makes again, stays in storage in the other', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const [a, b] = await openTwo(context);
+  for (const fill of [1, 2]) {
+    await a.evaluate((fill) => (globalThis as unknown as Tab).makeShared('a.mp4', 3, fill), fill);
+    const film = { 'a.mp4': `${3 << 20} of ${fill}` };
+    for (const tab of await settledTabs([a, b])) assert.deepEqual(tab, { here: film, stored: film, inMemory: [], unsaved: false });
+  }
+});
+
+test('two tabs make, write over, delete and read the same large files at once, and end with the same', { skip: !!real, timeout: 120000 }, async (t) => {
+  for (const seed of [3066, 7814, 9917]) {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    const tabs = await openTwo(context);
+    const traces = await Promise.all(tabs.map((w, i) => w.evaluate((s) => (globalThis as unknown as Tab).shareFiles(s), seed + i)));
+    const [a, b] = await settledTabs(tabs);
+    const why = JSON.stringify({ seed, a, b, traces });
+    assert.deepEqual(a!.here, a!.stored, why);
+    assert.deepEqual(b, a, why);
+    assert.deepEqual(a!.inMemory, [], why);
+    await context.close();
+  }
 });
 
 test('files made straight in storage are what was made, whatever is written or deleted meanwhile', { skip: !!real, timeout: 120000 }, async (t) => {

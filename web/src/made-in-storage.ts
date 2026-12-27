@@ -3,6 +3,7 @@
 // decoded (sound-decode.ts) or a film encoded (export-file.ts).
 import fs, { note, vol, written } from './node/fs.ts';
 import { backWith, forget, type ByteSource } from './node/handles.ts';
+import { onceLetGo } from './let-go.ts';
 import { dirFor, opfs, TMP } from './opfs-dir.ts';
 import { alone, remember } from './tabs.ts';
 
@@ -140,9 +141,9 @@ export async function makeInStorage(abs: string, make: (put: Put) => Promise<voi
         // a file is not moved onto one a handle holds open
         forget(abs);
         try {
-          await (file as unknown as { move(name: string): Promise<void> }).move(name);
+          await onceLetGo(abs, () => (file as unknown as { move(name: string): Promise<void> }).move(name));
         } catch {
-          // another tab reads the file there now: in memory, for the mirror to write once that tab lets go
+          // another tab reads the file there and did not let go: in memory, for the mirror to write once it does
           const data = new Uint8Array(await (await file.getFile()).arrayBuffer());
           await dir.removeEntry(part).catch(() => {});
           live();

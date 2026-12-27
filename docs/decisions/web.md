@@ -225,15 +225,23 @@ written the same way.
   removing the folder, and the finished film would bring it back without its `moga.json` (`formal/opfs/OpfsMirror.tla`
   `MakeFilm`, `FilmMade`; `MadeHeld` is the code without the stop).
 - **A tab that ends mid-way** leaves the part file, which the next start drops.
-- **Another tab reading the film it replaces** holds that file, so the new one cannot take its place: this tab then
-  keeps the new one in memory, whole, until the other lets go. So does a browser without sync access handles.
+- **A second open tab** hears of the film and reads it from storage through a handle of its own
+  (`web/src/shared-files.ts`, #3066), as every large media file another tab writes. It used to read the whole file into
+  memory: for a 250 MB film its process grew from 125 MB to 877 MB, and to 1594 MB when the film was made again. Now it
+  stays at 124 MB through both.
+- **Replacing or removing a file another tab reads** is refused by the browser while that tab's handle is open. So the tab
+  asks (`web/src/let-go.ts`): the others close theirs at once, read the file a range at a time meanwhile, and open it
+  again under the storage lock, which the asking tab holds until it is done or closed. A synchronous read in between is
+  refused, not answered with half a file. Checked in `formal/opfs/LetGo.tla`.
+- **Still held whole in memory:** a new film while a tab frozen in the background holds the old one, as it cannot
+  answer, and any film in a browser without shared sync access handles.
 
 Measured in headless Chromium over SwiftShader (the tab's process, sampled twice a second): a 320 × 180 film of a
 moving picture of noise at 6.8 Mbps peaked at 351 MB for 10 s (8 MB of film), 348 MB for two minutes (101 MB) and 351 MB
 for five (253 MB). The code before peaked at 781 MB for the two minutes, in the same time (172 s against 176 s).
 
 Enforced by `test/web-tabs.test.ts` (`web/test/made-exercise.ts`: files made, stopped, written over and deleted in
-random order, some while they are made).
+random order, some while they are made; `web/test/shared-exercise.ts`: two tabs doing so to the same files at once).
 
 ## 6. Files: OPFS is the store, picked files are copied in
 

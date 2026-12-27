@@ -4,6 +4,11 @@ export type MirrorTab = {
   exercise(seed: number, tab: string): Promise<Files>;
   /** In a worker: files made straight in storage (made-exercise.ts). */
   makeFiles(seed: number): Promise<{ steps: number; seen: string[] }>;
+  /** In a worker: one of two tabs that share large files (shared-exercise.ts). */
+  openShared(): Promise<void>;
+  makeShared(name: string, mib: number, fill: number): Promise<void>;
+  shareFiles(seed: number): Promise<string[]>;
+  sharedNow(): Promise<{ here: Record<string, string>; stored: Record<string, string>; inMemory: string[]; unsaved: boolean }>;
   deletionTest(): Promise<string>;
   madeAgain(): Promise<Record<string, string>[]>;
   /** In a worker, where a handle can hold a file. */

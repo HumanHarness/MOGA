@@ -14,6 +14,9 @@ export type ByteSource = { getSize(): number; read(into: Uint8Array, at: { at: n
 export type ColdSource = (lo: number, hi: number) => Promise<Uint8Array>;
 const cold = new Map<string, ColdSource>();
 
+/** Whether a file is only read asynchronously, no handle held on it. */
+export const isCold = (path: string) => cold.has(path);
+
 /** A file only read asynchronously, by range (readRange), its bytes left in storage: its size and time stay as they
  * were; a synchronous read of it throws (nothing reads baked seconds that way). */
 export function backCold(vol: Volume, path: string, size: number, read: ColdSource) {

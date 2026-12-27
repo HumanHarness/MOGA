@@ -7,7 +7,9 @@ export { TRIES } from './mirror-progress.ts';
 import { mirrorQueue } from './mirror-queue.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, wentAway, written } from './node/fs.ts';
-import { backCold, backed, backWith, forget, handleOf, type ColdSource } from './node/handles.ts';
+import { backCold, backed, backWith, forget, handleOf } from './node/handles.ts';
+import { onceLetGo } from './let-go.ts';
+import { bytesOf, coldReader, shareStored } from './shared-files.ts';
 import { budgetSoon, type LetGoFrames } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
@@ -97,10 +99,6 @@ export async function keepThrough(abs: string, text: string): Promise<void> {
 /** A frame the engine preview baked, or a page's frame kept (ops/engine-baked.ts): only ever read whole, asynchronously, as the preview plays
  * it (serve-baked.ts), so it stays in storage whatever its size, with no handle held open. */
 const BAKED = /\/out\/baked\/(engine|pages)\/[0-9a-f]{32}\.rgba\.z$/;
-const coldReader =
-  (h: FileSystemFileHandle): ColdSource =>
-  async (lo, hi) =>
-    new Uint8Array(await (await h.getFile()).slice(lo, hi + 1).arrayBuffer());
 /** Leaves a baked second's bytes in storage: in memory, an empty stand-in with its size and time. */
 function keepCold(abs: string, size: number, lastModified: number, h: FileSystemFileHandle) {
   hold(abs, '', lastModified);
@@ -451,7 +449,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
     for (const w of inTheWay) {
       if (p !== w && !p.startsWith(w + '/')) continue;
       wentAway.add(w);
-      await removeOpfs(root, w.slice(ROOT.length + 1));
+      await onceLetGo(w, () => removeOpfs(root, w.slice(ROOT.length + 1)));
       wentAway.delete(w);
       inTheWay.delete(w);
       if (w !== p) settled(w);
@@ -500,7 +498,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
     if (!files) {
       wentAway.delete(p);
       try {
-        await removeOpfs(root, p.slice(ROOT.length + 1));
+        await onceLetGo(p, () => removeOpfs(root, p.slice(ROOT.length + 1)));
       } catch (err) {
         wentAway.add(p);
         failed(p, err);
@@ -573,7 +571,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
             root,
             rel,
             data.length,
-            () => writeOpfs(root, rel, data),
+            () => onceLetGo(f, () => writeOpfs(root, rel, data)),
             frameUse((abs) => abs !== f && paths.includes(abs)),
           ));
         if (!stored) {
@@ -704,6 +702,8 @@ async function intoMemory(want: Map<string, Take>) {
   }
 }
 
+const { takeStored } = shareStored({ ROOT, pendingChange, intoMemory });
+
 // another tab wrote files to storage: taken into memory where this tab has not changed them since it last read them
 hear(({ paths, times }) => {
   // a tab in memory has no storage to read another tab's writes from
@@ -751,11 +751,8 @@ hear(({ paths, times }) => {
       // a project not read yet reads storage as it is when it is opened
       if (folder && unloaded.has(`${ROOT}/${folder}`)) continue;
       if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) continue;
-      let theirs: Uint8Array | null = null;
-      try {
-        const { dir, name } = await dirFor(root, rel, false);
-        theirs = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
-      } catch {}
+      if (await takeStored(root, abs)) continue;
+      const theirs = await bytesOf(root, rel);
       const was = agreed(abs);
       if (was === undefined && !merges(abs, theirs?.length ?? 0)) {
         // media: the other tab's, unless this tab wrote it since its last mirror
