@@ -31,10 +31,11 @@ export async function bytesOf(root: FileSystemDirectoryHandle, rel: string): Pro
 type Tab = {
   ROOT: string;
   pendingChange(abs: string): boolean;
+  taken(run: () => void): void;
   intoMemory(want: Map<string, { expect: undefined; data: Uint8Array | null }>): Promise<void>;
 };
 
-export function shareStored({ ROOT, pendingChange, intoMemory }: Tab) {
+export function shareStored({ ROOT, pendingChange, taken, intoMemory }: Tab) {
   const relOf = (abs: string) => abs.slice(ROOT.length + 1);
 
   /** Reads a large media file as storage has it now, its bytes left there: another tab wrote it, or this one let it go
@@ -52,7 +53,7 @@ export function shareStored({ ROOT, pendingChange, intoMemory }: Tab) {
       return false;
     }
     if (!pendingChange(abs)) {
-      note(abs);
+      taken(() => note(abs));
       // in storage already: nothing for this tab's own mirror to write back
       touched.delete(abs);
     }

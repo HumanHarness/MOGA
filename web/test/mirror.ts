@@ -3,7 +3,7 @@ import type { MirrorTab } from './mirror-api.ts';
 import fs, { touched, vol } from '../src/node/fs.ts';
 import { boot, ensureProject, flush, PROJECT } from '../src/store.ts';
 import { deletedWaiting, makeFiles } from './made-exercise.ts';
-import { askedMidway, makeShared, openShared, shareFiles, sharedNow } from './shared-exercise.ts';
+import { askedMidway, heardMidway, makeShared, openShared, shareFiles, sharedNow, tellShared } from './shared-exercise.ts';
 import { deletionTest, exercise, heldInTheWay, madeAgain, reopen } from './mirror-exercise.ts';
 import { remember } from '../src/tabs.ts';
 import { exclusiveDir } from '../../ops/history.ts';
@@ -91,6 +91,7 @@ const tab: MirrorTab = {
   askedMidway,
   deletionTest,
   exercise,
+  heardMidway,
   heldInTheWay,
   madeAgain,
   makeFiles,
@@ -99,5 +100,6 @@ const tab: MirrorTab = {
   reopen,
   shareFiles,
   sharedNow,
+  tellShared,
 };
 Object.assign(globalThis, { mirrorTest, ...tab });
