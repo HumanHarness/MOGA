@@ -662,6 +662,18 @@ test('two tabs make, write over, delete and read the same large files at once, a
   }
 });
 
+test('a film whose folder is deleted while it waits to be put in place leaves nothing in storage', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  const page = await context.newPage();
+  await page.goto(base);
+  const worker = await openWorker(page);
+  const { how, stored } = await worker.evaluate(() => (globalThis as unknown as Tab).deletedWaiting());
+  assert.match(how, /its folder was deleted/);
+  assert.deepEqual(stored, ['new.txt']);
+});
+
 test('files made straight in storage are what was made, whatever is written or deleted meanwhile', { skip: !!real, timeout: 120000 }, async (t) => {
   for (const seed of [3047, 7814, 9917]) {
     const context = await browser.newContext();

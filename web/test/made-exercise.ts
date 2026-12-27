@@ -6,6 +6,38 @@ import { boot, ensureProject, flush, PROJECT, writeInStorage } from '../src/stor
 // sched: exempt the size a file is left in storage from, which the files here are made on either side of
 const MIB = 1 << 20;
 
+/** A film whole but not in its place yet, waiting for the storage lock, when its folder is deleted and made again: how it
+ * ended, and what storage has in the folder. */
+export async function deletedWaiting() {
+  await boot();
+  await ensureProject(PROJECT);
+  const out = PROJECT + '/out';
+  fs.mkdirSync(out, { recursive: true });
+  let ended: Promise<string> | undefined;
+  await navigator.locks.request('moga-opfs', async () => {
+    ended = writeInStorage(
+      out + '/film.mp4',
+      async (put) => put(new Uint8Array(2 * MIB), 0),
+      (run) => run(),
+    ).then(
+      () => 'made',
+      (e: Error) => e.message,
+    );
+    // in line for the lock: every byte is written
+    while (!(await navigator.locks.query()).pending?.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    fs.rmSync(out, { recursive: true });
+    fs.mkdirSync(out);
+    fs.writeFileSync(out + '/new.txt', 'new');
+  });
+  const how = await ended!;
+  await flush();
+  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga');
+  const dir = await (await root.getDirectoryHandle('project')).getDirectoryHandle('out');
+  const stored: string[] = [];
+  for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) stored.push(name);
+  return { how, stored };
+}
+
 /** Makes, makes again, stops, writes over and deletes files in random order, some deleted while they are being made,
  * each checked against what was asked for: the same bytes in storage and as the tab reads them, nothing written twice,
  * and nothing left behind. */
