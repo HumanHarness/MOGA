@@ -19,6 +19,7 @@ import { errorWords } from './error-words';
 export type TranscribeJob = Job & { input: { media: string; src: string; lang?: string; replace?: boolean } };
 const isTranscription = (j: Job): j is TranscribeJob => j.kind === 'transcribe' && typeof (j.input as { src?: unknown } | null)?.src === 'string';
 
+type Wait = { job: string; failed: boolean; end: (done: boolean) => void };
 /** Each project's own jobs, the latest for each file. `batch` counts what was finished since nothing was going on. */
 const project = scopedComputed(() => ({
   base: base(),
@@ -26,7 +27,8 @@ const project = scopedComputed(() => ({
   gone: new Set<string>(),
   snapshot: 0,
   batch: 0,
-  waits: new Map<string, (done: boolean) => void>(),
+  /** Who waits for each file to be written down, by its path (written): the job doing it, and whether that one failed. */
+  waits: new Map<string, Wait>(),
 }));
 export const nameOf = (j: TranscribeJob) => j.input.src.split('/').pop()!;
 /** Those going on, then those that failed and wait for a retry or to be put away. */
@@ -43,16 +45,28 @@ function merge(jobs: TranscribeJob[], job: TranscribeJob) {
   return [...jobs.filter((j) => j.input.src !== job.input.src || (!ended(j) && ended(job))), job];
 }
 
+/** Tells who waits for the job's file how it ended. One that failed is waited for still: its retry is a new job, which
+ * takes its place. */
+function tellWaiting(p: ReturnType<typeof project>, job: TranscribeJob) {
+  const wait = p.waits.get(job.input.src);
+  if (!wait) return;
+  if (wait.failed && wait.job !== job.id) Object.assign(wait, { job: job.id, failed: false });
+  if (wait.job !== job.id || !ended(job)) return;
+  if (job.status === 'failed') wait.failed = true;
+  else endWait(p, job.input.src, job.status === 'done');
+}
+function endWait(p: ReturnType<typeof project>, src: string, done: boolean) {
+  p.waits.get(src)?.end(done);
+  p.waits.delete(src);
+}
+
 export function heardTranscription(job: Job) {
   if (!isTranscription(job)) return;
   const p = project();
   if (p.gone.has(job.id)) return;
   const was = p.jobs().find((j) => j.id === job.id);
   p.jobs.set(merge(p.jobs(), job));
-  if (ended(job)) {
-    p.waits.get(job.id)?.(job.status === 'done');
-    p.waits.delete(job.id);
-  }
+  tellWaiting(p, job);
   if (job.status !== 'done' || (was && ended(was))) return;
   p.batch++;
   // its file is marked in the library, and once the last one is in the person is told, wherever they are by then
@@ -106,7 +120,8 @@ export async function transcribeMedia(files: string[], o: { replace?: boolean } 
 }
 
 /** Whether every file is written down, once the jobs of those that were not have ended; `waiting` is called when there
- * are any. False when one failed or was stopped. */
+ * are any. One that failed is waited for until its retry is done. False when one was stopped, its failure was put away,
+ * or the file was asked for again: the newest to ask is the one answered. */
 export async function written(files: string[], waiting: () => void): Promise<boolean> {
   const w = here();
   const p = project();
@@ -114,7 +129,10 @@ export async function written(files: string[], waiting: () => void): Promise<boo
   for (const media of files) {
     const got = await rpc('transcribe', { media, background: true }, w);
     if (!('status' in got)) continue;
-    going.push(new Promise((done) => p.waits.set(got.id, done)));
+    if (!isTranscription(got)) continue;
+    const { src } = got.input;
+    endWait(p, src, false);
+    going.push(new Promise((end) => p.waits.set(src, { job: got.id, failed: false, end })));
     // the stream may have told its end before this answer came
     w.run(() => heardTranscription(p.jobs().find((j) => j.id === got.id) ?? got));
   }
@@ -131,9 +149,10 @@ export function stopTranscription(job: TranscribeJob) {
 }
 /** Goes on with one that failed, from about where it stopped. */
 export const retryTranscription = (job: TranscribeJob) => transcribeMedia([job.input.src], { replace: !!job.input.replace });
-/** Puts a failure away. */
+/** Puts a failure away, and what waited for its retry with it. */
 export function dismissTranscription(job: TranscribeJob) {
   const p = project();
+  endWait(p, job.input.src, false);
   p.gone.add(job.id);
   p.jobs.update((all) => all.filter((j) => j.id !== job.id));
 }
