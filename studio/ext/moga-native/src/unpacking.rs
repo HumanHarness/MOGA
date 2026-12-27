@@ -37,6 +37,7 @@ impl Unpacking {
     pub fn new(folder: String) -> Self {
         // the part being read and one that waits
         let (parts, come) = sync_channel(1);
+        // sched: exempt it runs once a version, before the MOGA that keeps the accounts is there to start
         let done = std::thread::Builder::new()
             .name("moga-unpack".into())
             .spawn(move || unpack(Parts::new(come), Path::new(&folder)).map_err(|e| e.to_string()));
@@ -127,9 +128,11 @@ impl Small {
 /// Unpacks the compressed `archive` into `folder`.
 fn unpack(archive: impl Read, folder: &Path) -> io::Result<()> {
     std::fs::create_dir_all(folder)?;
+    // sched: exempt nothing else of MOGA works yet: the start waits for this
     let writers = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8));
     let (hand, take) = sync_channel::<Small>(WAITING);
     let take = Arc::new(Mutex::new(take));
+    // sched: exempt the writers counted above, gone when the archive is unpacked
     std::thread::scope(|scope| {
         let writers: Vec<_> = (0..writers)
             .map(|_| {
