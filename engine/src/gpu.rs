@@ -330,7 +330,7 @@ struct Texture {
     /// a copy of the picture's pixels (not a texture on its decoder's buffer): it can take another picture's
     copied: bool,
     /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
-    /// decoder while the GPU may read it (none: a `<Shader>`'s, drawn on the GPU)
+    /// decoder while the GPU may read it (none: a picture file's, or a `<Shader>`'s, drawn on the GPU)
     _source: Option<std::sync::Arc<crate::media::Picture>>,
     group: wgpu::BindGroup,
     /// its mip chain, for a picture drawn at under half its size ([`Renderer::mipped`]), bound in `group`'s place
@@ -2458,7 +2458,8 @@ impl Renderer {
                 Texture {
                     texture,
                     copied,
-                    _source: Some(pic.clone()),
+                    // a picture file's pixels are copied by now, and it is kept by `Media`
+                    _source: pic.file.is_none().then(|| pic.clone()),
                     group,
                     mips: None,
                     reduced: None,

@@ -153,8 +153,9 @@ gives them.
   the decoder's pool are in the system's figure for the process, and the kept frames make room for them
   (`engine/src/memory/video.rs`, #2104). An export's decoded picture files are counted, and those off the screen go
   when room is short, those on it their pixels (`engine/src/media/pictures.rs`, #3026); on the GPU it keeps a picture
-  only at the sizes it is drawn at (`Renderer::reduced`). It closes a clip once none of the
-  frames it reads ahead shows it (`Media::close_passed`), its decoder with it. Open: a preview's picture files, the decoder's pool in the memory account, the page process.
+  only at the sizes it is drawn at (`Renderer::reduced`). A preview's are counted and go alike, after the frame
+  cache's frames, and are read ahead on threads (`Media::read_picture`). An export closes a clip once none of the
+  frames it reads ahead shows it (`Media::close_passed`), its decoder with it. Open: the decoder's pool in the memory account, the page process.
 - Evidence (survey): a page's held picture (`Handed.held`), the queue of frames read back for writing (a channel
   with no bound), three write buffers on their way, the decoder's pool of 16 buffers (`Pool::KEEP`), the staging
   ring, the renderer's own textures and spare, and the whole page process. In the engine `Now`, `Asked` and

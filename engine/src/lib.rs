@@ -792,7 +792,7 @@ impl Painter {
         }
     }
 
-    /// Reads ahead the clips the frame at `soon` seconds shows, as [`Painter::preroll`] does, from the first frame of
+    /// Reads ahead the clips and pictures the frame at `soon` seconds shows, as [`Painter::preroll`] does, from the first frame of
     /// each cut to them: a cut that falls between `now` and `soon` is found by sampling the time between (`sample`
     /// gives the frame at a time), so its first frame is read, not the one the sample happened to land on. A preview
     /// samples ahead once every few drawn frames, and late after a stall: the frame sampled can be far past the cut,
@@ -829,6 +829,13 @@ impl Painter {
         let base = |still: i64, t: f64, fps: f64| still - (t * fps).floor() as i64;
         let seen = videos(frame);
         if let Some(m) = &mut self.media {
+            for item in &frame.items {
+                if let Item::Image { src, .. } = item
+                    && !is_svg(src)
+                {
+                    m.read_picture(src);
+                }
+            }
             m.seen_together(seen.iter().map(|(src, id, ..)| (&**src, &**id)));
         }
         let shows = |f: &Frame, src: &str, id: &str, b: i64, t: f64| {

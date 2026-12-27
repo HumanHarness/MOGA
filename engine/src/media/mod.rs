@@ -1711,9 +1711,16 @@ impl Media {
             self.close_passed();
         }
         if self.pace != Pace::Live {
-            self.pictures.give_way(self.frame, &self.ledger);
+            self.pictures.give_way(self.frame, &self.ledger, None);
             return;
         }
+        self.take_up_pictures();
+        let reading = self.looks.draw + 2 >= self.frame;
+        self.pictures.give_way(
+            self.frame,
+            &self.ledger,
+            Some(if reading { self.looks.count } else { u64::MAX }),
+        );
         self.retiring.retain(|t| !t.is_finished());
         // A clip drawn is asked for at every draw. One read ahead is kept from look to look, so a reader opened for a
         // cut is still there when the cut comes.
@@ -2261,21 +2268,56 @@ impl Media {
             self.unopened.insert(Stream::file(src));
             return Err(err(PENDING));
         }
-        if !self.pictures.contains_key(src) {
-            self.read_project_colours(false);
-            let got = self.backend.open_picture(&self.path(src)).map(|p| {
-                let mut p = self.interpreted(src, p);
-                p.file = Some(PictureFile {
-                    backend: self.backend.clone(),
-                    path: self.path(src),
-                });
-                Arc::new(p)
-            });
-            self.pictures.insert(src, got);
+        if let Some(got) = self.pictures.arrived(src) {
+            self.keep_picture(src, got);
         }
-        // a preview's are kept, and not counted: decoded again, one would hold up the drawing thread
-        let ledger = (self.pace != Pace::Live).then_some(&self.ledger);
-        self.pictures.drawn(src, self.frame, ledger)
+        if !self.pictures.contains_key(src) {
+            let got = self.backend.open_picture(&self.path(src));
+            self.keep_picture(src, got);
+        }
+        let live = self.pace == Pace::Live;
+        self.pictures.drawn(src, self.frame, &self.ledger, live)
+    }
+
+    fn keep_picture(&mut self, src: &str, got: Result<Picture, Error>) {
+        self.read_project_colours(false);
+        let got = got.map(|p| {
+            let mut p = self.interpreted(src, p);
+            p.file = Some(PictureFile {
+                backend: self.backend.clone(),
+                path: self.path(src),
+            });
+            Arc::new(p)
+        });
+        self.pictures.insert(src, got);
+    }
+
+    /// Whether [`Media::read_picture`] reads any: in a preview that decodes for itself, on threads.
+    pub(crate) fn reads_pictures(&self) -> bool {
+        self.pace == Pace::Live && !self.backend.fed()
+    }
+
+    /// Reads a picture ahead that a look ([`Media::look_ahead`]) saw coming, on a thread of its own: a photo of 12
+    /// megapixels takes 100 ms and more to decode, which its cut waited for on the drawing thread.
+    pub(crate) fn read_picture(&mut self, src: &str) {
+        if !self.reads_pictures() || self.given.contains_key(&(src.to_owned(), -1)) {
+            return;
+        }
+        self.take_up_pictures();
+        let (backend, path) = (self.backend.clone(), self.path(src));
+        let (frame, look) = (self.frame, self.looks.count);
+        self.pictures.read(src, frame, look, &self.ledger, move || {
+            backend.open_picture(&path)
+        });
+    }
+
+    /// Keeps the pictures read ahead that have come.
+    fn take_up_pictures(&mut self) {
+        for (src, got) in self.pictures.come() {
+            self.keep_picture(&src, got);
+            self.pictures
+                .await_cut(&src, self.looks.count, &self.ledger);
+        }
     }
 
     /// The backend that decodes a clip: this one's name, or the one it handed the clip to.
