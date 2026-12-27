@@ -20,7 +20,7 @@ import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
-import { serveHere } from './serve-here.ts';
+import { endServe, serveHere } from './serve-here.ts';
 import { memoryRoom, project, virtualClock } from './live-room.ts';
 
 virtualClock();
@@ -28,7 +28,12 @@ virtualClock();
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-presence-'));
 process.env.MOGA_HOME = home;
 process.env.MOGA_ANALYTICS = '0';
-after(() => fs.rmSync(home, { recursive: true, force: true }));
+/** The folders the chats' serve works in: it outlives each chat, so they are removed once it has ended. */
+const served = [home];
+after(() => {
+  endServe();
+  for (const dir of served) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 test('desktop chat and external MCP see a peer working, its project changes and notes, without private activity', async (t) => {
   const room = memoryRoom('owner', 100, 'org_team');
@@ -154,7 +159,7 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
   const src = (id: string, x: number) =>
     `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
   const dir = project({ 'moga.json': { name: 'Turn pins', format: FORMAT }, 'compositions/main.tsx': src('main', 0) });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  served.push(dir);
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
   const p = ctx.project;
@@ -248,7 +253,7 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
 for (const assignment of [false, true])
   test(`a chat model naming the person’s operation hears it is the person’s, as an outside client does${assignment ? ' (an assignment)' : ''}`, async (t) => {
     const dir = project({ 'moga.json': { name: 'Refusal', format: FORMAT } });
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    served.push(dir);
     const ctx = createContext(dir);
     t.after(() => ctx.renderer.close());
     const lead = ctx.chats.create('api', 'main');
@@ -314,8 +319,7 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
   const conversation = ctx.chats.create('api', 'a').id;
   const chat = mcpTools({ repo: REPO, projectDir: dir, conversation, turn: 'm1', system: '', prompt: '' });
   t.after(() => chat.close());
-  // last: hooks run in the order they are given, and the chat's own processes work in the folder until it closes
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  served.push(dir);
   await chat.list();
   const pins: { composition: string; version: string; text: string }[] = [];
   let n = 0;
@@ -346,7 +350,7 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
 // names, error text or absolute paths; and never synced while a change waits to go or waits for the room's answer.
 test('built-in Chat and external MCP read sync_state, redacted, and it never says synced before the room confirmed', async (t) => {
   const dir = project({ 'moga.json': { name: 'Sync state' } });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  served.push(dir);
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
   const conversation = ctx.chats.create('api', 'main').id;
