@@ -114,8 +114,8 @@ model's depth by it, since the engine stretches only the picture's x and y.
   copy (`engine/src/outside/three.rs`); the web version resolves the names as it reads the page (`runtime/page-files.ts`).
   The version is in the names of kept frames, since the page does not hold it.
 - A script the browser cannot load fails the page, in the preview and in an export, with the browser's own words: a name
-  with no address, a module without what is imported from it, a mistake in how it is written. An error the page's own code
-  meets as it runs does not: the page goes on as it would in a browser.
+  with no address, a module without what is imported from it, a file that is not JavaScript, a mistake in how it is
+  written. An error the page's own code meets as it runs does not: the page goes on as it would in a browser.
 - A network load goes only to the domains the project names (moga.json `pageDomains`, `page_domains`; #2521): a page
   runs its author's code, and whoever opens the project sees where it reads. `core/page-domains.ts` holds the web to
   it and `engine/src/outside/domains.rs` the desktop, by the cases in `engine/fixture/outside/domains.json`. Anything

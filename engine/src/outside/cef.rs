@@ -317,6 +317,8 @@ struct PageState {
     had_webgl: Option<u32>,
     /// the last `moga:` message the page logged (why a frame failed)
     said: Option<String>,
+    /// why the browser last took a file for no module: its address and the browser's words, which only its console gets
+    no_module: Option<String>,
     /// what it was seen doing that its clock does not reach ([`OutsideRenderer::live`])
     live: Option<String>,
     /// the URL of the folder of a page of the project: what its frames are named by
@@ -1076,7 +1078,7 @@ wrap_request_handler! {
 wrap_display_handler! {
     struct Says { _x: (), }
     impl DisplayHandler {
-        fn on_console_message(&self, browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+        fn on_console_message(&self, browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             let (Some(b), Some(m)) = (browser, message) else { return 0 };
             let m = m.to_string();
             if m == "moga:seeks" {
@@ -1098,8 +1100,17 @@ wrap_display_handler! {
                 return 1;
             }
             if let Some(m) = m.strip_prefix("moga: ") {
-                let m = m.lines().take(3).collect::<Vec<_>>().join(" | ");
-                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.said = Some(m); });
+                let mut m = m.lines().take(3).collect::<Vec<_>>().join(" | ");
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) {
+                    // the shim knows that a script did not load, not why (shim.js `missed`)
+                    if let Some(why) = s.no_module.as_ref().filter(|_| m.ends_with(" did not load")) {
+                        m = format!("{m}: {why}");
+                    }
+                    s.said = Some(m);
+                });
+            } else if let Some(why) = m.strip_prefix("Failed to load module script: ") {
+                let why = format!("{}: {why}", source.map(|s| s.to_string()).unwrap_or_default());
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.no_module = Some(why); });
             }
             0
         }

@@ -275,7 +275,14 @@
     broken = e;
     fail('loading a script', e);
   };
-  window.addEventListener('error', (e) => unloaded(e.error), true);
+  // A script or a module it imports that did not come, or came as something else than JavaScript (a .ts file): only its
+  // element is told, and not why. The browser's console is, which the CEF renderer adds to these words.
+  const missed = (script) => {
+    if (broken) return;
+    broken = script;
+    fail('loading a script', (script.src || 'a module it imports') + ' did not load');
+  };
+  window.addEventListener('error', (e) => (e.target instanceof HTMLScriptElement ? missed(e.target) : unloaded(e.error)), true);
   window.addEventListener('unhandledrejection', (e) => unloaded(e.reason), true);
   const apply = (s) => {
     const root = document.documentElement;
