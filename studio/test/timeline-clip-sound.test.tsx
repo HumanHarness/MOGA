@@ -19,11 +19,7 @@ for (const colorScheme of THEMES)
       storage: { 'moga.settings': ZH },
     });
     await app.staged({ timeout: 30000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'street');
-    await app.waitFor('id:palette-row-composition:street', { timeout: 5000 });
-    await app.press('id:palette-row-composition:street');
-    await app.waitFor('id:tab-tsx-compositions/street.tsx', { timeout: 5000 });
+    await app.film('street');
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-v1/street', { timeout: 10000 });
     expect(app.shows('id:timeline-clip-muted-v1/street')).toBe(false);

@@ -30,10 +30,7 @@ for (const colorScheme of THEMES)
     });
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
     await app.wait(4000);
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'subs');
-    await app.waitFor('id:palette-row-composition:subs', { timeout: 5000 });
-    await app.press('id:palette-row-composition:subs');
+    await app.film('subs');
     await app.wait(1500);
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-sub1/line1', { timeout: 10000 });
@@ -70,10 +67,7 @@ for (const colorScheme of THEMES)
     await shot(app, out(`timeline-nest-clips-inside-${colorScheme}`));
 
     // back in subs, the undo key puts the three clips back where they were
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'subs');
-    await app.waitFor('id:palette-row-composition:subs', { timeout: 5000 });
-    await app.press('id:palette-row-composition:subs');
+    await app.film('subs');
     await app.waitFor('id:timeline-clip-sub3/line1', { timeout: 8000 });
     await app.keyboard.press('mod+z');
     await app.waitFor('id:timeline-clip-sub1/line1', { timeout: 8000 });

@@ -8,7 +8,7 @@ import type { Tone } from '../ui/icon';
 import type { Ref } from '../api';
 import type { LayerType } from '../../core/types.ts';
 import { hitNamed, type ElementHit } from '../../core/element-search.ts';
-import { ask, elementsIn } from './element-types';
+import { ask, asked, elementsIn } from './element-types';
 import { untracked } from 'nsh';
 import { here } from '../scope';
 
@@ -65,7 +65,7 @@ export function elementLook(id: string, composition: string | null | undefined =
   // asked for after this read, in this window's scope: a read draws, it writes nothing
   const s = here();
   const c = composition;
-  if (elementsIn(c) === null) queueMicrotask(() => s.run(() => untracked(() => ask(c))));
+  if (!asked(c)) queueMicrotask(() => s.run(() => untracked(() => ask(c))));
   const els = elementsIn(composition);
   return lookOfHit(els ? hitNamed(els, id) : undefined);
 }

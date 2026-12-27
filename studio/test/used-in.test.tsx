@@ -13,12 +13,7 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** Opens a composition by the palette, as a person would. */
 async function openComposition(app: Studio, name: string) {
-  await app.keyboard.press('mod+k');
-  await app.waitFor('id:palette', { timeout: 3000 });
-  await app.type('id:palette-input', name);
-  await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
-  await app.press(`id:palette-row-composition:${name}`);
-  await app.waitFor(`id:tab-tsx-compositions/${name}.tsx`, { timeout: 5000 });
+  await app.film(name);
   await app.staged({ timeout: 20000 });
 }
 async function goTo(app: Studio, t: string) {

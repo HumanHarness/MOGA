@@ -7,7 +7,7 @@
 // open-source projects it is built on.
 import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { CloudSyncRow } from './cloud-sync';
-import { cleanup, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { cleanup, computed, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -740,7 +740,8 @@ export function Page(props: { id: Section }) {
 export function SettingsScreen() {
   // from the start screen, a section about the project is not there to show: Appearance instead, and the section picked
   // again once a project is open
-  const shown = (): Section => (!info() && PROJECT_ONLY.includes(section()) ? 'appearance' : section());
+  // computed: the project read again keeps the page, with the press or the words being typed on it
+  const shown = computed((): Section => (!info() && PROJECT_ONLY.includes(section()) ? 'appearance' : section()));
   const title = () => SECTIONS.find((x) => x.id === shown())!.title;
   // Esc leaves, as the rail's 关闭 and the page's back arrow do
   effect(() => keymap.bind({ escape: () => settingsOpen.set(false) }, { when: 'always' }));

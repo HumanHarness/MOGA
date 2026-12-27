@@ -596,6 +596,7 @@ jobs:
       CARGO_INCREMENTAL: 0 # each run builds once
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 2 } # a pull request's base, HEAD^1
       - uses: ./.github/actions/pnpm
       - run: rustup show active-toolchain || rustup toolchain install
       # The headless Studio nsh test builds, whole: rust-cache would keep moga-native's own crates and drop the 300 more
@@ -629,6 +630,8 @@ jobs:
       - run: pnpm studio:ui
         env:
           MOGA_STUDIO_UI_PART: ${{ matrix.part }}
+          # the tests a pull request adds or changes also run as on a busy runner (#3030): a weak one is red here, not after it is merged
+          MOGA_STUDIO_UI_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           # nsh's profile names debug info crate by crate, which CARGO_PROFILE_DEV_DEBUG does not reach. The cache is 1 GB, not 2
           RUSTFLAGS: -C debuginfo=0
       # What is built does not depend on the tests' outcome; both parts build the same. MOGA's own crates are built anew by

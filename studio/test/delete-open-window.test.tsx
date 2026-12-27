@@ -13,6 +13,7 @@ test('deleting a project open in another window closes that window', async () =>
   await app.waitFor('id:stage', { timeout: 20000 });
   await app.press('id:rail-home');
   await app.waitFor('id:launch-back');
+  await app.settled();
 
   // a new project, in a window of its own
   const name = `开着窗口 ${Date.now() % 100000}`;
@@ -21,6 +22,7 @@ test('deleting a project open in another window closes that window', async () =>
   await app.press('id:launch-go');
   await app.waitUntil(() => projectWindows(app.windowIds()).length === 1, { timeout: 10000 });
   const [win] = projectWindows(app.windowIds());
+  await app.settled();
 
   // the first window's start screen deletes it: the question says its windows close
   const row = `label:打开工程 ${name}`;

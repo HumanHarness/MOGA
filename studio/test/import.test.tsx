@@ -19,6 +19,7 @@ test('import a picture and a skill from the library', async () => {
   await app.waitFor('id:rail-library', { timeout: 20000 });
   await app.press('id:rail-library');
   await app.waitFor('id:browser');
+  await app.settled();
   app.onPick(() => [
     { name: 'poster.png', data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
     { name: 'calm.md', data: enc('---\nname: calm\ndescription: Make every motion calmer\n---\nHalve the speeds.\n') },

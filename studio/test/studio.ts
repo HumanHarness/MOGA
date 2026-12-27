@@ -11,9 +11,15 @@ export type Studio = App & {
   staged(options?: { timeout?: number }): Promise<void>;
   /** Opens composition `name` from the palette, in its tab. */
   film(name: string): Promise<void>;
+  /** What the Studio reads by itself has been read: it asked for nothing for a second. An edit timed before that waits
+   * its turn behind the reads of a project just opened. */
+  settled(): Promise<void>;
   /** Right-clicks `on` and picks `label` in the menu that opens: the system's on a desktop, else the page's. */
   choose(on: string, label: string): Promise<void>;
 };
+
+/** Said or asked again and again while a window is open: never done. */
+const ALWAYS = /\/(presence_set|feedback_state|working_projects|cloud_sync_status|analytics|events)$/;
 
 const STORED = {
   'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
@@ -44,6 +50,13 @@ export async function open(entry: string, options: Parameters<typeof openApp>[1]
     await app.waitFor(`id:palette-row-composition:${name}`, { timeout: 5000 });
     await app.press(`id:palette-row-composition:${name}`);
     await app.waitFor(`id:tab-tsx-compositions/${name}.tsx`, { timeout: 5000 });
+  };
+  app.settled = async () => {
+    const asked = () => app.requests().filter((r) => !ALWAYS.test(r.url)).length;
+    for (let was = -1; was !== asked();) {
+      was = asked();
+      await app.wait(1000);
+    }
   };
   app.choose = async (on, label) => {
     // the pointer is over what it presses, which some menus go by (a clip's)

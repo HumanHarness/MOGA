@@ -10,27 +10,36 @@ import { here, scoped } from '../scope';
 const EVERY = '/^id: /';
 const MOST = 500;
 
-/** The elements of each composition asked for, by the project as it was when asked ("<project>@<version>|<name>"):
- * read again after each change to the history. */
-const found = scoped<Record<string, ElementHit[] | null>>({});
-/** What the project is now: its id and its latest version. */
-const now = () => `${info()?.id ?? ''}@${versions()[0]?.id ?? ''}`;
+/** The elements of each composition asked for ("<project>|<name>"), and the project's version they were asked at: read
+ * again after each change to the history. Until those are in, the ones read before stand: what is drawn by them (a
+ * call's chips) keeps its names, and its place under a press. */
+type Found = { at: string; elements: ElementHit[] | null };
+const found = scoped<Record<string, Found>>({});
+/** The project's latest version. */
+const latest = () => versions()[0]?.id ?? '';
+const keyOf = (composition: string) => `${info()?.id ?? ''}|${composition}`;
 const isComposition = (name: string) => !!info()?.compositions.some((c) => c.name === name);
 
-/** A composition's elements as the project is now: none for one that is gone, null while they are on their way. */
+/** A composition's elements as last read: none for one that is gone, null while the first are on their way. */
 export function elementsIn(composition: string): ElementHit[] | null {
   if (!isComposition(composition)) return [];
-  return found()[`${now()}|${composition}`] ?? null;
+  return found()[keyOf(composition)]?.elements ?? null;
 }
-/** Reads a composition's elements, once per version of the project; what was read for an earlier version goes. */
+/** Whether a composition's elements were asked for at the project's latest version, so there is nothing to ask. */
+export const asked = (composition: string): boolean => !isComposition(composition) || found()[keyOf(composition)]?.at === latest();
+/** Reads a composition's elements, once per version of the project; what was read of another project goes. */
 export function ask(composition: string) {
-  const key = `${now()}|${composition}`;
-  if (!isComposition(composition) || key in found()) return;
+  if (asked(composition)) return;
+  const key = keyOf(composition);
+  const at = latest();
+  const had = found()[key]?.elements ?? null;
   const s = here();
-  const fresh = (all: Record<string, ElementHit[] | null>) => Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(`${now()}|`)));
-  found.set({ ...fresh(found()), [key]: null });
+  const project = keyOf('');
+  const own = Object.fromEntries(Object.entries(found()).filter(([k]) => k.startsWith(project)));
+  found.set({ ...own, [key]: { at, elements: had } });
+  const read = (elements: ElementHit[]) => s.run(() => found()[key]?.at === at && found.set({ ...found(), [key]: { at, elements } }));
   void rpc('search', { kind: 'element', q: EVERY, composition, limit: MOST }, s).then(
-    (r) => s.run(() => key in found() && found.set({ ...found(), [key]: r.filter((x) => x.id !== 'meta') })),
-    () => s.run(() => key in found() && found.set({ ...found(), [key]: [] })),
+    (r) => read(r.filter((x) => x.id !== 'meta')),
+    () => read(had ?? []),
   );
 }

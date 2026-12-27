@@ -11,7 +11,8 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of THEMES)
   test(`the palette's filter for layers and clips (${colorScheme})`, async () => {
     const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, colorScheme, storage });
-    await app.waitFor('id:rail-chat', { timeout: 60000 });
+    // the project is read: until then the palette has nothing to list
+    await app.waitFor('id:clock', { timeout: 60000 });
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette-grid', { timeout: 5000 });
     await app.type('id:palette-input', 'Team');

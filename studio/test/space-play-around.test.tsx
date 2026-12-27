@@ -14,8 +14,8 @@ test('a click on the empty space below the canvas takes the focus: Space plays a
     locale: 'zh-CN',
     storage: { 'moga.settings': ZH },
   });
-  // headless draws no stage (it is a web view): the frame's box is enough
-  await app.waitFor('id:stage-frame', { timeout: 20000 });
+  // the play bar comes with the composition, after the frame's box
+  await app.waitFor('id:preview-below', { timeout: 20000 });
   if (!app.shows('id:project-menu')) await app.press('id:rail-library');
   // the 工程 menu's button, focused by the keyboard: Space would press it
   await app.press('id:project-menu');

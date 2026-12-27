@@ -33,8 +33,8 @@ test(`slip a clip that plays a source`, async () => {
   await app.drop();
   await app.keyboard.up('alt');
   // written: the snack bar of a write would say a refusal; the clip stays where it was
+  await app.waitFor('id:timeline-slip-v1/street', { state: 'gone', timeout: 5000 });
   await app.wait(1500);
-  expect(app.shows('id:timeline-slip-v1/street')).toBe(false);
   expect(Math.abs(app.layout('id:timeline-clip-v1/street')!.x - before.x)).toBeLessThan(2);
   expect(app.texts().some((t) => /would|refused|拒绝/.test(t))).toBe(false);
   await app.keyboard.press('mod+z');

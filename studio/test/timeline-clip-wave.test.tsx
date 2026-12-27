@@ -19,11 +19,7 @@ for (const colorScheme of THEMES)
       storage: { 'moga.settings': ZH },
     });
     await app.staged({ timeout: 30000 });
-    await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'voice');
-    await app.waitFor('id:palette-row-composition:voice', { timeout: 5000 });
-    await app.press('id:palette-row-composition:voice');
-    await app.waitFor('id:tab-tsx-compositions/voice.tsx', { timeout: 5000 });
+    await app.film('voice');
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-v1/talk', { timeout: 10000 });
     // flat colour while the peaks are worked out, then the waveform: the video's along its foot, the music's across it
