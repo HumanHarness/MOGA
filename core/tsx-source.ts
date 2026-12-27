@@ -6,7 +6,7 @@ import { coded } from './error-code.ts';
 import { elementAt } from './tsx-attr.ts';
 import { clockPath } from './tsx-tracks.ts';
 import { numberOf, windowOf } from './tsx-time.ts';
-import { importedFile, type TsxTree } from './tsx-tree.ts';
+import { fpsOf, importedFile, type TsxTree } from './tsx-tree.ts';
 
 /** A composition's length in seconds by its file (`compositions/intro.tsx`); undefined when it cannot be read. */
 export type LengthOf = (file: string) => number | undefined;
@@ -53,7 +53,7 @@ export function heldBySource(clip: { start: number; end: number; source?: Source
 
 /** Refuses a trim (`before` to `after`) that takes the edge of a placed composition further past its first or last frame. */
 export function insideSource(before: TsxTree, after: TsxTree, rel: string, paths: string[][], edge: 'head' | 'tail', lengthOf: LengthOf): void {
-  const fps = numberOf(after.root[0]!, 'fps') ?? 30;
+  const fps = fpsOf(after);
   // how far past its source the edge is, in seconds; the clip's window and its source both move with a ripple
   const past = (tree: TsxTree, path: string[]): number => {
     const source = placedAt(tree, rel, path, lengthOf)?.source;

@@ -12,7 +12,7 @@ import { measureMedia } from '../media-info.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
-import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, timeOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -210,10 +210,7 @@ export async function tsxAddElements(
 /** The look of the last text on track `track` that starts at or before `at`: every attribute but what is its own (its
  * words, clock, name, switches and parent: apply-look.ts). */
 function lookBefore(tree: TsxTree, track: string, at: number): Record<string, string> {
-  const startOf = (e: TsxEl) => {
-    const v = e.attrs.start === undefined ? null : valueOf(e.attrs.start);
-    return v?.kind === 'number' ? v.n : 0;
-  };
+  const startOf = (e: TsxEl) => timeOf(e, 'start', fpsOf(tree)) ?? 0;
   const texts = (tree.root[0]?.children.find((c) => c.tag === 'Track' && c.id === track)?.children ?? []).filter((e) => e.tag === 'Text');
   const before = texts.filter((e) => startOf(e) <= at).sort((a, b) => startOf(b) - startOf(a))[0];
   return before ? Object.fromEntries(Object.entries(before.attrs).filter(([a]) => !OWN.has(a))) : {};

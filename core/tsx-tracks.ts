@@ -8,9 +8,9 @@
 // `locked` track changes (I7). A refusal throws with why, in words the Studio shows as they are. Pure:
 // ops/registry/tsx-tracks.ts reads the file and writes the tree this answers.
 import { editTree } from './tsx-edits.ts';
-import { isTrackTree, numberOf, spanOf, timeEdit, type TimeEdit } from './tsx-time.ts';
+import { isTrackTree, spanOf, timeEdit, type TimeEdit } from './tsx-time.ts';
 import { swapAt } from './tsx-attr.ts';
-import { freeId, lengthOf, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { fpsOf, freeId, timeOf, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 import type { AttrWritten } from './tsx-attr.ts';
 import { coded, refused } from './error-code.ts';
@@ -25,6 +25,7 @@ export type Lane = { id: string; number: number; locked: boolean; sync: boolean;
 const UNTIMED = new Set(['Note', 'Section', 'Marker']);
 
 export { isTrackTree } from './tsx-time.ts';
+export { fpsOf } from './tsx-tree.ts';
 
 /** Refuses a camera, a null or an adjustment (`what`) in a track composition: those are a layer composition's tools,
  * and a track composition is for cutting, in fixed 2D (docs/decisions/timeline.md, two kinds of composition; the
@@ -53,8 +54,6 @@ export function switchOf(el: TsxEl, name: string): boolean | undefined {
   return v.kind === 'switch' ? v.on : undefined;
 }
 
-export const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
-
 /** The ids from a clip down to what carries its time, the clip's own first. A clip mostly carries its own; a layer shown
  * through a matte is a folder of the two, and the one of them that has a time is the clip's, as a folder's span is what
  * it holds (core/tsx-time.ts windowOf): the timeline moves, trims and cuts it there, and the other stays as it is. A
@@ -82,14 +81,14 @@ export function clipSpan(tree: TsxTree, c: TsxEl): { from: number; to: number } 
   const fps = fpsOf(tree);
   const fr = (s: number) => Math.round(s * fps + 1e-9);
   const clock = clockOf(c);
-  const length = lengthOf(tree.root[0]!);
+  const length = timeOf(tree.root[0]!, 'duration', fps);
   const end = typeof length === 'number' ? fr(length) : Infinity;
   if (clock.tag === 'Group') {
-    const held = spanOf(clock.children, 0, Infinity);
+    const held = spanOf(clock.children, 0, Infinity, fps);
     return held && { from: fr(held[0]), to: held[1] === Infinity ? end : fr(held[1]) };
   }
-  const s = numberOf(clock, 'start');
-  const d = numberOf(clock, 'duration');
+  const s = timeOf(clock, 'start', fps);
+  const d = timeOf(clock, 'duration', fps);
   if (s === null || d === null) return null;
   return { from: fr(s ?? 0), to: d === undefined ? end : fr((s ?? 0) + d) };
 }

@@ -3,6 +3,9 @@
 // text, a colour or a number does not change. Pure, and with no parser: MOGA's expressions are a small subset of
 // JavaScript (tsx-format.md, the language), read here token by token, so the web version runs it too.
 
+import { framesSeconds } from './rate.ts';
+import { timeOf, type TsxEl } from './tsx-tree.ts';
+
 /** One token of an expression: where it is in the source and what it is. */
 type Token = { at: number; end: number; kind: 'id' | 'num' | 'str' | 'tpl' | 'punct' | 'space'; text: string };
 
@@ -63,6 +66,33 @@ function tokens(src: string): Token[] | null {
     }
   }
   return out;
+}
+
+/** An attribute's source with its keyframes' times (`at`, a spring's `duration`) that are written in frames
+ * (`{ at: "30f", … }`) written in seconds: what shifts, cuts or scales them works on seconds. */
+export function keysInSeconds(src: string, fps: number): string {
+  if (!src.startsWith('{') || !/\df["']/.test(src)) return src;
+  const all = tokens(src);
+  const ts = all?.filter((t) => t.kind !== 'space');
+  if (!all || !ts) return src;
+  for (const [k, t] of ts.entries()) {
+    const n = t.kind === 'str' && /^["']([+-]?\d+)f["']$/.exec(t.text)?.[1];
+    if (n && ts[k - 1]?.text === ':' && /^(["']?)(at|duration)\1$/.test(ts[k - 2]?.text ?? '') && /^[{,]$/.test(ts[k - 3]?.text ?? ''))
+      t.text = String(framesSeconds(Number(n), fps));
+  }
+  return all.map((t) => t.text).join('');
+}
+
+/** An element and all it holds with every time written in frames of `fps` written in seconds: for a copy that goes
+ * where the frames count in another rate. */
+export function inSeconds(el: TsxEl, fps: number): TsxEl {
+  const attrs = Object.fromEntries(Object.entries(el.attrs).map(([k, src]) => [k, keysInSeconds(src, fps)]));
+  // a trim's start is a share of its path, never a time
+  for (const k of ['start', 'duration'] as const) {
+    const t = el.tag === 'Trim' ? undefined : timeOf(el, k, fps);
+    if (typeof t === 'number') attrs[k] = `{${t}}`;
+  }
+  return { ...el, attrs, children: el.children.map((c) => inSeconds(c, fps)) };
 }
 
 const fmt = (n: number) => String(+n.toFixed(6));

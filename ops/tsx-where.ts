@@ -5,7 +5,7 @@
 // a code tool cites a selection (issue #1749).
 import { windowOf } from '../core/tsx-time.ts';
 import { findElement } from '../core/tsx-attr.ts';
-import { importedFile, lengthOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { fpsOf, importedFile, timeOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import fs from 'node:fs';
@@ -65,18 +65,16 @@ export function tsxWhere(p: Project, composition: string): TsxWhere | null {
   return whereIn(p, `compositions/${composition}.tsx`);
 }
 
-function whereIn(p: Project, rel: string): TsxWhere {
+/** `placed`: the fps of what places the file, which a component's frames count in. */
+function whereIn(p: Project, rel: string, placed = 30): TsxWhere {
   const file = path.join(p.dir, rel);
   const reader = tsxReader();
   const source = fs.readFileSync(file, 'utf8');
   const tree = reader.tree(source);
   const root = tree.root[0];
   if (!root) throw new Error(`${rel} holds no composition`);
+  const fps = root.tag === 'Composition' ? fpsOf(tree) : placed;
   const lines = new Map(reader.lines(source).map((l) => [l.path.join('/'), l]));
-  const num = (el: TsxEl, k: string, d: number) => {
-    const v = el.attrs[k] === undefined ? null : valueOf(el.attrs[k]);
-    return v?.kind === 'number' ? v.n : d;
-  };
   const all: { el: TsxEl; path: string[]; ref: string[] }[] = [];
   const walk = (els: TsxEl[], up: string[], named: string[]) => {
     for (const c of els) {
@@ -94,7 +92,7 @@ function whereIn(p: Project, rel: string): TsxWhere {
   const r3 = (x: number) => +x.toFixed(3);
   const elements = all.flatMap(({ el, path, ref }): TsxPlace[] => {
     // a component is as long as what places it lets it be
-    const w = windowOf(tree, path, root.tag !== 'Composition');
+    const w = windowOf(tree, path, root.tag !== 'Composition', fps);
     const l = lines.get(path.join('/'));
     if ('why' in w || !l) return [];
     const r = ref.join('/');
@@ -117,13 +115,13 @@ function whereIn(p: Project, rel: string): TsxWhere {
   const open = (src: string) => {
     if (!opened.has(src))
       try {
-        opened.set(src, whereIn(p, src));
+        opened.set(src, whereIn(p, src, fps));
       } catch {
         opened.set(src, null);
       }
     return opened.get(src)!;
   };
-  return { file: rel, source, tree, fps: num(root, 'fps', 30), duration: lengthOf(root) ?? 0, elements, open };
+  return { file: rel, source, tree, fps, duration: timeOf(root, 'duration', fps) ?? 0, elements, open };
 }
 
 /** The project's own files a composition places, each with what places it: part of the film, as a package is not. */
