@@ -78,7 +78,7 @@ unsafe impl Send for Device {}
 unsafe impl Sync for Device {}
 
 /// The process's hardware devices, best first: `MOGA_HWDEC=cuda` or `vaapi` names one; otherwise CUDA where NVIDIA's
-/// driver is loaded, then VA-API on an Intel or AMD GPU ([`crate::linux_gpu::vaapi`]).
+/// driver is loaded, then VA-API on an Intel or AMD GPU where asked for ([`crate::linux_gpu::vaapi`]).
 fn devices() -> &'static [Device] {
     static DEVICES: OnceLock<Vec<Device>> = OnceLock::new();
     DEVICES.get_or_init(|| {
