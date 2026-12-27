@@ -47,6 +47,17 @@ export type VideoResult = {
   sound?: SoundReport;
   missing?: string[]; // files its `<Html>` pages name that the project does not have
 };
+/** An export that was cut off, as `unfinished_exports` answers it: what is made of it, and what render was asked for. */
+export type Unfinished = {
+  id: string;
+  out: string;
+  composition: string;
+  input: unknown;
+  started: string;
+  done: number;
+  total: number;
+  bytes: number;
+};
 export type PreviewResult = {
   fromFrame: number;
   toFrame: number;
@@ -72,6 +83,11 @@ export type VideoOptions = {
   /** drawn through a display and view (the engine's, a TSX composition) */
   view?: EngineView;
   onFrame?: Progress;
+  /** What render was asked for, where the export is kept as it goes and gone on with after it is cut off
+   * (ops/export-run.ts): the same words find it again. `unfinished` says what to do with one that is there: go on with it
+   * though the composition has changed since, as it was then, or start over. `seconds` is how much work each part holds, the engine's own choice by default. A preview
+   * is not kept. */
+  kept?: { input: unknown; unfinished?: 'continue' | 'restart'; seconds?: number };
 };
 
 /** What a renderer without an engine (the Hub's) answers when it is asked for frames. */
@@ -85,6 +101,13 @@ export class Renderer extends JobRunner {
     this.project = project;
     this.detachProxies = connectProxies(this, project.dir);
   }
+  /** The project's exports that were cut off and can be gone on with. */
+  unfinished(): Unfinished[] | Promise<Unfinished[]> {
+    return [];
+  }
+  dropUnfinished(id: string): void | Promise<void> {
+    throw new Error(`no unfinished export "${id}"`);
+  }
   // ---------------------------------------------------------------- programs (Effect)
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
   // Each export first takes a place among the heavy jobs a person asked for, in turn, so a transcription asked between
@@ -97,7 +120,7 @@ export class Renderer extends JobRunner {
         items,
         ({ target, options }, k) => {
           const base = sizes.slice(0, k).reduce((a, b) => a + b, 0);
-          return this.videoE(target, { ...options, onFrame: onFrame && ((done) => onFrame(base + done, total)) });
+          return this.videoE(target, { ...options, onFrame: onFrame && ((done, of) => onFrame(base + Math.round((done / of) * sizes[k]!), total)) });
         },
         { concurrency: 1 },
       ),

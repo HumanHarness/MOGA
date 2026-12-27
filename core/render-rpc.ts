@@ -88,8 +88,17 @@ export const renderInputs = {
       scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
       out: { type: 'string' },
       absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
+      unfinished: {
+        enum: ['continue', 'restart'],
+        description:
+          'When an earlier render of this same call was cut off (a crash, a full disk, a cancel): continue finishes it with the composition as it was then, restart drops what it had made and begins again. Left out, it goes on by itself while nothing it is made from has changed, and is refused with why when something has',
+      },
       background: renderFields.background,
     },
+  },
+  unfinished_exports: {
+    type: 'object',
+    properties: { drop: { type: 'string', description: 'The id of one of them: remove it and what it had made' } },
   },
   export_sound: {
     type: 'object',
@@ -187,7 +196,23 @@ export type FileCheck =
 /** One rendered video, as render answers it. */
 export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck; view?: DeliveredView };
 
+/** ops/export-run.ts's Unfinished: a video render that was cut off, and how much of it is made. */
+export type UnfinishedExport = {
+  id: string;
+  /** the video it was making */
+  out: string;
+  composition: string;
+  /** what render was asked for: the same again goes on with it */
+  input: unknown;
+  started: string;
+  /** frames made, of how many */
+  done: number;
+  total: number;
+  bytes: number;
+};
+
 export type RenderResults = {
+  unfinished_exports: UnfinishedExport[];
   render: NotedJob | RenderedVideo | RenderedVideo[];
   export_sound: SoundWritten & { from: number; to: number };
   jobs: Job[] | NotedJob;

@@ -31,7 +31,7 @@ const film = `export default (
 // Windows starts no script by its #! line; the tests with the real moga-gpu below run there
 const standIn = { skip: process.platform === 'win32' && 'the stand-in engine is a script with a #! line' };
 
-// the stand-in: --summary, --out (frames from..to by step), --encode (an MP4 of from..to)
+// the stand-in: --summary, --out (frames from..to by step), --segments (from..to as one part of an export)
 const fake = (dir: string, mode: 'current' | 'legacy' | 'sound' | 'stuck' = 'current') => {
   const png = path.join(dir, 'frame.png');
   spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=32x18', '-frames:v', '1', png]);
@@ -76,20 +76,23 @@ if (has('--summary')) {
 }
 const from = Number(v('--from')), to = Number(v('--to'));
 if (mode==='legacy') { console.error('unknown argument --memory-budget'); process.exit(1); }
-if (has('--encode')) {
+if (has('--segments')) {
+  const dir = v('--segments'), name = [from, to + 1].map((k) => String(k).padStart(8, '0')).join('-');
+  const mp4 = path.join(dir, name + '.mp4');
   // the first encode never ends: what it wrote so far is there
   const first = path.join(path.dirname(process.argv[1]), 'first');
   if (mode === 'stuck' && !fs.existsSync(first)) {
     fs.writeFileSync(first, '');
-    fs.writeFileSync(v('--encode'), 'half');
+    fs.writeFileSync(path.join(dir, 'writing-1.mp4'), 'half');
     setInterval(() => {}, 1000);
     return;
   }
   const n = to - from + 1;
-  const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
+  const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', mp4]);
+  if (!r.status) fs.writeFileSync(path.join(dir, name + '.json'), JSON.stringify({ from, to: to + 1, bytes: fs.statSync(mp4).size, made: 'stand-in', light: null }));
   if (r.status) process.exit(1);
   if (process.env.MOGA_PROGRESS) for (const k of [1, n - 1]) console.error('moga-gpu: encoded ' + k);
-  console.log(v('--encode') + ': ' + n + ' frames of 320x180 with stand-in in 0.1 s');
+  console.log(dir + ': ' + n + ' frames of 320x180 with stand-in in 0.1 s');
   process.exit(0);
 }
 for (const f of v('--at').split(',')) fs.copyFileSync(${JSON.stringify(png)}, path.join(v('--out'), String(f).padStart(5, '0') + '.png'));
@@ -168,7 +171,7 @@ test('still, look, preview and render of a TSX composition go to the engine', st
     [['--serve', '--media', dir, ...engineMemoryArgs()].join(' ')],
     calls,
   );
-  assert.match(calls, /--from 0 --to 29 --encode/);
+  assert.match(calls, /--from 0 --to 29 --segments/);
 });
 
 test('no frames asked for is no stills, with no engine started to draw them', standIn, async () => {
@@ -205,7 +208,7 @@ test('a cancelled render is over once its unfinished file is gone, so the next o
     const out = path.join(dir, 'out');
     const files = () => (fs.existsSync(out) ? fs.readdirSync(out) : []).filter((f) => f.includes('film'));
     const job = (await registry.run('render', { ...i, background: true }, { ...ctx, surface: 'http' })) as { id: string };
-    while (!files().length) await new Promise((r) => setTimeout(r, 20));
+    while (!files().some((f) => fs.existsSync(path.join(out, f, 'writing-1.mp4')))) await new Promise((r) => setTimeout(r, 20));
     assert.equal(((await registry.run('cancel', { job: job.id }, ctx)) as { status: string }).status, 'cancelled');
     assert.deepEqual(files(), []);
     assert.equal(((await registry.run('render', i, ctx)) as { frames: number }).frames, 30);
@@ -225,7 +228,7 @@ test('render sends the HEVC speed hint only on request and keeps the chosen colo
   const calls = fs
     .readFileSync(path.join(tools, 'calls'), 'utf8')
     .split('\n')
-    .filter((line) => line.includes('--encode'));
+    .filter((line) => line.includes('--segments'));
   assert.equal(calls.length, 3);
   assert.doesNotMatch(calls[0], /--prioritize-speed/);
   assert.match(calls[0], /--crf 26/);

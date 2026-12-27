@@ -1,4 +1,4 @@
-// Model-checks formal/export/Export.tla with TLC, once per config, and compares each result with what the config is
+// Model-checks formal/export/Export.tla and Resume.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below). Exit 0 when every config gives its expected result, 1 when one differs, 2 when TLC
 // could not run. TLA2TOOLS=<path to tla2tools.jar> uses that jar; otherwise TLC 1.7.4 is downloaded once to
 // ~/.cache/moga-tla and its sha256 checked (the same pin as formal/opfs/check.mjs). Needs java on PATH (or JAVA).
@@ -13,7 +13,7 @@ const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
 /** What each config gives on the code as it is (engine/src/encode/readback.rs Readback::push and pop, ops/run-beside.ts
- * pipeBeside, ops/sound-mix.ts muxFilmSound). */
+ * pipeBeside, ops/sound-mix.ts encodeFilmSound; ops/export-run.ts, ops/engine-draw.ts engineVideoOf). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }
   : {
@@ -23,7 +23,17 @@ const EXPECT = process.env.ONLY
       Newest: 'InOrder violated',
       // only ffmpeg's end looked at: a mixer that dies leaves a film with half of its sound, delivered
       OnlyFfmpeg: 'Whole violated',
+      // the code: an export cut off and gone on with
+      Resume: 'pass',
+      // a part's note written before the part is on the disk: a power cut leaves an empty part in the film
+      NoteFirst: 'Whole violated',
+      // the parts removed before the film is on the disk: a power cut takes both
+      RemoveFirst: 'Whole violated',
+      // gone on with though its media changed: a film of two
+      AnyMedia: 'Whole violated',
     };
+/** The module a config is of. */
+const RESUME = ['Resume', 'NoteFirst', 'RemoveFirst', 'AnyMedia'];
 
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
@@ -47,10 +57,14 @@ const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 for (const [cfg, want] of Object.entries(EXPECT)) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, 'Export.tla'], {
-    cwd: here,
-    encoding: 'utf8',
-  });
+  const r = spawnSync(
+    java,
+    ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, RESUME.includes(cfg) ? 'Resume.tla' : 'Export.tla'],
+    {
+      cwd: here,
+      encoding: 'utf8',
+    },
+  );
   fs.rmSync(meta, { recursive: true, force: true });
   const out = `${r.stdout}${r.stderr}`;
   const broken = /Invariant (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : undefined);

@@ -406,6 +406,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/waveform.ts`
   - `ops/denoise-job.ts`
   - `ops/proxy-service.ts`
+  - `ops/export-inputs.ts`
+  - `ops/export-run.ts`
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
   - `ops/sound-mix.ts`

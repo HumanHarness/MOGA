@@ -106,7 +106,7 @@ const MUXER: Record<SoundFile['format'], string[]> = {
  * came to; `dispose` removes what it was told to mix. */
 export type Mix = Program & { dispose: () => void };
 
-/** A film's sound over [from, from + len) seconds, ready to be put beside its picture (muxFilmSound), through its master
+/** A film's sound over [from, from + len) seconds, ready to be encoded (encodeFilmSound), through its master
  * with the ceiling lowered for `kbps` as writeSoundFile lowers it. Its samples are decoded by now, so what is missing is
  * said before the film is drawn. Undefined when nothing sounds in the stretch. */
 export const mixFilm = (dir: string, sounds: Sound[], from: number, len: number, kbps = 192, master: SoundMaster = {}): Promise<Mix | undefined> =>
@@ -164,31 +164,36 @@ async function pictures(file: string): Promise<number> {
   return n;
 }
 
-/** A film's mix (mixFilm) encoded as `codec` at `kbps` beside the picture an encoder wrote, in place: the picture is
- * copied, not encoded again. The mix is as long as the film, so nothing here cuts either: ffmpeg's -shortest, when the
- * sound's end reaches its muxer before the last pictures, drops them and still exits 0 (#2392). The pictures are counted,
- * so a file missing any is refused, not delivered. Answers what the mix came to; undefined, the picture left as it was,
- * when nothing sounded. */
-export async function muxFilmSound(
-  video: string,
+/** The file a film's sound is kept in until its picture is whole, by how it is written. */
+export const SOUND_FILE: Record<Exclude<AudioCodec, 'none'>, string> = { aac: '.m4a', opus: '.webm', pcm: '.mov' };
+
+/** A film's mix (mixFilm) encoded as `codec` at `kbps` into `out`, by itself and once for the whole film: encoded in
+ * parts it would click where they meet. Answers what the mix came to; undefined, with no file, when nothing sounded. */
+export async function encodeFilmSound(
   mix: Program,
+  out: string,
   kbps: number,
   codec: Exclude<AudioCodec, 'none'> = 'aac',
   signal?: AbortSignal,
 ): Promise<{ mixed?: Mixed } | undefined> {
-  const ext = path.extname(video);
-  const tmp = `${video.slice(0, video.length - ext.length)}.sound${ext}`;
-  const index = ext === '.webm' ? [] : ['-movflags', '+faststart'];
-  try {
-    const written = await writeMix(mix, ['-i', video], ['-map', '0:v', '-map', '1:a', '-c:v', 'copy', ...audioArgs(codec, kbps), ...index, tmp], signal);
-    if (!written) return;
-    const [want, got] = [await pictures(video), await pictures(tmp)];
-    if (got !== want) throw new Error(`ffmpeg wrote ${got} of the film's ${want} frames beside its sound`);
-    fs.renameSync(tmp, video);
-    return written;
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
+  const written = await writeMix(mix, [], ['-map', '0:a', ...audioArgs(codec, kbps), out], signal);
+  if (!written) fs.rmSync(out, { force: true });
+  return written;
+}
+
+/** Joins the parts of a film's picture (`list`, ffmpeg's: ops/export-run.ts concatList) and its sound into `out`, all
+ * copied, none encoded again. Never with -shortest: when the sound's end reaches ffmpeg's muxer before the last pictures,
+ * it drops them and still exits 0 (#2392). The pictures are counted, so a file with any missing, or any twice, is refused,
+ * not delivered. */
+export async function joinFilm(list: string, sound: string | undefined, out: string, frames: number, signal?: AbortSignal): Promise<void> {
+  const index = path.extname(out) === '.webm' ? [] : ['-movflags', '+faststart'];
+  const inputs = ['-f', 'concat', '-safe', '0', '-i', list, ...(sound ? ['-i', sound] : [])];
+  const maps = ['-map', '0:v', ...(sound ? ['-map', '1:a'] : [])];
+  const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', ...inputs, ...maps, '-c', 'copy', ...index, out], { signal });
+  signal?.throwIfAborted();
+  if (p.status !== 0) throw new Error('ffmpeg: ' + (p.stderr.trim() || p.error?.message || `stopped by ${p.signal}`));
+  const got = await pictures(out);
+  if (got !== frames) throw new Error(`ffmpeg wrote ${got} of the film's ${frames} frames`);
 }
 
 /** The same mix as an ffmpeg graph, where the engine is not built: its inputs (numbered from `first`, after any

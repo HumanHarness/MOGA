@@ -41,7 +41,7 @@ export function writeFileAtomic(file: string, data: string | Buffer, options: Wr
 function write(file: string, data: string | Buffer, options: WriteOptions) {
   const tmp = tempBeside(file);
   try {
-    fs.writeFileSync(tmp, data, options.durable ? { mode: options.mode, flush: true } : options);
+    fs.writeFileSync(tmp, data, options.durable ? { ...options, flush: true } : options);
     const keep = beforeReplace.getStore();
     if (keep) {
       // a change history records: the body is on the disk before the rename points the file at it, or a power cut

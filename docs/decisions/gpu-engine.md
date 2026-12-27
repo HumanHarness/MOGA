@@ -848,13 +848,27 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- **Sound beside the picture** (#3086): the encoders write the picture alone. Once it is whole, `moga-gpu --mix … -` mixes
-  the film's sound to its standard output and ffmpeg reads it from there, encodes it and writes it beside the picture,
-  which is copied (`ops/sound-mix.ts` muxFilmSound, formal/export). One route for every system, codec and bitrate. The
+- **Sound beside the picture** (#3086): the encoders write the picture alone. While it is drawn, `moga-gpu --mix … -`
+  mixes the film's sound to its standard output and ffmpeg reads it from there and encodes it into a file of its own
+  (`ops/sound-mix.ts` encodeFilmSound, formal/export); in the end it is put beside the picture, both copied (`joinFilm`). One route for every system, codec and bitrate. The
   mix is never in a file: as a WAVE, whose sizes are 32-bit, it could be 3 h 6 min long at most, and AVAssetWriter and
   Media Foundation read their sound from one. The copy keeps the colour tags, HDR10's light levels, the timecode track and
-  VP9's alpha. It costs the time to encode the sound after the picture (6 hours of it: about 8 minutes on a
-  4-core cloud machine) and, while it is written, a second copy of the picture on disk.
+  VP9's alpha. It costs, while the film is joined, a second copy of the picture on disk. AAC begins with a packet of
+  padding that the MP4's edit list skips. Media Foundation ignores edit lists, so its readers have the sound 21 ms late,
+  as in every film ffmpeg writes; a stream without that packet is in place there, but its first 21 ms lose their attack in
+  every player.
+- **Exports that go on** (#3087): an encoder's file cannot be played until it is finished, so an export cut off in its
+  fifth hour was five hours lost. The picture is written in parts (`moga-gpu --segments <dir>`): each ends at a keyframe
+  once two minutes were worked on it, so a crash costs about that whatever the film is, and a film exported sooner
+  is one part. A part is flushed to the disk, then named, then said to be made by a small JSON beside it; what no JSON
+  vouches for does not count (`formal/export/Resume.tla`). `ops/export-run.ts` keeps them in a hidden folder beside the
+  video, with a copy of the composition's files and the sound, encoded once for the whole film since one encoded in parts
+  would click where they meet. The same `render` again draws only the frames no part has; then ffmpeg copies the parts one
+  after another into the film. It goes on only with what the parts were made of: the same media (size and time), the same
+  build of the engine, the same encoder on the same GPU. A changed composition is a person's choice (`unfinished:
+  "continue"` finishes it as it was, `"restart"` begins again). HDR's light levels are of the whole film: the brightest of
+  its parts, stamped after the join. After each part the film's size is foreseen, and an export the disk has no room for
+  stops then, not hours later. Left alone for 14 days, an unfinished export is removed.
 - **Size, one encode** (#2238): a scale below 1 draws each frame at the film's size (`--size`,
   `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
   that size as they are for a scaled layer), and the browser's export asks `planes` at that size. The picture is encoded
