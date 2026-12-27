@@ -60,6 +60,11 @@ check(here, 'OpfsMirror', EXPECT, [
     },
   },
   {
+    // #3068: two idle tabs that told each other of the stamp each take leaves
+    module: 'TabNews',
+    expect: { TabNews: 'pass', TabNewsStamp: 'temporal violated' },
+  },
+  {
     // #3066: a tab replaces a large file another tab reads through a handle
     module: 'LetGo',
     expect: {

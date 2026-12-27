@@ -180,6 +180,36 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
   assert.ok(c.includes('id="one" text="a"') && c.includes('id="two" text="b"') && c.includes('from a'), `storage has both edits: ${c}`);
   await context.close();
 });
+test('two tabs say nothing to each other once both have the last edit', { timeout: 90000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const pages: Page[] = [];
+  for (let i = 0; i < 2; i++) {
+    const page = await context.newPage();
+    await page.goto(base);
+    await started(page);
+    pages.push(page);
+  }
+  const [a, b] = pages as [Page, Page];
+  await a.evaluate(() => {
+    const told: string[] = [];
+    new BroadcastChannel('moga-opfs').onmessage = (e: MessageEvent<{ paths: string[] }>) => told.push(e.data.paths.join());
+    Object.assign(globalThis, { told });
+  });
+  const told = () => a.evaluate(() => (globalThis as unknown as { told: string[] }).told.splice(0));
+  assert.ok((await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  const until = Date.now() + 20_000;
+  while (!(await source(b))) {
+    assert.ok(Date.now() < until, 'b heard a');
+    await b.waitForTimeout(100);
+  }
+  // each tab's mirror runs every second: what it took is told once, then nothing
+  await a.waitForTimeout(4000);
+  assert.ok((await told()).length, 'the edit was told');
+  await a.waitForTimeout(4000);
+  assert.deepEqual(await told(), []);
+});
+
 test('two tabs keep first replies, tags and translations across a reload', { timeout: 90000 }, async (t) => {
   const context = await browser.newContext();
   t.after(() => context.close());

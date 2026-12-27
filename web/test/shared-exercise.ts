@@ -90,5 +90,5 @@ export async function sharedNow() {
   if (out)
     for await (const [name, h] of out as unknown as AsyncIterable<[string, FileSystemFileHandle]>)
       stored[name] = said(new Uint8Array(await (await h.getFile()).arrayBuffer()));
-  return { here, stored, inMemory, unsaved: local.refusedIn(PROJECT) || [...touched].some((p) => p.startsWith(OUT)) };
+  return { here, stored, inMemory, unsaved: local.refusedIn(PROJECT) || [...touched].some((p) => p.startsWith(PROJECT)) };
 }

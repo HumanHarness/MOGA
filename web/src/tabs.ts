@@ -70,8 +70,10 @@ export function tell(paths: string[], times: Record<string, Times> = {}) {
   if (paths.length) channel?.postMessage({ tab: ID, paths, times } satisfies Told & { tab: string });
 }
 /** Files another tab's are never taken from: a project's lock is the tab's own (taken over, it would stop this tab's
- * changes until it was broken), and so is a write the other tab has not finished. */
-export const ownOnly = (abs: string) => /\/history\/lock(\/|$)|\.moga-tmp$/.test(abs);
+ * changes until it was broken), and so are the stamp its live sync looks for (ops/write-signal.ts) and a write the other
+ * tab has not finished. Taking a file stamps the project here, as any write does, so a stamp taken would be told back, and
+ * two idle tabs would answer each other's for as long as both were open (#3068, formal/opfs/TabNews.tla). */
+export const ownOnly = (abs: string) => /\/history\/(lock(\/|$)|written$)|\.moga-tmp$/.test(abs);
 /** Hears another tab's files. */
 export function hear(f: (said: Required<Told>) => void) {
   if (channel)
