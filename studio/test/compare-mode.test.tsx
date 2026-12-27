@@ -15,8 +15,8 @@ const PRESS = '按下只缩放，圆角不变';
 const TEASER = 'id:tab-tsx-compositions/teaser.tsx';
 const PART = 'id:tab-tsx-compositions/teaser/action-frame.tsx';
 
-async function teaser(colorScheme: 'light' | 'dark') {
-  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, colorScheme, storage: { 'moga.settings': ZH } });
+async function teaser(colorScheme: 'light' | 'dark', size = { width: 1440, height: 900 }) {
+  const app = await open('../App.tsx', { locale: 'zh-CN', ...size, colorScheme, storage: { 'moga.settings': ZH } });
   await app.film('teaser');
   await app.staged({ timeout: 30000 });
   await quiet(app);
@@ -34,7 +34,7 @@ for (const colorScheme of THEMES) {
 
     // a change that reached it among others: the same tab, the other change
     await openVersion(app, REMAKE);
-    await app.waitFor('id:compare-composition-teaser', { timeout: 10000 });
+    await app.waitFor('id:compare-composition', { timeout: 10000 });
     expect(app.count(PART)).toBe(1);
     expect(app.count(TEASER)).toBe(1);
     await app.screenshot(out(`compare-mode-${colorScheme}`));
@@ -68,5 +68,26 @@ for (const colorScheme of THEMES) {
     // back to itself, nothing lit
     await app.press('id:diff-close');
     await app.waitUntil(() => lit(app) === 0, { timeout: 5000 });
+  }, 90000);
+
+  test(`a version that changed many compositions keeps the frames and the play bar in view (${colorScheme})`, async () => {
+    // as wide as an iPad held sideways
+    const app = await teaser(colorScheme, { width: 1180, height: 820 });
+    await openVersion(app, REMAKE);
+    await app.waitFor('id:compare-composition', { timeout: 10000 });
+    await app.wait(500);
+    const bar = app.layout('id:compare-bar')!;
+    expect(bar.height).toBeLessThan(app.layout('id:compare-side')!.height);
+    const time = app.layout('id:playbar')!;
+    expect(time.y + time.height).toBeLessThan(820);
+    await app.screenshot(out(`compare-mode-many-${colorScheme}`));
+    // each of them is in the menu, the last one a scroll away; one picked is compared in its own tab
+    await app.press('id:compare-composition');
+    await app.wait(500);
+    await app.screenshot(out(`compare-mode-menu-${colorScheme}`));
+    await app.press('text:teaser/vignette-idle');
+    await app.waitFor('id:tab-tsx-compositions/teaser/vignette-idle.tsx', { timeout: 10000 });
+    expect(app.shows('id:compare-bar')).toBe(true);
+    expect(app.shows('id:stage-before')).toBe(true);
   }, 90000);
 }
