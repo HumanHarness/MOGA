@@ -5,6 +5,9 @@ import { ExportsPane } from '../features/export-pane';
 import { showDemoExports } from '../features/export';
 import { info } from '../store';
 
+/** About as wide as the exports panel stands in the Studio. */
+const PANEL_WIDTH = 380;
+
 projectId.set('film');
 info.set({ id: 'film', dir: 'film', name: 'film', compositions: [], langs: [], tokens: 0 });
 showDemoExports([
@@ -20,7 +23,7 @@ showDemoExports([
 ]);
 mount(() => (
   <View class="flex-1 bg-surface-container">
-    <View class="w-[380px] flex-1">
+    <View class="flex-1" style={{ width: PANEL_WIDTH }}>
       <ExportsPane />
     </View>
   </View>
