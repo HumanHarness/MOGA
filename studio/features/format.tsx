@@ -13,7 +13,7 @@ import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
 import { rpc } from '../api';
-import { activeTab, info, launching, loadProject, refresh, shownComposition, tell, timeline, timelineComposition, tsxOpen } from '../store';
+import { activeTab, info, launching, loadProject, refresh, shownComposition, tell, tellError, timeline, timelineComposition, tsxOpen } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { openComposition } from './open-composition';
@@ -207,7 +207,8 @@ export function FormatDialog() {
           { composition: comp, width, height, fps: f, ...(lengthChanged ? { duration } : {}), ...(bg && bg !== had ? { background: bg } : {}) },
           w,
         );
-        await w.run(refresh);
+        // saved: what shows it is read again after, and the dialog does not wait for that
+        w.run(refresh).catch((e) => w.run(() => tellError(errorWords(e), e)));
         w.run(() => tell(tr('format.changed', { name: shown, size: `${width}×${height}`, fps: String(f) })));
       }
       w.run(() => formatDialog.set(null));

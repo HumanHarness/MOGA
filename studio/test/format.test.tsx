@@ -19,6 +19,8 @@ for (const colorScheme of THEMES)
     await app.staged({ timeout: 20000 });
     // change the open film to 60 fps from its tab's menu; the frame count follows
     await app.film('teaser');
+    // what an agent changed before is kept by itself as the project opens, and says so where the undo below is said
+    await app.settled();
     await app.choose('id:tab-handle-tsx-compositions/teaser.tsx', '画幅、帧率和背景');
     await app.waitFor('id:format-dialog');
     expect(app.shows('id:format-kind-bar')).toBe(false);
@@ -26,6 +28,8 @@ for (const colorScheme of THEMES)
     await app.screenshot(out(`format-edit-${colorScheme}`));
     await app.press('id:format-save');
     await app.waitFor('id:format-dialog', { timeout: 5000, state: 'gone' });
+    // the change is saved; the preview's title says the new rate once the project has been read again
+    await app.waitUntil(() => app.texts().some((t) => t.includes('· 60 fps ·')));
     await app.press('id:clock-unit');
     await app.clear('id:clock');
     await app.type('id:clock', '120');
