@@ -207,6 +207,9 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
     'gone.html': `<!doctype html><script type=module src="gone.js"></script>`,
     'blank.html': '<!doctype html><p>',
     'mistake.html': '<!doctype html><style>body{background:red}</style><script type=module>const a = ;</script>',
+    // errors of the page's own code, none with a call of its in the stack
+    'own.html': `<!doctype html><style>body{background:red}</style><script type=module>WebAssembly.instantiateStreaming(fetch('data:text/plain,x'))</script>
+      <script type=module>Error.stackTraceLimit = 0; null.x</script>`,
   });
   if (!can) return t.skip('this browser draws no page');
   const rows = await draw(page, 'slow.html', Array(200).fill(4), undefined, 20);
@@ -222,6 +225,10 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
   );
   assert.equal(s.asked.filter((u) => u === '/project/gone.js').length, 1);
   for (const r of await draw(page, 'mistake.html', [1, 2, 1])) assert.match(r.error ?? 'drawn', /loading a script failed: SyntaxError/);
+  assert.deepEqual(
+    (await draw(page, 'own.html', [1, 2])).map((r) => r.error),
+    [undefined, undefined],
+  );
   assert.deepEqual(
     (await draw(page, 'blank.html', [1])).map((r) => r.at),
     [['0000']],
