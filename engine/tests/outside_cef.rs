@@ -387,17 +387,26 @@ fn a_page_whose_script_cannot_load_says_why() {
         ),
         ("written", "const a = ;", "Unexpected token"),
         ("addon", "import 'three/addons/gone.js'", "gone.js"),
+        (
+            "stackless",
+            "Error.stackTraceLimit = 0; import('nobody-has-this')",
+            "nobody-has-this",
+        ),
     ] {
         let (ok, said) = export(name, &module(script));
         assert!(!ok, "{name} exported");
         assert!(said.contains(&format!("{name}.html")), "{said}");
         assert!(said.contains(why), "{said}");
     }
-    // what the page's own code meets, or waits for, is the page's affair
-    let (ok, said) = export(
-        "own",
-        &module("import('nobody-has-this').catch(() => {}); JSON.parse('{')"),
-    );
+    // what the page's own code meets, or waits for, is the page's affair, with its call in the error's stack or not (#3034)
+    let own = [
+        "import('nobody-has-this').catch(() => {}); JSON.parse('{')",
+        "WebAssembly.instantiateStreaming(fetch('data:text/plain,x'))",
+        "new Response('x', { headers: { 'content-type': 'multipart/form-data; boundary=a' } }).formData()",
+        "import.meta.resolve('nobody-has-this')",
+        "Error.stackTraceLimit = 0; null.x",
+    ];
+    let (ok, said) = export("own", &own.map(module).concat());
     assert!(ok, "{said}");
 }
 

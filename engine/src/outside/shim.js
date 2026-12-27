@@ -258,15 +258,20 @@
     shown = FAILED;
   };
   // A script the browser could not load at all: a name it has no address for, a module without what is imported from it,
-  // a mistake in how it is written. The page goes on without it, so its picture lacks what the script draws. The browser
-  // raises such an error itself, so its stack has no call of the page's, save for a name in an import() nobody waits for:
-  // only the calls this script was run by, where one writes the page's document (runtime/page-document.ts). One the
+  // a mistake in how it is written. The page goes on without it, so its picture lacks what the script draws. What the
   // page's own code meets as it runs is the page's affair.
+  // A TypeError is known by the browser's words, as Chromium has these few for it: no stack is no sign, since the
+  // browser's other work raises one without it too (a wasm file of the wrong type), and a page can turn stacks off.
+  // import.meta.resolve, which a page calls, says the first without quotes.
+  const refused =
+    /^Failed to (resolve module specifier ['"]|parse import map: |fetch dynamically imported module: )|^Invalid attribute key "| is not a valid module type\.$/;
+  // A SyntaxError has the same words from JSON.parse or eval, but then the page's call is in its stack. The calls this
+  // script was run by are not the page's: one writes the page's document (runtime/page-document.ts).
   const calls = (e) => String(e.stack).match(/^\s+at .*/gm) || [];
   const writer = calls(new Error());
   const unloaded = (e) => {
-    if (broken || !(e instanceof TypeError || e instanceof SyntaxError)) return;
-    if (calls(e).some((c) => !writer.includes(c)) && !e.message.startsWith('Failed to resolve module specifier')) return;
+    if (broken) return;
+    if (e instanceof TypeError ? !refused.test(e.message) : !(e instanceof SyntaxError) || calls(e).some((c) => !writer.includes(c))) return;
     broken = e;
     fail('loading a script', e);
   };
