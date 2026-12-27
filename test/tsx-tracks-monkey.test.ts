@@ -64,7 +64,7 @@ const KEYS = new Set(['move_keyframes', 'paste_keyframes', 'delete_keyframes', '
 /** The values a clip has keyframes on, each with its stops (seconds from the clip's start). */
 function keysOf(el: TsxEl): { attr: string; at: number[] }[] {
   return Object.entries(el.attrs).flatMap(([attr, src]) => {
-    const v = valueOf(src);
+    const v = valueOf(src, 30);
     return v.kind === 'keys' ? [{ attr, at: v.stops.map((s) => s.at) }] : [];
   });
 }
@@ -160,7 +160,7 @@ function keyStep(r: () => number, tree: TsxTree, pick: <T>(xs: T[]) => T): Step 
     case 'copy':
       return { op: 'move_keyframes', input: { keys: [key], by: pick([-45, -12, 9, 40]), copy: true } };
     case 'paste': {
-      const v = valueOf(k.el.attrs[k.attr]!);
+      const v = valueOf(k.el.attrs[k.attr]!, 30);
       const stop = v.kind === 'keys' ? v.stops.find((s) => s.at === at) : undefined;
       return {
         op: 'paste_keyframes',

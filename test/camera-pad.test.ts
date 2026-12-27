@@ -224,7 +224,7 @@ test('inline controls edit a long TSX take without a tool install, keep key time
   assert.ok(Math.abs(Number(pose.x) - (640 + 1200 * 2 ** 0.6 * Math.SQRT1_2)) < 1);
   assert.equal((await props(8)).x, 640);
   const attrs = tree().root[0]!.children[0]!.attrs;
-  const times = (name: string) => stopsOf(attrs[name]!)!.map((s) => s.at);
+  const times = (name: string) => stopsOf(attrs[name]!, 30)!.map((s) => s.at);
   assert.deepEqual(times('x'), times('z'));
   assert.deepEqual(times('x'), times('focusDistance'));
   assert.ok(times('x').length < 150);

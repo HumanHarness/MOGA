@@ -1,6 +1,6 @@
 // FR1.1. Keep the delivered times until the keys reach the element. A retake replaces a stretch of the
 // recording, never the recording itself. The engine's ordinary numeric keys are enough for both moves and steps.
-import { valueOf, type Stop } from './tsx-values.ts';
+import { atWritten, valueOf, type Stop } from './tsx-values.ts';
 
 type Point = { ms: number; kind: 'down' | 'move' | 'up'; x: number; y: number; pressure?: number } | { ms: number; kind: 'cc'; value: number };
 type Take = { from: number; to: number; points: Point[] };
@@ -85,9 +85,12 @@ function mappedKeys(keys: Key[], { low = 0, high = 1 }: Mapping): Stop[] {
   }));
 }
 
-// Keep the full precision of the recording and of keys outside the take.
-export function recordingSource(stops: Stop[]) {
-  const written = stops.map(({ at, value, ease }) => `{at: ${at}, value: ${value}${ease === undefined ? '' : ', ease: ' + JSON.stringify(ease)}}`);
+// Keep the full precision of the recording and of keys outside the take. `frames`: the fps the list's times count in
+// when they are written in frames, as the ones it had stay.
+export function recordingSource(stops: Stop[], frames?: number) {
+  const written = stops.map(
+    ({ at, value, ease }) => `{at: ${JSON.stringify(atWritten(at, frames))}, value: ${value}${ease === undefined ? '' : ', ease: ' + JSON.stringify(ease)}}`,
+  );
   return { value: `{[${written.join(', ')}]}`, count: written.length };
 }
 
@@ -109,8 +112,8 @@ export function performanceKeys({ takes, channel, low = 0, high = 1, glideMs = 1
 
 // A jump at either cut needs two values at the same instant. The engine approaches the first and
 // plays the last at the cut. Its very first key is special: it also plays at its own time.
-export function applyTake(src: string, take: Take, mapping: Mapping) {
-  const current = valueOf(src);
+export function applyTake(src: string, take: Take, mapping: Mapping, fps: number) {
+  const current = valueOf(src, fps);
   const old: Stop[] | null = current.kind === 'number' ? [{ at: 0, value: current.n }] : current.kind === 'keys' && current.numeric ? current.stops : null;
   if (!old) throw new Error('Choose a numeric literal or numeric keyframes');
   const from = take.from / 1000;
@@ -145,5 +148,5 @@ export function applyTake(src: string, take: Take, mapping: Mapping) {
   const first = right[0];
   if (end.at === to && first?.at === to && end.value === first.value && (first.ease === undefined || first.ease === 'linear')) replacement.pop();
   else if (first?.at !== to || first.ease !== 'hold') right.unshift({ at: to, value: at(to), ease: 'hold' });
-  return recordingSource([...left, ...replacement, ...right]).value;
+  return recordingSource([...left, ...replacement, ...right], current.kind === 'keys' ? current.frames : undefined).value;
 }

@@ -7,7 +7,7 @@ import { colorOf, tokenTitle } from './choices';
 import { choicesOpened } from './preview-stage';
 import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
-import { tsxState } from './tsx-open';
+import { tsxFps, tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
 import { inputSpaces, mediaColour, targetSpaces } from './media-colour';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -29,15 +29,14 @@ import { numberPrecision } from '../../core/number-precision.ts';
 import { errorWords } from './error-words';
 /** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
 export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
-  const keys = v.kind === 'keys' ? v.stops : null;
+  const keys = v.kind === 'keys' ? v : null;
   return {
     ...at,
     read: (src) => {
-      const now = src === undefined ? undefined : valueOf(src);
+      const now = src === undefined ? undefined : valueOf(src, tsxFps());
       return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, untracked(playhead) - offset) : undefined;
     },
-    source: (n) =>
-      sourceOf(keys ? { kind: 'keys', stops: keyAt(keys, untracked(playhead) - offset, n as number), numeric: true } : { kind: 'number', n: n as number }),
+    source: (n) => sourceOf(keys ? { ...keys, stops: keyAt(keys.stops, untracked(playhead) - offset, n as number) } : { kind: 'number', n: n as number }),
   };
 }
 const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt => ({

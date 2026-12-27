@@ -9,6 +9,7 @@ import { elementTimeAttrs } from '../ops/where.ts';
 import type { WhereElement } from '../core/types.ts';
 import { tsxLive, tsxPlaceOf, type TsxPlace, type TsxWhere } from '../ops/tsx-where.ts';
 import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
+import { fpsOf } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import type { Project } from '../ops/project.ts';
@@ -150,7 +151,7 @@ export function tsxPointed(
       .flatMap((n) => {
         const el = f.el.children.find((c) => n === `${e.name}/${c.id}` || n === `${e.ref}/${c.id}` || n === `${e.path.slice(1).join('/')}/${c.id}`);
         return Object.entries(el?.attrs ?? {}).flatMap(([k, src]) => {
-          const v = valueOf(src);
+          const v = valueOf(src, fpsOf((e.in ?? w).tree));
           const at = v.kind === 'keys' ? v.stops.map((x) => x.at).filter((x) => x >= from - 1e-6 && x <= until + 1e-6) : [];
           return at.length ? [`\n    <keys node="${el!.id}" value="${k}" at="${at.map((x) => +x.toFixed(3)).join(', ')}"/>`] : [];
         });

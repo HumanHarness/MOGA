@@ -15,8 +15,8 @@ export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
 
 /** The time on `el`'s own clock at which what it holds is at `t`: its time remap, or its offset and speed, taken back
  * (the first pass through `t`; between two keys, as if the time ran evenly). */
-function clockBack(el: TsxEl, t: number): number {
-  const time = el.attrs.time === undefined ? null : valueOf(el.attrs.time);
+function clockBack(el: TsxEl, t: number, fps: number): number {
+  const time = el.attrs.time === undefined ? null : valueOf(el.attrs.time, fps);
   if (time?.kind === 'keys') {
     const stops = time.stops.flatMap((s) => (typeof s.value === 'number' ? [{ at: s.at, value: s.value }] : [])).sort((x, y) => x.at - y.at);
     for (const [k, b] of stops.entries()) {
@@ -30,13 +30,14 @@ function clockBack(el: TsxEl, t: number): number {
   return Math.max(0, t - (numberOf(el, 'offset') ?? 0)) / (numberOf(el, 'speed') || 1);
 }
 
-/** An element that places a composition: it and what it is in, outermost first, when each starts in the next, and whether a part holds it. */
-type Placing = { chain: TsxEl[]; starts: number[]; inPart: boolean };
+/** An element that places a composition: it and what it is in, outermost first, when each starts in the next, what the
+ * frames each is written in count in, and whether a part holds it. */
+type Placing = { chain: TsxEl[]; starts: number[]; rates: number[]; inPart: boolean };
 
 /** Every element of composition `f`, or of one of its parts, that places `rel`. */
 function placings(dir: string, f: string, rel: string): Placing[] {
   const found: Placing[] = [];
-  const read = (file: string, up: TsxEl[], began: number[], opened: string[], placed: number) => {
+  const read = (file: string, up: TsxEl[], began: number[], counted: number[], opened: string[], placed: number) => {
     const tree = parseTsx(fs.readFileSync(path.join(dir, file), 'utf8'));
     const fps = tree.root[0]?.tag === 'Composition' ? fpsOf(tree) : placed;
     const places = new Map(
@@ -45,20 +46,21 @@ function placings(dir: string, f: string, rel: string): Placing[] {
         return m ? [[m[1]!, path.posix.join(path.posix.dirname(file), m[2]!)] as const] : [];
       }),
     );
-    const walk = (els: TsxEl[], above: TsxEl[], before: number[]) => {
+    const walk = (els: TsxEl[], above: TsxEl[], before: number[], rated: number[]) => {
       for (const e of els) {
         const chain = [...above, e];
         const starts = [...before, timeOf(e, 'start', fps) ?? 0];
+        const rates = [...rated, fps];
         const src = places.get(e.tag);
-        if (src === rel) found.push({ chain, starts, inPart: file !== f });
+        if (src === rel) found.push({ chain, starts, rates, inPart: file !== f });
         else if (src?.startsWith(`${partsFolder(f)}/`) && !opened.includes(src) && fs.existsSync(path.join(dir, src)))
-          read(src, chain, starts, [...opened, src], fps);
-        walk(e.children, chain, starts);
+          read(src, chain, starts, rates, [...opened, src], fps);
+        walk(e.children, chain, starts, rates);
       }
     };
-    walk(tree.root[0]?.children ?? [], up, began);
+    walk(tree.root[0]?.children ?? [], up, began, counted);
   };
-  read(f, [], [], [f], 30);
+  read(f, [], [], [], [f], 30);
   return found;
 }
 
@@ -78,7 +80,7 @@ export async function tsxUsedIn(ctx: Context, rel: string, i: { t?: number } = {
     // the rows stop at a part: what is in one is read from its file
     const w = placed.some((p) => p.inPart) ? tsxWhere(ctx.project, f.slice('compositions/'.length, -'.tsx'.length)) : null;
     const inside = new Map((w ? tsxElements(w) : []).map((e) => [e.ref, e]));
-    for (const { chain, starts, inPart } of placed) {
+    for (const { chain, starts, rates, inPart } of placed) {
       const ids = chain.map((e) => e.id);
       const element = ids.join('/');
       // on a track the row is the clip's, which may hold it deeper
@@ -86,7 +88,7 @@ export async function tsxUsedIn(ctx: Context, rel: string, i: { t?: number } = {
       const [start, end] = [clip?.start ?? 0, clip?.end ?? duration];
       const use: CompositionUse = { composition: f, element, in: inPart ? ids.slice(0, -1).join('/') : (ids.at(-2) ?? ''), start, end };
       if (i.t !== undefined) {
-        const at = chain.reduceRight((t, e, k) => clockBack(e, t) + starts[k]!, i.t);
+        const at = chain.reduceRight((t, e, k) => clockBack(e, t, rates[k]!) + starts[k]!, i.t);
         use.at = Math.max(start, Math.min(Math.round(at * fps) / fps, Math.max(start, end - 1 / fps)));
       }
       uses.push(use);

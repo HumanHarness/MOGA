@@ -13,7 +13,7 @@ import { controls } from '../../core/tool-bindings.ts';
 import { mappedValue, readMap, planMapping, type Mapping } from '../../core/tsx-mapping.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
-import { editTsx, tsxOpen, tsxState } from './tsx-open';
+import { editTsx, tsxFps, tsxOpen, tsxState } from './tsx-open';
 import { focusParam } from './params';
 import { pickTsx } from './tsx-picked';
 import { mapping } from './held-stage';
@@ -46,7 +46,7 @@ function driverName(m: Mapping) {
 }
 function stops(m: Mapping) {
   const raw = original(m),
-    v = raw ? valueOf(raw) : null;
+    v = raw ? valueOf(raw, tsxFps()) : null;
   return v?.kind === 'keys' ? v.stops.length : 0;
 }
 function asInput(m: Mapping, n: number) {

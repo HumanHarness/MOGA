@@ -46,20 +46,20 @@ function shown(way: TsxEl[]): { duration: number; x: number; y: number } {
   let fps = 30;
   const times = way.map((el) => {
     if (el.tag === 'Composition') fps = fpsOf({ root: [el] });
-    return { start: timeOf(el, 'start', fps) ?? 0, duration: timeOf(el, 'duration', fps) ?? Infinity };
+    return { fps, start: timeOf(el, 'start', fps) ?? 0, duration: timeOf(el, 'duration', fps) ?? Infinity };
   });
   const duration = times.reduce((left, w) => Math.min(w.duration, left - w.start), Infinity);
   let t = duration / 2;
   let [x, y] = [0, 0];
-  for (const [k, el] of [...way.entries()].reverse()) {
+  for (const [i, el] of [...way.entries()].reverse()) {
     const now = (k: string, d: number) => {
-      const v = valueOf(el.attrs[k] ?? '');
+      const v = valueOf(el.attrs[k] ?? '', times[i]!.fps);
       const n = v.kind === 'number' ? v.n : v.kind === 'keys' && v.numeric ? valueAt(v.stops, t) : d;
       return typeof n === 'number' ? n : d;
     };
     const scale = now('scale', 1);
     [x, y] = [now('x', 0) + x * scale, now('y', 0) + y * scale];
-    t += times[k]!.start;
+    t += times[i]!.start;
   }
   return { duration, x: Math.round(x), y: Math.round(y) };
 }

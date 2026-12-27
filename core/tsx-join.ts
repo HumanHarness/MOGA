@@ -80,7 +80,9 @@ const further = (src: string | undefined, by: number) => changed(src ?? '{0}', (
 const times = (src: string | undefined, by: number) => changed(src ?? '{1}', (n) => n * by, `* ${by}`);
 
 function changed(src: string, to: (n: number) => number, worked: string): string | null {
-  const v = valueOf(src);
+  // what frames count in is not known here (a component's, in the fps of what places it): keyframes in them are left whole
+  const v = valueOf(src, 30);
+  if (v.kind === 'keys' && v.frames) return null;
   const r = (n: number) => +to(n).toFixed(6);
   if (v.kind === 'number') return `{${r(v.n)}}`;
   if (v.kind === 'keys' && v.numeric) return canonValue(sourceOf({ ...v, stops: v.stops.map((s) => ({ ...s, value: r(s.value as number) })) }, true));

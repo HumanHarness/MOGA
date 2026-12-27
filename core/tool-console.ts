@@ -6,12 +6,12 @@ import { takeFrom, nearestPoint, framePoints, keyIndices, MAX_RECORD_MS, MAX_REC
 import { findElement } from './tsx-attr.ts';
 import { metaOf } from './tsx-meta.ts';
 import { formatOf, type TsxTree } from './tsx-tree.ts';
-import { sourceOf, stopsOf, type Stop } from './tsx-values.ts';
+import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
 import { exactFps } from './rate.ts';
 
 export type ConsoleTake = { id: string; points: Sample[] };
 export type ConsoleEdit = { before: string; track?: string; takes: ConsoleTake[] };
-type Output = { name: string; key: string; attr: string; element: string; tune: string; start: number; stops: Stop[]; hold: boolean };
+type Output = { name: string; key: string; attr: string; element: string; tune: string; start: number; stops: Stop[]; frames?: number; hold: boolean };
 export type Member = { id: string; title: string; at: PadTarget & { sources: Sources }; outputs: Output[] };
 export type ConsolePlan = { title: string; start: number; recordMs: number; fps: number; members: Member[] };
 const seconds = (t: unknown): t is number => typeof t === 'number' && Number.isFinite(t) && t >= 0;
@@ -118,9 +118,10 @@ export function consolePlan(path: string, tree: TsxTree, track?: string): Consol
       if ('why' in found || !target.camera) throw Error('Invalid camera ' + element);
       const names = target.orbit ? ['x', 'z', 'focusDistance'] : target.axes.map((a) => a.attr);
       for (const attr of names) {
-        const old = found.el.attrs[attr];
+        const old = valueOf(found.el.attrs[attr] ?? '', format.fps);
+        const keyed = old.kind === 'keys' ? { stops: old.stops, ...(old.frames ? { frames: old.frames } : {}) } : { stops: [] };
         add(
-          { element, attr, key: attr, tune: found.el.id, start, hold: false, stops: old ? (stopsOf(old) ?? []) : [] },
+          { element, attr, key: attr, tune: found.el.id, start, hold: false, ...keyed },
           target.orbit ? axes : [target.axes.find((a) => a.attr === attr)!.input],
         );
       }
@@ -207,7 +208,7 @@ export function consoleSets(plan: ConsolePlan, takes: ConsoleTake[]) {
         stops.push({ at, value: values[j]!.value, ...(o.hold ? { ease: 'hold' } : {}) });
       }
       stops.sort((a, b) => a.at - b.at);
-      return { element: o.element, attr: o.attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) };
+      return { element: o.element, attr: o.attr, value: sourceOf({ kind: 'keys', numeric: true, stops, frames: o.frames }) };
     });
   });
 }

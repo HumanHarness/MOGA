@@ -145,7 +145,7 @@ export function editRelease(cancel: boolean) {
   if (!d) return;
   const t = target();
   // the file may write the same outline its own way
-  if (cancel || !t || key(t) !== d.key || !sameValue(valueOf(t.src), valueOf(d.target.src))) {
+  if (cancel || !t || key(t) !== d.key || !sameValue(valueOf(t.src, t.fps), valueOf(d.target.src, d.target.fps))) {
     cancelEdit();
     return;
   }

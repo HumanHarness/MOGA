@@ -113,7 +113,7 @@ const volume = (id = 'music') => {
   return { volume: f.el.attrs.volume, from: f.el.attrs.duckedFrom };
 };
 const level = (t: number, id = 'music') => {
-  const v = valueOf(volume(id).volume ?? '{1}');
+  const v = valueOf(volume(id).volume ?? '{1}', 30);
   if (v.kind === 'number') return v.n;
   assert.equal(v.kind, 'keys');
   return valueAt(v.stops, t);

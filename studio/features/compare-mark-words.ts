@@ -23,7 +23,8 @@ export const stampOf = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(
 /** A value as a person reads it: a number, words, or how many keyframes; as written when it is none of them. */
 export function fieldText(src: string | undefined): string {
   if (src === undefined) return '–';
-  const v = valueOf(src);
+  // only how many keyframes there are is said, the same at any rate
+  const v = valueOf(src, 30);
   if (v.kind === 'number') return String(Math.round(v.n * 1000) / 1000);
   if (v.kind === 'text') return v.text;
   if (v.kind === 'keys') return tr('compare.keyframes', { n: v.stops.length });

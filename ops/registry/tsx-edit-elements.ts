@@ -10,8 +10,9 @@ import type { MappingInput } from '../../core/mapping-input.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { folderAt, isFolder, windowOf } from '../../core/tsx-time.ts';
+import { resolvedSource } from '../../core/tsx-shared.ts';
 import { timeSource, type TsxTree } from '../../core/tsx-tree.ts';
-import { textSource, valueOf, type Stop } from '../../core/tsx-values.ts';
+import { framesOf, textSource, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
@@ -55,15 +56,15 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: v === null ? null : attrSource(v) }));
   }
   for (const [attr, keys] of Object.entries(x.keyframes ?? {}) as [string, Key[] | null][]) {
+    const src = resolvedSource(tree, f.el.attrs[attr]);
     if (keys === null) {
-      const src = f.el.attrs[attr];
-      const now = src === undefined ? null : valueOf(src);
+      const now = src === undefined ? null : valueOf(src, fpsOf(tree));
       if (now?.kind === 'keys') tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: attrSource(now.stops[0]!.value) }));
       continue;
     }
     if (!keys.length) throw new Error(`keyframes.${attr} is empty: give its stops, or null to clear them`);
     const stops: Stop[] = keys.map((k) => ({ at: round(k.t), value: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) })).sort((a, b) => a.at - b.at);
-    tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: attrSource(stops) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: attrSource(stops, src === undefined ? undefined : framesOf(src, fpsOf(tree))) }));
   }
   if (x.start !== undefined || x.end !== undefined) {
     const timed = f.path.join('/');

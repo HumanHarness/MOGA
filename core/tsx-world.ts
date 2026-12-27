@@ -86,13 +86,14 @@ export function tsxWorld(
       const skip = num(el, 'offset') ?? 0;
       const here = el;
       const { rate, at: zero } = clock;
+      const counted = fps;
       found = {
         kind: el.tag,
         start: +Math.max(folder ? folder[0] : start, clock.from).toFixed(6),
         end: +end.toFixed(6),
         clockStart: +(start - skip / rate).toFixed(6),
         // keyframes count from its own start
-        keys: (value) => keysOf(here, value).map((t) => +((timed ? start : zero) + t / rate - start).toFixed(6)),
+        keys: (value) => keysOf(here, value, counted).map((t) => +((timed ? start : zero) + t / rate - start).toFixed(6)),
       };
       if (k === ids.length - 1) break;
       // into what it holds: a group's children, or the file it draws
@@ -154,13 +155,13 @@ function inside(el: TsxEl, c: Clock, fps: number): Clock {
   return { at: start - (num(el, 'offset') ?? 0) / rate, rate, from: Math.max(c.from, start), end };
 }
 
-/** The times of one value's keyframes, from the element's own start: `attr`, or `node/attr` of a node inside it. */
-function keysOf(el: TsxEl, value: string): number[] {
+/** The times of one value's keyframes in seconds (their frames count in `fps`), from the element's own start: `attr`, or `node/attr` of a node inside it. */
+function keysOf(el: TsxEl, value: string, fps: number): number[] {
   const cut = value.lastIndexOf('/');
   let at: TsxEl | undefined = el;
   for (const id of cut < 0 ? [] : value.slice(0, cut).split('/')) at = at?.children.find((c) => c.id === id);
   const src = at?.attrs[cut < 0 ? value : value.slice(cut + 1)];
   if (src === undefined) return [];
-  const v = valueOf(src);
+  const v = valueOf(src, fps);
   return v.kind === 'keys' ? v.stops.map((s) => s.at) : [];
 }

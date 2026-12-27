@@ -33,14 +33,14 @@ const stroke = (from: number, to: number, x: number): PerformanceInput['takes'][
 });
 const base = '{[{at: 0, value: 0}, {at: 3, value: 90}]}';
 const ranges = [stroke(200, 500, 1), stroke(800, 1100, 0.8), stroke(1400, 1700, 0.6), stroke(2000, 2300, 0.4)];
-const record = (src: string, ids: number[], from = ranges) => ids.reduce((s, i) => applyTake(s, from[i], mapping), src);
+const record = (src: string, ids: number[], from = ranges) => ids.reduce((s, i) => applyTake(s, from[i], mapping, 30), src);
 
 // Every frame at 30 fps, and each range edge a millisecond either side.
 const times = [
   ...Array.from({ length: 91 }, (_, f) => f / 30),
   ...ranges.flatMap((r) => [r.from, r.to].flatMap((ms) => [(ms - 1) / 1000, ms / 1000, (ms + 1) / 1000])),
 ].sort((a, b) => a - b);
-const curve = (src: string) => times.map((t) => valueAt(stopsOf(src)!, t));
+const curve = (src: string) => times.map((t) => valueAt(stopsOf(src, 30)!, t));
 const subsets = Array.from({ length: 16 }, (_, n) => [0, 1, 2, 3].filter((i) => n & (1 << i)));
 /** Which recorded ranges a value plays, frame by frame: 'r0+2' is ranges 1 and 3 over the base ('other' if none fits). */
 function plays(src: string): string {
@@ -113,7 +113,7 @@ async function land(room: Room, early: Member, late: Member, mode: Mode, rev: nu
   await ready(room, members, rev + 2);
 }
 
-const curveAt = (src: string, t: number) => valueAt(stopsOf(src)!, t);
+const curveAt = (src: string, t: number) => valueAt(stopsOf(src, 30)!, t);
 const ids = (s: number[]) => 'r' + ([...s].sort().join('+') || '-');
 
 for (const mode of ['heard', 'flight', 'ack'] as Mode[])
@@ -143,7 +143,7 @@ for (const mode of ['heard', 'flight', 'ack'] as Mode[])
         const props = await tsxProps(cold.dir, file, 'bar', time);
         assert.ok(Array.isArray(props));
         const got = props.find((p) => p.name === 'x')?.value as number;
-        assert.ok(Math.abs(got - valueAt(stopsOf(both)!, time)) < 1e-9, `frame ${frame}: ${got}`);
+        assert.ok(Math.abs(got - valueAt(stopsOf(both, 30)!, time)) < 1e-9, `frame ${frame}: ${got}`);
       }
       // each author's undo takes back only its own last recording, whichever landed first
       const [e, l] = aFirst
@@ -215,7 +215,7 @@ test('two plain values set at the same moment in flight: the room says which it 
 
 // A records ranges 1 and 3; B records range 2 and a stretch overlapping range 3: they clash only there.
 const clash = stroke(1500, 1800, 0.3);
-const withClash = (s: string) => applyTake(applyTake(s, ranges[1], mapping), clash, mapping);
+const withClash = (s: string) => applyTake(applyTake(s, ranges[1], mapping, 30), clash, mapping, 30);
 
 for (const mode of ['heard', 'flight', 'ack'] as Mode[])
   test(`clashing offline batches (${mode}): the later replaces the whole value, the room keeps the earlier, and putting it back brings back only the clashing stretch over the other`, async (t) => {

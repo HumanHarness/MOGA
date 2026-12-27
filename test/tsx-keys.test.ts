@@ -71,7 +71,7 @@ test("every fixture's keyed node values are read", () => {
 });
 
 const keys = (src: string) => {
-  const v = valueOf(src);
+  const v = valueOf(src, 30);
   assert.equal(v.kind, 'keys', src);
   return (v as { stops: Stop[] }).stops;
 };
@@ -178,7 +178,7 @@ test('monkey: refusals change nothing, keyframes stay one per frame, at least on
       const out = keyEdit(src, ask, fps);
       const at = `seed ${seed} step ${step} ${JSON.stringify(ask)} on ${src}`;
       if ('refused' in out) continue; // nothing written: stops stay as they were
-      const v = valueOf(out.src);
+      const v = valueOf(out.src, 30);
       if (v.kind === 'number') {
         assert.ok(ask.remove && stops.length === 1, at);
         stops = [{ at: frameT(), value: v.n }];
@@ -266,7 +266,7 @@ test('typed holds keep the preceding value through the last frame, including a b
       { at: 0, value: a },
       { at: 1, value: b, ease: 'hold' },
     ];
-    const v = valueOf(sourceOf({ kind: 'keys', numeric: false, stops }));
+    const v = valueOf(sourceOf({ kind: 'keys', numeric: false, stops }), 30);
     assert.ok(v.kind === 'keys');
     assert.deepEqual(v.stops, stops);
     const read = sampler(
@@ -291,10 +291,10 @@ test('TSX fields keep numeric entry alongside declared and inferred sliders', ()
   const tree = parseTsx(
     'export const meta = ' + JSON.stringify({ controls: [{ type: 'slider', element: 'card/bar', attr: 'opacity', ...override }] }) + ';\n' + FILE,
   );
-  const custom = propertyControl(tree, 'card/bar', 'Rect', 'opacity', valueOf('{0.4}'));
+  const custom = propertyControl(tree, 'card/bar', 'Rect', 'opacity', valueOf('{0.4}', 30));
   assert.deepEqual(custom.slider, override);
   assert.deepEqual(custom.declared, override);
-  const editor = (attr: string, source: string, tag = 'Layer') => propertyControl(tree, 'card', tag, attr, valueOf(source));
+  const editor = (attr: string, source: string, tag = 'Layer') => propertyControl(tree, 'card', tag, attr, valueOf(source, 30));
   const opacity = editor('opacity', '{[{ at: 0, value: 0 }, { at: 1, value: 1 }]}');
   assert.deepEqual(opacity.slider, { min: 0, max: 1, step: 0.01 });
   assert.equal(opacity.field, 'wide');

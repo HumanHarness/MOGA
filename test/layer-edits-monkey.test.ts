@@ -24,7 +24,7 @@ const source = `export default (
 );`;
 
 function sample(src: string, t: number) {
-  const stops = stopsOf(src);
+  const stops = stopsOf(src, 30);
   assert.ok(stops);
   let a = stops[0]!;
   if (t <= a.at) return Number(a.value);
@@ -51,7 +51,7 @@ function check(file: string, layers: Layer[]) {
     assert.deepEqual([frames('start'), frames('duration')], [l.start, l.length]);
     const x = e.attrs.x!,
       w = e.children[0]!.attrs.w!;
-    for (const src of [x, w]) assert.ok(stopsOf(src)?.every((k) => k.at >= 0 && k.at * fps <= l.length + 1e-6));
+    for (const src of [x, w]) assert.ok(stopsOf(src, 30)?.every((k) => k.at >= 0 && k.at * fps <= l.length + 1e-6));
     for (let f = 0; f <= l.length; f++) {
       const orig = l.offset + f;
       assert.ok(Math.abs(sample(x, f / fps) - 160 * bezier(orig / 40, [0.4, 0, 0.2, 1])) < 0.002, `${l.id} x at frame ${f}`);

@@ -9,9 +9,17 @@ type Segment = { prop: string; at: number; dur: number; from: number; to: number
 type Track = (Key | Segment)[];
 type Span = { lo: number; hi: number };
 
+/** Whether a track's times are written in frames, the unit they are then compared and written back in. One in both
+ * seconds and frames cannot be put in order here, with no fps: null. */
+function inFrames(src: string): boolean | null {
+  const [one, two] = [valueOf(src, 1), valueOf(src, 2)];
+  if (one.kind !== 'keys' || two.kind !== 'keys' || !one.frames) return false;
+  return one.stops.every((k, i) => k.at === 2 * two.stops[i]!.at) ? true : null;
+}
+
 function keys(src: unknown): Key[] | undefined {
-  if (typeof src !== 'string' || !src.startsWith('{') || !src.endsWith('}')) return;
-  const v = valueOf(src);
+  if (typeof src !== 'string' || !src.startsWith('{') || !src.endsWith('}') || inFrames(src) === null) return;
+  const v = valueOf(src, 1);
   if (v.kind === 'number' && Number.isFinite(v.n)) return [{ at: 0, value: v.n }];
   if (v.kind !== 'keys' || !v.numeric) return;
   const stops = v.stops;
@@ -227,7 +235,7 @@ function combine(file: string, path: string[], from: unknown, to: unknown, curre
   // one side whole: its value as it was written
   if (JSON.stringify(merged) === JSON.stringify(ours)) return to;
   if (JSON.stringify(merged) === JSON.stringify(theirs)) return current;
-  return 'dur' in base[0] ? merged : recordingSource(merged as Key[]).value;
+  return 'dur' in base[0] ? merged : recordingSource(merged as Key[], [from, to, current].some((v) => inFrames(v as string)) ? 1 : undefined).value;
 }
 
 export function mergeCurve(file: string, path: string[], from: unknown, to: unknown, current: unknown) {

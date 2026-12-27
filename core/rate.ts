@@ -55,6 +55,15 @@ export const framesSeconds = (n: number, fps: number): number => {
   return Math.floor((n * r.den * 1e6) / r.num + 1e-6) / 1e6;
 };
 
+/** The frame that starts at `s` seconds, as an edit writes a time in frames, or null when none does within
+ * `near`. By default that is a time rounded to milliseconds, or worked out at a rate's label (n / 29.97 drifts from the
+ * frame's own n × 1001 / 30000 by a millionth of it): of a recording's keyframes, a millisecond apart or more, no two are
+ * one frame. */
+export function frameAt(s: number, fps: number, near = 5.01e-4 + Math.abs(s) * 2e-6): number | null {
+  const n = Math.round(s * fps);
+  return Math.abs(framesSeconds(n, fps) - s) < near ? n : null;
+}
+
 /** A composition's duration as new_composition and set_format take it (seconds, "2.5s" or whole frames, "1f") in
  * seconds at `fps`: frames by framesSeconds, so a one-frame composition is exactly one frame. */
 export function durationSeconds(v: number | string, fps: number): number {

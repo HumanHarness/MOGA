@@ -6,7 +6,7 @@
 import { TEXT_PLACEMENT } from './node-edits.ts';
 import { findElement, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { isAnimatorAttr, staggerSteps, unitCount, unitDelays, type UnitAttr } from './text-animator.ts';
-import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, fpsOf, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { sourceOf, valueOf } from './tsx-values.ts';
 
 const refuse = (why: string): AttrWritten => ({ ok: false, why });
@@ -167,7 +167,7 @@ export function textToUnits(tree: TsxTree, element: string): AttrWritten & { uni
   for (const [attr, src] of Object.entries(el.attrs)) {
     const as = AS_NODE[attr as UnitAttr];
     if (!as) continue;
-    const v = valueOf(src);
+    const v = valueOf(src, fpsOf(tree));
     if (v.kind === 'number') unitAttrs[as] = src;
     else if (v.kind === 'keys' && v.numeric) {
       const keys = sourceOf(v).slice(1, -1);
