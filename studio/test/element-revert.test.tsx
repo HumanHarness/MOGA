@@ -57,8 +57,8 @@ for (const colorScheme of THEMES) {
     // the rest: the words go back, the width stays as it is now and is asked about again
     await app.press(REVERT);
     await app.press('id:revert-conflicts-skip');
-    await app.waitUntil(() => app.requests().some((r) => /review_change/.test(r.url)), { timeout: 10000 });
-    await app.wait(1000);
+    // said once the change was read again
+    await app.waitUntil(() => app.texts().some((t) => t.includes('保留了 1 个后来改过的字段')), { timeout: 10000 });
     expect(app.shows(BACK)).toBe(false);
     await app.press(REVERT);
     await app.waitFor('id:revert-conflict-0', { timeout: 10000 });

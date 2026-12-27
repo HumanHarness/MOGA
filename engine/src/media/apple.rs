@@ -124,6 +124,10 @@ impl Decoder for Instead {
         self.ffmpeg.start_preview();
     }
 
+    fn frame_bytes(&self) -> u64 {
+        self.ffmpeg.frame_bytes()
+    }
+
     fn backend(&self) -> Option<&'static str> {
         Some("ffmpeg")
     }

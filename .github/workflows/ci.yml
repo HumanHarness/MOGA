@@ -440,9 +440,10 @@ jobs:
       - run: |
           dir=$(dirname "$(find "$CEF_PATH" -name libcef.so | head -1)")
           printf 'MOGA_CEF_PATH=%s\nLD_LIBRARY_PATH=%s\n' "$dir" "$dir" >> "$GITHUB_ENV"
+      # The pages read the three.js that MOGA ships from the packages.
+      - uses: ./.github/actions/pnpm
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
       # a component's own page, asked for as an agent or the library does: Node starts this moga-gpu
-      - uses: ./.github/actions/pnpm
       - run: MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu node --test test/component-pages.test.ts
       # the example whose 3D device is a page (scripts/scene-ci.ts PAGES)
       - run: MOGA_GPU=$PWD/engine/target/release/moga-gpu MOGA_GPU_PAGES=$PWD/engine/target/release/moga-gpu node scripts/scene-ci.ts product-ui

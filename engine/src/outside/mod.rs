@@ -19,6 +19,8 @@ pub(crate) mod domains;
 pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
+#[cfg(any(feature = "cef", test))]
+mod three;
 
 use crate::memory::{Charge, Class, Ledger};
 use std::cell::{Ref, RefCell};
@@ -185,7 +187,8 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 
 /// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
 /// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
-pub(crate) const FRAME_VERSION: &str = "moga-page-frame-2";
+/// 3: a page imports `three` by name (#3029), so the version MOGA ships is of its frames.
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-3 three@0.187.0";
 /// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
 /// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
 const RENDERER: &str = "158.1.1";

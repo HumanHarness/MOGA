@@ -1788,6 +1788,15 @@ impl Decoder for Clip {
         &self.timing
     }
 
+    fn frame_bytes(&self) -> u64 {
+        let layout = match self.out {
+            Out::Rgb32 => Layout::Bgra8,
+            Out::Nv12(m) => Layout::Nv12(m),
+            Out::Own(layout) => layout,
+        };
+        layout.bytes(self.size.0, self.size.1) as u64
+    }
+
     fn backend(&self) -> Option<&'static str> {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
     }

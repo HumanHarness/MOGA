@@ -37,6 +37,7 @@ use std::rc::Rc as StdRc;
 use std::time::{Duration, Instant};
 
 use cef::rc::Rc;
+use cef::wrapper::stream_resource_handler::StreamResourceHandler;
 use cef::*;
 #[cfg(target_os = "macos")]
 use objc2_metal::{
@@ -883,7 +884,7 @@ wrap_load_handler! {
 }
 
 wrap_resource_request_handler! {
-    struct Fetches { own: std::sync::Arc<super::OwnSheets>, domains: std::sync::Arc<Vec<String>>, }
+    struct Fetches { own: std::sync::Arc<super::OwnSheets>, three: Option<PathBuf>, domains: std::sync::Arc<Vec<String>>, }
     impl ResourceRequestHandler {
         // a load goes ahead unless it is from the web and the project does not let its pages read there: the page then
         // fails and says which domain (super::domains). A load sent on to another address is asked about again.
@@ -913,6 +914,20 @@ wrap_resource_request_handler! {
             }
             ReturnValue::CONTINUE
         }
+        // The three.js MOGA ships is read from this MOGA, by the addresses its pages name it by.
+        fn resource_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>) -> Option<ResourceHandler> {
+            let url = CefString::from(&request?.url()).to_string();
+            let file = super::three::file_of(&url)?;
+            let found = super::three::path_of(self.three.as_deref()?, file)
+                .and_then(|f| stream_reader_create_for_file(Some(&f.to_string_lossy().as_ref().into())));
+            let (status, text) = if found.is_some() { (200, "OK") } else { (404, "Not Found") };
+            let mime = super::three::mime_type(file).into();
+            Some(Shared::new(StreamResourceHandler::new(status, text.into(), mime, None, found)))
+        }
+        fn resource_response_filter(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>, response: Option<&mut Response>) -> Option<ResponseFilter> {
+            let html = CefString::from(&response?.mime_type()).to_string() == "text/html";
+            (html && request?.resource_type() == ResourceType::MAIN_FRAME).then(|| Names::new(Default::default()))
+        }
         // A file a page asks for (a module, a picture, a stylesheet, a fetch) that does not come is a failure of the
         // page, as its document not loading is: Chromium tells the page's script nothing of a missing module, and
         // CEF's console gets no network error, so the page would draw without it and nothing would say why (#1515).
@@ -934,6 +949,62 @@ wrap_resource_request_handler! {
             // this runs on CEF's IO thread; the pages' state is the UI thread's (the one that pumps CEF's message loop)
             let mut task = FetchFailed::new(b.identifier(), format!("{url} did not load ({why})"));
             post_task(ThreadId::UI, Some(&mut task));
+        }
+    }
+}
+
+wrap_resource_handler! {
+    // What any page may read, whichever origin it is of.
+    struct Shared { file: ResourceHandler, }
+    impl ResourceHandler {
+        fn open(&self, request: Option<&mut cef::Request>, handle_request: Option<&mut ::std::os::raw::c_int>, callback: Option<&mut Callback>) -> ::std::os::raw::c_int {
+            self.file.open(request, handle_request, callback)
+        }
+        fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, redirect_url: Option<&mut CefString>) {
+            if let Some(response) = response {
+                self.file.response_headers(Some(&mut *response), response_length, redirect_url);
+                response.set_header_by_name(Some(&"Access-Control-Allow-Origin".into()), Some(&"*".into()), 1);
+            }
+        }
+        fn read(&self, data_out: *mut u8, bytes_to_read: ::std::os::raw::c_int, bytes_read: Option<&mut ::std::os::raw::c_int>, callback: Option<&mut ResourceReadCallback>) -> ::std::os::raw::c_int {
+            self.file.read(data_out, bytes_to_read, bytes_read, callback)
+        }
+    }
+}
+
+/// A page's document on its way to the page: read to its end, then given on with MOGA's names in it.
+#[derive(Default)]
+struct Document {
+    html: Vec<u8>,
+    /// how much of it was given on, once it was all read
+    given: Option<usize>,
+}
+
+wrap_response_filter! {
+    struct Names { document: std::sync::Arc<std::sync::Mutex<Document>>, }
+    impl ResponseFilter {
+        fn init_filter(&self) -> ::std::os::raw::c_int { 1 }
+        // called with each part of the document, then with none for as long as there is more to give
+        fn filter(&self, data_in: Option<&mut Vec<u8>>, data_in_read: Option<&mut usize>, data_out: Option<&mut Vec<u8>>, data_out_written: Option<&mut usize>) -> ResponseFilterStatus {
+            let mut document = self.document.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (Some(read), Some(out), Some(written)) = (data_in_read, data_out, data_out_written) else {
+                return ResponseFilterStatus::ERROR;
+            };
+            (*read, *written) = (0, 0);
+            if let Some(part) = data_in {
+                document.html.extend_from_slice(part);
+                *read = part.len();
+                return ResponseFilterStatus::NEED_MORE_DATA;
+            }
+            if document.given.is_none() {
+                document.html = super::three::with_names(std::mem::take(&mut document.html));
+            }
+            let from = document.given.unwrap_or(0);
+            let n = out.len().min(document.html.len() - from);
+            out[..n].copy_from_slice(&document.html[from..from + n]);
+            *written = n;
+            document.given = Some(from + n);
+            if from + n < document.html.len() { ResponseFilterStatus::NEED_MORE_DATA } else { ResponseFilterStatus::DONE }
         }
     }
 }
@@ -1135,6 +1206,7 @@ struct Shown {
 pub struct Cef {
     base: PathBuf,
     own: std::sync::Arc<super::OwnSheets>,
+    three: Option<PathBuf>,
     cache: PathBuf,
     pages: HashMap<(String, [u32; 2], u32), Page>,
     reloads: usize,
@@ -1249,11 +1321,33 @@ fn foresee_nothing() -> Result<(), String> {
 /// with live components: 104) cannot keep a browser open for each: Chromium ran out of shared images.
 const IDLE_FRAMES: u64 = 30;
 
+/// What comes with MOGA for its pages to read.
+#[derive(Default)]
+pub struct Shipped {
+    /// MOGA's own style sheets ([`crate::fonts::stage_sheets`]), which a converted component's page links
+    sheets: Vec<PathBuf>,
+    /// the folder of the three.js package
+    three: Option<PathBuf>,
+}
+
+impl Shipped {
+    /// What is there for the MOGA whose runtime folder this is; nothing without one.
+    pub fn with(runtime: Option<&Path>) -> Result<Self, String> {
+        let Some(runtime) = runtime else {
+            return Ok(Self::default());
+        };
+        Ok(Shipped {
+            sheets: crate::fonts::stage_sheets(runtime)?,
+            three: crate::fonts::installed(runtime, "../node_modules/three/package.json")
+                .and_then(|f| f.parent().map(Path::to_owned)),
+        })
+    }
+}
+
 impl Cef {
     /// Starts CEF in this process. `base` is the project's folder, which .html sources are found in. Once a process:
-    /// CEF cannot start again after it has shut down. `sheets`: MOGA's own style sheets
-    /// ([`crate::fonts::stage_sheets`]), which a converted component's page links.
-    pub fn new(base: impl Into<PathBuf>, sheets: &[PathBuf]) -> Result<Self, String> {
+    /// CEF cannot start again after it has shut down. `shipped`: what a page may read that comes with MOGA.
+    pub fn new(base: impl Into<PathBuf>, shipped: &Shipped) -> Result<Self, String> {
         static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("CEF runs once a process".into());
@@ -1302,8 +1396,7 @@ impl Cef {
         }
         let base = base.into();
         let own = super::OwnSheets::new(
-            sheets
-                .iter()
+            (shipped.sheets.iter())
                 .filter_map(|s| Some(file_url(&s.canonicalize().ok()?.to_string_lossy()))),
             base.canonicalize()
                 .ok()
@@ -1312,6 +1405,7 @@ impl Cef {
         Ok(Cef {
             base,
             own: own.into(),
+            three: shipped.three.clone(),
             cache,
             pages: HashMap::new(),
             reloads: 0,
@@ -1369,6 +1463,7 @@ impl Cef {
             Says::new(()),
             Requests::new(Fetches::new(
                 self.own.clone(),
+                self.three.clone(),
                 super::domains::of_project(&self.base).into(),
             )),
         );

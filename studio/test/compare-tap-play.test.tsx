@@ -4,7 +4,7 @@
 // Desktop and iPad sizes, light and dark. Headless (touches at a point): nsh test test/compare-tap-play.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, test } from 'nsh/test';
-import { quiet } from './place';
+import { comparing, quiet } from './place';
 import { open, THEMES } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -29,12 +29,12 @@ for (const size of SIZES)
       });
       await app.waitFor('id:clock', { timeout: 60000 });
       await quiet(app);
-      // a composition of its own, written twice and compared
+      // a composition of its own, written twice (its tab opens after that) and compared
       await app.keyboard.press('f7');
-      await app.waitFor('id:compare-side', { timeout: 10000 });
-      // the play bar and its clock come once the new composition's file is read
-      await app.waitFor('id:clock', { timeout: 10000 });
-      await app.wait(500);
+      await app.waitFor('id:tab-tsx-compositions/review.tsx', { timeout: 30000 });
+      await comparing(app);
+      // what changed is read: the playhead has gone to the first change, and goes nowhere by itself after
+      await app.waitFor('id:playbar-range', { timeout: 10000 });
       const playingNow = () => app.shows('label:暂停');
       const clock = () => seconds(app.value('id:clock'));
       if (playingNow()) await app.press('id:play');
@@ -43,7 +43,7 @@ for (const size of SIZES)
       await app.clear('id:clock');
       await app.type('id:clock', '1');
       await app.submit('id:clock');
-      await app.wait(300);
+      await app.waitUntil(() => clock() === 1, { timeout: 3000 });
 
       // a point in the space around the frames: under them where there is room, else beside them
       const around = app.layout('id:preview-around')!;

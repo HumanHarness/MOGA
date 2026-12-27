@@ -10,9 +10,9 @@ pub(crate) const HASHED_AS: &str = ":page-domains";
 /// How many a project may name.
 const MOST: usize = 50;
 /// The three.js MOGA ships, which its own pages name by these addresses: read whatever the project says. The browser
-/// version reads its own copy (runtime/page-files.ts).
+/// version reads its own copy (runtime/page-files.ts), and so does this one (three.rs).
 #[cfg(any(feature = "cef", test))]
-const OWN: [&str; 2] = [
+pub(crate) const OWN: [&str; 2] = [
     "https://cdn.jsdelivr.net/npm/three@0.187.0/",
     "https://unpkg.com/three@0.187.0/",
 ];
@@ -138,5 +138,7 @@ mod tests {
             OWN.iter()
                 .all(|o| o.ends_with(&format!("three@{version}/")))
         );
+        // a page that imports it by name holds no version of its own
+        assert!(super::super::FRAME_VERSION.ends_with(&format!(" three@{version}")));
     }
 }
