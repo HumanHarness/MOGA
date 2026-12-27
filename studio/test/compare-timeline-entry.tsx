@@ -1,5 +1,6 @@
 // A test-only entry: the app, plus F6, which writes compositions/review-cut (tracks) twice and compares the two, and F7,
 // the same with compositions/review (layers). compare-timeline.test.tsx reads what the timeline says about each.
+// F8 keeps back every answer about what a change did.
 import { keymap } from 'nsh';
 import { rpc } from '../api';
 import { openCompare } from '../features/review';
@@ -97,7 +98,19 @@ async function compare(name: string, [was, is]: string[], placed?: { name: strin
   openTab({ kind: 'tsx', name: `compositions/${name}.tsx` });
   openCompare({ from: first!.id, to: second!.id, title: name, composition: name });
 }
+function changesLate() {
+  const send = globalThis.fetch;
+  globalThis.fetch = (async (input, init) => {
+    const answer = await send(input, init);
+    if (String(input).endsWith('/changes')) await new Promise((ok) => setTimeout(ok, 3000));
+    return answer;
+  }) as typeof fetch;
+}
 keymap.bind(
-  { f6: () => void compare('review-cut', CUT), f7: () => void compare('review', LAYERS, { name: 'review-inner', was: inner('预告'), is: inner('抢先看') }) },
+  {
+    f8: changesLate,
+    f6: () => void compare('review-cut', CUT),
+    f7: () => void compare('review', LAYERS, { name: 'review-inner', was: inner('预告'), is: inner('抢先看') }),
+  },
   { when: 'always' },
 );

@@ -5,6 +5,7 @@ import { batch } from 'nsh';
 import { shiftedTo, type Shift } from '../../core/time-shift.ts';
 import type { TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
+import { knownChanges } from '../changes-read';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { versions } from '../store';
 import { markRows, type MarkRow } from './compare-marks';
@@ -52,7 +53,7 @@ const shown = () => {
 };
 export const compareState = () => (shown() ? 'ready' : failed() && failed() === askedRows() ? 'failed' : 'loading');
 const reads = perScope(() => ({ latest: 0 }));
-/** Reads both versions' rows of a comparison (askedRows); only the newest read shows. */
+/** Reads both versions' rows of a comparison (askedRows) and what the change did; only the newest read shows. */
 export async function readCompared(key: string) {
   if (!key) return;
   const w = here();
@@ -60,8 +61,10 @@ export async function readCompared(key: string) {
   const n = ++own.latest;
   const { composition, from, to } = JSON.parse(key) as Asked;
   const side = (version: string) => rpc('timeline_rows', { composition, ...(version === 'now' ? {} : { version }) }, w);
-  const got = await Promise.all([side(from), side(to)]).catch(() => null);
+  // without what the change did, no row has a mark and all are left out as if nothing changed (#3119)
+  const [rowsRead, did] = await Promise.all([Promise.all([side(from), side(to)]).catch(() => null), knownChanges(from, to)]);
   if (n !== own.latest) return;
+  const got = did && rowsRead;
   w.run(() =>
     batch(() => {
       failed.set(got ? '' : key);
