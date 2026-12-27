@@ -16,6 +16,7 @@ studio/test/compare-tap-play.test.tsx
 studio/test/compare-timeline.test.tsx
 studio/test/composer-draft.test.tsx
 studio/test/composer-drop.test.tsx
+studio/test/composer-enter.test.tsx
 studio/test/composer-gone.test.tsx
 studio/test/composer.test.tsx
 studio/test/delete-open-window.test.tsx

@@ -292,25 +292,21 @@ function Composer() {
       changed();
     });
   });
-  // the list follows the typing a moment later (a small debounce), with the best match highlighted
+  // the list is always that of what is typed, with the best match highlighted: Enter takes its first row however soon it
+  // comes. Only the server's search of the code waits for a pause in the typing.
   const query = signal<{ sign: string; query: string } | null>(null);
   let wait: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(wait));
   function setActive(a: { sign: string; query: string; from: number; to: number } | null) {
     active.set(a);
-    clearTimeout(wait);
-    if (!a) return setQuery(null);
-    const q = { sign: a.sign, query: a.query };
     const cur = untracked(query);
-    // opening the list is at once; narrowing it waits for a pause
-    if (!cur || cur.sign !== q.sign) setQuery(q);
-    else if (cur.query !== q.query) wait = setTimeout(() => setQuery(q), 120);
+    if (cur?.sign === a?.sign && cur?.query === a?.query) return;
+    setQuery(a && { sign: a.sign, query: a.query });
   }
   // the codebases when the @ list opens, and the files matching each query as it narrows (the last answer asked wins)
   let open = false;
   let latest = '';
   const setQuery = bind((a: { sign: string; query: string } | null) => {
-    if (!a && !untracked(query)) return;
     query.set(a);
     const at = !!a && a.sign === '@';
     if (at && !open) {
@@ -324,12 +320,16 @@ function Composer() {
     }
     open = at;
     latest = at ? a!.query.trim() : '';
+    clearTimeout(wait);
     if (!latest) return codeHits.set([]);
+    wait = setTimeout(searchCode, 120);
+  });
+  const searchCode = bind(() => {
     const q = latest;
     const setHits = codeHits.set;
     void rpc('browse', { kind: ['code'], q }).then(
       (r) => latest === q && setHits(r.items.slice(0, 8)),
-      () => setHits([]),
+      () => latest === q && setHits([]),
     );
   });
   const dismissed = signal('');
@@ -352,9 +352,13 @@ function Composer() {
       );
     return mentionOptions(a.query);
   });
-  // the highlighted row, in the list it was moved in: a new list starts at its best match
-  const moved = signal<{ list: Option[]; i: number }>({ list: [], i: 0 });
-  const hi = () => (moved().list === options() ? moved().i : 0);
+  // the highlighted row: the one the arrows moved to, kept as rows come in from the server, until something else is typed
+  const moved = signal<{ query: ReturnType<typeof query>; key: string } | null>(null);
+  const hi = () => {
+    const m = moved();
+    const at = m?.query === query() ? options().findIndex((o) => o.key === m?.key) : 0;
+    return Math.max(0, at);
+  };
   const listOpen = computed(() => options().length > 0);
   // the list's rows with a head before each group, keyed so a row is kept while the list narrows
   const cells = computed(() =>
@@ -397,7 +401,7 @@ function Composer() {
   // the highlighted row stays in sight: the list scrolls as little as it must to show it
   const rows: ViewRef[] = [];
   const move = (by: number) => {
-    moved.set({ list: options(), i: (hi() + by + options().length) % options().length });
+    moved.set({ query: query(), key: options()[(hi() + by + options().length) % options().length]!.key });
     rows[hi()]?.reveal({ vertical: 'nearest' });
   };
   // while the list is open, the arrows move the highlight and Enter or Tab takes it: the editor hands those keys to the
