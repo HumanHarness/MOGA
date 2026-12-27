@@ -180,6 +180,7 @@ test/feedback-state.test.ts
 test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts
 test/file-paths.test.ts
+test/file-waits.test.ts
 test/files.test.ts
 test/fit-keys.test.ts
 test/follow-plan.test.ts
