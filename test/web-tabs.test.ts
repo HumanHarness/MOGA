@@ -54,6 +54,12 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+/** The store alone in a worker of a blank tab: storage's sync handles are a worker's only. */
+async function openWorker(page: Page) {
+  const [worker] = await Promise.all([page.waitForEvent('worker'), page.evaluate((url) => void new Worker(url, { type: 'module' }), base + 'mirror-test.js')]);
+  while (!(await worker.evaluate(() => 'makeFiles' in globalThis))) await page.waitForTimeout(50);
+  return worker;
+}
 const started = (page: Page) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
 // the composition both tabs edit, in TSX, with a text each tab changes
 const TABS = 'compositions/tabs.tsx';
@@ -546,6 +552,22 @@ test('a folder deleted and made again keeps none of its old files in storage', {
   }
 });
 
+test('what another tab holds where a file and a folder traded places waits alone, and is stored once let go', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  const page = await context.newPage();
+  await page.goto(base);
+  const worker = await openWorker(page);
+  const seen = await worker.evaluate(() => (globalThis as unknown as Tab).heldInTheWay());
+  // the rest is stored meanwhile, also what is written after; the held ones are given up on, and said
+  assert.deepEqual(seen.held, { 'before.txt': 'new', 'later.txt': 'new', file: 'old', 'folder/in.txt': 'old' });
+  assert.deepEqual(seen.waiting, []);
+  assert.ok(seen.unsaved);
+  assert.deepEqual(seen.after, { 'before.txt': 'new', 'later.txt': 'new', 'file/in.txt': 'new', folder: 'new' });
+  assert.ok(seen.saved);
+});
+
 test('files made straight in storage are what was made, whatever is written or deleted meanwhile', { skip: !!real, timeout: 120000 }, async (t) => {
   for (const seed of [3047, 7814, 9917]) {
     const context = await browser.newContext();
@@ -553,12 +575,7 @@ test('files made straight in storage are what was made, whatever is written or d
     await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
     const page = await context.newPage();
     await page.goto(base);
-    // storage's sync handles are a worker's only
-    const [worker] = await Promise.all([
-      page.waitForEvent('worker'),
-      page.evaluate((url) => void new Worker(url, { type: 'module' }), base + 'mirror-test.js'),
-    ]);
-    while (!(await worker.evaluate(() => 'makeFiles' in globalThis))) await page.waitForTimeout(50);
+    const worker = await openWorker(page);
     const { seen } = await worker.evaluate((seed) => (globalThis as unknown as Tab).makeFiles(seed), seed);
     assert.deepEqual(seen, ['delete', 'deleteMidway', 'held', 'make', 'stop', 'write'], `seed ${seed}`);
     await context.close();

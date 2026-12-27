@@ -24,7 +24,8 @@ import { closeProject, idOf } from '../../ops/projects.ts';
 import { writeWithFrameEviction } from './opfs-baked.ts';
 import { keepFrames, makeRoom } from './site-frames.ts';
 import { heldFrames } from './held-frames.ts';
-import { dirFor, opfs, OPFS_DIR, removeOpfs, staleIn, storedAt, TMP, walk } from './opfs-dir.ts';
+import { dirFor, opfs, OPFS_DIR, removeOpfs, storedAt, TMP, walk } from './opfs-dir.ts';
+import { wentBefore } from './went-before.ts';
 import { writeOpfs } from './opfs-write.ts';
 import { sessionKey } from './session-file.ts';
 
@@ -413,34 +414,49 @@ const frameUse = (writing: (abs: string) => boolean = () => false) =>
   );
 const letGoFrames: LetGoFrames = (most, over, recentMs) => alone(async () => keepFrames(await opfs(), most, over, frameUse(), recentMs));
 
-/** What storage still has of the paths that went since the last mirror and are there again (fs.ts wentAway), as paths gone
- * from memory. A folder now where a file was, or the other way round, has the old one removed here: nothing can be written
- * there before. */
-async function wentBefore(root: FileSystemDirectoryHandle, paths: string[]): Promise<string[]> {
-  const now = (rel: string) => {
-    const st = fs.statSync(`${ROOT}/${rel}`, { throwIfNoEntry: false });
-    return !st ? null : st.isDirectory() ? 'folder' : 'file';
-  };
-  const gone: string[] = [];
-  for (const p of paths) {
-    // one still gone is removed whole
-    if (!fs.existsSync(p) || !wentAway.delete(p)) continue;
-    try {
-      for (const rel of await staleIn(root, p.slice(ROOT.length + 1), now)) {
-        if (now(rel) === null) gone.push(`${ROOT}/${rel}`);
-        else await removeOpfs(root, rel);
-      }
-    } catch (err) {
-      wentAway.add(p);
-      failed(p, err);
+/** Nothing about this path itself, a folder perhaps, is still to be done or said; what is under it has its own. */
+function settled(p: string) {
+  failures.delete(p);
+  parked.delete(p);
+  local.stored(p, false);
+}
+
+/** What is at a path in memory. */
+const inMemory = (abs: string) => {
+  const st = fs.statSync(abs, { throwIfNoEntry: false });
+  return !st ? null : st.isDirectory() ? 'folder' : 'file';
+};
+
+/** What a path waits for: a folder it was in that is gone and not removed from storage yet, or a change of its own since
+ * this pass began. Left with it, touched or parked, for the pass that takes both. */
+function waitsWith(p: string): Set<string> | undefined {
+  if (touched.has(p)) return touched;
+  for (let d = p.slice(0, p.lastIndexOf('/')); d.length > ROOT.length; d = d.slice(0, d.lastIndexOf('/'))) {
+    if (!fs.existsSync(d)) {
+      if (touched.has(d)) return touched;
+      if (parked.has(d)) return parked;
     }
   }
-  return gone;
+  return undefined;
 }
 
 async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
   // a path that went and is there again, as a folder deleted and made again: what the first one held is gone too
-  paths = [...new Set([...paths, ...(await wentBefore(root, paths))])];
+  for (const p of paths) parked.delete(p);
+  const { gone: old, inTheWay, unread } = await wentBefore(root, paths, { ROOT, wentAway, now: inMemory, settled, failed });
+  paths = [...new Set([...paths, ...old])];
+  /** Removes what is in the way of a path, itself or a folder it is in. Refused (another tab reads it), it is the
+   * path's own failure, and looked for again when the path is tried again. */
+  const makeWay = async (p: string) => {
+    for (const w of inTheWay) {
+      if (p !== w && !p.startsWith(w + '/')) continue;
+      wentAway.add(w);
+      await removeOpfs(root, w.slice(ROOT.length + 1));
+      wentAway.delete(w);
+      inTheWay.delete(w);
+      if (w !== p) settled(w);
+    }
+  };
   // what is gone first, a folder before what was in it (it goes whole), then what is written, moga.json first: in the
   // order they were touched, a project's moga.json could go before its folder or come after its files, and a tab ended
   // between the two left a folder with files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
@@ -452,12 +468,14 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
   const completed = new Set<string>();
   const mergedHere = new Map<string, Take>();
   const times: Record<string, Times> = {};
-  for (const p of paths) parked.delete(p);
+  // each file once in a pass, by itself or with its folder
+  const tried = new Set<string>();
   for (const p of paths) {
     // A recursive deletion may have arrived during an earlier close. Leave
     // its children for the next pass, after the folder itself.
-    if (pendingChange(p)) {
-      touched.add(p);
+    const waits = unread.has(p) ? undefined : waitsWith(p);
+    if (waits) {
+      waits.add(p);
       continue;
     }
     if (hubSession(p)) {
@@ -474,7 +492,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       continue;
     }
     // made again since the look above
-    if (wentAway.has(p) && fs.existsSync(p)) {
+    if (wentAway.has(p) && !unread.has(p) && !inTheWay.has(p) && fs.existsSync(p)) {
       touched.add(p);
       continue;
     }
@@ -497,9 +515,18 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       told.push(p);
       continue;
     }
+    if (files[0] !== p) {
+      // a folder, maybe an empty one, where storage has a file
+      try {
+        await makeWay(p);
+        if (!unread.has(p)) settled(p);
+      } catch (err) {
+        failed(p, err);
+      }
+    }
     for (const f of files) {
-      // stored with its folder in this pass; written since, it is the next one's
-      if (completed.has(f)) continue;
+      if (tried.has(f)) continue;
+      tried.add(f);
       // made straight in storage, and not written since (a write lets the handle go): it is there already
       if (madeThere.delete(f) && handleOf(f)) {
         parked.delete(f);
@@ -511,6 +538,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
         continue;
       }
       try {
+        await makeWay(f);
         let data = fs.readFileSync(f) as Uint8Array;
         const was = agreed(f);
         const at = mineAt(f);
@@ -524,7 +552,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
           // A delayed delivery can land under the project lock while OPFS is being read.
           // Never compare the old bytes against its new baseline. A new local edit
           // retains its own place in the next mirror.
-          if (agreed(f) !== was || pendingChange(f)) {
+          if (agreed(f) !== was || waitsWith(f)) {
             touched.add(f);
             continue;
           }

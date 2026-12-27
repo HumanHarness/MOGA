@@ -1,7 +1,7 @@
 // Run in a blank tab with the mirror advanced explicitly by the test.
 import { exclusiveAfter, exclusiveDir } from '../../ops/history.ts';
 import fs, { touched, written } from '../src/node/fs.ts';
-import { boot, ensureProject, flush, PROJECT, resumeMirror, TRIES } from '../src/store.ts';
+import { boot, ensureProject, flush, local, PROJECT, resumeMirror, TRIES } from '../src/store.ts';
 
 export async function exercise(seed: number, tab: string) {
   const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
@@ -107,6 +107,46 @@ export async function deletionTest() {
   return JSON.parse(await (await (await dir.getFileHandle('moga.json')).getFile()).text()).name;
 }
 
+/** Every file under a stored folder, with its text. */
+async function textsIn(dir: FileSystemDirectoryHandle, at = '', files: Record<string, string> = {}) {
+  for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+    if (h.kind === 'directory') await textsIn(h as FileSystemDirectoryHandle, `${at}${name}/`, files);
+    else files[at + name] = await (await (h as FileSystemFileHandle).getFile()).text();
+  }
+  return files;
+}
+
+/** A file and a folder trade places while another tab holds the files that were there: what storage has once the mirror
+ * gave up on them, and once the other tab let go. */
+export async function heldInTheWay() {
+  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });
+  const project = await root.getDirectoryHandle('project', { create: true });
+  await boot();
+  await ensureProject(PROJECT);
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(`${PROJECT}/notes/${file}`.replace(/\/[^/]*$/, ''), { recursive: true });
+    fs.writeFileSync(`${PROJECT}/notes/${file}`, text);
+  };
+  write('folder/in.txt', 'old');
+  write('file', 'old');
+  await flush();
+  const notes = await project.getDirectoryHandle('notes');
+  const hold = async (file: FileSystemFileHandle) =>
+    (file as unknown as { createSyncAccessHandle(o: object): Promise<{ close(): void }> }).createSyncAccessHandle({ mode: 'read-only' });
+  const others = [await hold(await notes.getFileHandle('file')), await hold(await (await notes.getDirectoryHandle('folder')).getFileHandle('in.txt'))];
+  fs.rmSync(PROJECT + '/notes', { recursive: true });
+  for (const f of ['folder', 'file/in.txt', 'before.txt']) write(f, 'new');
+  for (let i = 0; i < TRIES; i++) await flush();
+  write('later.txt', 'new');
+  await flush();
+  const unsaved = () => local.refusedIn(PROJECT);
+  const seen = { held: await textsIn(notes), waiting: [...touched].filter((p) => p.startsWith(PROJECT)), unsaved: unsaved() };
+  for (const h of others) h.close();
+  resumeMirror();
+  await flush();
+  return { ...seen, after: await textsIn(notes), saved: !unsaved() };
+}
+
 /** A folder deleted and made again before the mirror runs: what storage holds of it after each write or removal there, the
  * last once the mirror has caught up. */
 export async function madeAgain() {
@@ -124,17 +164,7 @@ export async function madeAgain() {
   // a file where a folder was, and a folder where a file was
   for (const f of ['b.txt', 'folder', 'file/in.txt', 'moga.json']) write(f, 'new');
   const stored: Record<string, string>[] = [];
-  const look = async () => {
-    const files: Record<string, string> = {};
-    const walk = async (dir: FileSystemDirectoryHandle, at: string) => {
-      for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-        if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}${name}/`);
-        else files[at + name] = await (await (h as FileSystemFileHandle).getFile()).text();
-      }
-    };
-    await walk(await project.getDirectoryHandle('notes'), '');
-    stored.push(files);
-  };
+  const look = async () => void stored.push(await textsIn(await project.getDirectoryHandle('notes')));
   const { removeEntry } = FileSystemDirectoryHandle.prototype;
   const { close } = FileSystemWritableFileStream.prototype;
   try {

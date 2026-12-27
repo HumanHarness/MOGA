@@ -58,10 +58,11 @@ export class Local {
     this.refused.set(abs, why);
     this.emit();
   }
-  /** A file (or a folder, removed) now as storage has it: whatever was refused at or under it is no longer only here. */
-  stored(abs: string) {
+  /** A file (or a folder, removed) now as storage has it: whatever was refused at or under it is no longer only here;
+   * `under` false, at it alone. */
+  stored(abs: string, under = true) {
     let n = 0;
-    for (const p of this.refused.keys()) if (p === abs || p.startsWith(abs + '/')) n += +this.refused.delete(p);
+    for (const p of this.refused.keys()) if (p === abs || (under && p.startsWith(abs + '/'))) n += +this.refused.delete(p);
     if (n) this.emit();
   }
   /** Whether a write storage refused, at or under this path, is only in this tab. */

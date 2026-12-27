@@ -27,7 +27,7 @@ CONSTANTS
     GuardGone,   \* TRUE: an operation refuses to run in a project whose moga.json is gone (moga.ts registry.runOp)
     BootRepairs, \* TRUE: boot writes moga.json again when the folder has files but no moga.json (store.ts boot, #568)
     StopMade,    \* TRUE: deleting the project stops a film being made in its folder (made-in-storage.ts, #3047)
-    TakesOld,    \* TRUE: the mirror removes what a folder deleted and made again held before (store.ts wentBefore, #3052)
+    TakesOld,    \* TRUE: the mirror removes what a folder deleted and made again held before (went-before.ts, #3052)
     DirFirst     \* TRUE: the mirror removes what is gone before it writes, a folder before what was in it (store.ts mirrorPaths)
 
 Json == "moga.json"
@@ -162,12 +162,13 @@ MakeAgain ==
 (* what OPFS still has of the one before is taken as files gone, each       *)
 (* removed on its own (wentBefore). What is gone goes before what is        *)
 (* written, and moga.json is written before the rest. A folder a handle is  *)
-(* open in is not removed (the browser refuses).                            *)
+(* open in is not removed (the browser refuses). A folder there again that  *)
+(* could not be read is taken later, its files written meanwhile.           *)
 MirrorFile(f) ==
     /\ tab = "up"
     /\ f \in touched
     /\ DirFirst =>
-          /\ ~(Dir \in touched /\ (mem = {} \/ (TakesOld /\ went)))
+          /\ ~(Dir \in touched /\ mem = {})
           /\ f \in mem => /\ touched \cap Files \subseteq mem
                          /\ (f = Json \/ Json \notin touched)
     /\ opfs' = IF f \in mem THEN opfs \cup {f} ELSE opfs \ {f}
