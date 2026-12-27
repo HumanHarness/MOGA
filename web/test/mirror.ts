@@ -3,6 +3,7 @@ import type { MirrorTab } from './mirror-api.ts';
 import fs, { touched, vol } from '../src/node/fs.ts';
 import { boot, ensureProject, flush, PROJECT } from '../src/store.ts';
 import { makeFiles } from './made-exercise.ts';
+import { makeShared, openShared, shareFiles, sharedNow } from './shared-exercise.ts';
 import { deletionTest, exercise, heldInTheWay, madeAgain, reopen } from './mirror-exercise.ts';
 import { remember } from '../src/tabs.ts';
 import { exclusiveDir } from '../../ops/history.ts';
@@ -85,5 +86,5 @@ async function mirrorTest() {
   return { dirty, heard: memory, stored, pending, edited, loaded, late, inside, last: await (await file.getFile()).text() };
 }
 
-const tab: MirrorTab = { deletionTest, exercise, heldInTheWay, madeAgain, makeFiles, reopen };
+const tab: MirrorTab = { deletionTest, exercise, heldInTheWay, madeAgain, makeFiles, makeShared, openShared, reopen, shareFiles, sharedNow };
 Object.assign(globalThis, { mirrorTest, ...tab });

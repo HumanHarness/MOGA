@@ -100,6 +100,14 @@ third tab, whose `start:` generation a tab with none writes its memory over) pas
 generation a `start:` one too, so every one is taken, 6aa2bcb54) must fail `NoSilentLoss`. `test/web-local-copy.test.ts` checks the pieces
 against a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab in Chromium.
 
+## A file another tab reads
+
+`LetGo.tla` models one tab replacing a large file another reads through a handle (`web/src/let-go.ts`,
+`web/src/shared-files.ts`), the first closing at any point and the second sometimes too slow to answer. `LetGo.cfg` is
+the code: the new file gets stored, and the second tab always has the stored one open again in the end. `LetGoUnasked`
+(the first only tries again), `LetGoTold` (the second takes the file up only when told of a new one) and `LetGoAtOnce`
+(without waiting for the storage lock) must each fail. It assumes one holder and that a move or removal is whole.
+
 ## A full disk and an account change
 
 `TabRecovery.cfg` models one open copy, two edits of a file, a second tab changing sign-in and the room changing edit access. Pending writes must be retriable, a session must belong to one account, and only the editor may send. `DropFull`, `MergeAccount`, `ReuseSocket` and `IgnoreReader` must each find a counterexample. Check the actual browser paths with `test/web-tabs.test.ts` and replay role changes with `test/live-read.test.ts`. The model starts enforcing the new identity at session delivery. Closing a tab can still lose bytes OPFS refused.

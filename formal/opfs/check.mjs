@@ -60,6 +60,16 @@ check(here, 'OpfsMirror', EXPECT, [
     },
   },
   {
+    // #3066: a tab replaces a large file another tab reads through a handle
+    module: 'LetGo',
+    expect: {
+      LetGo: 'pass',
+      LetGoUnasked: 'temporal violated', // the code before: refused for as long as the other tab is open
+      LetGoTold: 'temporal violated', // taken up again only when told: never, when the asking tab closed first
+      LetGoAtOnce: 'temporal violated', // without waiting for the lock: held again before the other could replace it
+    },
+  },
+  {
     module: 'TabRecovery',
     expect: {
       TabRecovery: 'pass',
