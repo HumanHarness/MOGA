@@ -7,7 +7,8 @@ import { test, type TestContext } from 'node:test';
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 import { setMemoryCap } from '../ops/memory.ts';
 import { holdMemory, poolState } from '../ops/memory-lease.ts';
-import { holdPlace, holdRenderPlace, queueProxy, proxyDemand } from '../ops/proxy-jobs.ts';
+import { Effect } from 'effect';
+import { holdPlace, holdRenderPlace, inRenderPlace, queueProxy, proxyDemand } from '../ops/proxy-jobs.ts';
 import type { ProxyDemand, ProxyWork } from '../ops/proxy-work.ts';
 import { JobRunner, type Job } from '../ops/render-jobs.ts';
 import { claimOutputs } from '../ops/render-outputs.ts';
@@ -423,4 +424,44 @@ schedules('exports and a job a person asked for take the two places in turn: no 
     await tick();
   }
   assert.equal(poolState().held, 0);
+});
+
+test('an export starts at once beside two proxies nobody waits on, and one that waited says it is under way again (#3028)', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  setMemoryCap(4);
+  t.after(() => setMemoryCap(0));
+  t.after(freeMemory(t, 16 * 1024, 80));
+  await sleep(1100);
+  demand({});
+  const a = new Window();
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  let started = 0;
+  const slow = (src: string) =>
+    work(src, async ({ beforeEncode }) => {
+      started++;
+      await beforeEncode();
+      await gate;
+      return true;
+    });
+  const proxies = [queueProxy(a, slow('auto-1.mp4'))!, queueProxy(a, slow('auto-2.mp4'))!];
+  const stop = new AbortController();
+  t.after(() => (open(), stop.abort()));
+  await until(() => started === 2);
+  let leave: (() => void) | undefined;
+  void holdRenderPlace({ signal: stop.signal }).then((l) => (leave = l));
+  for (let i = 0; i < 5; i++) await tick();
+  assert.ok(leave, 'the export did not wait for proxies nobody waits on');
+  // two exports fill the places a person's work takes: a third waits, then says it is encoding once it has one
+  let second!: () => void;
+  second = await holdRenderPlace({ signal: stop.signal });
+  const job = a.start('render', {}, (progress) => inRenderPlace(Effect.succeed(1), progress));
+  await until(() => a.describe(job.id).stage === 'queued');
+  leave();
+  assert.equal((await a.wait(job.id)).stage, 'encoding');
+  second();
+  open();
+  for (const p of proxies) await a.wait(p.id);
+  stop.abort();
+  demand({});
 });

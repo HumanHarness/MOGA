@@ -147,11 +147,14 @@ function admit() {
     // later work running (one short stretch) does not hold back what is asked or played
     const ahead = running.filter((r) => r.cls !== 'later');
     const extra = request.cls === 'extra';
-    if (ahead.length >= PLACES || (extra && running.length >= PLACES)) return 'capacity';
     if (request.render) {
+      // an export waits only for work a person waits on (other exports, transcriptions, proxies playback needs); a
+      // proxy nobody waits on yet is `later` work (resources.md §1) and never holds one back
+      if (ahead.filter((r) => r.render || others.has(r) || rank(r) <= 1).length >= PLACES) return 'capacity';
       request.release = () => {};
       return;
     }
+    if (ahead.length >= PLACES || (extra && running.length >= PLACES)) return 'capacity';
     // what a person asked for goes beside an export, in turn; a proxy nobody waits on yet does not slow one
     if (exporting && (extra || rank(request) > 1)) return 'foreground';
     if (request.software && ahead.some((r) => r.software)) return 'software';
@@ -368,7 +371,13 @@ export async function holdRenderPlace(o: { signal: AbortSignal; queued?: (why: Q
 export const inRenderPlace = <A, R>(run: Effect.Effect<A, RenderError, R>, onFrame?: JobProgress) =>
   Effect.acquireUseRelease(
     Effect.tryPromise({
-      try: (signal) => holdRenderPlace({ signal, ...(onFrame ? { queued: (why) => onFrame(0, 0, 'queued', why) } : {}) }),
+      try: async (signal) => {
+        let queued = false;
+        const leave = await holdRenderPlace({ signal, queued: (why) => ((queued = true), onFrame?.(0, 0, 'queued', why)) });
+        // a job keeps the last stage it was told, so one that waited says it is under way again
+        if (queued) onFrame?.(0, 0, 'encoding');
+        return leave;
+      },
       catch: (e) => new RenderError({ message: e instanceof Error ? e.message : String(e) }),
     }),
     () => run,
