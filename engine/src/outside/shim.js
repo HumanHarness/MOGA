@@ -272,9 +272,11 @@
   // Where a mistake in a script is: its file, from the page's folder on, and the line. Nothing where the browser names no
   // file. The preview's page runs copies of the files (`blob:`), which it names itself (runtime/page-document.ts).
   const place = (at) => {
-    if (!at || !/^(https?|blob):/.test(at.filename)) return '';
+    if (!at || !/^(file|https?|blob):/.test(at.filename)) return '';
     const folder = new URL('.', document.baseURI).href;
-    return ` (${at.filename.startsWith(folder) ? decodeURI(at.filename.slice(folder.length)) : at.filename}:${at.lineno})`;
+    const file = at.filename.startsWith(folder) ? at.filename.slice(folder.length) : at.filename;
+    // a name may hold a `%` that stands for itself, on which decodeURI throws
+    return ` (${file.replace(/(%[\da-f]{2})+/gi, (coded) => new TextDecoder().decode(Uint8Array.from(coded.slice(1).split('%'), (h) => parseInt(h, 16))))}:${at.lineno})`;
   };
   const unloaded = (e, at) => {
     if (broken) return;

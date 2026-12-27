@@ -286,6 +286,30 @@ fn film_of(name: &str, pages: &[(&str, &str)]) -> PathBuf {
     project
 }
 
+/// A script that is not JavaScript is named, with its line (#3113): a server's "not found" page kept as one, which a
+/// script of the page's imports. A `%` in its name stands for itself.
+#[test]
+#[ignore = "needs CEF"]
+fn a_script_that_does_not_read_is_named() {
+    let project = film_of(
+        "mistake",
+        &[(
+            "card",
+            r#"<!doctype html><script type=module src="lib/start.js"></script>"#,
+        )],
+    );
+    std::fs::create_dir_all(project.join("lib")).unwrap();
+    std::fs::write(project.join("lib/start.js"), "import './100%.js'").unwrap();
+    std::fs::write(project.join("lib/100%.js"), "\n<!doctype html>").unwrap();
+    let (ok, said) = run(project.join("film.tsx").to_str().unwrap(), &[]);
+    let _ = std::fs::remove_dir_all(&project);
+    assert!(!ok, "a page whose script does not read exported");
+    assert!(
+        said.contains("SyntaxError") && said.contains("(lib/100%.js:2)"),
+        "{said}"
+    );
+}
+
 /// A page imports three.js by name with no import map of its own (#3029), and MOGA's own copy is what it gets: there is
 /// no network here. A page's own import map still says what the names it has are.
 #[test]
