@@ -476,6 +476,8 @@ fn main() {
     if let Some(code) = moga_gpu::outside::cef::subprocess() {
         std::process::exit(code);
     }
+    // it has no window, so Windows takes it for background work, while a person waits for its export
+    moga_gpu::media::cpu::never_throttled();
     if let Err(e) = run() {
         eprintln!("moga-gpu: {e}");
         std::process::exit(1);
