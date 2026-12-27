@@ -12,6 +12,7 @@ import { idOf } from '../ops/projects.ts';
 import { askServe } from '../ops/shared-serve.ts';
 import { tsxNames } from '../ops/tsx-list.ts';
 import { asciiSource, bundlePrograms, PROGRAMS } from '../scripts/bundle.ts';
+import { endServe } from './serve-here.ts';
 import { tmpProject } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -117,6 +118,7 @@ test(
     const agent = spawn(process.execPath, [path.join(pkg, 'dist', 'moga.js'), 'mcp', '--project', dir], { env, stdio: ['pipe', 'pipe', 'inherit'] });
     t.after(() => {
       agent.kill();
+      endServe();
       fs.rmSync(engine, { recursive: true, force: true });
       fs.rmSync(dir, { recursive: true, force: true });
     });

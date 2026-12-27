@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../mcp/server.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { endServe } from './serve-here.ts';
 import { REPO } from './helpers.ts';
 import { toolset } from '../agent/toolset.ts';
 import { registry } from '../ops/registry.ts';
@@ -44,6 +45,7 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   const c = new Client({ name: 'moga-mapping', version: '1' });
   t.after(async () => {
     await c.close();
+    endServe(path.join(dir, 'home'));
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await c.connect(
@@ -219,6 +221,7 @@ test("Seven controls, a shared expression and a safe disconnect: the Studio's op
   const c = new Client({ name: 'rig', version: '1' });
   t.after(async () => {
     await c.close();
+    endServe(path.join(dir, 'home'));
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await c.connect(
