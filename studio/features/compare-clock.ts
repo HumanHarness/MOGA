@@ -16,6 +16,8 @@ export function compareClock(looping: () => boolean) {
   return setInterval(() => w.run(step), 1000 / 30);
   function step() {
     const d = duration();
+    // no length yet: the composition's file and its two versions are still being read. It plays from here once they are
+    if (d <= 0) return void (start = Date.now() - playhead() * 1000);
     const t = (Date.now() - start) / 1000;
     const l = looped ? loopSpan() : null;
     if (l && t >= l.to) {

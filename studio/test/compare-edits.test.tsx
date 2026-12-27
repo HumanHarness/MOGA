@@ -4,6 +4,7 @@
 // takes the tab back to itself. Against `moga serve` with the seeded project
 // (node scripts/studio-seed.ts): nsh test --target web test/compare-edits.test.tsx
 import { expect, test } from 'nsh/test';
+import { comparing } from './place';
 import { open, THEMES } from './studio';
 
 const TEASER = 'id:tab-tsx-compositions/teaser.tsx';
@@ -18,6 +19,7 @@ for (const colorScheme of THEMES)
       colorScheme,
       storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) },
     });
+    const shown = (edit: string) => app.accessibility(`id:compare-edit-${edit}`)?.selected === true;
     await app.film('teaser');
     // a finished reply's steps are folded into one line; its change is one line too
     await app.waitFor('id:reply-work-toggle', { timeout: 15000 });
@@ -26,19 +28,18 @@ for (const colorScheme of THEMES)
     await app.screenshot(out(`chat-clean-${colorScheme}`));
     await app.press('id:turn-changes-mdemo02');
     await app.waitFor('id:compare-edits', { timeout: 10000 });
-    await app.wait(1500);
+    await comparing(app);
+    expect(shown('all')).toBe(true);
     await app.screenshot(out(`compare-edits-all-${colorScheme}`));
     // one edit alone, the list staying
     await app.press('id:compare-edit-1');
-    await app.waitFor('id:compare-edits', { timeout: 10000 });
-    await app.wait(1500);
+    await app.waitUntil(() => shown('1') && !shown('all'), { timeout: 10000 });
+    await comparing(app);
     await app.screenshot(out(`compare-edits-one-${colorScheme}`));
     // compare mode is the composition's own tab: no tab of its own came up
     expect(app.count(TEASER)).toBe(1);
     // ✕: the tab back to itself, the edits gone with the compare
     await app.press('id:diff-close');
-    await app.wait(500);
-    expect(app.shows('id:stage-before')).toBe(false);
-    expect(app.shows('id:compare-edits')).toBe(false);
+    await app.waitUntil(() => !app.shows('id:stage-before') && !app.shows('id:compare-edits'), { timeout: 5000 });
     expect(app.shows(TEASER)).toBe(true);
   }, 90000);
