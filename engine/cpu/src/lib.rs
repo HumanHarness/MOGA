@@ -77,12 +77,12 @@ pub fn raised<R>(work: impl FnOnce() -> R) -> R {
     work()
 }
 
-/// Keeps Windows from throttling this process: the Studio, as it starts (#2770). Windows 11 takes a process whose window
-/// other windows cover for background work and queues all its threads, at whatever priority, on the efficiency cores.
-/// With other programs keeping those full, the threads had work and no core for up to half a minute at a time beside
-/// idle performance cores, and a project opened under another window took a minute instead of ten seconds. A person who
-/// opens a project, plays one or exports it and looks at something else meanwhile still waits for it. A thread with
-/// nothing to do costs no power either way. Nothing to do on another system.
+/// Keeps Windows from throttling this process: the Studio (#2770) and moga-gpu, as they start. Windows 11 takes a
+/// process whose window other windows cover for background work and queues all its threads, at whatever priority, on
+/// the efficiency cores. With other programs keeping those full, the threads had work and no core for up to half a
+/// minute at a time beside idle performance cores, and a project opened under another window took a minute instead of
+/// ten seconds. A person who opens a project, plays one or exports it and looks at something else meanwhile still waits
+/// for it. A thread with nothing to do costs no power either way. Nothing to do on another system.
 pub fn never_throttled() {
     #[cfg(windows)]
     // SAFETY: the pseudo handle of this process, always valid.
