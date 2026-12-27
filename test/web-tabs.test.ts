@@ -495,18 +495,28 @@ test('OPFS full during the first launch keeps a usable project until space retur
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.addInitScript(() => {
+    const refused: Record<string, number> = ((globalThis as { refused?: object }).refused = { 'moga.json': 0, 'tabs.tsx': 0 });
     const write = FileSystemFileHandle.prototype.createWritable;
     FileSystemFileHandle.prototype.createWritable = async function (...args) {
-      if (this.name === 'moga.json' && !sessionStorage.getItem('space')) throw new DOMException('No space', 'QuotaExceededError');
+      if (this.name in refused && !sessionStorage.getItem('space')) {
+        refused[this.name]!++;
+        throw new DOMException('No space', 'QuotaExceededError');
+      }
       return write.apply(this, args);
     };
   });
+  /** A file refused twice: the second try saw what the first left in storage. */
+  const refusedTwice = (name: string) =>
+    page.waitForFunction((name) => (globalThis as unknown as { refused: Record<string, number> }).refused[name]! >= 2, name, { timeout: 20_000 });
   await page.goto(base + '?engine=page');
   await started(page);
+  await refusedTwice('moga.json');
   const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
   assert.equal(made.ok, false);
   assert.equal(made.applied, true);
   assert.match(made.error ?? '', /unconfirmed/i);
+  // what storage refused is still whole in the tab
+  await refusedTwice('tabs.tsx');
   assert.match((await source(page))!, /id="one"/);
   await page.evaluate(() => {
     sessionStorage.setItem('space', 'ok');

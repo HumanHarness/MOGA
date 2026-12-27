@@ -70,6 +70,15 @@ check(here, 'OpfsMirror', EXPECT, [
     expect: { TabReceipt: 'pass', TabReceiptTaken: 'temporal violated' },
   },
   {
+    // #3096: storage refuses a file new to it, or the tab ends while it is written: the empty file made first
+    module: 'RefusedWrite',
+    expect: {
+      RefusedWrite: 'pass',
+      RefusedLeft: 'Whole violated', // the code before: the next try took the empty file for another tab's
+      RefusedEnds: 'Whole violated', // removed when refused, while one a tab ended on is still read as another tab's
+    },
+  },
+  {
     // #3066: a tab replaces a large file another tab reads through a handle
     module: 'LetGo',
     expect: {
