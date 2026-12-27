@@ -307,7 +307,6 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
     'moga.json': { name: 'Turn schedule', format: FORMAT },
     ...Object.fromEntries(names.map((n) => [`compositions/${n}.tsx`, src(n, 0)])),
   });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
   const p = ctx.project;
@@ -315,6 +314,8 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
   const conversation = ctx.chats.create('api', 'a').id;
   const chat = mcpTools({ repo: REPO, projectDir: dir, conversation, turn: 'm1', system: '', prompt: '' });
   t.after(() => chat.close());
+  // last: hooks run in the order they are given, and the chat's own processes work in the folder until it closes
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   await chat.list();
   const pins: { composition: string; version: string; text: string }[] = [];
   let n = 0;

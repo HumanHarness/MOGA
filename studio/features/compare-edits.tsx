@@ -83,9 +83,20 @@ function CompareEdits() {
   return (
     <Scroll class="flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="compare-edits">
       <EditRow label={tr('compare.edits_all')} on={!shown()} onPress={whole} testID="compare-edit-all" />
-      {now().edits.map((c, k) => (
-        <EditRow label={commitTitle(c)} n={k + 1} hint={when(c.at)} on={shown() === c.id} onPress={() => one(c)} testID={`compare-edit-${k + 1}`} />
-      ))}
+      {/* by its id, so a row stays the same view when the history loads again or another row is picked: made
+          again, it lost the press that was on it */}
+      <Each of={now().edits} key={(c) => c.id}>
+        {(c, k) => (
+          <EditRow
+            label={commitTitle(c())}
+            n={k() + 1}
+            hint={when(c().at)}
+            on={shown() === c().id}
+            onPress={() => one(c())}
+            testID={`compare-edit-${k() + 1}`}
+          />
+        )}
+      </Each>
     </Scroll>
   );
 }
