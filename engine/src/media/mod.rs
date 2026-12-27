@@ -233,6 +233,9 @@ pub struct Picture {
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
     /// [`Picture::premultiplied`] need not look. False when it may not be, and it is looked at.
     pub opaque: bool,
+    /// The file it was read from: a picture's, drawn frame after frame, not a video's, drawn once or twice. It can let
+    /// go of its pixels and read them again ([`Picture::light`]).
+    pub file: Option<PictureFile>,
     /// Its bytes in the preview's memory ledger, while a video reader holds it or anything after it does
     /// ([`crate::memory`]).
     pub charge: Option<crate::memory::Charge>,
@@ -267,6 +270,13 @@ impl Pool {
     pub fn kept(&self) -> usize {
         self.0.lock().unwrap().len()
     }
+}
+
+/// Where a picture's pixels are read again.
+#[derive(Clone)]
+pub struct PictureFile {
+    backend: Arc<dyn Backend>,
+    path: PathBuf,
 }
 
 impl Drop for Picture {
@@ -317,6 +327,7 @@ impl Picture {
             #[cfg(not(target_arch = "wasm32"))]
             staged: None,
             opaque: false,
+            file: None,
             charge: None,
         }
     }
@@ -342,6 +353,32 @@ impl Picture {
             planes: p.planes.reading(self.colour),
             ..p
         })
+    }
+
+    /// This picture, without its pixels: what draws it finds the texture made from them by the same `id`, and reads the
+    /// file again where it needs another ([`Picture::whole`]). None for one that cannot be read again.
+    pub(crate) fn light(&self) -> Option<Self> {
+        let file = self.file.clone().filter(|_| !self.pixels.is_empty())?;
+        let mut light = Self::new(self.width, self.height, self.layout, vec![], self.turn);
+        light.id = self.id;
+        light.colour = self.colour;
+        light.tags = self.tags;
+        light.opaque = self.opaque;
+        light.file = Some(file);
+        Some(light)
+    }
+
+    /// A [`Picture::light`] one read from its file again; None for one that has its pixels.
+    pub(crate) fn whole(&self) -> Result<Option<Self>, Error> {
+        let Some(file) = self.file.as_ref().filter(|_| self.pixels.is_empty()) else {
+            return Ok(None);
+        };
+        let again = file.backend.open_picture(&file.path)?;
+        if (again.width, again.height, again.layout) != (self.width, self.height, self.layout) {
+            let path = file.path.display();
+            return Err(err(format!("{path} changed while it was drawn")));
+        }
+        Ok(Some(again))
     }
 
     /// Its rows, packed, as `layout` lays them out: copied off its surface when it is on one.
@@ -2226,10 +2263,14 @@ impl Media {
         }
         if !self.pictures.contains_key(src) {
             self.read_project_colours(false);
-            let got = self
-                .backend
-                .open_picture(&self.path(src))
-                .map(|p| Arc::new(self.interpreted(src, p)));
+            let got = self.backend.open_picture(&self.path(src)).map(|p| {
+                let mut p = self.interpreted(src, p);
+                p.file = Some(PictureFile {
+                    backend: self.backend.clone(),
+                    path: self.path(src),
+                });
+                Arc::new(p)
+            });
             self.pictures.insert(src, got);
         }
         // a preview's are kept, and not counted: decoded again, one would hold up the drawing thread

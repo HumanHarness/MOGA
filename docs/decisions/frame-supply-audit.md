@@ -152,7 +152,8 @@ gives them.
   disk are since PR #2386. On the GPU, the renderer's own textures and spares and
   the decoder's pool are in the system's figure for the process, and the kept frames make room for them
   (`engine/src/memory/video.rs`, #2104). An export's decoded picture files are counted, and those off the screen go
-  when room is short (`engine/src/media/pictures.rs`, #3026), and it closes a clip once none of the
+  when room is short, those on it their pixels (`engine/src/media/pictures.rs`, #3026); on the GPU it keeps a picture
+  only at the sizes it is drawn at (`Renderer::reduced`). It closes a clip once none of the
   frames it reads ahead shows it (`Media::close_passed`), its decoder with it. Open: a preview's picture files, the decoder's pool in the memory account, the page process.
 - Evidence (survey): a page's held picture (`Handed.held`), the queue of frames read back for writing (a channel
   with no bound), three write buffers on their way, the decoder's pool of 16 buffers (`Pool::KEEP`), the staging
