@@ -207,6 +207,8 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
     'gone.html': `<!doctype html><script type=module src="gone.js"></script>`,
     'blank.html': '<!doctype html><p>',
     'mistake.html': '<!doctype html><style>body{background:red}</style><script type=module>const a = ;</script>',
+    'kind.html': `<!doctype html><style>body{background:red}</style><script type=module>import a from './a.js' with { type: 'json' }</script>`,
+    'a.js': 'export default 1',
     // errors of the page's own code, none with a call of its in the stack
     'own.html': `<!doctype html><style>body{background:red}</style><script type=module>WebAssembly.instantiateStreaming(fetch('data:text/plain,x'))</script>
       <script type=module>Error.stackTraceLimit = 0; null.x</script>`,
@@ -225,6 +227,7 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
   );
   assert.equal(s.asked.filter((u) => u === '/project/gone.js').length, 1);
   for (const r of await draw(page, 'mistake.html', [1, 2, 1])) assert.match(r.error ?? 'drawn', /loading a script failed: SyntaxError/);
+  for (const r of await draw(page, 'kind.html', [1, 2])) assert.match(r.error ?? 'drawn', /loading a script failed: .* did not load/);
   assert.deepEqual(
     (await draw(page, 'own.html', [1, 2])).map((r) => r.error),
     [undefined, undefined],

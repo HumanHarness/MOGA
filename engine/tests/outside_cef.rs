@@ -392,6 +392,13 @@ fn a_page_whose_script_cannot_load_says_why() {
             "Error.stackTraceLimit = 0; import('nobody-has-this')",
             "nobody-has-this",
         ),
+        // a file that came, but is no JavaScript (#3039): the browser says so only in its console
+        ("kind", "import 'data:text/plain,1'", "text/plain"),
+        (
+            "json",
+            "import a from 'data:text/javascript,1' with { type: 'json' }",
+            "JSON module",
+        ),
     ] {
         let (ok, said) = export(name, &module(script));
         assert!(!ok, "{name} exported");
