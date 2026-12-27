@@ -228,7 +228,7 @@ on refusal only when it is neither a proxy nor an extra reader and no non-later 
 Later requests have their own admission path. This fallback reports its estimate through reserveChild,
 reducing local and peer room once without claiming a permit. It can exceed the device budget.
 
-TSX draws and kept sessions run
+TSX draws, kept sessions and sound mixes (`--mix`, #3043) run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
 and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
 The engine reports its own charges as `engine` and deducts the other

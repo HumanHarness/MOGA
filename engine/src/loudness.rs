@@ -46,46 +46,104 @@ fn db(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
 
+/// Samples between two readings.
+const STEP_SAMPLES: usize = (STEP * RATE as f64) as usize * CHANNELS;
+
+/// A mix's loudness read as the mix comes, a stretch at a time of any length. It keeps the last 3 s and one level for
+/// every 100 ms (8 bytes), which is what gating reads at the end.
+pub struct Meter {
+    read: EbuR128,
+    /// samples short of a whole step, kept so that the steps are the same however the mix is cut
+    part: Vec<f32>,
+    frames: usize,
+    momentary: f64,
+    short: f64,
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            read: EbuR128::new(CHANNELS as u32, RATE, Mode::I | Mode::LRA | Mode::TRUE_PEAK)
+                .expect("stereo at 48 kHz"),
+            part: Vec::with_capacity(STEP_SAMPLES),
+            frames: 0,
+            momentary: f64::NEG_INFINITY,
+            short: f64::NEG_INFINITY,
+        }
+    }
+}
+
+impl Meter {
+    /// Takes the mix's next samples (whole frames).
+    pub fn push(&mut self, mut pcm: &[f32]) {
+        if !self.part.is_empty() {
+            let (fill, rest) = pcm.split_at(pcm.len().min(STEP_SAMPLES - self.part.len()));
+            self.part.extend_from_slice(fill);
+            pcm = rest;
+            if self.part.len() < STEP_SAMPLES {
+                return;
+            }
+            let part = std::mem::take(&mut self.part);
+            self.step(&part);
+            self.part = part;
+            self.part.clear();
+        }
+        let (steps, rest) = pcm.as_chunks::<STEP_SAMPLES>();
+        steps.iter().for_each(|step| self.step(step));
+        self.part.extend_from_slice(rest);
+    }
+
+    fn step(&mut self, pcm: &[f32]) {
+        self.read.add_frames_f32(pcm).expect("whole frames");
+        self.frames += pcm.len() / CHANNELS;
+        // a window is read only once it is whole: the first 400 ms (3 s) give no momentary (short-term) reading
+        if self.frames >= (0.4 * RATE as f64) as usize {
+            let now = self.read.loudness_momentary();
+            self.momentary = self.momentary.max(now.unwrap_or(f64::NEG_INFINITY));
+        }
+        if self.frames >= 3 * RATE as usize {
+            let now = self.read.loudness_shortterm();
+            self.short = self.short.max(now.unwrap_or(f64::NEG_INFINITY));
+        }
+    }
+
+    /// The loudness of all it took.
+    pub fn finish(mut self) -> Measure {
+        let part = std::mem::take(&mut self.part);
+        if !part.is_empty() {
+            self.step(&part);
+        }
+        let (m, mut short) = (self.read, self.short);
+        // a film shorter than 3 s has one short-term window: all of it
+        if !short.is_finite() && self.frames > 0 {
+            short = m
+                .loudness_window((self.frames as f64 / RATE as f64 * 1000.0) as u32)
+                .unwrap_or(f64::NEG_INFINITY);
+        }
+        let integrated = m.loudness_global().ok().and_then(db);
+        let peak = (0..CHANNELS as u32)
+            .map(|c| m.true_peak(c).unwrap_or(0.0))
+            .fold(0.0, f64::max);
+        Measure {
+            integrated,
+            range: m
+                .loudness_range()
+                .ok()
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0),
+            true_peak: db(20.0 * peak.log10()),
+            max_momentary: db(self.momentary),
+            max_short_term: db(short),
+            silent: integrated.is_none(),
+        }
+    }
+}
+
 /// The loudness of `pcm`: stereo at [`RATE`], interleaved.
 pub fn measure(pcm: &[f32]) -> Measure {
-    let mut m = EbuR128::new(CHANNELS as u32, RATE, Mode::I | Mode::LRA | Mode::TRUE_PEAK)
-        .expect("stereo at 48 kHz");
-    let step = (STEP * RATE as f64) as usize * CHANNELS;
-    let (mut momentary, mut short) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-    let mut read = 0usize;
-    for chunk in pcm.chunks(step) {
-        m.add_frames_f32(chunk).expect("whole frames");
-        read += chunk.len() / CHANNELS;
-        // a window is read only once it is whole: the first 400 ms (3 s) give no momentary (short-term) reading
-        if read >= (0.4 * RATE as f64) as usize {
-            momentary = momentary.max(m.loudness_momentary().unwrap_or(f64::NEG_INFINITY));
-        }
-        if read >= 3 * RATE as usize {
-            short = short.max(m.loudness_shortterm().unwrap_or(f64::NEG_INFINITY));
-        }
-    }
-    // a film shorter than 3 s has one short-term window: all of it
-    if !short.is_finite() && read > 0 {
-        short = m
-            .loudness_window((read as f64 / RATE as f64 * 1000.0) as u32)
-            .unwrap_or(f64::NEG_INFINITY);
-    }
-    let integrated = m.loudness_global().ok().and_then(db);
-    let peak = (0..CHANNELS as u32)
-        .map(|c| m.true_peak(c).unwrap_or(0.0))
-        .fold(0.0, f64::max);
-    Measure {
-        integrated,
-        range: m
-            .loudness_range()
-            .ok()
-            .filter(|v| v.is_finite())
-            .unwrap_or(0.0),
-        true_peak: db(20.0 * peak.log10()),
-        max_momentary: db(momentary),
-        max_short_term: db(short),
-        silent: integrated.is_none(),
-    }
+    let mut m = Meter::default();
+    m.push(pcm);
+    m.finish()
 }
 
 /// How [`normalize`] brings a mix to a target.
@@ -132,39 +190,64 @@ pub struct Normalized {
     pub limited: f64,
 }
 
-/// `pcm` (stereo at [`RATE`], interleaved) brought to `target` in place.
-pub fn normalize(pcm: &mut [f32], target: &Target) -> Normalized {
-    let before = measure(pcm);
+/// A mix [`normalize`] can read again from its start.
+pub trait Replay {
+    /// Gives `each` the whole mix, a stretch at a time.
+    fn play(&mut self, each: &mut dyn FnMut(&[f32]) -> Result<(), String>) -> Result<(), String>;
+}
+
+/// Where [`normalize`] writes a mix: its next samples, and whether they are the first of a pass.
+pub type Written<'a> = dyn FnMut(bool, &[f32]) -> Result<(), String> + 'a;
+
+/// `mix`, which measures `before`, brought to `target`. It is written to `out` once for each pass, whose first call
+/// has true: what was written before that is written over.
+pub fn normalize(
+    mix: &mut dyn Replay,
+    before: Measure,
+    target: &Target,
+    out: &mut Written<'_>,
+) -> Result<Normalized, String> {
     let Some(i) = before.integrated else {
-        return Normalized {
+        out(true, &[])?;
+        mix.play(&mut |pcm| out(false, pcm))?;
+        return Ok(Normalized {
             after: before.clone(),
             before,
             ..Normalized::default()
-        };
+        });
     };
     let want = target.integrated - i;
     let mut gain = want.min(target.max_gain);
-    let source = pcm.to_vec();
     let mut tries = 0;
     loop {
-        let g = 10f64.powf(gain / 20.0) as f32;
-        for (s, &v) in pcm.iter_mut().zip(&source) {
-            *s = v * g;
-        }
-        let limited = limit(pcm, target.true_peak, target.lookahead, target.release);
-        let after = measure(pcm);
+        let limiter = Limiter::new(target.true_peak, target.lookahead, target.release);
+        let mut mastering = Mastering::new(Some(gain), Some(limiter));
+        let mut meter = Meter::default();
+        let mut pcm = Vec::new();
+        out(true, &[])?;
+        mix.play(&mut |raw| {
+            pcm.clear();
+            mastering.push(raw, &mut pcm);
+            meter.push(&pcm);
+            out(false, &pcm)
+        })?;
+        pcm.clear();
+        let limited = mastering.finish(&mut pcm);
+        meter.push(&pcm);
+        out(false, &pcm)?;
+        let after = meter.finish();
         // the limiter takes loudness off the peaks it holds down: that much more gain, and the limiter again, until the
         // mix lands within a tenth of an LU of the target (or the gain reaches its cap)
         let short = after.integrated.map_or(0.0, |v| target.integrated - v);
         tries += 1;
         if limited == 0.0 || short.abs() < 0.1 || gain >= target.max_gain || tries == PASSES {
-            return Normalized {
+            return Ok(Normalized {
                 after,
                 before,
                 gain,
                 capped: want > target.max_gain,
                 limited,
-            };
+            });
         }
         gain = (gain + short).min(target.max_gain);
     }
@@ -173,18 +256,75 @@ pub fn normalize(pcm: &mut [f32], target: &Target) -> Normalized {
 /// The most times [`normalize`] limits a mix to land it on its target.
 const PASSES: usize = 4;
 
-/// A composition's master ([`crate::sounds::Master`]) applied to its mix in place: its gain, then its limiter when it
-/// has a ceiling. Answers the deepest the limiter went, in dB (0 when it never acted or there is none). A master with
-/// neither leaves every sample as it was.
+/// A gain and then a limiter put on a mix as it comes, a stretch at a time of any length: as many samples come out as
+/// went in, the last of them with [`Mastering::finish`].
+pub struct Mastering {
+    gain: f32,
+    limiter: Option<Limiter>,
+    /// frames the limiter still answers with silence
+    early: usize,
+}
+
+impl Mastering {
+    /// `gain` in dB.
+    fn new(gain: Option<f64>, limiter: Option<Limiter>) -> Self {
+        Self {
+            gain: gain.map_or(1.0, |g| 10f64.powf(g / 20.0) as f32),
+            early: limiter.as_ref().map_or(0, Limiter::delay),
+            limiter,
+        }
+    }
+
+    /// A composition's master: its gain, then its limiter when it has a ceiling. One with neither leaves every sample
+    /// as it was.
+    pub fn of(m: &crate::sounds::Master) -> Self {
+        let limiter = m.true_peak.map(|c| Limiter::new(c, LOOKAHEAD, RELEASE));
+        Self::new(m.gain, limiter)
+    }
+
+    /// Takes the mix's next samples (whole frames), and puts what is ready at the end of `out`.
+    pub fn push(&mut self, pcm: &[f32], out: &mut Vec<f32>) {
+        let gain = self.gain;
+        let Some(l) = &mut self.limiter else {
+            out.extend(pcm.iter().map(|v| v * gain));
+            return;
+        };
+        for x in pcm.as_chunks::<CHANNELS>().0 {
+            let y = l.frame(x.map(|v| v * gain));
+            if self.early > 0 {
+                self.early -= 1;
+            } else {
+                out.extend(y);
+            }
+        }
+    }
+
+    /// Puts what is still held at the end of `out`. Answers the deepest the limiter went, in dB (0 when it never acted
+    /// or there is none).
+    pub fn finish(&mut self, out: &mut Vec<f32>) -> f64 {
+        let Some(l) = &mut self.limiter else {
+            return 0.0;
+        };
+        out.extend(l.finish().into_iter().flatten());
+        if l.deepest >= 1.0 {
+            return 0.0;
+        }
+        20.0 * (l.deepest as f64).log10()
+    }
+}
+
+/// A composition's master ([`crate::sounds::Master`]) applied to its whole mix in place ([`Mastering::of`]). Answers
+/// the deepest the limiter went, in dB.
 pub fn master(pcm: &mut [f32], m: &crate::sounds::Master) -> f64 {
-    if let Some(gain) = m.gain.filter(|&g| g != 0.0) {
-        let g = 10f64.powf(gain / 20.0) as f32;
-        pcm.iter_mut().for_each(|s| *s *= g);
-    }
-    match m.true_peak {
-        Some(ceiling) => limit(pcm, ceiling, LOOKAHEAD, RELEASE),
-        None => 0.0,
-    }
+    in_place(pcm, Mastering::of(m))
+}
+
+fn in_place(pcm: &mut [f32], mut mastering: Mastering) -> f64 {
+    let mut out = Vec::with_capacity(pcm.len());
+    mastering.push(pcm, &mut out);
+    let limited = mastering.finish(&mut out);
+    pcm.copy_from_slice(&out);
+    limited
 }
 
 /// A master's limiter: look-ahead and release, ms.
@@ -392,24 +532,8 @@ impl Limiter {
 /// looking `lookahead` ms ahead and recovering over `release` ms. Answers the deepest it went, in dB (0 when nothing
 /// reached the ceiling).
 pub fn limit(pcm: &mut [f32], ceiling: f64, lookahead: f64, release: f64) -> f64 {
-    let mut l = Limiter::new(ceiling, lookahead, release);
-    let delay = l.delay();
-    let frames = pcm.len() / CHANNELS;
-    let mut limited = Vec::with_capacity(frames);
-    for n in 0..frames {
-        let y = l.frame([pcm[n * CHANNELS], pcm[n * CHANNELS + 1]]);
-        if n >= delay {
-            limited.push(y);
-        }
-    }
-    limited.extend(l.finish());
-    if l.deepest >= 1.0 {
-        return 0.0;
-    }
-    for (n, y) in limited.into_iter().enumerate().take(frames) {
-        pcm[n * CHANNELS..n * CHANNELS + CHANNELS].copy_from_slice(&y);
-    }
-    20.0 * (l.deepest as f64).log10()
+    let limiter = Limiter::new(ceiling, lookahead, release);
+    in_place(pcm, Mastering::new(None, Some(limiter)))
 }
 
 #[cfg(test)]
@@ -457,6 +581,32 @@ mod tests {
             out.push(v as f32);
         }
         out
+    }
+
+    /// A mix in memory, and given in uneven stretches.
+    struct Whole(Vec<f32>);
+
+    impl Replay for Whole {
+        fn play(
+            &mut self,
+            each: &mut dyn FnMut(&[f32]) -> Result<(), String>,
+        ) -> Result<(), String> {
+            self.0.chunks(7_002).try_for_each(each)
+        }
+    }
+
+    /// `pcm` brought to `target` in place.
+    fn normalized(pcm: &mut Vec<f32>, target: &Target) -> Normalized {
+        let mut mix = Whole(std::mem::take(pcm));
+        let before = measure(&mix.0);
+        normalize(&mut mix, before, target, &mut |again, out| {
+            if again {
+                pcm.clear();
+            }
+            pcm.extend_from_slice(out);
+            Ok(())
+        })
+        .unwrap()
     }
 
     #[test]
@@ -527,7 +677,7 @@ mod tests {
         let m = measure(&vec![0f32; 48_000 * 2 * 5]);
         assert!(m.silent && m.integrated.is_none() && m.true_peak.is_none());
         let mut pcm = vec![0f32; 48_000 * 2];
-        let n = normalize(&mut pcm, &Target::default());
+        let n = normalized(&mut pcm, &Target::default());
         assert!(n.before.silent && n.gain == 0.0 && pcm.iter().all(|&s| s == 0.0));
     }
 
@@ -538,7 +688,7 @@ mod tests {
         let k = dbfs(-30.0 - at) as f32;
         pcm.iter_mut().for_each(|s| *s *= k);
         assert!((measure(&pcm).integrated.unwrap() + 30.0).abs() < 0.05);
-        let n = normalize(
+        let n = normalized(
             &mut pcm,
             &Target {
                 integrated: -14.0,
@@ -550,7 +700,7 @@ mod tests {
         assert!(n.after.true_peak.unwrap() <= -1.0, "{n:?}");
         assert!((n.after.integrated.unwrap() + 14.0).abs() < 0.5, "{n:?}");
         // at −8 LUFS its peaks pass the ceiling: the limiter takes them down and the loudness stays within 0.5 LU
-        let n = normalize(
+        let n = normalized(
             &mut pcm,
             &Target {
                 integrated: -8.0,
@@ -579,7 +729,7 @@ mod tests {
     #[test]
     fn the_gain_stops_at_its_cap() {
         let mut pcm = sine(1000.0, dbfs(-50.0), 10.0, true);
-        let n = normalize(
+        let n = normalized(
             &mut pcm,
             &Target {
                 integrated: -14.0,
@@ -594,7 +744,7 @@ mod tests {
     #[test]
     fn a_loud_mix_is_brought_down() {
         let mut pcm = sine(1000.0, dbfs(-6.0), 10.0, true);
-        let n = normalize(
+        let n = normalized(
             &mut pcm,
             &Target {
                 integrated: -23.0,
@@ -654,5 +804,35 @@ mod tests {
                 .abs()
                 < 1e-4
         );
+    }
+
+    #[test]
+    fn a_mix_is_mastered_and_measured_the_same_however_it_is_cut() {
+        let mut pcm = pink(3.7, 1.0);
+        pcm.extend(sine(997.0, 0.9, 0.7, true));
+        pcm.extend(vec![0.0; 5_002]);
+        let film = crate::sounds::Master {
+            gain: Some(9.0),
+            true_peak: Some(-2.0),
+            ..Default::default()
+        };
+        let mut whole = pcm.clone();
+        let deepest = master(&mut whole, &film);
+        assert!(deepest < -1.0, "{deepest}");
+        let said = measure(&whole);
+        for cut in [2, 26, 4_096, 9_600, 100_002] {
+            let (mut mastering, mut meter) = (Mastering::of(&film), Meter::default());
+            let mut out = Vec::new();
+            for part in pcm.chunks(cut) {
+                let before = out.len();
+                mastering.push(part, &mut out);
+                meter.push(&out[before..]);
+            }
+            let before = out.len();
+            assert_eq!(mastering.finish(&mut out), deepest);
+            meter.push(&out[before..]);
+            assert!(out == whole, "cut at {cut}");
+            assert_eq!(meter.finish(), said, "cut at {cut}");
+        }
     }
 }

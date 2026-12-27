@@ -11,7 +11,7 @@ import type { Sound } from '../core/types.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
 import { ffmpegBeside, ffmpeg } from './ffmpeg.ts';
 import { runBeside } from './run-beside.ts';
-import { engineBinary } from './engine-render.ts';
+import { engineBinary, engineMemoryArgs } from './engine-render.ts';
 import { RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
 import { srcFile } from './media-ids.ts';
@@ -127,7 +127,7 @@ async function engineMix(
     const spec = path.join(work, 'mix.json');
     const file = path.join(work, `mix.${as}`);
     fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master }));
-    const r = await runBeside(engineBinary(), ['--mix', spec, file]);
+    const r = await runBeside(engineBinary(), ['--mix', spec, file, ...engineMemoryArgs()]);
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
     const said = JSON.parse(r.stdout.toString()) as { frames: number } & Partial<Mixed>;
     if (!said.frames) {
