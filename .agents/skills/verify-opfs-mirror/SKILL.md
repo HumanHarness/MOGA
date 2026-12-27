@@ -105,8 +105,14 @@ against a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab i
 `LetGo.tla` models one tab replacing a large file another reads through a handle (`web/src/let-go.ts`,
 `web/src/shared-files.ts`), the first closing at any point and the second sometimes too slow to answer. `LetGo.cfg` is
 the code: the new file gets stored, and the second tab always has the stored one open again in the end. `LetGoUnasked`
-(the first only tries again), `LetGoTold` (the second takes the file up only when told of a new one) and `LetGoAtOnce`
+(the first only tries again), `LetGoSkipped`
+(the second leaves the file while it has a change of its folder to mirror), `LetGoTold` (the second takes the file up only when told of a new one) and `LetGoAtOnce`
 (without waiting for the storage lock) must each fail. It assumes one holder and that a move or removal is whole.
+
+## Two idle tabs
+
+`TabNews.tla`: what one tab tells the other ends. Taking a file stamps the project in the tab that takes it, so a tab must
+not take the other's stamp (`web/src/tabs.ts` `ownOnly`); `TabNewsStamp` does and must fail `Quiet`.
 
 ## A full disk and an account change
 

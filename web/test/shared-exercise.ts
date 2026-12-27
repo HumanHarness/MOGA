@@ -29,7 +29,7 @@ export async function makeShared(name: string, mib: number, fill: number) {
 }
 
 const names = ['a.mp4', 'b.mp4', 'c.wav'];
-const actions = ['make', 'make', 'write', 'delete', 'folder', 'read', 'wait'] as const;
+const actions = ['make', 'make', 'write', 'delete', 'folder', 'copy', 'read', 'wait'] as const;
 
 /** One tab's part: random work on files the other tab works on at the same time. What a read gives is one whole file, or
  * is refused while the file is let go for the other tab. */
@@ -55,7 +55,12 @@ export async function shareFiles(seed: number) {
       fs.mkdirSync(OUT, { recursive: true });
       fs.writeFileSync(abs, new Uint8Array(MIB + upTo(MIB)).fill(fill));
     } else if (action === 'delete') fs.rmSync(abs, { force: true });
-    else if (action === 'folder') fs.rmSync(OUT, { recursive: true, force: true });
+    else if (action === 'copy') {
+      // a folder copied in: the mirror hears of the whole folder, films in storage and all
+      fs.mkdirSync('/from', { recursive: true });
+      fs.writeFileSync('/from/c.wav', new Uint8Array(MIB + upTo(MIB)).fill(fill));
+      fs.cpSync('/from', OUT, { recursive: true });
+    } else if (action === 'folder') fs.rmSync(OUT, { recursive: true, force: true });
     else if (action === 'read' && fs.existsSync(abs)) {
       try {
         const b = fs.readFileSync(abs) as Uint8Array;
@@ -70,6 +75,37 @@ export async function shareFiles(seed: number) {
   return trace;
 }
 
+/** This tab is asked for a film while its own mirror of the folder the film is in waits for the storage lock, so the
+ * mirror comes to it before it is taken up again: which files that mirror wrote, and how the film is left. */
+export async function askedMidway(name: string) {
+  const wrote: string[] = [];
+  const create = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = function (...args) {
+    wrote.push(this.name);
+    return create.apply(this, args);
+  };
+  const other = new BroadcastChannel('moga-let-go');
+  try {
+    let mirrored: Promise<void> | undefined;
+    await navigator.locks.request('moga-opfs', async () => {
+      fs.mkdirSync('/from', { recursive: true });
+      fs.writeFileSync('/from/c.wav', new Uint8Array(MIB).fill(9));
+      fs.cpSync('/from', OUT, { recursive: true });
+      mirrored = flush();
+      // in line for the lock before the film is asked for
+      while (!(await navigator.locks.query()).pending?.length) await new Promise((resolve) => setTimeout(resolve, 5));
+      const gone = new Promise((resolve) => (other.onmessage = resolve));
+      other.postMessage({ tab: 'another', ask: `${OUT}/${name}` });
+      await gone;
+    });
+    await mirrored;
+  } finally {
+    other.close();
+    FileSystemFileHandle.prototype.createWritable = create;
+  }
+  return { wrote, now: await sharedNow() };
+}
+
 const said = (b: Uint8Array) => `${b.length} of ${b[0]}${b.every((v) => v === b[0]) ? '' : ' mixed'}`;
 
 /** The shared files as this tab reads them and as storage has them, which of the large ones it holds in memory, and
@@ -79,9 +115,17 @@ export async function sharedNow() {
   await flush();
   const here: Record<string, string> = {};
   const inMemory: string[] = [];
+  let waiting = false;
   for (const n of names) {
     if (!fs.existsSync(`${OUT}/${n}`)) continue;
-    here[n] = said(fs.readFileSync(`${OUT}/${n}`) as Uint8Array);
+    try {
+      here[n] = said(fs.readFileSync(`${OUT}/${n}`) as Uint8Array);
+    } catch (e) {
+      // let go for the other tab just now, and to be taken up again: not settled yet
+      if ((e as { code?: string }).code !== 'ENOTSUP') throw e;
+      here[n] = 'let go';
+      waiting = true;
+    }
     if (!handleOf(`${OUT}/${n}`)) inMemory.push(n);
   }
   const stored: Record<string, string> = {};
@@ -90,5 +134,5 @@ export async function sharedNow() {
   if (out)
     for await (const [name, h] of out as unknown as AsyncIterable<[string, FileSystemFileHandle]>)
       stored[name] = said(new Uint8Array(await (await h.getFile()).arrayBuffer()));
-  return { here, stored, inMemory, unsaved: local.refusedIn(PROJECT) || [...touched].some((p) => p.startsWith(OUT)) };
+  return { here, stored, inMemory, unsaved: waiting || local.refusedIn(PROJECT) || [...touched].some((p) => p.startsWith(PROJECT)) };
 }

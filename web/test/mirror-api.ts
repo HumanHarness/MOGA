@@ -7,6 +7,7 @@ export type MirrorTab = {
   /** In a worker: one of two tabs that share large files (shared-exercise.ts). */
   openShared(): Promise<void>;
   makeShared(name: string, mib: number, fill: number): Promise<void>;
+  askedMidway(name: string): Promise<{ wrote: string[]; now: Awaited<ReturnType<MirrorTab['sharedNow']>> }>;
   shareFiles(seed: number): Promise<string[]>;
   sharedNow(): Promise<{ here: Record<string, string>; stored: Record<string, string>; inMemory: string[]; unsaved: boolean }>;
   deletionTest(): Promise<string>;

@@ -594,6 +594,7 @@ test('removing the history lock settles its owner but cannot acknowledge a later
     () => 'project',
     queue,
     () => false,
+    () => true,
   );
   const changes: Changes = new Map();
   const stop = progress.mirror.capture(changes);

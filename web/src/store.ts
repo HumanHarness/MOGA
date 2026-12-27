@@ -7,7 +7,7 @@ export { TRIES } from './mirror-progress.ts';
 import { mirrorQueue } from './mirror-queue.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, wentAway, written } from './node/fs.ts';
-import { backCold, backed, backWith, forget, handleOf } from './node/handles.ts';
+import { backCold, backed, backWith, forget, inStorage } from './node/handles.ts';
 import { onceLetGo } from './let-go.ts';
 import { bytesOf, coldReader, shareStored } from './shared-files.ts';
 import { budgetSoon, type LetGoFrames } from './budget.ts';
@@ -330,7 +330,11 @@ function listFiles(dir: string): string[] {
 // Home records have their own queue. A cross-project edit waits for every queue it touched.
 const owner = (p: string) => projectFolder(p.slice(ROOT.length + 1) + '/-') ?? p.split('/')[2]!;
 const queue = mirrorQueue(alone, prepare, (active) => local.writing(waiting() || active));
-const progress = trackMirror(ROOT, local, written, touched, owner, queue, () => look || sentinel.idle());
+// a folder gone, or gone and there again, took every file in it; one copied or moved there brought files this tab has the
+// bytes of. A file it has read from storage, or does not have, it did not change with the folder: what another tab does to
+// that one is taken as ever
+const reaches = (dir: string, abs: string) => !fs.existsSync(dir) || wentAway.has(dir) || (fs.existsSync(abs) && !inStorage(abs));
+const progress = trackMirror(ROOT, local, written, touched, owner, queue, () => look || sentinel.idle(), reaches);
 const { failed, failures, parked } = progress;
 /** Whether a write or removal of the file is still on its way to storage. */
 export const { pendingChange } = progress;
@@ -525,16 +529,20 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
     for (const f of files) {
       if (tried.has(f)) continue;
       tried.add(f);
-      // made straight in storage, and not written since (a write lets the handle go): it is there already
-      if (madeThere.delete(f) && handleOf(f)) {
+      // its bytes are in storage and read from there, listed with its folder or made there: a write in the tab puts them
+      // in memory and lets the stored file go, so there is nothing of it to write. One made there is told
+      if (inStorage(f)) {
         parked.delete(f);
         failures.delete(f);
         local.stored(f);
         completed.add(f);
-        told.push(f);
-        budgetSoon(letGoFrames);
+        if (madeThere.delete(f)) {
+          told.push(f);
+          budgetSoon(letGoFrames);
+        }
         continue;
       }
+      madeThere.delete(f);
       try {
         await makeWay(f);
         let data = fs.readFileSync(f) as Uint8Array;

@@ -60,12 +60,18 @@ check(here, 'OpfsMirror', EXPECT, [
     },
   },
   {
+    // #3068: two idle tabs that told each other of the stamp each take leaves
+    module: 'TabNews',
+    expect: { TabNews: 'pass', TabNewsStamp: 'temporal violated' },
+  },
+  {
     // #3066: a tab replaces a large file another tab reads through a handle
     module: 'LetGo',
     expect: {
       LetGo: 'pass',
       LetGoUnasked: 'temporal violated', // the code before: refused for as long as the other tab is open
       LetGoTold: 'temporal violated', // taken up again only when told: never, when the asking tab closed first
+      LetGoSkipped: 'temporal violated', // left as it was while its folder had something to mirror (pendingChange before)
       LetGoAtOnce: 'temporal violated', // without waiting for the lock: held again before the other could replace it
     },
   },
