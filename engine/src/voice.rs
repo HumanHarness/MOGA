@@ -43,6 +43,10 @@ impl PitchShift {
         }
     }
 
+    pub(crate) fn held(&self) -> usize {
+        size_of_val(&self.line[..])
+    }
+
     /// The sound `d` frames back, between frames.
     fn read(&self, d: f64) -> [f64; 2] {
         let n = self.line.len();
@@ -152,6 +156,10 @@ impl Echo {
             ],
             at: 0,
         }
+    }
+
+    pub(crate) fn held(&self) -> usize {
+        size_of_val(&self.line[..])
     }
 
     pub(crate) fn frame(&mut self, y: [f64; 2], feedback: f64, mix: f64) -> [f64; 2] {

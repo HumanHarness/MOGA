@@ -350,6 +350,19 @@ impl Chain {
         self.stages.is_empty()
     }
 
+    /// Bytes of sound its effects hold: a room's delay lines, an echo's, a pitch shift's.
+    pub fn held(&self) -> usize {
+        self.stages
+            .iter()
+            .map(|s| match &s.run {
+                Running::Reverb(r) => r.held(),
+                Running::PitchShift(p) => p.held(),
+                Running::Echo(e) => e.held(),
+                _ => 0,
+            })
+            .sum()
+    }
+
     /// Starts again at frame `k` of the sound (silent state), as a seek does.
     pub fn restart(&mut self, k: i64) {
         let effects: Vec<Effect> = self.stages.iter().map(|s| s.effect.clone()).collect();
@@ -531,6 +544,11 @@ impl Reverb {
             pre: vec![0.0; ((predelay * 1e-3 * RATE as f64) as usize).max(1)],
             at: 0,
         }
+    }
+
+    fn held(&self) -> usize {
+        let lines = self.combs.iter().chain(&self.passes).flatten();
+        (lines.map(|l| l.buf.len()).sum::<usize>() + self.pre.len()) * size_of::<f64>()
     }
 
     /// A frame through the room: the dry sound and `mix` of the reverberated one, `size` and `damping` from 0 to 1.

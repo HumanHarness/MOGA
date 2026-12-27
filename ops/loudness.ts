@@ -9,7 +9,7 @@ import path from 'node:path';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import type { Loudness, SoundMaster } from '../core/sound-track.ts';
 import { engineMissing } from './engine-package.ts';
-import { engineBinary } from './engine-render.ts';
+import { engineBinary, engineMemoryArgs } from './engine-render.ts';
 import { hasSound } from './sound-mix.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
@@ -49,7 +49,7 @@ async function engineMix(
   try {
     const spec = path.join(work, 'mix.json');
     fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, ...ask }));
-    const r = await runBeside(engineBinary(), ['--mix', spec, path.join(work, 'mix.f32')]);
+    const r = await runBeside(engineBinary(), ['--mix', spec, path.join(work, 'mix.f32'), ...engineMemoryArgs()]);
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
     return JSON.parse(r.stdout.toString()) as Record<string, unknown>;
   } finally {
