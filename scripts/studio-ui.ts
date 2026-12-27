@@ -10,7 +10,6 @@
 // It needs nsh (node scripts/setup-nsh.ts), ffmpeg for the demo, and builds moga-native the first time.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PROVIDERS } from '../agent/providers.ts';
@@ -36,15 +35,6 @@ export function part(files: string[], of = process.env.MOGA_STUDIO_UI_PART): str
   return files.filter((_, i) => i % n! === k! - 1);
 }
 
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const s = net.createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as net.AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
 const ended = (p: ChildProcess) =>
   new Promise<number | null>((resolve) => (p.exitCode !== null || p.signalCode ? resolve(p.exitCode) : p.once('exit', resolve)));
 
@@ -82,8 +72,8 @@ const NOBODY = 'http://127.0.0.1:9';
 const NO_KEYS = Object.fromEntries(PROVIDERS.flatMap((p) => (p.env ? [[p.env, '']] : [])));
 /** A `moga serve` on this project, with a home of its own, and the same agent ready on every machine: `model`. */
 async function serve(project: string, at: string, model: string, core?: number) {
-  const port = await freePort();
-  const args = ['cli/moga.ts', 'serve', '--project', project, '--port', String(port)];
+  // a port of its own finding: one found here for it could be another's by the time it listens
+  const args = ['cli/moga.ts', 'serve', '--project', project, '--port', '0'];
   // its address has a key in it (docs/decisions/shared-serve.md#door)
   const env = { ...NO_KEYS, MOGA_HOME: path.join(at, 'home'), MOGA_HUB_URL: NOBODY, MOGA_AGENT_URL: `${model}/v1`, OPENCODE_GO_API_KEY: 'stub' };
   return answering(args, /^MOGA → (http:\/\/\S+?)\/(?:\s|$)/m, path.join(at, 'serve.log'), env, core);
@@ -162,9 +152,8 @@ if (import.meta.main) {
       env: { ...process.env, MOGA_HOME: path.join(scratch, 'seed-home'), TMPDIR: scratch },
     });
     const demo = seeded.trim().split('\n').at(-1)!;
-    const port = await freePort();
     const model = await answering(
-      ['scripts/slow-model.ts', '--port', String(port), '--steps', '2'],
+      ['scripts/slow-model.ts', '--port', '0', '--steps', '2'],
       /^slow model on (http:\/\/\S+)\/v1$/m,
       path.join(scratch, 'model.log'),
     );

@@ -8,7 +8,6 @@
 //   its memory as iOS kills a tab, so its memory is compared, not taken as the iPad's.
 import { execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { preview, type PreviewServer } from 'vite';
@@ -105,13 +104,7 @@ export async function serveDesktop(project: string): Promise<{ base: string; clo
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ui-desktop-'));
   const dir = path.join(tmp, 'project');
   fs.cpSync(root, dir, { recursive: true, filter: (f) => !/[/\\](out|node_modules)$/.test(f) });
-  const port = await new Promise<number>((ok) => {
-    const t = net.createServer().listen(0, '127.0.0.1', () => {
-      const p = (t.address() as net.AddressInfo).port;
-      t.close(() => ok(p));
-    });
-  });
-  const child = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'serve', '--project', dir, '--port', String(port)], {
+  const child = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'serve', '--project', dir, '--port', '0'], {
     cwd: REPO,
     env: { ...process.env, MOGA_HOME: path.join(tmp, 'home'), MOGA_FILE_MANAGER: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'],
