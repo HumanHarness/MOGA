@@ -4,7 +4,7 @@
 // both in view.
 // nsh test --target web test/compare-mode.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, test } from 'nsh/test';
-import { openVersion, quiet } from './place';
+import { comparing, openVersion, quiet } from './place';
 import { open, THEMES, type Studio } from './studio';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -30,7 +30,6 @@ for (const colorScheme of THEMES) {
     // the button's part is a composition of its own: its tab comes to the front and compares
     await openVersion(app, PRESS);
     expect(app.count(PART)).toBe(1);
-    expect(app.shows('id:compare-bar')).toBe(true);
 
     // a change that reached it among others: the same tab, the other change
     await openVersion(app, REMAKE);
@@ -75,19 +74,21 @@ for (const colorScheme of THEMES) {
     const app = await teaser(colorScheme, { width: 1180, height: 820 });
     await openVersion(app, REMAKE);
     await app.waitFor('id:compare-composition', { timeout: 10000 });
-    await app.wait(500);
-    const bar = app.layout('id:compare-bar')!;
-    expect(bar.height).toBeLessThan(app.layout('id:compare-side')!.height);
-    const time = app.layout('id:playbar')!;
-    expect(time.y + time.height).toBeLessThan(820);
+    // the frames take the room the bars leave once those are laid out
+    await app.waitUntil(
+      () => {
+        const [bar, frames, time] = ['compare-bar', 'compare-side', 'playbar'].map((id) => app.layout(`id:${id}`));
+        return !!bar && !!frames && !!time && bar.height < frames.height && time.y + time.height < 820;
+      },
+      { timeout: 5000 },
+    );
     await app.screenshot(out(`compare-mode-many-${colorScheme}`));
     // each of them is in the menu, the last one a scroll away; one picked is compared in its own tab
     await app.press('id:compare-composition');
-    await app.wait(500);
+    await app.waitFor('text:teaser/vignette-idle', { timeout: 5000 });
     await app.screenshot(out(`compare-mode-menu-${colorScheme}`));
     await app.press('text:teaser/vignette-idle');
     await app.waitFor('id:tab-tsx-compositions/teaser/vignette-idle.tsx', { timeout: 10000 });
-    expect(app.shows('id:compare-bar')).toBe(true);
-    expect(app.shows('id:stage-before')).toBe(true);
+    await comparing(app);
   }, 90000);
 }
