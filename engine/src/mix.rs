@@ -3,7 +3,8 @@
 //! at their times and summed without normalising, at 48 kHz stereo in 32-bit floats. The one mixer the desktop and
 //! the web share: the host decodes each sound into samples at [`RATE`] (natively ffmpeg's conform,
 //! ops/sound-conform.ts; in the browser WebCodecs' `AudioDecoder`), and this mixes them sample by sample, so the same
-//! samples in give the same mix out everywhere. What the mix is written with (AAC, Opus) is the encoder's.
+//! samples in give the same mix out everywhere. It is given a stretch at a time ([`Mixer`]), each file read a block at a
+//! time ([`Samples`]), so a mix never holds a whole file or the whole film. What the mix is written with (AAC, Opus) is the encoder's.
 //!
 //! Per sample, a sound placed at `at` seconds of the film, starting `in` seconds into its file and lasting `dur`:
 //!   t = the film's time − at (seconds since the sound began), from 0 to dur
@@ -23,6 +24,7 @@
 use craft_audio_dsp::stretch::Wsola;
 
 use crate::effects::{Chain, Effect};
+use crate::memory::{Charge, Class, Ledger};
 use serde::Deserialize;
 
 /// Samples a second, every sound's and the mix's.
@@ -279,102 +281,323 @@ impl Stretch {
     }
 }
 
-/// A sound's k-th frame, read in order.
-type Frames<'a> = Box<dyn FnMut(i64) -> [f32; 2] + 'a>;
+/// Where a mix's sounds are read from: their decoded samples (interleaved stereo at [`RATE`]), by a sound's `src`.
+pub trait Samples {
+    /// How many frames `src` holds; none when it has no sound.
+    fn frames(&mut self, src: &str) -> Result<usize, String>;
+    /// Fills `out` with the frames of `src` from frame `at` on, all of them within [`Samples::frames`].
+    fn read(&mut self, src: &str, at: usize, out: &mut [f32]) -> Result<(), String>;
+}
 
-/// The mix of `sounds` over the film's seconds [from, from + len): stereo samples at [`RATE`], interleaved. `samples`
-/// gives each sound's decoded samples (interleaved stereo at [`RATE`]), by its `src`; a sound with none fails the mix
-/// unless it is a video's own (a video with no sound track). None when no sound plays in the stretch.
+/// Samples whole in memory, by `src`.
+struct Held<F>(F);
+
+impl<'a, F: Fn(&str) -> Option<&'a [f32]>> Samples for Held<F> {
+    fn frames(&mut self, src: &str) -> Result<usize, String> {
+        Ok((self.0)(src).map_or(0, |p| p.len() / CHANNELS))
+    }
+
+    fn read(&mut self, src: &str, at: usize, out: &mut [f32]) -> Result<(), String> {
+        let pcm = (self.0)(src).unwrap_or_default();
+        out.copy_from_slice(&pcm[at * CHANNELS..][..out.len()]);
+        Ok(())
+    }
+}
+
+/// Frames a file is read at once.
+const BLOCK: usize = 8192;
+/// Blocks a sound along a map keeps: a grain is matched over at most [`REACH`] frames, which three hold, and laid
+/// beside the one before it. One read straight through needs the block it is in.
+const BLOCKS: usize = 4;
+
+/// The stretch of its file a sound is being read from: a few blocks, the one read last first.
+struct Window {
+    have: usize,
+    most: usize,
+    blocks: Vec<(usize, Vec<f32>)>,
+    /// why its file could not be read: the frames asked for since are silent, and the mix fails
+    failed: Option<String>,
+}
+
+impl Window {
+    fn new(have: usize, most: usize) -> Self {
+        Self {
+            have,
+            most,
+            blocks: Vec::with_capacity(most),
+            failed: None,
+        }
+    }
+
+    /// Its file's frame `i`, silence outside it.
+    fn frame(&mut self, src: &str, samples: &mut dyn Samples, i: i64) -> [f32; 2] {
+        if i < 0 || i as usize >= self.have {
+            return [0.0; 2];
+        }
+        let (block, o) = (i as usize / BLOCK, i as usize % BLOCK * CHANNELS);
+        if self.blocks.first().is_none_or(|b| b.0 != block) {
+            self.bring(src, samples, block);
+        }
+        if self.failed.is_some() {
+            return [0.0; 2];
+        }
+        let pcm = &self.blocks[0].1;
+        [pcm[o], pcm[o + 1]]
+    }
+
+    /// Puts `block` first, read from the file in place of the one read longest ago when it is not here.
+    fn bring(&mut self, src: &str, samples: &mut dyn Samples, block: usize) {
+        if self.failed.is_some() {
+            return;
+        }
+        if let Some(k) = self.blocks.iter().position(|b| b.0 == block) {
+            self.blocks[..=k].rotate_right(1);
+            return;
+        }
+        let mut pcm = if self.blocks.len() == self.most {
+            self.blocks.pop().map(|b| b.1).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let at = block * BLOCK;
+        pcm.resize((self.have - at).min(BLOCK) * CHANNELS, 0.0);
+        match samples.read(src, at, &mut pcm) {
+            Ok(()) => self.blocks.insert(0, (block, pcm)),
+            Err(e) => self.failed = Some(e),
+        }
+    }
+}
+
+/// One sound's place in a mix (frames), and what mixing it holds while it is heard.
+struct Voice {
+    sound: Sound,
+    have: usize,
+    /// where in the mix its first frame lands
+    start: i64,
+    /// how long it lasts: seconds as its fade counts them, and frames
+    len: f64,
+    last: i64,
+    /// the mix's frames it is heard in, the ring of its effects with it
+    begin: i64,
+    end: i64,
+    playing: Option<Playing>,
+}
+
+/// A sound being heard: what is held from one stretch of the mix to the next.
+struct Playing {
+    window: Window,
+    stretch: Stretch,
+    chain: Chain,
+    /// the sound's next frame into its effects
+    fed: i64,
+    /// what it holds, in the process's account
+    _held: Charge,
+}
+
+impl Voice {
+    fn new(sound: &Sound, have: usize, from: f64, frames: i64) -> Self {
+        let rate = RATE as f64;
+        let start = ((sound.at - from) * rate).round() as i64;
+        let (len, last) = if sound.map.is_empty() {
+            let dur = sound.dur.unwrap_or(f64::INFINITY);
+            let rest = have as i64 - (sound.skip * rate).round() as i64;
+            let last = if dur.is_finite() {
+                ((dur * rate).round() as i64).min(rest)
+            } else {
+                rest
+            };
+            (dur, last)
+        } else {
+            // along its map: as long as it lasts, its file read where the map says (silence past its end)
+            let len = sound
+                .dur
+                .unwrap_or_else(|| sound.map.last().map_or(0.0, |p| p.0));
+            (len, (len * rate).round() as i64)
+        };
+        // a room in its effects rings on past its last frame, at the gain the sound ended with
+        let ring = (crate::effects::ring(&sound.effects) * rate).ceil() as i64;
+        Voice {
+            sound: sound.clone(),
+            have,
+            start,
+            len,
+            last,
+            begin: start.max(0),
+            end: (start + last + ring).min(frames),
+            playing: None,
+        }
+    }
+
+    /// Its effects, run from a little before the first frame heard (`Chain::preroll`), and nothing of its file yet.
+    fn play(&self) -> Playing {
+        let mut chain = Chain::new(&self.sound.effects);
+        let mut fed = 0;
+        if !chain.is_empty() {
+            fed = (self.begin - self.start - (chain.preroll() * RATE as f64) as i64).max(0);
+            chain.restart(fed);
+        }
+        let most = if self.sound.map.is_empty() { 1 } else { BLOCKS };
+        let held = most * BLOCK * CHANNELS * size_of::<f32>() + chain.held();
+        Playing {
+            window: Window::new(self.have, most),
+            stretch: Stretch::default(),
+            chain,
+            fed,
+            _held: Ledger::shared().charge(Class::Asked, held as u64),
+        }
+    }
+
+    /// Adds its part of the mix's frames from `at` on into `out`.
+    fn add(&mut self, samples: &mut dyn Samples, at: i64, out: &mut [f32]) -> Result<(), String> {
+        let (from, to) = (
+            self.begin.max(at),
+            self.end.min(at + (out.len() / CHANNELS) as i64),
+        );
+        if from >= to {
+            return Ok(());
+        }
+        let mut playing = match self.playing.take() {
+            Some(p) => p,
+            None => self.play(),
+        };
+        let Playing {
+            window,
+            stretch,
+            chain,
+            fed,
+            ..
+        } = &mut playing;
+        let s = &self.sound;
+        let rate = RATE as f64;
+        let first = (s.skip * rate).round() as i64;
+        let mut read = |i: i64| window.frame(&s.src, samples, i);
+        // its k-th frame before its effects, read in order
+        let mut source = |k: i64| {
+            if s.map.is_empty() {
+                read(first + k)
+            } else {
+                stretch.frame(s, k, &mut read)
+            }
+        };
+        // read ahead by what its effects hold back
+        let delay = chain.delay() as i64;
+        for n in from..to {
+            // frames since the sound began
+            let k = n - self.start;
+            let x = if chain.is_empty() {
+                source(k)
+            } else {
+                let mut y = [0.0; 2];
+                while *fed <= k + delay {
+                    let x = if *fed < self.last {
+                        source(*fed)
+                    } else {
+                        [0.0; 2]
+                    };
+                    y = chain.frame(x);
+                    *fed += 1;
+                }
+                y
+            };
+            let t = k.min(self.last) as f64 / rate;
+            let g = (s.level(t) * s.fade(t, self.len)) as f32;
+            let o = (n - at) as usize * CHANNELS;
+            out[o] += x[0] * g;
+            out[o + 1] += x[1] * g;
+        }
+        if let Some(e) = window.failed.take() {
+            return Err(e);
+        }
+        // one heard to its end lets go of all it held
+        if to < self.end {
+            self.playing = Some(playing);
+        }
+        Ok(())
+    }
+}
+
+/// The mix of a film's sounds, given a stretch at a time in order. A sound holds a few blocks of its file and its
+/// effects' state only while it is heard, so what a mix holds follows how many sounds are heard at once, never how
+/// long the film or its files are, and is counted in the process's ledger. Whatever the stretches, the samples are
+/// the same.
+pub struct Mixer {
+    voices: Vec<Voice>,
+    frames: usize,
+    at: usize,
+}
+
+impl Mixer {
+    /// The mix of `sounds` over the film's seconds [from, from + len). A sound with no samples fails it unless it is
+    /// a video's own (a video with no sound track). None when no sound plays in the stretch.
+    pub fn new(
+        sounds: &[Sound],
+        samples: &mut dyn Samples,
+        from: f64,
+        len: f64,
+    ) -> Result<Option<Self>, String> {
+        let frames = (len * RATE as f64).ceil().max(0.0) as usize;
+        let mut voices = Vec::new();
+        for s in sounds {
+            let have = samples.frames(&s.src)?;
+            if have == 0 {
+                if s.video {
+                    continue;
+                }
+                return Err(format!("sound {} has no samples", s.src));
+            }
+            let voice = Voice::new(s, have, from, frames as i64);
+            if voice.begin < voice.end {
+                voices.push(voice);
+            }
+        }
+        Ok((!voices.is_empty()).then_some(Self {
+            voices,
+            frames,
+            at: 0,
+        }))
+    }
+
+    /// Frames the whole mix has.
+    pub fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// Fills `out` with the mix's next frames; answers how many, 0 once it is over.
+    pub fn fill(&mut self, samples: &mut dyn Samples, out: &mut [f32]) -> Result<usize, String> {
+        let frames = (out.len() / CHANNELS).min(self.frames - self.at);
+        let out = &mut out[..frames * CHANNELS];
+        out.fill(0.0);
+        for v in &mut self.voices {
+            v.add(samples, self.at as i64, out)?;
+        }
+        self.at += frames;
+        Ok(frames)
+    }
+}
+
+/// The mix of `sounds` over the film's seconds [from, from + len), whole ([`Mixer`]): stereo samples at [`RATE`],
+/// interleaved. `samples` gives each sound's decoded samples by its `src`.
 pub fn mix<'a>(
     sounds: &[Sound],
     samples: impl Fn(&str) -> Option<&'a [f32]>,
     from: f64,
     len: f64,
 ) -> Result<Option<Vec<f32>>, String> {
-    let rate = RATE as f64;
-    let frames = (len * rate).ceil().max(0.0) as usize;
-    let mut out = vec![0f32; frames * CHANNELS];
-    let mut any = false;
-    for s in sounds {
-        let Some(pcm) = samples(&s.src).filter(|p| !p.is_empty()) else {
-            if s.video {
-                continue;
-            }
-            return Err(format!("sound {} has no samples", s.src));
-        };
-        let dur = s.dur.unwrap_or(f64::INFINITY);
-        // the sound's own frames, and where in the mix its first one lands (frames from the stretch's start)
-        let have = pcm.len() / CHANNELS;
-        let start = ((s.at - from) * rate).round() as i64;
-        let read = |i: i64| -> [f32; 2] {
-            if i < 0 || i as usize >= have {
-                return [0.0; 2];
-            }
-            let o = i as usize * CHANNELS;
-            [pcm[o], pcm[o + 1]]
-        };
-        // how long it lasts, frames, and its k-th frame before its effects, read in order
-        let (len, last, mut source): (f64, i64, Frames<'_>) = if !s.map.is_empty() {
-            // along its map: as long as it lasts, its file read where the map says (silence past its end)
-            let len = s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0));
-            let mut stretch = Stretch::default();
-            let mut read = read;
-            (
-                len,
-                (len * rate).round() as i64,
-                Box::new(move |k| stretch.frame(s, k, &mut read)),
-            )
-        } else {
-            let first = (s.skip * rate).round() as i64;
-            let last = if dur.is_finite() {
-                ((dur * rate).round() as i64).min(have as i64 - first)
-            } else {
-                have as i64 - first
-            };
-            (dur, last, Box::new(move |k| read(first + k)))
-        };
-        // a room in its effects rings on past its last frame, at the gain the sound ended with
-        let ring = (crate::effects::ring(&s.effects) * rate).ceil() as i64;
-        let (begin, end) = (start.max(0), (start + last + ring).min(frames as i64));
-        if begin >= end {
-            continue;
-        }
-        // its effects, run from a little before the first frame heard here (`Chain::preroll`) and read ahead by their delay
-        let mut chain = Chain::new(&s.effects);
-        let delay = chain.delay() as i64;
-        let mut fed = 0;
-        if !chain.is_empty() {
-            fed = (begin - start - (chain.preroll() * rate) as i64).max(0);
-            chain.restart(fed);
-        }
-        for n in begin..end {
-            // frames since the sound began
-            let k = n - start;
-            let x = if chain.is_empty() {
-                source(k)
-            } else {
-                let mut y = [0.0; 2];
-                while fed <= k + delay {
-                    let x = if fed < last { source(fed) } else { [0.0; 2] };
-                    y = chain.frame(x);
-                    fed += 1;
-                }
-                y
-            };
-            let t = k.min(last) as f64 / rate;
-            let g = (s.level(t) * s.fade(t, len)) as f32;
-            let o = n as usize * CHANNELS;
-            out[o] += x[0] * g;
-            out[o + 1] += x[1] * g;
-            any = true;
-        }
-    }
-    Ok(any.then_some(out))
+    let mut samples = Held(samples);
+    let Some(mut mixer) = Mixer::new(sounds, &mut samples, from, len)? else {
+        return Ok(None);
+    };
+    let mut out = vec![0f32; mixer.frames() * CHANNELS];
+    mixer.fill(&mut samples, &mut out)?;
+    Ok(Some(out))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sound's k-th frame, read in order.
+    type Frames<'a> = Box<dyn FnMut(i64) -> [f32; 2] + 'a>;
 
     /// a second of a constant level on both channels
     fn tone(v: f32, seconds: f64) -> Vec<f32> {
@@ -718,5 +941,281 @@ mod tests {
             m[at * CHANNELS],
             m[(at + 1) * CHANNELS]
         );
+    }
+
+    /// The mix worked out with every file and the whole film in memory, one sound after another: what the mixer gives a
+    /// stretch at a time must be to the bit.
+    fn at_once<'a>(
+        sounds: &[Sound],
+        samples: impl Fn(&str) -> Option<&'a [f32]>,
+        from: f64,
+        len: f64,
+    ) -> Result<Option<Vec<f32>>, String> {
+        let rate = RATE as f64;
+        let frames = (len * rate).ceil().max(0.0) as usize;
+        let mut out = vec![0f32; frames * CHANNELS];
+        let mut any = false;
+        for s in sounds {
+            let Some(pcm) = samples(&s.src).filter(|p| !p.is_empty()) else {
+                if s.video {
+                    continue;
+                }
+                return Err(format!("sound {} has no samples", s.src));
+            };
+            let dur = s.dur.unwrap_or(f64::INFINITY);
+            // the sound's own frames, and where in the mix its first one lands (frames from the stretch's start)
+            let have = pcm.len() / CHANNELS;
+            let start = ((s.at - from) * rate).round() as i64;
+            let read = |i: i64| -> [f32; 2] {
+                if i < 0 || i as usize >= have {
+                    return [0.0; 2];
+                }
+                let o = i as usize * CHANNELS;
+                [pcm[o], pcm[o + 1]]
+            };
+            // how long it lasts, frames, and its k-th frame before its effects, read in order
+            let (len, last, mut source): (f64, i64, Frames<'_>) = if !s.map.is_empty() {
+                // along its map: as long as it lasts, its file read where the map says (silence past its end)
+                let len = s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0));
+                let mut stretch = Stretch::default();
+                let mut read = read;
+                (
+                    len,
+                    (len * rate).round() as i64,
+                    Box::new(move |k| stretch.frame(s, k, &mut read)),
+                )
+            } else {
+                let first = (s.skip * rate).round() as i64;
+                let last = if dur.is_finite() {
+                    ((dur * rate).round() as i64).min(have as i64 - first)
+                } else {
+                    have as i64 - first
+                };
+                (dur, last, Box::new(move |k| read(first + k)))
+            };
+            // a room in its effects rings on past its last frame, at the gain the sound ended with
+            let ring = (crate::effects::ring(&s.effects) * rate).ceil() as i64;
+            let (begin, end) = (start.max(0), (start + last + ring).min(frames as i64));
+            if begin >= end {
+                continue;
+            }
+            // its effects, run from a little before the first frame heard here (`Chain::preroll`) and read ahead by their delay
+            let mut chain = Chain::new(&s.effects);
+            let delay = chain.delay() as i64;
+            let mut fed = 0;
+            if !chain.is_empty() {
+                fed = (begin - start - (chain.preroll() * rate) as i64).max(0);
+                chain.restart(fed);
+            }
+            for n in begin..end {
+                // frames since the sound began
+                let k = n - start;
+                let x = if chain.is_empty() {
+                    source(k)
+                } else {
+                    let mut y = [0.0; 2];
+                    while fed <= k + delay {
+                        let x = if fed < last { source(fed) } else { [0.0; 2] };
+                        y = chain.frame(x);
+                        fed += 1;
+                    }
+                    y
+                };
+                let t = k.min(last) as f64 / rate;
+                let g = (s.level(t) * s.fade(t, len)) as f32;
+                let o = n as usize * CHANNELS;
+                out[o] += x[0] * g;
+                out[o + 1] += x[1] * g;
+                any = true;
+            }
+        }
+        Ok(any.then_some(out))
+    }
+
+    /// xorshift: the same films every run
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self) -> f64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+
+        fn within(&mut self, a: f64, b: f64) -> f64 {
+            a + (b - a) * self.roll()
+        }
+
+        fn pick<T: Clone>(&mut self, of: &[T]) -> T {
+            of[(self.roll() * of.len() as f64) as usize].clone()
+        }
+
+        fn sound(&mut self) -> Sound {
+            let mut maybe = |chance: f64, a: f64, b: f64| {
+                let v = self.within(a, b);
+                (self.roll() < chance).then_some(v)
+            };
+            let mut s = Sound {
+                at: maybe(1.0, -1.0, 2.0).unwrap(),
+                skip: maybe(0.5, 0.0, 1.0).unwrap_or(0.0),
+                dur: maybe(0.8, 0.01, 2.0),
+                volume: maybe(0.5, 0.0, 2.0),
+                fade_in: maybe(0.4, 0.0, 0.5),
+                fade_out: maybe(0.4, 0.0, 0.5),
+                ..Default::default()
+            };
+            s.src = self.pick(&["a", "b"]).into();
+            if self.roll() < 0.3 {
+                s.gain = (0..4)
+                    .map(|k| (k as f64 * 0.3, self.within(0.0, 1.5)))
+                    .collect();
+            }
+            if self.roll() < 0.5 {
+                let (mut t, mut f) = (0.0, self.within(0.0, 1.0));
+                s.map.push((t, f));
+                for _ in 0..3 {
+                    let d = self.within(0.05, 0.6);
+                    t += d;
+                    f += d * self.pick(&[0.0, 0.5, 1.0, 1.7, 7.0, 100.0, -1.0]);
+                    s.map.push((t, f));
+                }
+                s.pitch = self.pick(&[Pitch::Keep, Pitch::Shift]);
+            }
+            let effects = [
+                with("highPass", &[("frequency", 300.0), ("slope", 24.0)]),
+                with("compressor", &[("threshold", -20.0)]),
+                with("reverb", &[("size", 60.0), ("mix", 30.0)]),
+                with("limiter", &[("ceiling", -6.0)]),
+                with("echo", &[("time", 120.0), ("mix", 40.0)]),
+                with("pitchShift", &[("semitones", 3.0), ("mix", 100.0)]),
+            ];
+            while s.effects.len() < 3 && self.roll() < 0.3 {
+                s.effects.push(self.pick(&effects));
+            }
+            s
+        }
+    }
+
+    #[test]
+    fn a_monkeys_mix_is_the_same_to_the_bit_however_it_is_cut() {
+        let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+        let mut noise = |seconds: f64| -> Vec<f32> {
+            (0..(seconds * RATE as f64) as usize * CHANNELS)
+                .map(|_| dice.within(-0.5, 0.5) as f32)
+                .collect()
+        };
+        let (a, b) = (noise(3.3), noise(0.7));
+        let samples = |src: &str| Some(if src == "a" { &a[..] } else { &b[..] });
+        let mut heard = 0;
+        for film in 0..40 {
+            let sounds: Vec<Sound> = (0..1 + film % 5).map(|_| dice.sound()).collect();
+            for e in sounds.iter().flat_map(|s| &s.effects) {
+                assert!(!Chain::new(std::slice::from_ref(e)).is_empty(), "{e:?}");
+            }
+            let (from, len) = (dice.pick(&[0.0, 0.4]), dice.within(0.01, 2.5));
+            let want = at_once(&sounds, samples, from, len).unwrap();
+            let mut held = Held(samples);
+            let mixer = Mixer::new(&sounds, &mut held, from, len).unwrap();
+            assert_eq!(mixer.is_some(), want.is_some(), "film {film}: {sounds:?}");
+            let (Some(mut mixer), Some(want)) = (mixer, want) else {
+                continue;
+            };
+            heard += 1;
+            let mut got = Vec::new();
+            loop {
+                let mut part = vec![f32::NAN; dice.within(1.0, 30_000.0) as usize * CHANNELS];
+                let n = mixer.fill(&mut held, &mut part).unwrap();
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&part[..n * CHANNELS]);
+            }
+            let bits = |m: &[f32]| m.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert!(bits(&got) == bits(&want), "film {film}: {sounds:?}");
+        }
+        assert!(heard > 20, "{heard} films had sound");
+    }
+
+    /// A recording as long as asked, made as it is read; it counts what was read of it.
+    struct Recording {
+        frames: usize,
+        read: usize,
+        most: usize,
+        broken: bool,
+    }
+
+    impl Samples for Recording {
+        fn frames(&mut self, _: &str) -> Result<usize, String> {
+            Ok(self.frames)
+        }
+
+        fn read(&mut self, src: &str, at: usize, out: &mut [f32]) -> Result<(), String> {
+            if self.broken {
+                return Err(format!("{src}: gone"));
+            }
+            assert!(at + out.len() / CHANNELS <= self.frames);
+            self.read += out.len() / CHANNELS;
+            self.most = self.most.max(out.len() / CHANNELS);
+            for (k, v) in out.iter_mut().enumerate() {
+                *v = ((at * CHANNELS + k) % 997) as f32 / 997.0;
+            }
+            Ok(())
+        }
+    }
+
+    fn recording(seconds: usize) -> Recording {
+        Recording {
+            frames: seconds * RATE as usize,
+            read: 0,
+            most: 0,
+            broken: false,
+        }
+    }
+
+    #[test]
+    fn a_mix_reads_what_the_film_plays_of_a_file_and_holds_a_few_blocks_of_it() {
+        let map = vec![(0.0, 7000.0), (3.0, 7006.0)];
+        for s in [
+            Sound {
+                skip: 7000.0,
+                dur: Some(3.0),
+                ..Default::default()
+            },
+            timed(map, Pitch::Keep, 3.0),
+        ] {
+            // two hours, of which 3 s (6 s at twice the speed) are heard
+            let mut file = recording(7200);
+            let mut mixer = Mixer::new(&[s], &mut file, 0.0, 10.0).unwrap().unwrap();
+            let mut part = vec![0f32; 4800 * CHANNELS];
+            while mixer.fill(&mut file, &mut part).unwrap() > 0 {
+                let Some(p) = &mixer.voices[0].playing else {
+                    continue;
+                };
+                let held: usize = p.window.blocks.iter().map(|b| size_of_val(&b.1[..])).sum();
+                assert!(p.window.blocks.len() <= BLOCKS);
+                assert!(held as u64 <= p._held.bytes(), "in the account");
+            }
+            assert!(
+                file.most <= BLOCK && file.read < 10 * RATE as usize,
+                "{}",
+                file.read
+            );
+            assert!(mixer.voices[0].playing.is_none(), "let go once heard");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_fails_the_mix() {
+        let s = Sound {
+            src: "a.f32".into(),
+            ..Default::default()
+        };
+        let mut file = recording(2);
+        let mut mixer = Mixer::new(&[s], &mut file, 0.0, 2.0).unwrap().unwrap();
+        let mut part = vec![0f32; BLOCK * CHANNELS];
+        mixer.fill(&mut file, &mut part).unwrap();
+        file.broken = true;
+        assert_eq!(mixer.fill(&mut file, &mut part), Err("a.f32: gone".into()));
     }
 }

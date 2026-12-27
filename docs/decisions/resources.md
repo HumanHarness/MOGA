@@ -228,7 +228,7 @@ on refusal only when it is neither a proxy nor an extra reader and no non-later 
 Later requests have their own admission path. This fallback reports its estimate through reserveChild,
 reducing local and peer room once without claiming a permit. It can exceed the device budget.
 
-TSX draws and kept sessions run
+TSX draws, kept sessions and sound mixes (`--mix`, #3043) run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
 and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
 The engine reports its own charges as `engine` and deducts the other
@@ -254,6 +254,14 @@ device holding (`cores`, §5), so a job in another process sizes to what is left
 share (`moga-gpu --threads`), a transcription four within its share for each reader. A job's threads are set as it
 starts, so nothing moves a running job's threads; a share left for the second place means a job started later finds its
 threads free whichever starts first.
+
+<a id="export-places"></a>
+An export takes one of the two places too (`holdRenderPlace`, #3028), in turn with the other `asked` jobs, so a
+transcription asked while exports run waits at most for those running or asked before it, and starts beside a lone
+export at once. It holds no memory there (the engine counts its own) and never waits for the Studio's drawing, so an
+export alone starts as before. A proxy nobody waits on yet, an extra reader and `later` work still wait while one runs.
+In the sandbox (4 threads) an export took 11.7 and 12.1 s alone and 13.6 s with a transcription beside it; the model
+is `formal/job-places/` (`pnpm verify:job-places`).
 
 ## 6. What is left
 

@@ -865,6 +865,17 @@ DynamicsCompressor at the ceiling (ratio 20, 3 ms attack, 100 ms release), which
 peaks; the export from the same tab uses the engine's limiter. The ffmpeg fallback mix (no engine) applies the gain
 with `volume` and the ceiling with `alimiter`, and measures with ffmpeg's `ebur128` filter.
 
+**A mix holds what is heard now, not the film** (#3043). `moga-gpu --mix` read every sound's file whole and held the
+whole mix beside them: 23 MB for each minute of every file, so a film of 10 s with a recording of 30 minutes took
+1.3 GB. The mixer (`engine/src/mix.rs` `Mixer`) now gives the mix a stretch at a time, and the master and the meter
+take it as it comes (`loudness.rs` `Mastering`, `Meter`). While a sound is heard it holds the block of its file being
+read (64 KB; four of them at another speed) and its effects' delay lines, charged to the process's ledger; before and
+after, nothing. A film of 30 minutes and one of two hours each take 14 MB in all, in the time they took before, and every
+sample is the same to the bit. Only the meter keeps anything for the length: 8 bytes for each 100 ms, which its gates
+read at the end. `normalize` reads the mix once for each pass, from a file beside its output. A WAVE's header still
+counts in 32 bits, so a mix over 3 h 6 min is refused, before anything is mixed. Enforced by
+`a_monkeys_mix_is_the_same_to_the_bit_however_it_is_cut`, which holds it to the mix worked out all at once.
+
 <a id="sound-effects"></a>
 
 ## 9. A sound's effects are nodes inside it, run by the engine wherever it is heard

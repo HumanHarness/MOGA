@@ -76,13 +76,14 @@
 //!
 //!   moga-gpu --serve [--device-fonts] [--media <dir>]
 //!
-//!   moga-gpu --mix <spec.json> <out.f32>
+//!   moga-gpu --mix <spec.json> <out.f32> [--memory-budget <pool bytes> <window bytes>]
 //!
 //! `--mix` mixes a film's sound with the engine's mixer (engine/src/mix.rs), the one the web export mixes with:
 //! `spec.json` is `{"sounds": [...], "from": seconds, "len": seconds}`, each sound as core/types.ts `Sound` says it but
 //! with `src` the path of its samples (48 kHz stereo 32-bit floats, interleaved: ops/sound-conform.ts). It writes the
 //! mix's samples the same way to `out.f32`, or as a 32-bit float WAVE to `out.wav` (an export's `--sound`), and prints
-//! `{"frames": n}`; 0 and no file when no sound plays then.
+//! `{"frames": n}`; 0 and no file when no sound plays then. It reads, mixes and writes a stretch at a time, so its
+//! memory does not grow with the film or its sounds.
 //!
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
 //! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
@@ -266,73 +267,184 @@ struct MixSpec {
     normalize: Option<moga_gpu::loudness::Target>,
 }
 
-/// A mix's samples (interleaved stereo at the mixer's rate) written to `out`: as they are, or, for a `.wav`, as a
-/// 32-bit float WAVE, which the encoders read as an export's `--sound` (AVAssetReader, Media Foundation's source
-/// reader, ffmpeg) with nothing lost before their AAC.
-fn write_samples(out: &str, m: &[f32]) -> Result<(), String> {
-    let data = m.len() * 4;
-    let wav = out.to_ascii_lowercase().ends_with(".wav");
-    let mut bytes = Vec::with_capacity(data + if wav { 58 } else { 0 });
-    if wav {
-        let channels = moga_gpu::mix::CHANNELS as u16;
-        let rate = moga_gpu::mix::RATE;
-        let riff = u32::try_from(data + 50).map_err(|_| format!("{out}: too long for a WAVE"))?;
-        bytes.extend_from_slice(b"RIFF");
-        bytes.extend_from_slice(&riff.to_le_bytes());
-        bytes.extend_from_slice(b"WAVEfmt ");
-        // WAVE_FORMAT_IEEE_FLOAT, with the cbSize a non-PCM format carries
-        bytes.extend_from_slice(&18u32.to_le_bytes());
-        bytes.extend_from_slice(&3u16.to_le_bytes());
-        bytes.extend_from_slice(&channels.to_le_bytes());
-        bytes.extend_from_slice(&rate.to_le_bytes());
-        bytes.extend_from_slice(&(rate * 4 * u32::from(channels)).to_le_bytes());
-        bytes.extend_from_slice(&(4 * channels).to_le_bytes());
-        bytes.extend_from_slice(&32u16.to_le_bytes());
-        bytes.extend_from_slice(&0u16.to_le_bytes());
-        // a fact chunk, as non-PCM WAVE asks: the frames it holds
-        bytes.extend_from_slice(b"fact");
-        bytes.extend_from_slice(&4u32.to_le_bytes());
-        bytes.extend_from_slice(&((m.len() / usize::from(channels)) as u32).to_le_bytes());
-        bytes.extend_from_slice(b"data");
-        bytes.extend_from_slice(&(data as u32).to_le_bytes());
-    }
-    bytes.extend(m.iter().flat_map(|v| v.to_le_bytes()));
-    std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))
+/// The sounds' samples on disk (`Sound::src` names the file), read a block at a time.
+#[derive(Default)]
+struct SoundFiles {
+    open: std::collections::HashMap<String, std::fs::File>,
+    bytes: Vec<u8>,
 }
 
-/// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
+impl SoundFiles {
+    /// The most files held open: a system may allow a process 256.
+    const OPEN: usize = 64;
+    /// Bytes a frame takes.
+    const FRAME: usize = moga_gpu::mix::CHANNELS * size_of::<f32>();
+}
+
+impl moga_gpu::mix::Samples for SoundFiles {
+    fn frames(&mut self, src: &str) -> Result<usize, String> {
+        let file = std::fs::metadata(src).map_err(|e| format!("{src}: {e}"))?;
+        Ok(file.len() as usize / Self::FRAME)
+    }
+
+    fn read(&mut self, src: &str, at: usize, out: &mut [f32]) -> Result<(), String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let failed = |e: std::io::Error| format!("{src}: {e}");
+        if !self.open.contains_key(src) {
+            if self.open.len() == Self::OPEN {
+                self.open.clear();
+            }
+            let file = std::fs::File::open(src).map_err(failed)?;
+            self.open.insert(src.to_owned(), file);
+        }
+        let file = self.open.get_mut(src).expect("just opened");
+        self.bytes.resize(size_of_val(out), 0);
+        file.seek(SeekFrom::Start((at * Self::FRAME) as u64))
+            .and_then(|_| file.read_exact(&mut self.bytes))
+            .map_err(failed)?;
+        for (v, b) in out.iter_mut().zip(self.bytes.as_chunks::<4>().0) {
+            *v = f32::from_le_bytes(*b);
+        }
+        Ok(())
+    }
+}
+
+/// A mix's samples (interleaved stereo at the mixer's rate) written to a file as they come: as they are, or, for a
+/// `.wav`, as a 32-bit float WAVE, which the encoders read as an export's `--sound` (AVAssetReader, Media Foundation's
+/// source reader, ffmpeg) with nothing lost before their AAC.
+struct SoundOut {
+    path: String,
+    file: std::io::BufWriter<std::fs::File>,
+}
+
+impl SoundOut {
+    fn new(path: &str, frames: usize) -> Result<Self, String> {
+        let header = if path.to_ascii_lowercase().ends_with(".wav") {
+            wave_header(frames).ok_or_else(|| format!("{path}: too long for a WAVE"))?
+        } else {
+            Vec::new()
+        };
+        let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
+        let mut out = Self {
+            path: path.to_owned(),
+            file: std::io::BufWriter::new(file),
+        };
+        out.bytes(&header)?;
+        Ok(out)
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        use std::io::Write;
+        let path = &self.path;
+        self.file
+            .write_all(bytes)
+            .map_err(|e| format!("{path}: {e}"))
+    }
+
+    fn write(&mut self, pcm: &[f32]) -> Result<(), String> {
+        pcm.iter().try_for_each(|v| self.bytes(&v.to_le_bytes()))
+    }
+
+    fn finish(mut self) -> Result<(), String> {
+        use std::io::Write;
+        let path = &self.path;
+        self.file.flush().map_err(|e| format!("{path}: {e}"))
+    }
+}
+
+/// What a 32-bit float WAVE of `frames` begins with; none where its sizes do not fit the header's 32 bits.
+fn wave_header(frames: usize) -> Option<Vec<u8>> {
+    let channels = moga_gpu::mix::CHANNELS as u16;
+    let rate = moga_gpu::mix::RATE;
+    let data = frames * SoundFiles::FRAME;
+    let riff = u32::try_from(data + 50).ok()?;
+    let mut bytes = Vec::with_capacity(58);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&riff.to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    // WAVE_FORMAT_IEEE_FLOAT, with the cbSize a non-PCM format carries
+    bytes.extend_from_slice(&18u32.to_le_bytes());
+    bytes.extend_from_slice(&3u16.to_le_bytes());
+    bytes.extend_from_slice(&channels.to_le_bytes());
+    bytes.extend_from_slice(&rate.to_le_bytes());
+    bytes.extend_from_slice(&(rate * 4 * u32::from(channels)).to_le_bytes());
+    bytes.extend_from_slice(&(4 * channels).to_le_bytes());
+    bytes.extend_from_slice(&32u16.to_le_bytes());
+    bytes.extend_from_slice(&0u16.to_le_bytes());
+    // a fact chunk, as non-PCM WAVE asks: the frames it holds
+    bytes.extend_from_slice(b"fact");
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    bytes.extend_from_slice(&(frames as u32).to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(data as u32).to_le_bytes());
+    Some(bytes)
+}
+
+/// Frames mixed at once.
+const MIXED: usize = 8192;
+
+/// A mix written to a file as raw samples, read again for each pass of a normalize.
+struct Spool(String);
+
+impl moga_gpu::loudness::Replay for Spool {
+    fn play(&mut self, each: &mut dyn FnMut(&[f32]) -> Result<(), String>) -> Result<(), String> {
+        use moga_gpu::mix::{CHANNELS, Samples};
+        let mut files = SoundFiles::default();
+        let frames = files.frames(&self.0)?;
+        let mut pcm = vec![0f32; MIXED * CHANNELS];
+        for at in (0..frames).step_by(MIXED) {
+            let pcm = &mut pcm[..(frames - at).min(MIXED) * CHANNELS];
+            files.read(&self.0, at, pcm)?;
+            each(pcm)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Spool {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk, mixed and written a stretch at
+/// a time: what it holds does not grow with the film or its files ([`moga_gpu::mix::Mixer`]).
 fn mix(spec: &str, out: &str) -> Result<(), String> {
+    use moga_gpu::loudness::{Mastering, Meter, normalize};
+    use moga_gpu::mix::{CHANNELS, Mixer};
     let spec: MixSpec =
         serde_json::from_slice(&std::fs::read(spec).map_err(|e| format!("{spec}: {e}"))?)
             .map_err(|e| format!("{spec}: {e}"))?;
-    let mut samples = std::collections::HashMap::new();
-    for s in &spec.sounds {
-        if samples.contains_key(&s.src) {
-            continue;
-        }
-        let bytes = std::fs::read(&s.src).map_err(|e| format!("{}: {e}", s.src))?;
-        let pcm: Vec<f32> = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .collect();
-        samples.insert(s.src.clone(), pcm);
-    }
-    let mixed = moga_gpu::mix::mix(
-        &spec.sounds,
-        |src| samples.get(src).map(|p| &p[..]),
-        spec.from,
-        spec.len,
-    )?;
-    let Some(mut m) = mixed else {
+    let mut files = SoundFiles::default();
+    let Some(mut mixer) = Mixer::new(&spec.sounds, &mut files, spec.from, spec.len)? else {
         println!("{{\"frames\":0}}");
         return Ok(());
     };
+    let frames = mixer.frames();
+    let mut pcm = vec![0f32; MIXED * CHANNELS];
+    let mut next = |pcm: &mut [f32]| mixer.fill(&mut files, pcm).map(|n| n * CHANNELS);
+    let mut meter = Meter::default();
     if let Some(target) = &spec.normalize {
-        let n = moga_gpu::loudness::normalize(&mut m, target);
-        write_samples(out, &m)?;
-        let frames = m.len() / moga_gpu::mix::CHANNELS;
+        let spool = Spool(format!("{out}.raw"));
+        let mut raw = SoundOut::new(&spool.0, frames)?;
+        loop {
+            let n = next(&mut pcm)?;
+            if n == 0 {
+                break;
+            }
+            meter.push(&pcm[..n]);
+            raw.write(&pcm[..n])?;
+        }
+        raw.finish()?;
+        let mut spool = spool;
+        let mut written = SoundOut::new(out, frames)?;
+        let n = normalize(&mut spool, meter.finish(), target, &mut |again, pcm| {
+            if again {
+                written = SoundOut::new(out, frames)?;
+            }
+            written.write(pcm)
+        })?;
+        written.finish()?;
         println!(
             "{}",
             serde_json::json!({ "frames": frames, "normalized": n })
@@ -340,13 +452,24 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
         return Ok(());
     }
     // the mix's loudness, after its master, is told with every mix written (docs/decisions/media.md#loudness)
-    let limited = moga_gpu::loudness::master(&mut m, &spec.master);
-    let loudness = moga_gpu::loudness::measure(&m);
-    let frames = m.len() / moga_gpu::mix::CHANNELS;
-    write_samples(out, &m)?;
+    let mut mastering = Mastering::of(&spec.master);
+    let mut written = SoundOut::new(out, frames)?;
+    let mut mastered = Vec::with_capacity(pcm.len());
+    let limited = loop {
+        mastered.clear();
+        let n = next(&mut pcm)?;
+        let over = (n == 0).then(|| mastering.finish(&mut mastered));
+        mastering.push(&pcm[..n], &mut mastered);
+        meter.push(&mastered);
+        written.write(&mastered)?;
+        if let Some(limited) = over {
+            break limited;
+        }
+    };
+    written.finish()?;
     println!(
         "{}",
-        serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited })
+        serde_json::json!({ "frames": frames, "loudness": meter.finish(), "limited": limited })
     );
     Ok(())
 }
@@ -432,11 +555,13 @@ fn run() -> Result<(), String> {
         return pages(&project, cache.as_deref(), budget, memory);
     }
     if mode.as_deref() == Some("--mix") {
-        let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
-        return mix(
-            &spec.ok_or("--mix <spec.json> <out.f32>")?,
-            &out.ok_or("--mix <spec.json> <out.f32>")?,
-        );
+        let usage = "--mix <spec.json> <out.f32> [--memory-budget <pool bytes> <window bytes>]";
+        let mut args = std::env::args().skip(2);
+        let (spec, out) = (args.next().ok_or(usage)?, args.next().ok_or(usage)?);
+        if args.next().as_deref() == Some("--memory-budget") {
+            _memory = memory_budget(&mut args)?;
+        }
+        return mix(&spec, &out);
     }
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
