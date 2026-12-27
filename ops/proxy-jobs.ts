@@ -367,21 +367,37 @@ export async function holdRenderPlace(o: { signal: AbortSignal; queued?: (why: Q
   return takePlace(request, o.signal);
 }
 
-/** `run` (an export) inside its place: taken first (saying why it waits, as a queued job does), given back however it ends. */
+/** `run` (an export) inside its place: asked for first, saying why it waits as a queued job does, and given back however
+ * it ends. The asking is a plain step, so the wait runs where the job can be cancelled; the release stops a wait not yet
+ * answered and gives back a place already given, whichever the cancel found. */
 export const inRenderPlace = <A, R>(run: Effect.Effect<A, RenderError, R>, onFrame?: JobProgress) =>
   Effect.acquireUseRelease(
-    Effect.tryPromise({
-      try: async (signal) => {
-        let queued = false;
-        const leave = await holdRenderPlace({ signal, queued: (why) => ((queued = true), onFrame?.(0, 0, 'queued', why)) });
-        // a job keeps the last stage it was told, so one that waited says it is under way again
-        if (queued) onFrame?.(0, 0, 'encoding');
-        return leave;
-      },
-      catch: (e) => new RenderError({ message: e instanceof Error ? e.message : String(e) }),
+    Effect.sync(() => {
+      const stop = new AbortController();
+      let queued = false;
+      const place = holdRenderPlace({ signal: stop.signal, queued: (why) => ((queued = true), onFrame?.(0, 0, 'queued', why)) });
+      place.catch(() => {}); // stopped while it waited: nothing to give back
+      return { stop, place, queued: () => queued };
     }),
-    () => run,
-    (leave) => Effect.sync(leave),
+    ({ place, queued }) =>
+      Effect.tryPromise({
+        try: () => place,
+        catch: (e) => new RenderError({ message: e instanceof Error ? e.message : String(e) }),
+      }).pipe(
+        Effect.flatMap(() => {
+          // a job keeps the last stage it was told, so one that waited says it is under way again
+          if (queued()) onFrame?.(0, 0, 'encoding');
+          return run;
+        }),
+      ),
+    ({ stop, place }) =>
+      Effect.sync(() => {
+        stop.abort();
+        void place.then(
+          (leave) => leave(),
+          () => {},
+        );
+      }),
   );
 
 /** Manual creation retries even a previously cancelled or failed version. Ordinary prefetch leaves it alone. */

@@ -362,7 +362,7 @@ schedules('exports and a job a person asked for take the two places in turn: no 
   t.after(freeMemory(t, 16 * 1024, 80));
   // the reading of free memory is kept for a second
   await sleep(1100);
-  type Held = { order: number; given?: () => void; settled: boolean };
+  type Held = { order: number; given?: () => void; settled: boolean; stop?: AbortController };
   const stop = new AbortController();
   const exports: Held[] = [];
   let order = 0;
@@ -384,9 +384,17 @@ schedules('exports and a job a person asked for take the two places in turn: no 
         askedAt = asked.order = order++;
         take(asked, holdPlace({ gib: 0.5, signal: stop.signal }));
       } else if (roll < 0.55) {
-        const h: Held = { order: order++, settled: false };
+        const h: Held = { order: order++, settled: false, stop: new AbortController() };
         exports.push(h);
-        take(h, holdRenderPlace({ signal: stop.signal }));
+        take(h, holdRenderPlace({ signal: AbortSignal.any([stop.signal, h.stop!.signal]) }));
+      } else if (roll < 0.65) {
+        // a person cancels an export that still waits: it leaves the queue and holds nothing
+        const waits = exports.filter((h) => !h.settled);
+        const gone = waits[Math.floor(r() * waits.length)];
+        if (gone) {
+          gone.stop!.abort();
+          exports.splice(exports.indexOf(gone), 1);
+        }
       } else {
         const on = exports.filter((h) => h.given);
         const end = on[Math.floor(r() * on.length)];
@@ -464,4 +472,41 @@ test('an export starts at once beside two proxies nobody waits on, and one that 
   for (const p of proxies) await a.wait(p.id);
   stop.abort();
   demand({});
+});
+
+test('an export cancelled while it waits for a place ends at once, and the places add up after (#3028)', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  const a = new Window();
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const first = await holdRenderPlace({ signal: stop.signal });
+  const second = await holdRenderPlace({ signal: stop.signal });
+  let ran = false;
+  const job = a.start('render', {}, (progress) =>
+    inRenderPlace(
+      Effect.sync(() => (ran = true)),
+      progress,
+    ),
+  );
+  await until(() => a.describe(job.id).stage === 'queued');
+  const asked = Date.now();
+  assert.equal((await a.cancel(job.id)).status, 'cancelled');
+  assert.ok(Date.now() - asked < 1000, 'the cancel waited for a place to free');
+  first();
+  // one place is held and one is free: the next export gets it at once, and a third waits
+  let next: (() => void) | undefined;
+  void holdRenderPlace({ signal: stop.signal }).then((l) => (next = l));
+  let third: (() => void) | undefined;
+  void holdRenderPlace({ signal: stop.signal }).then(
+    (l) => (third = l),
+    () => {},
+  );
+  for (let i = 0; i < 5; i++) await tick();
+  assert.ok(next, 'the place the cancelled export would have had was free');
+  assert.equal(third, undefined, 'the cancelled export gave back a place it never had');
+  assert.equal(ran, false);
+  second();
+  next!();
+  await until(() => third !== undefined);
+  third!();
 });
