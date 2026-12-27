@@ -152,13 +152,19 @@ A frame can be any number of passes: particles that each need a layer cost about
 are tens of thousands of passes (40,000 took 1.4 s on an RTX 3090). All of them used to be one submission, and Windows
 resets the graphics driver when one keeps the GPU for about 2 s, which ends the preview or the export.
 
-- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 256 passes and 2^30 reads, where a draw's reads
+- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 128 passes and 2^30 reads, where a draw's reads
   are the pixels it covers times what its shader reads for each (a path's segments, a blur's taps, a motion blur's
   travel). Passes alone would miss the other way there: many large shapes, one over another, in a single pass. An author's
   shader cannot be known and counts as 64 a pixel. An ordinary frame is well within it and stays one submission.
 - **Where it is cut**: between passes, or between two instances of one pass, whose rest goes on over what was drawn. The
   order is the same and the working texture keeps its half floats, so the pixels are the same to the bit (tested with a
   submission for nearly every instance).
+- **How much waits** (`Flight`, #3026): drawing waits for the oldest submission when more than 1,024 passes are with the
+  GPU. wgpu records each submission in a command pool of its own, two command buffers a pass, and never makes a pool
+  smaller, while NVIDIA's driver holds about 31 KB of main memory for each buffer a pool ever had. A film that went
+  through scenes of 6,500 passes a frame grew by 1.1 GB that way. Freeing the buffers, or giving the pool's memory back,
+  at each reset did not help: only few and small pools do. For the same reason all pictures' mip chains are drawn in one
+  submission.
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s.
