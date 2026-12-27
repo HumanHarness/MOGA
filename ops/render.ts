@@ -10,7 +10,8 @@ import type { SoundReport } from '../core/sound-track.ts';
 import { stripFrames, type Crop, type Encode } from './encode.ts';
 import { type Project, type Target } from './project.ts';
 import { connectProxies } from './proxy-service.ts';
-import { JobRunner, RenderError, type Progress } from './render-jobs.ts';
+import { JobRunner, RenderError, type JobProgress, type Progress } from './render-jobs.ts';
+import { inRenderPlace } from './proxy-jobs.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
@@ -86,16 +87,21 @@ export class Renderer extends JobRunner {
   }
   // ---------------------------------------------------------------- programs (Effect)
   /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
-  videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
+  // Each export first takes a place among the heavy jobs a person asked for, in turn, so a transcription asked between
+  // two exports runs beside the next instead of after the last (#3028); the tab's renderer has no such queue.
+  videosE(items: { target: Target; options: VideoOptions }[], onFrame?: JobProgress): Effect.Effect<VideoResult[], RenderError> {
     const sizes = items.map(({ options }) => options.range.toFrame - options.range.fromFrame);
     const total = sizes.reduce((a, b) => a + b, 0);
-    return Effect.forEach(
-      items,
-      ({ target, options }, k) => {
-        const base = sizes.slice(0, k).reduce((a, b) => a + b, 0);
-        return this.videoE(target, { ...options, onFrame: onFrame && ((done) => onFrame(base + done, total)) });
-      },
-      { concurrency: 1 },
+    return inRenderPlace(
+      Effect.forEach(
+        items,
+        ({ target, options }, k) => {
+          const base = sizes.slice(0, k).reduce((a, b) => a + b, 0);
+          return this.videoE(target, { ...options, onFrame: onFrame && ((done) => onFrame(base + done, total)) });
+        },
+        { concurrency: 1 },
+      ),
+      onFrame,
     );
   }
 

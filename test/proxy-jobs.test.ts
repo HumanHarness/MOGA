@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 import { setMemoryCap } from '../ops/memory.ts';
 import { holdMemory, poolState } from '../ops/memory-lease.ts';
-import { queueProxy, proxyDemand } from '../ops/proxy-jobs.ts';
+import { holdPlace, holdRenderPlace, queueProxy, proxyDemand } from '../ops/proxy-jobs.ts';
 import type { ProxyDemand, ProxyWork } from '../ops/proxy-work.ts';
 import { JobRunner, type Job } from '../ops/render-jobs.ts';
 import { claimOutputs } from '../ops/render-outputs.ts';
@@ -19,16 +19,21 @@ import { tmpProject } from './helpers.ts';
 
 /** Other programs hold this machine's memory. */
 function shortOfMemory(t: TestContext) {
+  return freeMemory(t, 256, 1);
+}
+
+/** The device says `mib` free (`percent` of its memory on macOS). */
+function freeMemory(t: TestContext, mib: number, percent: number) {
   const read = fs.readFileSync;
   const run = child.execFileSync;
   const mocks = [
-    t.mock.method(os, 'freemem', () => 2 ** 28),
+    t.mock.method(os, 'freemem', () => mib * 2 ** 20),
     t.mock.method(fs, 'readFileSync', (f: fs.PathOrFileDescriptor, o?: BufferEncoding) =>
-      f === '/proc/meminfo' ? 'MemAvailable: 262144 kB' : read(f, o as BufferEncoding),
+      f === '/proc/meminfo' ? `MemAvailable: ${mib * 1024} kB` : read(f, o as BufferEncoding),
     ),
     // macOS says it as a percent of the machine's own memory
     t.mock.method(child, 'execFileSync', (...a: Parameters<typeof run>) =>
-      (a[1] as string[] | undefined)?.includes('kern.memorystatus_level') ? '1\n' : run(...a),
+      (a[1] as string[] | undefined)?.includes('kern.memorystatus_level') ? `${percent}\n` : run(...a),
     ),
   ];
   syncBuiltinESMExports();
@@ -345,4 +350,77 @@ schedules('with the device short of memory for good, proxies go on one at a time
   assert.equal(peak, 1);
   assert.equal(poolState().held, 0);
   assert.equal(reservedMiB(), 0);
+});
+
+schedules('exports and a job a person asked for take the two places in turn: no export asked after it goes first (#3028)', async (seed, r, t) => {
+  // formal/job-places/Places.tla is the model; here the queue itself, with exports asked and ended in a random order,
+  // on a device with the cores and memory for a job beside an export
+  t.mock.method(os, 'availableParallelism', () => 8);
+  setMemoryCap(4);
+  t.after(() => setMemoryCap(0));
+  t.after(freeMemory(t, 16 * 1024, 80));
+  // the reading of free memory is kept for a second
+  await sleep(1100);
+  type Held = { order: number; given?: () => void; settled: boolean };
+  const stop = new AbortController();
+  const exports: Held[] = [];
+  let order = 0;
+  const asked: Held = { order: Infinity, settled: false };
+  let askedAt = -1;
+  const take = (h: Held, place: Promise<() => void>) =>
+    void place.then(
+      (give) => {
+        h.given = give;
+        h.settled = true;
+      },
+      () => {}, // stopped at the end, still waiting
+    );
+  const running = () => exports.filter((h) => h.given).length + (asked.given ? 1 : 0);
+  try {
+    for (let step = 0; step < 40; step++) {
+      const roll = r();
+      if (askedAt < 0 && (step === 20 || roll < 0.08)) {
+        askedAt = asked.order = order++;
+        take(asked, holdPlace({ gib: 0.5, signal: stop.signal }));
+      } else if (roll < 0.55) {
+        const h: Held = { order: order++, settled: false };
+        exports.push(h);
+        take(h, holdRenderPlace({ signal: stop.signal }));
+      } else {
+        const on = exports.filter((h) => h.given);
+        const end = on[Math.floor(r() * on.length)];
+        if (end) {
+          end.given!();
+          end.given = undefined;
+          exports.splice(exports.indexOf(end), 1);
+        }
+      }
+      for (let i = 0; i < 5; i++) await tick();
+      assert.ok(running() <= 2, `never more than two places (step ${step})`);
+      if (askedAt >= 0 && !asked.settled)
+        assert.ok(!exports.some((h) => h.settled && h.order > askedAt), `an export asked after the job went first (step ${step})`);
+      // a free place never stays empty while something waits for it
+      const waiting = exports.some((h) => !h.settled) || (askedAt >= 0 && !asked.settled);
+      assert.ok(!waiting || running() === 2, `something waits beside a free place (step ${step})`);
+    }
+    // the exports end: the asked job, if still waiting, gets its place
+    if (askedAt < 0) {
+      askedAt = asked.order = order++;
+      take(asked, holdPlace({ gib: 0.5, signal: stop.signal }));
+    }
+    while (!asked.settled) {
+      const on = exports.find((h) => h.given);
+      assert.ok(on, 'the job waits with no export running');
+      on.given!();
+      on.given = undefined;
+      exports.splice(exports.indexOf(on), 1);
+      for (let i = 0; i < 5; i++) await tick();
+    }
+  } finally {
+    stop.abort();
+    asked.given?.();
+    for (const h of exports) h.given?.();
+    await tick();
+  }
+  assert.equal(poolState().held, 0);
 });

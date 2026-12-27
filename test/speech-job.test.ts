@@ -69,16 +69,15 @@ test("a transcription names where its run is kept, by the file's fingerprint and
   await until(() => poolState().held === 0);
 });
 
-test('a transcription waits for a render to end, saying why, and starts then', async () => {
-  const why: QueueReason[] = [];
+test('a transcription asked while an export runs starts beside it, not after it (#3028)', async () => {
   const finish = claimOutputs(['speech-test.mp4'], 'test');
-  let done = false;
-  const t = transcribe({ file: 'a', signal: signal(), program: program('waits', ANSWER), queued: (w) => why.push(w) }).then(() => (done = true));
-  await until(() => why.length > 0);
-  assert.deepEqual(why, ['foreground']);
-  assert.equal(done, false);
-  finish();
-  await t;
+  try {
+    const why: QueueReason[] = [];
+    await transcribe({ file: 'a', signal: signal(), program: program('beside', ANSWER), queued: (w) => why.push(w) });
+    assert.deepEqual(why, [], 'it never waited for the export');
+  } finally {
+    finish();
+  }
 });
 
 test('a transcription takes one of the two places, so one proxy runs beside it and the next waits', async (t) => {
