@@ -18,6 +18,8 @@ const EXPECT = {
   GuardOnly: 'NoFolderWithoutJson violated',
   // the boot repair alone: every start works, though a folder without moga.json can still be written
   RepairOnly: 'pass',
+  // an export going on in a deleted project (#3047): its file brings the folder back, without moga.json
+  MadeHeld: 'StaysDeleted or NoFolderWithoutJson violated',
 };
 
 check(here, 'OpfsMirror', EXPECT, [

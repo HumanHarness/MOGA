@@ -13,7 +13,8 @@ routeReads(fs, vol);
 export const touched = new Set<string>();
 /** Told of each path written or removed, as it happens (the Studio's live updates, /api/events). */
 export const written = new Set<(p: string) => void>();
-const note = (p: unknown) => {
+/** Notes a path as written or removed: by the calls below, and for a file made straight in storage (store.ts). */
+export const note = (p: unknown) => {
   if (typeof p !== 'string') return;
   touched.add(p);
   written.forEach((f) => f(p));

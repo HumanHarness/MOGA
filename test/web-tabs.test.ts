@@ -528,6 +528,25 @@ test('two tabs add, edit, rename and delete files across repeated closes', { ski
   }
 });
 
+test('files made straight in storage are what was made, whatever is written or deleted meanwhile', { skip: !!real, timeout: 120000 }, async (t) => {
+  for (const seed of [3047, 7814, 9917]) {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+    const page = await context.newPage();
+    await page.goto(base);
+    // storage's sync handles are a worker's only
+    const [worker] = await Promise.all([
+      page.waitForEvent('worker'),
+      page.evaluate((url) => void new Worker(url, { type: 'module' }), base + 'mirror-test.js'),
+    ]);
+    while (!(await worker.evaluate(() => 'makeFiles' in globalThis))) await page.waitForTimeout(50);
+    const { seen } = await worker.evaluate((seed) => (globalThis as unknown as Tab).makeFiles(seed), seed);
+    assert.deepEqual(seen, ['delete', 'deleteMidway', 'held', 'make', 'stop', 'write'], `seed ${seed}`);
+    await context.close();
+  }
+});
+
 test('an edit needs the identity read from the tab and cannot follow a reused path', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());

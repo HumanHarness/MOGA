@@ -26,30 +26,38 @@ CONSTANTS
     Others,      \* the project's files other than moga.json: a chat (chats/<id>.json), the history (history/commits.jsonl)
     GuardGone,   \* TRUE: an operation refuses to run in a project whose moga.json is gone (moga.ts registry.runOp)
     BootRepairs, \* TRUE: boot writes moga.json again when the folder has files but no moga.json (store.ts boot, #568)
+    StopMade,    \* TRUE: deleting the project stops a film being made in its folder (made-in-storage.ts, #3047)
     DirFirst     \* TRUE: the mirror removes what is gone before it writes, a folder before what was in it (store.ts mirrorPaths)
 
 Json == "moga.json"
-Files == {Json} \cup Others
+Film == "film"   \* out/film.mp4, written straight to OPFS as it is encoded (made-in-storage.ts)
+Files == {Json, Film} \cup Others
 Dir == "dir"   \* the folder itself, touched by fs.rmSync(dir, { recursive: true }) (fs.ts wrap('rmSync'))
 
 VARIABLES
     mem,      \* the project's files in the tab's memory (vol)
     opfs,     \* the project's files in OPFS
     touched,  \* paths written or removed in memory and not mirrored yet (fs.ts touched)
+    making,   \* a film is being made: its part file's handle is open in the project's folder in OPFS
+    deleted,  \* the project was deleted since the tab started
     tab       \* "off" | "up" | "failed": not started, started, or start failed reading moga.json
 
-vars == <<mem, opfs, touched, tab>>
+vars == <<mem, opfs, touched, making, deleted, tab>>
 
 TypeOK ==
     /\ mem \subseteq Files
     /\ opfs \subseteq Files
     /\ touched \subseteq (Files \cup {Dir})
+    /\ making \in BOOLEAN
+    /\ deleted \in BOOLEAN
     /\ tab \in {"off", "up", "failed"}
 
 Init ==
     /\ mem = {}
     /\ opfs = {}
     /\ touched = {}
+    /\ making = FALSE
+    /\ deleted = FALSE
     /\ tab = "off"
 
 (* store.ts boot(): every OPFS file is walked; none under project/ means a  *)
@@ -59,6 +67,8 @@ Init ==
 Boot ==
     /\ tab = "off"
     /\ touched' = {}
+    /\ making' = FALSE         \* a part file left behind is dropped (readStart)
+    /\ deleted' = FALSE
     /\ IF opfs = {}
           THEN /\ mem' = {Json}                    \* store.ts seed()
                /\ opfs' = {Json}
@@ -83,14 +93,36 @@ WriteOther(f) ==
     /\ GuardGone => Json \in mem
     /\ mem' = mem \cup {f}
     /\ touched' = touched \cup {f}
-    /\ UNCHANGED <<opfs, tab>>
+    /\ UNCHANGED <<opfs, making, deleted, tab>>
 
 (* rename_project and the like rewrite moga.json in a project that has one. *)
 WriteJson ==
     /\ tab = "up"
     /\ Json \in mem
     /\ touched' = touched \cup {Json}
-    /\ UNCHANGED <<mem, opfs, tab>>
+    /\ UNCHANGED <<mem, opfs, making, deleted, tab>>
+
+(* An export begins: made-in-storage.ts opens a part file's handle in       *)
+(* the project's folder in OPFS, and holds it until the film is whole.      *)
+MakeFilm ==
+    /\ tab = "up"
+    /\ Json \in mem
+    /\ ~making
+    /\ making' = TRUE
+    /\ UNCHANGED <<mem, opfs, touched, deleted, tab>>
+
+(* The film is whole: moved into place in OPFS, a stand-in for it in memory, *)
+(* and told as written (the mirror has nothing of it to write). One step:   *)
+(* the mirror's lock is held, and a deletion meanwhile is seen before the   *)
+(* stand-in is made (made-in-storage.ts moveIn).                          *)
+FilmMade ==
+    /\ tab = "up"
+    /\ making
+    /\ making' = FALSE
+    /\ mem' = mem \cup {Film}
+    /\ opfs' = opfs \cup {Film}
+    /\ touched' = touched \cup {Film}
+    /\ UNCHANGED <<deleted, tab>>
 
 (* delete_project with trash false, run from another project (close: true): *)
 (* ops/projects.ts deleteProject, fs.rmSync(dir, { recursive: true }).       *)
@@ -99,28 +131,32 @@ Delete ==
     /\ Json \in mem
     /\ mem' = {}
     /\ touched' = touched \cup {Dir}
+    /\ deleted' = TRUE
+    /\ making' = (making /\ ~StopMade)
     /\ UNCHANGED <<opfs, tab>>
 
 (* store.ts mirrorPaths(), one touched path: a path gone from memory is       *)
 (* removed from OPFS (the folder with everything in it); a file is written; *)
-(* the folder, when it exists again, has each of its files written.         *)
+(* the folder, when it exists again, has each of its files written. A       *)
+(* folder a handle is open in is not removed (the browser refuses).         *)
 MirrorFile(f) ==
     /\ tab = "up"
     /\ f \in touched
     /\ DirFirst => ~(Dir \in touched /\ mem = {})
     /\ opfs' = IF f \in mem THEN opfs \cup {f} ELSE opfs \ {f}
     /\ touched' = touched \ {f}
-    /\ UNCHANGED <<mem, tab>>
+    /\ UNCHANGED <<mem, making, deleted, tab>>
 
 MirrorDir ==
     /\ tab = "up"
     /\ Dir \in touched
+    /\ ~(mem = {} /\ making)
     /\ IF mem = {}
           THEN /\ opfs' = {}
                /\ touched' = touched \ {Dir}
           ELSE /\ opfs' = opfs                     \* listFiles(p): its files, each written as its own path
                /\ touched' = (touched \ {Dir}) \cup mem
-    /\ UNCHANGED <<mem, tab>>
+    /\ UNCHANGED <<mem, making, deleted, tab>>
 
 (* The tab ends anywhere: closed, reloaded, killed by iOS. Memory and what  *)
 (* was not mirrored are lost.                                               *)
@@ -128,6 +164,8 @@ End ==
     /\ tab = "up"
     /\ mem' = {}
     /\ touched' = {}
+    /\ making' = FALSE
+    /\ deleted' = FALSE
     /\ tab' = "off"
     /\ UNCHANGED opfs
 
@@ -135,6 +173,8 @@ Next ==
     \/ Boot
     \/ \E f \in Others : WriteOther(f)
     \/ WriteJson
+    \/ MakeFilm
+    \/ FilmMade
     \/ Delete
     \/ \E f \in Files : MirrorFile(f)
     \/ MirrorDir
@@ -147,4 +187,10 @@ AlwaysStarts == tab # "failed"
 
 (* What OPFS holds of the project is a project: moga.json with its files, or nothing. *)
 NoFolderWithoutJson == opfs # {} => Json \in opfs
+
+(* A deleted project goes from OPFS too once the mirror has caught up. *)
+StaysDeleted == (deleted /\ tab = "up" /\ touched = {}) => opfs = {}
+
+(* Nothing holds a deleted project's folder in OPFS, so the mirror can remove it. *)
+NothingHoldsIt == deleted => ~making
 =============================================================================

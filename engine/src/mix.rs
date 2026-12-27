@@ -24,6 +24,7 @@
 use craft_audio_dsp::stretch::Wsola;
 
 use crate::effects::{Chain, Effect};
+use crate::loudness::{Mastering, Measure, Meter};
 use crate::memory::{Charge, Class, Ledger};
 use serde::Deserialize;
 
@@ -572,6 +573,63 @@ impl Mixer {
         }
         self.at += frames;
         Ok(frames)
+    }
+}
+
+/// Frames of a film's sound mixed at once: 0.2 s, a whole number of microseconds, as WebCodecs counts time.
+pub const STRETCH: usize = RATE as usize / 5;
+
+/// A film's sound as an export writes it, a stretch at a time: its mix through the composition's master, and the
+/// loudness that comes to.
+pub struct FilmSound {
+    mixer: Mixer,
+    mastering: Mastering,
+    meter: Meter,
+    raw: Vec<f32>,
+    limited: Option<f64>,
+}
+
+impl FilmSound {
+    /// The sound over the film's seconds [from, from + len), as [`Mixer::new`] takes them.
+    pub fn new(
+        sounds: &[Sound],
+        samples: &mut dyn Samples,
+        from: f64,
+        len: f64,
+        master: &crate::sounds::Master,
+    ) -> Result<Option<Self>, String> {
+        Ok(Mixer::new(sounds, samples, from, len)?.map(|mixer| Self {
+            mixer,
+            mastering: Mastering::of(master),
+            meter: Meter::default(),
+            raw: vec![0.0; STRETCH * CHANNELS],
+            limited: None,
+        }))
+    }
+
+    /// Frames it has in all.
+    pub fn frames(&self) -> usize {
+        self.mixer.frames()
+    }
+
+    /// Puts its next samples in `out`, in place of what is there: about [`STRETCH`] frames, fewer at either end, where
+    /// a limiter holds some back. False, with none, once it is over.
+    pub fn next(&mut self, samples: &mut dyn Samples, out: &mut Vec<f32>) -> Result<bool, String> {
+        out.clear();
+        while out.is_empty() && self.limited.is_none() {
+            let n = self.mixer.fill(samples, &mut self.raw)?;
+            self.mastering.push(&self.raw[..n * CHANNELS], out);
+            if n == 0 {
+                self.limited = Some(self.mastering.finish(out));
+            }
+            self.meter.push(out);
+        }
+        Ok(!out.is_empty())
+    }
+
+    /// Its loudness, and the deepest its master's limiter went, in dB, once it is over.
+    pub fn finish(self) -> (Measure, f64) {
+        (self.meter.finish(), self.limited.unwrap_or(0.0))
     }
 }
 
@@ -1202,6 +1260,34 @@ mod tests {
                 file.read
             );
             assert!(mixer.voices[0].playing.is_none(), "let go once heard");
+        }
+    }
+
+    #[test]
+    fn a_films_sound_comes_mastered_whole_and_measured() {
+        let pcm = wave(300.0, 0.5, 2.0);
+        let master = crate::sounds::Master {
+            gain: Some(9.0),
+            true_peak: Some(-3.0),
+            ..Default::default()
+        };
+        let sounds = [Sound {
+            src: "a".into(),
+            at: 0.3,
+            ..Default::default()
+        }];
+        // shorter than the limiter looks ahead, less than a stretch, exactly some, and more
+        for len in [0.001, 0.1, 0.4, 2.123] {
+            let mut want = mix(&sounds, |_| Some(&pcm), 0.3, len).unwrap().unwrap();
+            let limited = crate::loudness::master(&mut want, &master);
+            let mut held = Held(|_: &str| Some(&pcm[..]));
+            let film = FilmSound::new(&sounds, &mut held, 0.3, len, &master).unwrap();
+            let (mut film, mut got, mut part) = (film.unwrap(), Vec::new(), Vec::new());
+            while film.next(&mut held, &mut part).unwrap() {
+                got.extend_from_slice(&part);
+            }
+            assert!(got == want, "{len} s");
+            assert_eq!(film.finish(), (crate::loudness::measure(&want), limited));
         }
     }
 

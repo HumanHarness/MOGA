@@ -19,6 +19,7 @@ use web_sys::{
 };
 
 use crate::gpu::{self, Renderer};
+use crate::mix::{CHANNELS, FilmSound, Samples, Sound};
 use crate::protocol::{self, Request, Session, Step};
 use crate::scene::Frame;
 
@@ -105,6 +106,106 @@ fn answer(json: serde_json::Value) -> Answer {
 #[wasm_bindgen(js_name = pageShim)]
 pub fn page_shim() -> String {
     crate::outside::SHIM.to_owned()
+}
+
+/// The host's decoded sounds (stereo floats at 48 kHz, interleaved), read as the mix needs them.
+struct HostSamples {
+    /// how many frames each file has, by src
+    frames: std::collections::HashMap<String, usize>,
+    /// `(src, from, frames) => Float32Array`
+    read: js_sys::Function,
+}
+
+impl Samples for HostSamples {
+    fn frames(&mut self, src: &str) -> Result<usize, String> {
+        Ok(self.frames.get(src).copied().unwrap_or(0))
+    }
+
+    fn read(&mut self, src: &str, at: usize, out: &mut [f32]) -> Result<(), String> {
+        let frames = out.len() / CHANNELS;
+        let read = self
+            .read
+            .call3(
+                &JsValue::NULL,
+                &src.into(),
+                &(at as f64).into(),
+                &(frames as f64).into(),
+            )
+            .map_err(|e| format!("{src}: {}", js_error(&e)))?;
+        let pcm = read
+            .dyn_into::<js_sys::Float32Array>()
+            .ok()
+            .filter(|pcm| pcm.length() as usize == out.len())
+            .ok_or_else(|| format!("{src}: {frames} frames from {at} did not come"))?;
+        pcm.copy_to(out);
+        Ok(())
+    }
+}
+
+/// What a thrown value says.
+fn js_error(e: &JsValue) -> String {
+    match e.dyn_ref::<js_sys::Error>() {
+        Some(e) => e.message().into(),
+        None => format!("{e:?}"),
+    }
+}
+
+/// What [`open_mix`] is asked to mix.
+#[derive(serde::Deserialize)]
+struct MixAsked {
+    sounds: Vec<Sound>,
+    /// how many frames each file has, by src (none: a video with no sound of its own)
+    frames: std::collections::HashMap<String, usize>,
+    from: f64,
+    len: f64,
+    #[serde(default)]
+    master: crate::sounds::Master,
+}
+
+/// A film's sound mixed as an export writes it ([`FilmSound`]). It needs no engine and no GPU, and holds a few blocks
+/// of each sound heard, however long the film and its files are.
+#[wasm_bindgen]
+pub struct FilmMix {
+    sound: FilmSound,
+    samples: HostSamples,
+    pcm: Vec<f32>,
+}
+
+/// Opens the mix `asked` for (JSON: [`MixAsked`]), its files read through `read(src, from, frames)`, which answers
+/// at once with their samples; undefined when nothing sounds there.
+#[wasm_bindgen(js_name = openMix)]
+pub fn open_mix(asked: &str, read: js_sys::Function) -> Result<Option<FilmMix>, JsError> {
+    let asked: MixAsked = serde_json::from_str(asked)?;
+    let mut samples = HostSamples {
+        frames: asked.frames,
+        read,
+    };
+    let (from, len) = (asked.from, asked.len);
+    let sound = FilmSound::new(&asked.sounds, &mut samples, from, len, &asked.master)
+        .map_err(|e| JsError::new(&e))?;
+    Ok(sound.map(|sound| FilmMix {
+        sound,
+        samples,
+        pcm: Vec::new(),
+    }))
+}
+
+#[wasm_bindgen]
+impl FilmMix {
+    /// Its next samples, interleaved; undefined once it is over.
+    pub fn next(&mut self) -> Result<Option<Vec<f32>>, JsError> {
+        let more = self
+            .sound
+            .next(&mut self.samples, &mut self.pcm)
+            .map_err(|e| JsError::new(&e))?;
+        Ok(more.then(|| self.pcm.clone()))
+    }
+
+    /// What it came to, once it is over: `{ loudness, limited }`.
+    pub fn finish(self) -> String {
+        let (loudness, limited) = self.sound.finish();
+        serde_json::json!({ "loudness": loudness, "limited": limited }).to_string()
+    }
 }
 
 /// Opens WebGPU and builds the renderer's pipelines, drawing to `target`: an `OffscreenCanvas` (in the engine

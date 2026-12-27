@@ -338,17 +338,16 @@ test('the Studio SDK keeps streamed text and reports an unconfirmed save without
   assert.equal(clientLog().at(-1).ok, false);
 });
 
-// The engine's drawing replaced: what a render does with the film it gets is the renderer's own.
+// The engine's drawing and the storage it writes to replaced: the film is told through the `write` the renderer hands
+// it, which is the renderer's own.
 class Drawing extends Renderer {
-  async film({ options }) {
-    return { bytes: Buffer.from('film'), result: { out: options.out } };
+  async film({ options }, write) {
+    write(() => record(options.out));
+    return { out: options.out };
   }
 }
 
-test('overlapping renders confirm only their own output', async (t) => {
-  const fs = (await import('node:fs')).default;
-  t.mock.method(fs, 'mkdirSync', () => {});
-  t.mock.method(fs, 'writeFileSync', (file) => record(file));
+test('overlapping renders confirm only their own output', async () => {
   const renderer = new Drawing({});
   const a = Promise.withResolvers();
   const seen = [];

@@ -208,6 +208,33 @@ asynchronous on every platform (rule 3): the encoder's queue (`encodeQueueSize`)
   confirmed).
 - **Alpha:** VP9 with alpha in WebM where the encoder keeps alpha; ProRes stays desktop only.
 
+<a id="export-memory"></a>
+**The tab holds none of the film** (#3047). A film was kept whole in memory until its last frame, then copied once more
+into the tab's files: 60 MB a minute at 8 Mbps, twice. Now each piece goes to browser storage as it is encoded
+(`web/src/export-file.ts`, `writeInStorage`), into a part file beside the film, moved into its place once whole. The
+film is then read from storage through its handle, as any large media file, and the mirror, told of it, has nothing to
+write. Only what the muxer keeps for the index grows with the film: a few numbers for each packet. A sound exported by itself is
+written the same way.
+
+- **The index still comes first**, so the film plays while it downloads. How many packets it holds is known before the
+  first (one a frame, and 50 a second of sound), so room for the index is left at the start of the file and it is written there last:
+  no second pass over the film. What the room has over stays empty, about 35 bytes a packet.
+- **Storage full:** baked frames go to make room, as for any write; with none left, the export ends saying so and
+  leaves no file. It used to end with a film only in memory.
+- **The project deleted meanwhile:** the export stops at once. Its part file's handle would keep the browser from
+  removing the folder, and the finished film would bring it back without its `moga.json` (`formal/opfs/OpfsMirror.tla`
+  `MakeFilm`, `FilmMade`; `MadeHeld` is the code without the stop).
+- **A tab that ends mid-way** leaves the part file, which the next start drops.
+- **Another tab reading the film it replaces** holds that file, so the new one cannot take its place: this tab then
+  keeps the new one in memory, whole, until the other lets go. So does a browser without sync access handles.
+
+Measured in headless Chromium over SwiftShader (the tab's process, sampled twice a second): a 320 × 180 film of a
+moving picture of noise at 6.8 Mbps peaked at 351 MB for 10 s (8 MB of film), 348 MB for two minutes (101 MB) and 351 MB
+for five (253 MB). The code before peaked at 781 MB for the two minutes, in the same time (172 s against 176 s).
+
+Enforced by `test/web-tabs.test.ts` (`web/test/made-exercise.ts`: files made, stopped, written over and deleted in
+random order, some while they are made).
+
 ## 6. Files: OPFS is the store, picked files are copied in
 
 <a id="files"></a>
@@ -523,6 +550,17 @@ stays only for a checkout without the engine built: with ffmpeg 6.1 its `amix` s
 time when a delayed sound started the mix, and the muxer cut the sound to a fraction of a second; it now stamps the
 mix's frames again from their count (`asetpts=N/SR/TB`). On a trimmed, delayed, faded sound plus a keyframed one, both
 give 3.000 s of AAC, 35.6 dB apart (the graph's gain stepping per 1,024 samples).
+
+An export's sound is mixed as the film is written, not before it (#3043). It used to decode every sound whole into
+memory, hand each to the engine whole, take the mix back whole and give the encoder one sample as long as the film: 23
+MB a minute for each file and as much again for the mix, several times over. Now each sound is conformed once into
+browser storage, as playing it does (`web/src/sound-decode.ts`), and `openMix` (`engine/src/web.rs` `FilmMix`, the
+desktop's `FilmSound`) reads the few blocks it needs from there and answers 0.2 s at a time, about a second ahead of the
+picture it plays under, so the muxer waits long for neither. The mixer is a class of its own beside the engine's
+session: it needs no GPU, and reads through a call that answers at once, which the worker that holds the storage's
+files can give. Three sounds, one of them sped up, through a gain and a limiter: Wasm's memory is 5.1 MB after 20 s and
+6.2 MB after two hours (the meter's 8 bytes each 100 ms), and the samples are the desktop's, byte for byte. Where
+browser storage gives no file handles, the conformed samples are held in memory as before.
 
 Row 11: the baked reader (`engine/src/baked.rs`, Zstandard's C library built for wasm32 by clang, XXH3 in Rust) is in
 the Wasm engine, and the protocol's `baked` hands it a frame's file and answers its pixels, or a miss for a file that

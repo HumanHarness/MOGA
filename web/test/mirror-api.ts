@@ -2,6 +2,8 @@
 type Files = Record<string, string | null>;
 export type MirrorTab = {
   exercise(seed: number, tab: string): Promise<Files>;
+  /** In a worker: files made straight in storage (made-exercise.ts). */
+  makeFiles(seed: number): Promise<{ steps: number; seen: string[] }>;
   deletionTest(): Promise<string>;
   reopen(names: string[]): Promise<Files>;
 };

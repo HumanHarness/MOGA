@@ -115,29 +115,44 @@ try {
         return a.bytes?.length ? { pixels: base64(a.bytes), ms } : { miss: a.answer?.miss ?? 'none', ms };
       };
       window.mogaPlanes = async (frame) => base64((await engine.ask({ op: 'planes', at: { frame, rate: meta.rate } })).bytes);
-      // a sound file decoded by this browser, at 48 kHz stereo, interleaved (what the engine's mixer takes)
-      const decodeSound = async (src) => {
-        const bytes = await (await fetch('/source/' + src.replace(/^\.?\//, ''))).arrayBuffer();
-        const buf = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes).catch(() => null);
-        if (!buf) return null;
-        const l = buf.getChannelData(0),
-          r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
-        const out = new Float32Array(l.length * 2);
-        for (let i = 0; i < l.length; i++) [out[2 * i], out[2 * i + 1]] = [l[i], r[i]];
-        return out;
+      // the sound files decoded by this browser, at 48 kHz stereo, interleaved (what the engine's mixer takes)
+      const samplesOf = async (sounds) => {
+        const held = new Map();
+        for (const { src } of sounds) {
+          if (held.has(src)) continue;
+          const bytes = await (await fetch('/source/' + src.replace(/^\.?\//, ''))).arrayBuffer();
+          const buf = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes).catch(() => null);
+          const l = buf?.getChannelData(0) ?? [],
+            r = buf?.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+          const out = new Float32Array(l.length * 2);
+          for (let i = 0; i < l.length; i++) [out[2 * i], out[2 * i + 1]] = [l[i], r[i]];
+          held.set(src, out);
+        }
+        return {
+          frames: (src) => held.get(src).length / 2,
+          read: (src, from, frames) => held.get(src).subarray(from * 2, (from + frames) * 2),
+        };
       };
       window.mogaMix = async (sounds, from, len) => {
-        const m = await mixSound(engine.ask, sounds, decodeSound, from, len);
-        return m ? base64(new Uint8Array(m.pcm.buffer)) : null;
+        const m = await mixSound(sounds, await samplesOf(sounds), from, len);
+        if (!m) return null;
+        const parts = [];
+        for (let pcm; (pcm = m.next());) parts.push(pcm);
+        m.free();
+        return base64(new Uint8Array(await new Blob(parts).arrayBuffer()));
       };
       window.mogaExport = async (o) => {
+        const parts = [];
         const done = await exportFilm(engine.ask, {
           rate: meta.rate,
-          decodeSound,
           ...o,
+          write: (bytes, at) => void parts.push([bytes.slice(), at]),
+          samples: await samplesOf(o.sounds ?? []),
           onProgress: (n, total) => say(`${n} of ${total} frames`),
         });
-        return { ...done, bytes: base64(new Uint8Array(done.bytes)) };
+        const file = new Uint8Array(Math.max(...parts.map(([b, at]) => at + b.length)));
+        for (const [b, at] of parts) file.set(b, at);
+        return { ...done, bytes: base64(file) };
       };
       window.moga = {
         ready: true,

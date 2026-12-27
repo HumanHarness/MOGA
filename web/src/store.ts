@@ -7,7 +7,7 @@ export { TRIES } from './mirror-progress.ts';
 import { mirrorQueue } from './mirror-queue.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, written } from './node/fs.ts';
-import { backCold, backed, backWith, forget, type ByteSource, type ColdSource } from './node/handles.ts';
+import { backCold, backed, backWith, forget, handleOf, type ColdSource } from './node/handles.ts';
 import { budgetSoon, type LetGoFrames } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
@@ -18,12 +18,13 @@ import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './t
 import { edited, heard, mine as mineAt, rebased, theirs as theirsAt, type Times } from './edit-times.ts';
 import { Local } from './local-copy.ts';
 import { removedFolders, SENTINEL, Sentinel, startAlone, writtenIn, type Why } from './storage-loss.ts';
+import { canBack, hold, IN_STORAGE, keepInStorage, madeThere, makeInStorage, MEDIA, readHandle, stopIn, type Put } from './made-in-storage.ts';
 import { emptiedUnder, type EmptiedDeps } from './storage-emptied.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
 import { writeWithFrameEviction } from './opfs-baked.ts';
-import { keepFrames } from './site-frames.ts';
+import { keepFrames, makeRoom } from './site-frames.ts';
 import { heldFrames } from './held-frames.ts';
-import { dirFor, opfs, OPFS_DIR, removeOpfs, storedAt, walk } from './opfs-dir.ts';
+import { dirFor, opfs, OPFS_DIR, removeOpfs, storedAt, TMP, walk } from './opfs-dir.ts';
 import { writeOpfs } from './opfs-write.ts';
 import { sessionKey } from './session-file.ts';
 
@@ -31,8 +32,6 @@ import { sessionKey } from './session-file.ts';
 export const ROOT = '/moga';
 export const PROJECT = `${ROOT}/project`;
 export const HOME = `${ROOT}/home`;
-/** The end of a file's name while the worker writes it beside the file it replaces (opfs-writer.ts). */
-const TMP = '.moga-tmp';
 /** What of the tab's projects is only in the tab (local-copy.ts): told of each write storage takes or refuses. */
 export const local = new Local();
 // a write in the tab's folder waits for the mirror until it is stored
@@ -94,21 +93,6 @@ export async function keepThrough(abs: string, text: string): Promise<void> {
   });
 }
 
-/** A media file this size or larger stays in browser storage and is read through its handle (node/handles.ts), where
- * the engine runs in a worker: the only place a handle reads synchronously, as the operations read. */
-const IN_STORAGE = 1 << 20;
-// .f32: a sound's samples as the stage plays them (ops/sound-conform.ts) and with its noise taken out (ops/denoise.ts)
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|mxf|mp3|wav|m4a|aac|ogg|oga|flac|png|jpe?g|webp|gif|avif|f32)$/i;
-const canBack = () =>
-  typeof document === 'undefined' && typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype;
-/** Opens a stored file's handle for reading, shared with other tabs where the browser can (mode read-only, Chrome 121+). */
-async function readHandle(h: FileSystemFileHandle): Promise<ByteSource | null> {
-  try {
-    return (await (h as unknown as { createSyncAccessHandle(o: object): Promise<ByteSource> }).createSyncAccessHandle({ mode: 'read-only' })) ?? null;
-  } catch {
-    return null; // another tab holds it, or this browser cannot: its bytes are read into memory
-  }
-}
 /** A frame the engine preview baked, or a page's frame kept (ops/engine-baked.ts): only ever read whole, asynchronously, as the preview plays
  * it (serve-baked.ts), so it stays in storage whatever its size, with no handle held open. */
 const BAKED = /\/out\/baked\/(engine|pages)\/[0-9a-f]{32}\.rgba\.z$/;
@@ -116,88 +100,20 @@ const coldReader =
   (h: FileSystemFileHandle): ColdSource =>
   async (lo, hi) =>
     new Uint8Array(await (await h.getFile()).slice(lo, hi + 1).arrayBuffer());
-/** Puts a stored file in memory with its stored time: what is named by it (the preview's frames) is found again after a
- * reload. */
-function hold(abs: string, data: string | Uint8Array, lastModified: number) {
-  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
-  vol.writeFileSync(abs, data);
-  const t = new Date(lastModified);
-  vol.utimesSync(abs, t, t);
-}
 /** Leaves a baked second's bytes in storage: in memory, an empty stand-in with its size and time. */
 function keepCold(abs: string, size: number, lastModified: number, h: FileSystemFileHandle) {
   hold(abs, '', lastModified);
   backCold(vol, abs, size, coldReader(h));
 }
 
-/** Leaves a media file's bytes in storage: in memory it is an empty stand-in with the stored file's time. */
-async function keepInStorage(abs: string, file: { size: number; lastModified: number }, h: FileSystemFileHandle, changed?: () => boolean): Promise<boolean> {
-  if (!canBack() || file.size < IN_STORAGE || !MEDIA.test(abs)) return false;
-  const src = await readHandle(h);
-  if (!src) return false;
-  if (changed?.()) {
-    src.close();
-    return true;
-  }
-  if (src.getSize() !== file.size) {
-    src.close();
-    return false;
-  }
-  hold(abs, '', file.lastModified);
-  backWith(vol, abs, src);
-  return true;
-}
+/** Makes a file straight in browser storage (made-in-storage.ts), its bytes never whole in memory; `told` when it is one
+ * the user asked for, not a cache. */
+export const writeInStorage = (abs: string, make: (put: Put) => Promise<void>, told?: (run: () => void) => void): Promise<void> =>
+  makeInStorage(abs, make, { root: ROOT, memory: !!local.memory, put }, told);
 
-/** Writes at byte offsets of a file being made. */
-export type Put = (bytes: Uint8Array, at: number) => void;
-type SyncHandle = ByteSource & { write(b: Uint8Array, at: { at: number }): number; truncate(n: number): void; flush(): void };
-
-/**
- * Makes the file `abs` a piece at a time straight in browser storage, never whole in memory (an hour of a sound's
- * samples is 1.4 GB): `make` writes at offsets as it works the bytes out. Written beside the file and moved in once
- * whole, so a tab ended mid-way leaves no cut file; then the file in memory is an empty stand-in read through its
- * handle, as a stored media file's. Where there are no sync handles (the page, or a browser without them) the pieces
- * are put together in memory and mirrored, as any file written.
- */
-export async function writeInStorage(abs: string, make: (put: Put) => Promise<void>): Promise<void> {
-  const parts: [Uint8Array, number][] = [];
-  const inMemory = async () => {
-    await make((b, at) => parts.push([b.slice(), at]));
-    const all = new Uint8Array(parts.reduce((n, [b, at]) => Math.max(n, at + b.length), 0));
-    for (const [b, at] of parts) all.set(b, at);
-    put(abs, all);
-  };
-  if (!canBack()) return inMemory();
-  const root = await opfs();
-  const { dir, name } = await dirFor(root, abs.slice(ROOT.length + 1), true);
-  // beside it under a name still read through a handle, should a tab end mid-way (pcm.part.f32), where the browser can
-  // move a stored file; else in place
-  const canMove = 'move' in FileSystemFileHandle.prototype;
-  const part = canMove ? name.replace(/(\.[^.]*)?$/, '.part$1') : name;
-  const file = await dir.getFileHandle(part, { create: true });
-  const h = (await (file as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle()) as SyncHandle;
-  try {
-    h.truncate(0);
-    await make((b, at) => {
-      for (let done = 0; done < b.length;) done += h.write(b.subarray(done), { at: at + done });
-    });
-    h.flush();
-  } catch (e) {
-    h.close();
-    await dir.removeEntry(part).catch(() => {});
-    throw e;
-  }
-  h.close();
-  if (canMove) await (file as unknown as { move(name: string): Promise<void> }).move(name);
-  const stored = await (await dir.getFileHandle(name)).getFile();
-  if (!(await keepInStorage(abs, stored, await dir.getFileHandle(name)))) {
-    // too small to leave in storage, or no handle to read it through: in memory, and already stored
-    const data = new Uint8Array(await stored.arrayBuffer());
-    vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
-    vol.writeFileSync(abs, data);
-    remember(abs, data);
-  }
-}
+/** Room for `bytes` more in browser storage, which has refused a write: baked frames go, as they do for the mirror's
+ * writes. False when there was nothing to let go. */
+export const roomFor = (bytes: number): Promise<boolean> => alone(async () => (await makeRoom(await opfs(), bytes, frameUse(), true)) > 0);
 
 function put(abs: string, data: string | Uint8Array) {
   fs.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
@@ -467,6 +383,8 @@ async function prepare() {
   });
   // Repair is origin-wide, before any project can join this lock.
   if (seen !== 'kept') {
+    // what was made there went with the rest
+    madeThere.clear();
     for (const p of await emptiedUnder(root, seen, emptied)) touched.add(p);
     for (const project of new Set([...touched].filter((p) => p.startsWith(ROOT + '/')).map(owner))) void queue.enqueue(project, false);
   }
@@ -542,6 +460,16 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       continue;
     }
     for (const f of files) {
+      // made straight in storage, and not written since (a write lets the handle go): it is there already
+      if (madeThere.delete(f) && handleOf(f)) {
+        parked.delete(f);
+        failures.delete(f);
+        local.stored(f);
+        completed.add(f);
+        told.push(f);
+        budgetSoon(letGoFrames);
+        continue;
+      }
       try {
         let data = fs.readFileSync(f) as Uint8Array;
         const was = agreed(f);
@@ -740,6 +668,7 @@ hear(({ paths, times }) => {
       // nothing of it is only here now: the page no longer asks for it
       local.stored(d);
       unloaded.delete(d);
+      stopIn(d);
       forget(d);
       vol.rmSync(d, { recursive: true, force: true });
     }

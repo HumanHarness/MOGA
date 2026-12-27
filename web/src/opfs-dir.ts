@@ -1,6 +1,8 @@
 // Paths in the tab's browser storage folder (OPFS): the folder a path is in, removing a path, and every file under a
 // folder. store.ts mirrors the project through these.
 
+/** The end of a file's name while the worker writes it beside the file it replaces (opfs-writer.ts). */
+export const TMP = '.moga-tmp';
 /** The folder everything the tab keeps is under. */
 export const OPFS_DIR = 'moga';
 export async function opfs(): Promise<FileSystemDirectoryHandle> {

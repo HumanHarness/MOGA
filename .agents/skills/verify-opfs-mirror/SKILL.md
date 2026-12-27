@@ -30,6 +30,7 @@ Each config should give the result listed for it in `EXPECT` in `check.mjs`. Eac
 | `NoRepair.cfg` | the two fixes at the source, without the boot repair | both rules hold |
 | `GuardOnly.cfg` | refusing a deleted project alone | `NoFolderWithoutJson` broken (bug 2) |
 | `RepairOnly.cfg` | the boot repair alone | `AlwaysStarts` holds |
+| `MadeHeld.cfg` | an export goes on in a project deleted meanwhile (`made-in-storage.ts` without `stopIn`) | `StaysDeleted` or `NoFolderWithoutJson` broken |
 
 ## What it found (both fixed)
 
@@ -50,6 +51,7 @@ Each config should give the result listed for it in `EXPECT` in `check.mjs`. Eac
 | `WriteOther`, `WriteJson` | operations writing through memfs, `web/src/node/fs.ts` (`touched`) |
 | `Delete` | `ops/projects.ts` `deleteProject` (`fs.rmSync` recursive) |
 | `MirrorFile`, `MirrorDir` | `web/src/store.ts` `flushOnce()` (its order: `DirFirst`), `writeOpfs()`, `removeOpfs()`, `listFiles()` |
+| `MakeFilm`, `FilmMade`, `StopMade` | `web/src/made-in-storage.ts` `makeInStorage()` (`moveIn`), `stopIn()`: a film written straight to storage as it is encoded |
 | `GuardGone` | `web/src/moga.ts` `registry.runOp` |
 | `End` | the tab closed, reloaded or killed: memory and `touched` lost |
 
