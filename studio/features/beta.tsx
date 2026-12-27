@@ -488,7 +488,7 @@ function StartingMoga() {
     const s = engineStep();
     if (s.step === 'handover') return tr('beta.engine_step_handover');
     if (!s.first) return tr('beta.engine_starting');
-    return s.step === 'files' ? tr('beta.engine_step_files') : s.step === 'unpack' ? tr('beta.engine_step_unpack') : tr('beta.engine_step_boot');
+    return s.step === 'unpack' ? tr('beta.engine_step_unpack') : tr('beta.engine_step_boot');
   };
   return (
     <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)" testID="beta-engine-starting">

@@ -1,5 +1,5 @@
 // MOGA itself, inside the desktop app. The Studio works on what `moga serve` serves; the released app carries that
-// server (Node, MOGA's bundled CLI and its packages, ffmpeg, moga-gpu and the CEF its <Html> pages draw with: engine/engine-<n>.tar.gz, slices of one archive under the 64 MiB an asset
+// server (Node, MOGA's bundled CLI and its packages, ffmpeg, moga-gpu and the CEF its <Html> pages draw with: engine/engine-<n>.tar.zst, slices of one archive under the 64 MiB an asset
 // may be, which `scripts/engine-build.ts` writes for each OS and architecture). One `moga serve` runs for a MOGA home
 // (docs/decisions/shared-serve.md#life): the app reads its file and uses it when it is no older than the app, whoever
 // started it, and otherwise has its own MOGA start one, or take over from the older one. The archive is unpacked once
@@ -8,20 +8,20 @@
 // uses it, and leaves with the app when nobody does, which it knows by the stream the app holds open (`stay`).
 // A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
 import { platform, signal, Storage } from 'nsh';
-import { exists, mkdir, readdir, unlink, writeFile } from 'fs/promises';
+import { exists, readdir, unlink, writeFile } from 'fs/promises';
 import proc, { run } from 'process';
-import part0 from '../engine/engine-0.tar.gz?url';
-import part1 from '../engine/engine-1.tar.gz?url';
-import part2 from '../engine/engine-2.tar.gz?url';
-import part3 from '../engine/engine-3.tar.gz?url';
-import part4 from '../engine/engine-4.tar.gz?url';
-import part5 from '../engine/engine-5.tar.gz?url';
-import part6 from '../engine/engine-6.tar.gz?url';
-import part7 from '../engine/engine-7.tar.gz?url';
-import part8 from '../engine/engine-8.tar.gz?url';
-import part9 from '../engine/engine-9.tar.gz?url';
-import part10 from '../engine/engine-10.tar.gz?url';
-import part11 from '../engine/engine-11.tar.gz?url';
+import part0 from '../engine/engine-0.tar.zst?url';
+import part1 from '../engine/engine-1.tar.zst?url';
+import part2 from '../engine/engine-2.tar.zst?url';
+import part3 from '../engine/engine-3.tar.zst?url';
+import part4 from '../engine/engine-4.tar.zst?url';
+import part5 from '../engine/engine-5.tar.zst?url';
+import part6 from '../engine/engine-6.tar.zst?url';
+import part7 from '../engine/engine-7.tar.zst?url';
+import part8 from '../engine/engine-8.tar.zst?url';
+import part9 from '../engine/engine-9.tar.zst?url';
+import part10 from '../engine/engine-10.tar.zst?url';
+import part11 from '../engine/engine-11.tar.zst?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
 import { parseServe, sameServe, SERVE_ANSWER_MS, SERVE_ASK_MS, serveArgs, serves, withoutKey, type ServeInfo } from '../../core/serve-info.ts';
@@ -33,10 +33,10 @@ export type EngineState = 'idle' | 'unpacking' | 'starting' | 'running' | 'faile
 /** Where starting the app's own MOGA is: idle until it is needed, failed with `engineProblem` saying why. */
 export const engineState = signal<EngineState>('idle');
 export const engineProblem = signal('');
-/** What the lock's progress line shows while MOGA starts: the step (`files`: the app's parts written out; `unpack`:
- * tar; `boot`: the server starting; `handover`: an older MOGA finishing its work first), how far a countable step is (0..1, null when it can't be counted) and when the
+/** What the lock's progress line shows while MOGA starts: the step (`unpack`: the app's parts written out as files;
+ * `boot`: the server starting; `handover`: an older MOGA finishing its work first), how far a countable step is (0..1, null when it can't be counted) and when the
  * start began (ms, for the time it has taken). */
-export type EngineStep = 'files' | 'unpack' | 'boot' | 'handover';
+export type EngineStep = 'unpack' | 'boot' | 'handover';
 export const engineStep = signal<{ step: EngineStep; value: number | null; first: boolean }>({ step: 'boot', value: null, first: false });
 export const engineSince = signal(0);
 
@@ -57,15 +57,6 @@ const answers = async () => {
 };
 
 const PARTS = [part0, part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11];
-/** The parts this app carries (none in a build from source, whose parts are empty files). */
-async function parts(): Promise<Uint8Array[]> {
-  const all: Uint8Array[] = [];
-  for (const url of PARTS) {
-    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
-    if (bytes.length) all.push(bytes);
-  }
-  return all;
-}
 
 // Windows: PowerShell with the script as -EncodedCommand (UTF-16LE, base64), so no path needs quoting for cmd or for
 // the way arguments reach a Windows program. NSH 0.8.0 starts it with a stripped environment (PATHEXT cut to its last
@@ -89,63 +80,44 @@ export function powershell(script: string): [string, string[]] {
   return ['powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', btoa(bin)]];
 }
 
-const PIECE = 8 * 1024 * 1024; // the most fs.writeFile takes at once
-
 const nodeIn = (dir: string) => (os === 'windows' ? join(dir, 'node', 'node.exe') : join(dir, 'node', 'bin', 'node'));
 
-/** Unpacks this version's engine into the data directory once; returns its folder. The parts are one .tar.gz cut in
- * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
- * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32, named by its path there: Git's
- * GNU tar, often first on PATH, takes C:\… for a remote host). */
+/** Unpacks this version's engine into the data directory once; returns its folder. The parts are one archive cut in
+ * slices: each goes from the app straight to the files it holds, on the native side (moga-native `Unpacking`), while the
+ * next is read, so two at most are in memory (#3098). */
 async function unpack(total: number): Promise<string> {
-  const root = join(proc.dataDir!, 'engine');
-  const dir = join(root, `${VERSION}-${total}`);
+  const dir = join(proc.dataDir!, 'engine', `${VERSION}-${total}`);
   if ((await exists(join(dir, '.ready'))) && (await exists(nodeIn(dir)))) return dir;
   engineState.set('unpacking');
-  engineStep.set({ step: 'files', value: 0, first: true });
-  const all = await parts();
-  let written = 0;
-  const pieces = join(root, 'pieces');
-  await mkdir(pieces, { recursive: true });
-  await mkdir(dir, { recursive: true });
-  const names: string[] = [];
-  for (const bytes of all)
-    for (let at = 0; at < bytes.length; at += PIECE) {
-      const name = `piece-${String(names.length).padStart(3, '0')}`;
-      await writeFile(join(pieces, name), bytes.subarray(at, at + PIECE));
-      names.push(name);
-      written += Math.min(PIECE, bytes.length - at);
-      engineStep.set({ step: 'files', value: written / total, first: true });
-    }
-  engineStep.set({ step: 'unpack', value: null, first: true });
-  const r =
-    os === 'windows'
-      ? await run(
-          ...powershell(`$o = [IO.File]::Create(${ps(join(pieces, 'engine.tar.gz'))})
-foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
-$o.Close()
-& (Join-Path ([Environment]::GetFolderPath('System')) 'tar.exe') -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
-if (-not $?) { exit 1 }
-exit $LASTEXITCODE`),
-          // no cwd: NSH 0.8.0 refused the data directory as a process's cwd on Windows though fs.write grants it; every path here is absolute
-          { timeoutMs: 5 * 60_000 },
-        )
-      : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'cat "$1"/piece-* | tar -xzf - -C "$2"', 'sh', pieces, dir], { timeoutMs: 5 * 60_000 });
-  for (const n of [...names, 'engine.tar.gz']) await unlink(join(pieces, n)).catch(() => {});
-  if (r.code !== 0 || !(await exists(nodeIn(dir)))) throw new Error(`unpacking MOGA: ${r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`}`);
+  engineStep.set({ step: 'unpack', value: 0, first: true });
+  const since = Date.now();
+  const { Unpacking } = await import('moga-native');
+  const unpacking = new Unpacking(dir);
+  let read = 0;
+  for (const url of PARTS) {
+    const part = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    if (!part.length) break;
+    await unpacking.part(part);
+    read += part.length;
+    engineStep.set({ step: 'unpack', value: read / total, first: true });
+  }
+  await unpacking.end();
+  if (!(await exists(nodeIn(dir)))) throw new Error('unpacking MOGA: its Node is missing');
   await writeFile(join(dir, '.ready'), VERSION);
+  note('info', 'studio.engine.unpacked', { data: { ms: Date.now() - since } });
   return dir;
 }
 
 /** Deletes the engines other versions unpacked beside `keep` (each about 840 MB unpacked; an update unpacks its own
- * and nothing else removed the one before). Their `.ready` goes first, so a folder left half deleted (a file still
- * open) is unpacked again, never run, if that version comes back. */
+ * and nothing else removed the one before), and the `pieces` a version before 1.0 left when it was stopped. Their
+ * `.ready` goes first, so a folder left half deleted (a file still open) is unpacked again, never run, if that version
+ * comes back. */
 async function pruneEngines(keep: string) {
   const root = join(proc.dataDir!, 'engine');
   const names = (await readdir(root).catch(() => [])) as string[];
   for (const name of names) {
     const dir = join(root, name);
-    if (dir === keep || name === 'pieces') continue;
+    if (dir === keep) continue;
     await unlink(join(dir, '.ready')).catch(() => {});
     const r =
       os === 'windows'
@@ -302,17 +274,11 @@ export function ensureEngine(): Promise<boolean> {
 async function start(): Promise<boolean> {
   // a test shows the lock in one of these states (`moga.engine` in the app's storage), 24 s in, starting nothing
   const shown = await Storage.getItem('moga.engine').catch(() => null);
-  if (shown === 'files' || shown === 'unpacking' || shown === 'starting' || shown === 'failed') {
+  if (shown === 'unpacking' || shown === 'starting' || shown === 'failed') {
     engineProblem.set(shown === 'failed' ? 'exit 1' : '');
-    engineStep.set(
-      shown === 'files'
-        ? { step: 'files', value: 0.62, first: true }
-        : shown === 'unpacking'
-          ? { step: 'unpack', value: null, first: true }
-          : { step: 'boot', value: null, first: true },
-    );
+    engineStep.set(shown === 'unpacking' ? { step: 'unpack', value: 0.62, first: true } : { step: 'boot', value: null, first: true });
     engineSince.set(Date.now() - 24_000);
-    engineState.set(shown === 'files' ? 'unpacking' : shown);
+    engineState.set(shown);
     return false;
   }
   if (inApp()) return inAppStarted();
@@ -322,7 +288,7 @@ async function start(): Promise<boolean> {
   const { up, there } = await find();
   if (up) return true;
   try {
-    // the lock says MOGA is starting from now: reading the parts takes a moment
+    // the lock says MOGA is starting from now: unpacking takes a moment
     engineSince.set(Date.now());
     engineStep.set({ step: 'boot', value: null, first: false });
     engineState.set('starting');

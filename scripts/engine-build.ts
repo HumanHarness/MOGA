@@ -1,5 +1,5 @@
 // The MOGA the desktop app carries (studio/features/engine.ts): Node, MOGA's bundled CLI with its npm packages, and
-// ffmpeg and ffprobe, packed as studio/engine/engine.tar.gz for one OS and architecture. `studio-release.ts package`
+// ffmpeg and ffprobe, packed as studio/engine/engine-<n>.tar.zst for one OS and architecture. `studio-release.ts package`
 // runs it before each `nsh package` and empties the parts again after, so a build from source carries none.
 //
 //   node scripts/engine-build.ts [--os macos|windows|linux] [--arch arm64|x86_64] [--sign <Developer ID>] [--no-npm]
@@ -8,20 +8,22 @@
 // ffprobe are ffmpeg-static's builds, and on Linux ours, under the LGPL and with hardware decoding and encoding
 // (scripts/linux-ffmpeg.sh), whose libraries moga-gpu also decodes with in process. Claude Code's own binary (an optional package of the Agent SDK, 400 MB) is left
 // out: the app's MOGA uses the `claude` the person installed, as the Claude Code engine needs it anyway.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { constants, createZstdDecompress, gunzipSync, zstdCompress } from 'node:zlib';
 import { bundlePrograms } from './bundle.ts';
 import { cefLib, cefRuntime } from '../ops/cef.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-/** The parts the app carries, slices of one .tar.gz in order (an empty file is a part not used); engine.ts imports each by name. */
+/** The parts the app carries, slices of one .tar.zst in order (an empty file is a part not used); engine.ts imports each by name. */
 export const PARTS = 12;
 const PART_SIZE = 60 * 1024 * 1024;
-const partPath = (i: number) => path.join(ROOT, 'studio', 'engine', `engine-${i}.tar.gz`);
+const partPath = (i: number) => path.join(ROOT, 'studio', 'engine', `engine-${i}.tar.zst`);
 /** The archive's size in bytes (empty when the app carries none): the app names the unpacked folder by it without reading the parts. */
 const sizePath = path.join(ROOT, 'studio', 'engine', 'engine-size.txt');
 const FFMPEG_STATIC = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1';
@@ -183,13 +185,9 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // that a network can stop; it changes only with the engine, which comes with the app anyway)
   await carryCef(plat, a, path.join(out, 'cef'), o.sign);
 
-  // one .tar.gz, cut in parts: the app reads an asset in one piece of at most 64 MiB (engine.ts writes each in pieces of
-  // at most 8 MiB, joins them and unpacks the whole)
-  const whole = path.join(out, 'engine.tar.gz');
-  run(TAR, ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef', 'licenses']);
-  checkText(whole, plat, a);
-  const bytes = fs.readFileSync(whole);
-  fs.rmSync(whole);
+  // one .tar.zst, cut in parts: the app reads an asset in one piece of at most 64 MiB, and unpacks as it reads them
+  const bytes = await packed(out, ['node', 'moga', 'bin', 'cef', 'licenses']);
+  await checkText(bytes, plat, a);
   const n = Math.ceil(bytes.length / PART_SIZE);
   if (n > PARTS) throw new Error(`the engine needs ${n} parts; the app has room for ${PARTS} (studio/features/engine.ts)`);
   clearEngine();
@@ -197,6 +195,50 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   fs.writeFileSync(sizePath, String(bytes.length));
   console.log(`engine ${os}-${a}: ${(bytes.length / 1e6).toFixed(1)} MB in ${n} parts → studio/engine/`);
   return bytes.length;
+}
+
+const ended = (tar: ChildProcess) =>
+  new Promise<void>((done, fail) => {
+    tar.once('error', fail);
+    tar.once('close', (code) => (code === 0 ? done() : fail(new Error(`tar ended with ${code}`))));
+  });
+
+/** `names` in `dir` as a tar compressed with Zstandard, in frames of their own made side by side: at its slowest level,
+ * which unpacks as fast as its quickest (a third to a fifth of gzip's time, and a fifth smaller). */
+export async function packed(dir: string, names: string[], frame = 32 * 1024 * 1024): Promise<Buffer> {
+  const compress = promisify(zstdCompress);
+  const params = { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_checksumFlag]: 1 };
+  // macOS: no `._` file beside each that has extended attributes, which would break CEF's signature
+  const env = { ...process.env, COPYFILE_DISABLE: '1' };
+  const tar = spawn(TAR, ['-cf', '-', '-C', dir, ...names], { stdio: ['ignore', 'pipe', 'inherit'], env });
+  const frames: Promise<Buffer>[] = [];
+  let held: Buffer[] = [];
+  let size = 0;
+  const cut = async (bytes: Buffer) => {
+    frames.push(compress(bytes, { params }));
+    // no more in memory than are being compressed (Node's threads: 4)
+    if (frames.length >= 4) await frames.at(-4);
+  };
+  const read = async () => {
+    for await (const some of tar.stdout as AsyncIterable<Buffer>) {
+      held.push(some);
+      size += some.length;
+      if (size < frame) continue;
+      const bytes = Buffer.concat(held);
+      size = bytes.length % frame;
+      held = [bytes.subarray(bytes.length - size)];
+      for (let at = 0; at + frame <= bytes.length; at += frame) await cut(bytes.subarray(at, at + frame));
+    }
+    if (size) await cut(Buffer.concat(held));
+  };
+  await Promise.all([read(), ended(tar)]);
+  return Buffer.concat(await Promise.all(frames));
+}
+
+/** Unpacks what `packed` gave into `dir`. */
+export async function unpacked(archive: Buffer, dir: string) {
+  const tar = spawn(TAR, ['-xf', '-', '-C', dir], { stdio: ['pipe', 'inherit', 'inherit'] });
+  await Promise.all([pipeline([archive], createZstdDecompress(), tar.stdin), ended(tar)]);
 }
 
 export const TEXT_FILM = `export default (
@@ -210,14 +252,14 @@ export const TEXT_FILM = `export default (
 /** Exports a video of text with the MOGA in `archive`, unpacked away from this checkout as the app unpacks it, and
  * reads its picture back. Here everything the engine looks for is also above it, so what a package lacks shows only
  * outside: 0.3.0 on Windows exported every film without its text (#2724). Runs on the kind of computer it is for. */
-export function checkText(archive: string, plat: string, arch: string) {
+export async function checkText(archive: Buffer, plat: string, arch: string) {
   if (plat !== process.platform || arch !== process.arch) {
     console.warn(`not checked: that ${plat}-${arch} exports text. Export one with it on such a computer before publishing`);
     return;
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-engine-'));
   try {
-    run(TAR, ['-xzf', archive, '-C', dir]);
+    await unpacked(archive, dir);
     const project = path.join(dir, 'project');
     fs.mkdirSync(path.join(project, 'compositions'), { recursive: true });
     fs.writeFileSync(path.join(project, 'moga.json'), JSON.stringify({ name: 'text', lang: 'en' }));

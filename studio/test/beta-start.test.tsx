@@ -40,9 +40,9 @@ for (const [lang, colorScheme] of [
     }
   });
 
-// the released app starting its own MOGA (features/engine.ts), shown with `moga.engine`: copying it out of the app
-// (determinate), unpacking and starting (indeterminate), 24 s in
-for (const state of ['files', 'unpacking', 'starting'] as const)
+// the released app starting its own MOGA (features/engine.ts), shown with `moga.engine`: unpacking
+// (determinate) and starting (indeterminate), 24 s in
+for (const state of ['unpacking', 'starting'] as const)
   for (const [lang, colorScheme] of [
     ['en', 'light'],
     ['en', 'dark'],
