@@ -361,6 +361,10 @@ impl Decoder for Clip {
         &self.timing
     }
 
+    fn frame_bytes(&self) -> u64 {
+        self.layout().bytes(self.size.0, self.size.1) as u64
+    }
+
     fn backend(&self) -> Option<&'static str> {
         Some("ffmpeg")
     }

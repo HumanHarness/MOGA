@@ -460,6 +460,11 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
+    /// Bytes a frame it puts out takes in memory; 0 when that is not known before one is decoded (AVFoundation). A
+    /// reader that knows none asks for all it wants, room or not.
+    fn frame_bytes(&self) -> u64 {
+        0
+    }
     /// Whether it decodes on the computer's video engine beside others, one frame after another ([`Turns`]). Not said on
     /// macOS, where it was not measured.
     fn on_engine(&self) -> bool {
@@ -1999,6 +2004,8 @@ impl Media {
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 None => {
                     let Some(start) = self.start_ahead(&key, beside) else {
+                        // nothing reads for it yet: its seat, and its share of the budget, are for the clips that do
+                        self.requested.remove(&key);
                         return false;
                     };
                     self.start_open(key.clone(), start);
@@ -2684,6 +2691,9 @@ mod tests {
         fn timing(&self) -> &Timing {
             &self.0
         }
+        fn frame_bytes(&self) -> u64 {
+            4
+        }
         fn frame(&mut self, i: usize) -> Result<Picture, Error> {
             std::thread::sleep(std::time::Duration::from_millis(self.1));
             self.2.lock().unwrap().push(i);
@@ -2979,7 +2989,10 @@ mod tests {
         let mut m = Media::new(Box::new(backend), "/").pace(Pace::Live);
         m.next_frame();
         m.look_ahead(true, true);
-        m.preroll_for("far.mp4", "far", 20, 30.0, 90.0);
+        // more far cuts than there are readers: waiting for a place, they take no reader's seat from the near one
+        for i in 0..20 {
+            m.preroll_for("far.mp4", &format!("far {i}"), 20, 30.0, 90.0);
+        }
         m.preroll_for("near.mp4", "near", 20, 30.0, 60.0);
         let draw = |m: &mut Media| {
             m.next_frame();
@@ -3524,6 +3537,26 @@ mod tests {
         assert!(ledger.peak() <= 20 + 4, "peak {}", ledger.peak());
         drop((m, others));
         assert_eq!(ledger.used(), 0);
+    }
+
+    /// A clip opened for a coming cut reads the cut's frames with nothing free: they have the room it set aside, as it
+    /// shows none yet. Read one by one as room came, the cut's first frame was late (BEAR-PC, #2995).
+    #[test]
+    fn a_coming_cut_is_read_whatever_else_is_held() {
+        let (m, decoded) = counted(400, 1, Pace::Live);
+        let ledger = Arc::new(crate::memory::Ledger::new(20));
+        let _others = ledger.charge(crate::memory::Class::Ahead, 20);
+        let mut m = m.with_ledger(ledger.clone());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while decoded.lock().unwrap().len() < 4 {
+            let read = decoded.lock().unwrap().clone();
+            assert!(std::time::Instant::now() < until, "read {read:?}");
+            m.next_frame();
+            m.look_ahead(true, false);
+            m.preroll("c.mp4", 40, 30.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(ledger.peak() <= 20 + 4 * 4, "peak {}", ledger.peak());
     }
 
     /// Clips whose decoders cannot keep up, all asking at once: the room each asks for is held as it asks, so they

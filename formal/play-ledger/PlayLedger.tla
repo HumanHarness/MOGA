@@ -11,7 +11,8 @@
 (*     the frame it waits on, the one shown and the draws' (OnScreenWithin).*)
 (*  2. A frame asked for ahead leaves room for every reader's aside       *)
 (*     (AskWithin): what goes past the budget is only frames a reader     *)
-(*     waits on, which it asks for whatever the budget holds, so a reader *)
+(*     waits on or a coming cut's, no more of those than its aside,       *)
+(*     which it asks for whatever the budget holds, so a reader           *)
 (*     starting into a full ledger takes it past by at most its aside,    *)
 (*     until the readers before it show what they asked for ahead.        *)
 (*  3. A reader playing always has a frame to wait on (FirstHeld).         *)
@@ -24,6 +25,8 @@
 (*    everything go);                                                      *)
 (*  - a reader asking for one more frame ahead, which waits for room       *)
 (*    beside every reader's aside, the cache's frames counted as room;     *)
+(*  - a reader that has shown nothing yet (a coming cut's) asking for the  *)
+(*    cut's frames, whatever else holds the budget, as many as its aside;  *)
 (*  - a frame shown: the reader's next frame becomes the one it waits on, *)
 (*    the one it showed before goes to the last draws, which let the       *)
 (*    oldest go once they hold Held: a reader playing holds the frame it   *)
@@ -96,9 +99,17 @@ Ask(r) ==
   /\ more' = [more EXCEPT ![r] = @ + 1]
   /\ UNCHANGED <<playing, first, shown, draws, cache>>
 
+\* a coming cut's frames are read before it, in the reader's own aside: nothing of it is shown or drawn yet
+\* (ahead.rs ask, OWN)
+Cut(r) ==
+  /\ r \in playing /\ shown[r] = 0 /\ more[r] < More
+  /\ first[r] + more[r] < Quota
+  /\ more' = [more EXCEPT ![r] = @ + 1]
+  /\ UNCHANGED <<playing, first, shown, draws, cache>>
+
 \* the frame waited on is shown, the one shown before goes to the draws (which let their oldest go), and the reader
 \* waits on its next frame: one asked for ahead, else one asked for now in the room it set aside, whatever else holds
-\* the budget (ahead.rs reserve: the first frame is always asked for)
+\* the budget (ahead.rs ask: the next frame it shows is always asked for)
 Show(r) ==
   /\ r \in playing /\ first[r] = 1
   /\ shown' = [shown EXCEPT ![r] = 1]
@@ -117,7 +128,7 @@ Evict ==
   /\ cache' = cache - 1
   /\ UNCHANGED <<playing, first, shown, more, draws>>
 
-Next == \E r \in Readers : Start(r) \/ Stop(r) \/ Ask(r) \/ Show(r)
+Next == \E r \in Readers : Start(r) \/ Stop(r) \/ Ask(r) \/ Cut(r) \/ Show(r)
         \/ Admit \/ Evict
 Spec == Init /\ [][Next]_vars /\ WF_vars(Evict)
 
@@ -126,7 +137,7 @@ TypeOK ==
   /\ first \in [Readers -> 0..1] /\ shown \in [Readers -> 0..1] /\ more \in [Readers -> 0..More] /\ draws \in [Readers -> 0..Held]
 
 OnScreenWithin == \A r \in Readers : first[r] + shown[r] + draws[r] <= Quota
-AskWithin == [][\A r \in Readers : Ask(r) => Ahead' + (2 + Held) * Cardinality(playing) <= Budget]_vars
+AskWithin == [][\A r \in Readers : Ask(r) /\ ~Cut(r) => Ahead' + (2 + Held) * Cardinality(playing) <= Budget]_vars
 FirstHeld == \A r \in playing : first[r] = 1
 CacheGivesWay == (Used > Limit /\ cache > 0) ~> (Used <= Limit \/ cache = 0)
 =============================================================================
