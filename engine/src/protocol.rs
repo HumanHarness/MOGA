@@ -1931,6 +1931,7 @@ mod tests {
             fn open_picture(
                 &self,
                 _: &std::path::Path,
+                _: u64,
             ) -> Result<crate::media::Picture, crate::media::Error> {
                 panic!("never opened here")
             }

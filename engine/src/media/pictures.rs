@@ -8,8 +8,10 @@
 //! Should those on screen still be too much, they let go of their pixels ([`Picture::light`]): the texture made from them
 //! is what is drawn. So a frame of any number of pictures holds the pixels of one at a time.
 //!
-//! A preview counts and lets go of them alike, with two differences, as its drawing thread is not to wait on a decode.
-//! Those a look ahead sees coming ([`Pictures::read`]) are decoded on threads, a few at once, and stay until their cut.
+//! Those seen coming ([`Pictures::read`]) are decoded on threads, a few at once, and stay until their cut.
+//!
+//! A preview counts and lets go of them alike, but its drawing thread is not to wait on a decode: it lets go of the
+//! pixels of one on screen only once the next frame is drawn, not as it is handed over.
 //! And the frame cache makes room before they do: a photo decoded again holds up a draw for 100 ms, a frame drawn again
 //! costs a few.
 
@@ -21,7 +23,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread::JoinHandle;
 
 /// Pictures decoded ahead at once: each takes a core, and its pixels are not counted until it has come.
-const READS: usize = 2;
+fn reads() -> usize {
+    (crate::parallel::available() / 4).clamp(2, 4)
+}
 
 type Got = Result<Picture, Error>;
 
@@ -31,7 +35,7 @@ pub(super) struct Pictures {
     /// those off the screen, which a frame cache may count on
     spare: Option<Spare>,
     /// those being read ahead
-    coming: HashMap<String, Receiver<Got>>,
+    coming: HashMap<String, Coming>,
     /// the threads that read them, also those of pictures no longer wanted
     threads: Vec<JoinHandle<()>>,
 }
@@ -45,12 +49,17 @@ impl Drop for Pictures {
     }
 }
 
+struct Coming {
+    got: Receiver<Got>,
+    until: u64,
+}
+
 struct Kept {
     picture: Result<Arc<Picture>, Error>,
     /// the frame that last drew it
     drawn: u64,
-    /// the look ahead that saw it last ([`super::Looks`]), while no draw has shown it since
-    look: Option<u64>,
+    /// seen coming, and not drawn since: until where in the film it stays for its cut ([`super::Media::coming`])
+    until: Option<u64>,
     /// its bytes in the ledger, and the class they count in
     held: Option<(Charge, Class)>,
 }
@@ -94,50 +103,54 @@ impl Pictures {
         let kept = Kept {
             picture,
             drawn: 0,
-            look: None,
+            until: None,
             held: None,
         };
         self.kept.insert(src.to_owned(), kept);
     }
 
-    /// Reads `src` ahead with `open`, as `look` saw it coming, unless it is here already. One there is no room or no
-    /// thread for now is asked for again by the next looks, and read by the draw that shows it if none does.
+    /// Reads `src` ahead with `open`, to stay `until` then, unless it is here already. One there is no room or no thread
+    /// for now is asked for again as it is seen again, and read by the draw that shows it if it is not.
     pub fn read(
         &mut self,
         src: &str,
         frame: u64,
-        look: u64,
+        until: u64,
         ledger: &Arc<Ledger>,
         open: impl FnOnce() -> Got + Send + 'static,
     ) {
         if let Some(kept) = self.kept.get(src) {
             let shown = kept.drawn + 1 >= frame && kept.drawn > 0;
             if shown || kept.picture.is_err() || kept.bytes() > 0 {
-                return self.await_cut(src, look, ledger);
+                return self.await_cut(src, until, ledger);
             }
         }
         // what is kept for no draw in sight gives way to it
         let held = ledger.used().saturating_sub(ledger.below(Class::Asked));
-        if self.coming.contains_key(src) || self.threads.len() >= READS || held >= ledger.fills_to()
-        {
+        if let Some(coming) = self.coming.get_mut(src) {
+            coming.until = coming.until.max(until);
+            return;
+        }
+        if self.threads.len() >= reads() || held >= ledger.fills_to() {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let read = move || drop(tx.send(open()));
         if let Ok(thread) = crate::parallel::spawn("moga-picture".into(), read) {
             self.threads.push(thread);
-            self.coming.insert(src.to_owned(), rx);
+            self.coming
+                .insert(src.to_owned(), Coming { got: rx, until });
         }
     }
 
-    /// Those read ahead that have come since the last call.
-    pub fn come(&mut self) -> Vec<(String, Got)> {
+    /// Those read ahead that have come since the last call, and until when each stays.
+    pub fn come(&mut self) -> Vec<(String, u64, Got)> {
         self.threads.retain(|t| !t.is_finished());
         let mut got = Vec::new();
-        self.coming.retain(|src, rx| match rx.try_recv() {
+        self.coming.retain(|src, c| match c.got.try_recv() {
             Err(TryRecvError::Empty) => true,
             Ok(picture) => {
-                got.push((src.clone(), picture));
+                got.push((src.clone(), c.until, picture));
                 false
             }
             // its thread panicked: the draw that shows it reads it
@@ -148,13 +161,13 @@ impl Pictures {
 
     /// `src` as it is being read ahead, waited for: it comes sooner than read again.
     pub fn arrived(&mut self, src: &str) -> Option<Got> {
-        self.coming.remove(src)?.recv().ok()
+        self.coming.remove(src)?.got.recv().ok()
     }
 
-    /// The picture of `src`, which is kept, is to stay for the cut `look` saw.
-    pub fn await_cut(&mut self, src: &str, look: u64, ledger: &Arc<Ledger>) {
+    /// The picture of `src`, which is kept, is to stay for its cut `until` then.
+    pub fn await_cut(&mut self, src: &str, until: u64, ledger: &Arc<Ledger>) {
         if let Some(kept) = self.kept.get_mut(src) {
-            kept.look = Some(look);
+            kept.until = Some(until);
             if kept.held.as_ref().is_none_or(|(_, c)| *c != Class::Now) {
                 kept.count(ledger, Class::Ahead);
             }
@@ -171,28 +184,24 @@ impl Pictures {
     ) -> Result<Arc<Picture>, Error> {
         let kept = self.kept.get_mut(src).expect("kept");
         kept.drawn = frame;
-        kept.look = None;
+        kept.until = None;
         kept.count(ledger, Class::Now);
-        // a preview's keeps them for its texture to be made from (`give_way` has it let go)
+        // with its pixels if they are here: its texture is made from them now
+        let picture = kept.picture.clone();
         if !live && short(ledger, live) {
             kept.lighten();
         }
-        kept.picture.clone()
+        picture
     }
 
-    /// `frame` is about to be drawn: those the frame before it did not draw make room. `look`: in a preview, the count
-    /// of its looks ahead, or past any while it does not read ahead.
-    pub fn give_way(&mut self, frame: u64, ledger: &Arc<Ledger>, look: Option<u64>) {
-        let live = look.is_some();
+    /// `frame` is about to be drawn: those the frame before it did not draw make room. `now`: where the
+    /// film is, as those read ahead wait for their cut. `live`: in a preview.
+    pub fn give_way(&mut self, frame: u64, ledger: &Arc<Ledger>, live: bool, now: u64) {
         let mut off: Vec<(u64, String)> = Vec::new();
         let mut bytes = 0;
         for (src, kept) in &mut self.kept {
             if kept.drawn + 1 < frame && kept.held.is_some() {
-                // two rounds of looks without it say its cut is gone (`Looks::expect`)
-                let rounds = 2 * super::PREROLL_STEPS as u64;
-                if let (Some(seen), Some(now)) = (kept.look, look)
-                    && now < seen.saturating_add(rounds)
-                {
+                if kept.until.is_some_and(|until| now <= until) {
                     kept.count(ledger, Class::Ahead);
                     continue;
                 }
@@ -260,7 +269,7 @@ mod tests {
         ) -> Result<Box<dyn Decoder>, Error> {
             Err(Error("no clips".into()))
         }
-        fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
+        fn open_picture(&self, path: &Path, _: u64) -> Result<Picture, Error> {
             self.0.fetch_add(1, Ordering::Relaxed);
             let n = value(path.file_stem().unwrap().to_str().unwrap());
             Ok(Picture::new(
@@ -340,6 +349,15 @@ mod tests {
                 each.iter()
                     .for_each(|n| drop(m.picture(&format!("{n}.png"))));
                 assert_eq!(opened.load(Ordering::Relaxed), before);
+                // and one of the frames to come is read ahead, though not always drawn
+                if random(2) == 0 {
+                    let draws = 1 + random(15);
+                    let n = ((frame + draws) / 10 + random(4)) % 60;
+                    m.read_picture(&format!("{n}.png"), draws);
+                    while m.pictures.threads.iter().any(|t| !t.is_finished()) {
+                        std::thread::yield_now();
+                    }
+                }
             }
             assert!(light > 0, "seed {seed}: the budget was never short");
             drop((m, others));
@@ -394,9 +412,9 @@ mod tests {
                     m.look_ahead(true, false);
                     // of the pictures coming, now and then one that will not be shown
                     let n = [at + 1 + random(4), random(60)][usize::from(random(8) == 0)];
-                    m.read_picture(&format!("{}.png", n % 60));
+                    m.read_picture(&format!("{}.png", n % 60), 0);
                     ahead += u64::from(!m.pictures.coming.is_empty());
-                    assert!(m.pictures.threads.len() <= READS);
+                    assert!(m.pictures.threads.len() <= reads());
                 }
             }
             drop((m, others, cache));
@@ -421,7 +439,7 @@ mod tests {
             ) -> Result<Box<dyn Decoder>, Error> {
                 Err(Error("no clips".into()))
             }
-            fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
+            fn open_picture(&self, _: &Path, _: u64) -> Result<Picture, Error> {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 let drawing = std::thread::current().id() == self.1;
                 self.0.lock().unwrap().push(drawing);

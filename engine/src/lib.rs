@@ -772,7 +772,7 @@ impl Painter {
     }
 
     /// The primitives of one frame.
-    /// Reads ahead the clips a frame soon to come shows (sampled some time ahead of the one drawn), so a cut to one
+    /// Reads ahead the clips and pictures a frame soon to come shows (sampled some time ahead of the one drawn), so a cut to one
     /// does not wait on a seek ([`media::Media::preroll`]).
     /// It is the frame drawn `draws` from now.
     pub fn preroll(&mut self, soon: &Frame, draws: u64) {
@@ -789,10 +789,15 @@ impl Painter {
                 m.preroll_for(src, id, *still, *fps, 0.0);
                 m.due_in(src, id, draws);
             }
+            if let Item::Image { src, .. } = item
+                && !is_svg(src)
+            {
+                m.read_picture(src, draws);
+            }
         }
     }
 
-    /// Reads ahead the clips and pictures the frame at `soon` seconds shows, as [`Painter::preroll`] does, from the first frame of
+    /// Reads ahead the clips and pictures the frame at `soon` seconds shows, as [`Painter::preroll`] does, clips from the first frame of
     /// each cut to them: a cut that falls between `now` and `soon` is found by sampling the time between (`sample`
     /// gives the frame at a time), so its first frame is read, not the one the sample happened to land on. A preview
     /// samples ahead once every few drawn frames, and late after a stall: the frame sampled can be far past the cut,
@@ -833,7 +838,7 @@ impl Painter {
                 if let Item::Image { src, .. } = item
                     && !is_svg(src)
                 {
-                    m.read_picture(src);
+                    m.read_picture(src, 0);
                 }
             }
             m.seen_together(seen.iter().map(|(src, id, ..)| (&**src, &**id)));

@@ -155,6 +155,14 @@ impl Source {
         frame
     }
 
+    /// What shows the `i`th frame's video clips and pictures; None when the film has neither.
+    fn media(&self, i: usize, painter: &mut Painter) -> Option<Frame> {
+        (self.comp.has_clips() || self.comp.has_pictures()).then(|| match self.solo {
+            Some(_) => self.frame(i, painter),
+            None => self.comp.media_frame_lay(self.time(i), painter),
+        })
+    }
+
     /// What shows the `i`th frame's video clips; None when the film has none.
     fn clips(&self, i: usize, painter: &mut Painter) -> Option<Frame> {
         self.comp.has_clips().then(|| match self.solo {
@@ -198,12 +206,12 @@ impl Film {
         }
     }
 
-    /// Reads ahead the clips the `i`th frame shows, drawn `draws` from now.
+    /// Reads ahead the clips and pictures the `i`th frame shows, drawn `draws` from now.
     fn preroll(&self, i: usize, draws: u64, painter: &mut Painter) {
         match self {
             Self::List(list) => painter.preroll(&list[i].frame, draws),
             Self::Source(source) => {
-                if let Some(soon) = source.clips(i, painter) {
+                if let Some(soon) = source.media(i, painter) {
                     painter.preroll(&soon, draws);
                 }
             }

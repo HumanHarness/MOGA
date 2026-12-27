@@ -373,7 +373,7 @@ impl Picture {
         let Some(file) = self.file.as_ref().filter(|_| self.pixels.is_empty()) else {
             return Ok(None);
         };
-        let again = file.backend.open_picture(&file.path)?;
+        let again = file.backend.open_picture(&file.path, u64::MAX)?;
         if (again.width, again.height, again.layout) != (self.width, self.height, self.layout) {
             let path = file.path.display();
             return Err(err(format!("{path} changed while it was drawn")));
@@ -672,8 +672,9 @@ pub trait Backend: Send + Sync {
         let _ = start;
         self.open_clip(path, colour)
     }
-    fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
-        decode_picture(&crate::files::read(path).map_err(err)?)
+    /// A picture file. One of more than `most` bytes may come without its pixels, as only its size and colour are asked.
+    fn open_picture(&self, path: &Path, most: u64) -> Result<Picture, Error> {
+        decode_picture_within(&crate::files::read(path).map_err(err)?, most)
     }
     /// Where its clips' decoders take turns with others' ([`ahead::Turns`]): the process's own, which every backend
     /// decoding on this computer's cores and decoders shares.
@@ -684,6 +685,12 @@ pub trait Backend: Send + Sync {
 
 /// A picture file's bytes decoded in Rust, its colour read from its embedded ICC profile ([`picture_colour`]).
 pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
+    decode_picture_within(bytes, u64::MAX)
+}
+
+/// [`decode_picture`], or the picture without its pixels if they are more than `most` bytes: reading what it is takes
+/// next to nothing, decoding a photo of 12 megapixels 70 to 100 ms.
+fn decode_picture_within(bytes: &[u8], most: u64) -> Result<Picture, Error> {
     use image::ImageDecoder;
     let fail = |e: image::ImageError| err(format!("picture: {e}"));
     let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -697,11 +704,16 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
         .flatten()
         .and_then(|icc| crate::colour::Source::from_icc(&icc))
         .unwrap_or_default();
-    let rgba = image::DynamicImage::from_decoder(decoder)
-        .map_err(fail)?
-        .into_rgba8();
-    let (w, h) = rgba.dimensions();
-    let mut p = Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0);
+    let (w, h) = decoder.dimensions();
+    let pixels = if Layout::Rgba8.bytes(w, h) as u64 > most {
+        vec![]
+    } else {
+        image::DynamicImage::from_decoder(decoder)
+            .map_err(fail)?
+            .into_rgba8()
+            .into_raw()
+    };
+    let mut p = Picture::new(w, h, Layout::Rgba8, pixels, 0);
     p.colour = colour;
     Ok(p)
 }
@@ -1711,16 +1723,14 @@ impl Media {
             self.close_passed();
         }
         if self.pace != Pace::Live {
-            self.pictures.give_way(self.frame, &self.ledger, None);
+            self.take_up_pictures();
+            let now = self.coming(0).0;
+            self.pictures.give_way(self.frame, &self.ledger, false, now);
             return;
         }
         self.take_up_pictures();
-        let reading = self.looks.draw + 2 >= self.frame;
-        self.pictures.give_way(
-            self.frame,
-            &self.ledger,
-            Some(if reading { self.looks.count } else { u64::MAX }),
-        );
+        let now = self.coming(0).0;
+        self.pictures.give_way(self.frame, &self.ledger, true, now);
         self.retiring.retain(|t| !t.is_finished());
         // A clip drawn is asked for at every draw. One read ahead is kept from look to look, so a reader opened for a
         // cut is still there when the cut comes.
@@ -2272,7 +2282,13 @@ impl Media {
             self.keep_picture(src, got);
         }
         if !self.pictures.contains_key(src) {
-            let got = self.backend.open_picture(&self.path(src));
+            // An export short of memory lets go of the pixels, and decodes the file to make the texture. Decoded here as
+            // well, as it was, each photo was decoded twice
+            let most = match self.pace {
+                Pace::Live => u64::MAX,
+                _ => self.ledger.fills_to().saturating_sub(self.ledger.used()),
+            };
+            let got = self.backend.open_picture(&self.path(src), most);
             self.keep_picture(src, got);
         }
         let live = self.pace == Pace::Live;
@@ -2292,31 +2308,44 @@ impl Media {
         self.pictures.insert(src, got);
     }
 
-    /// Whether [`Media::read_picture`] reads any: in a preview that decodes for itself, on threads.
+    /// Whether [`Media::read_picture`] reads any: in a preview or an export that decodes for itself, on threads.
     pub(crate) fn reads_pictures(&self) -> bool {
-        self.pace == Pace::Live && !self.backend.fed()
+        self.pace != Pace::Asked && !self.backend.fed()
     }
 
-    /// Reads a picture ahead that a look ([`Media::look_ahead`]) saw coming, on a thread of its own: a photo of 12
-    /// megapixels takes 100 ms and more to decode, which its cut waited for on the drawing thread.
-    pub(crate) fn read_picture(&mut self, src: &str) {
+    /// Where the film is, as pictures read ahead wait for their cut, and how long one seen now stays without being seen
+    /// again. An export draws every frame, so in draws; a preview goes by its looks: two rounds of them without it say
+    /// its cut is gone (`Looks::expect`), and none is waited for once it stops taking them.
+    fn coming(&self, draws: u64) -> (u64, u64) {
+        if self.pace != Pace::Live {
+            return (self.frame, self.frame + draws);
+        }
+        let reading = self.looks.draw + 2 >= self.frame;
+        let now = if reading { self.looks.count } else { u64::MAX };
+        (now, self.looks.count + 2 * PREROLL_STEPS as u64 - 1)
+    }
+
+    /// Reads a picture ahead that a look ([`Media::look_ahead`]) saw coming, or that an export draws `draws` from now, on
+    /// a thread of its own: a photo of 12 megapixels takes 70 to 100 ms to decode, which its cut waited for on the
+    /// drawing thread.
+    pub(crate) fn read_picture(&mut self, src: &str, draws: u64) {
         if !self.reads_pictures() || self.given.contains_key(&(src.to_owned(), -1)) {
             return;
         }
         self.take_up_pictures();
         let (backend, path) = (self.backend.clone(), self.path(src));
-        let (frame, look) = (self.frame, self.looks.count);
-        self.pictures.read(src, frame, look, &self.ledger, move || {
-            backend.open_picture(&path)
-        });
+        let (frame, until) = (self.frame, self.coming(draws).1);
+        self.pictures
+            .read(src, frame, until, &self.ledger, move || {
+                backend.open_picture(&path, u64::MAX)
+            });
     }
 
     /// Keeps the pictures read ahead that have come.
     fn take_up_pictures(&mut self) {
-        for (src, got) in self.pictures.come() {
+        for (src, until, got) in self.pictures.come() {
             self.keep_picture(&src, got);
-            self.pictures
-                .await_cut(&src, self.looks.count, &self.ledger);
+            self.pictures.await_cut(&src, until, &self.ledger);
         }
     }
 
@@ -4222,7 +4251,7 @@ mod tests {
                 self.0.lock().unwrap().push(colour);
                 Err(err("no clip"))
             }
-            fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
+            fn open_picture(&self, _: &Path, _: u64) -> Result<Picture, Error> {
                 Ok(px(1))
             }
         }
@@ -4294,7 +4323,7 @@ mod tests {
             ) -> Result<Box<dyn Decoder>, Error> {
                 panic!("never opened here")
             }
-            fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
+            fn open_picture(&self, _: &Path, _: u64) -> Result<Picture, Error> {
                 panic!("never opened here")
             }
         }
