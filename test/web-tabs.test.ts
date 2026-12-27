@@ -528,6 +528,24 @@ test('two tabs add, edit, rename and delete files across repeated closes', { ski
   }
 });
 
+test('a folder deleted and made again keeps none of its old files in storage', { skip: !!real, timeout: 60000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  const page = await context.newPage();
+  await page.goto(base);
+  await page.evaluate(async (url) => {
+    await import(url);
+  }, base + 'mirror-test.js');
+  const stored = await page.evaluate(() => (globalThis as unknown as Tab).madeAgain());
+  assert.deepEqual(stored.at(-1), { 'b.txt': 'new', folder: 'new', 'file/in.txt': 'new', 'moga.json': 'new' });
+  // a tab closed at any point: moga.json is there throughout, and nothing new stands beside an old file
+  for (const files of stored) {
+    assert.ok(files['moga.json'], JSON.stringify(files));
+    if (files['b.txt']) assert.ok(!files['a.txt'] && !files['sub/deep.txt'], JSON.stringify(files));
+  }
+});
+
 test('files made straight in storage are what was made, whatever is written or deleted meanwhile', { skip: !!real, timeout: 120000 }, async (t) => {
   for (const seed of [3047, 7814, 9917]) {
     const context = await browser.newContext();

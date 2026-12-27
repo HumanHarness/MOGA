@@ -5,5 +5,6 @@ export type MirrorTab = {
   /** In a worker: files made straight in storage (made-exercise.ts). */
   makeFiles(seed: number): Promise<{ steps: number; seen: string[] }>;
   deletionTest(): Promise<string>;
+  madeAgain(): Promise<Record<string, string>[]>;
   reopen(names: string[]): Promise<Files>;
 };

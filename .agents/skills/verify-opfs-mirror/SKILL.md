@@ -31,6 +31,9 @@ Each config should give the result listed for it in `EXPECT` in `check.mjs`. Eac
 | `GuardOnly.cfg` | refusing a deleted project alone | `NoFolderWithoutJson` broken (bug 2) |
 | `RepairOnly.cfg` | the boot repair alone | `AlwaysStarts` holds |
 | `MadeHeld.cfg` | an export goes on in a project deleted meanwhile (`made-in-storage.ts` without `stopIn`) | `StaysDeleted` or `NoFolderWithoutJson` broken |
+| `MadeAgain.cfg` | a folder deleted and made again before the mirror runs, without `store.ts` `wentBefore` | `SameAsMemory` broken |
+
+`SameAsMemory`: once the mirror has caught up, storage holds the project's files memory holds and no others, so the next start brings nothing back.
 
 ## What it found (both fixed)
 
@@ -50,7 +53,8 @@ Each config should give the result listed for it in `EXPECT` in `check.mjs`. Eac
 | `Boot` | `web/src/store.ts` `boot()`, `seed()`; `web/src/moga.ts` `start()` |
 | `WriteOther`, `WriteJson` | operations writing through memfs, `web/src/node/fs.ts` (`touched`) |
 | `Delete` | `ops/projects.ts` `deleteProject` (`fs.rmSync` recursive) |
-| `MirrorFile`, `MirrorDir` | `web/src/store.ts` `flushOnce()` (its order: `DirFirst`), `writeOpfs()`, `removeOpfs()`, `listFiles()` |
+| `MakeAgain`, `went`, `TakesOld` | `fs.ts` `wentAway`; `store.ts` `wentBefore()`, `web/src/opfs-dir.ts` `staleIn()`: what storage has left of a folder that went and is there again |
+| `MirrorFile`, `MirrorDir` | `web/src/store.ts` `mirrorPaths()` (its order: `DirFirst`), `writeOpfs()`, `removeOpfs()`, `listFiles()` |
 | `MakeFilm`, `FilmMade`, `StopMade` | `web/src/made-in-storage.ts` `makeInStorage()` (`moveIn`), `stopIn()`: a film written straight to storage as it is encoded |
 | `GuardGone` | `web/src/moga.ts` `registry.runOp` |
 | `End` | the tab closed, reloaded or killed: memory and `touched` lost |
@@ -59,6 +63,7 @@ Assumed and not modeled:
 - One file written to OPFS is whole, old or new. `createWritable` puts its swap file in place on close, and `opfs-writer.ts` moves a whole temporary file in.
 - `removeEntry(…, { recursive: true })` removes a folder whole or not at all.
 - The model only requires a gone folder to be removed before the paths in it. The code also removes every gone path before it writes, which is a stricter order.
+- An export starts in a project whose `moga.json` is in storage: the operation that made the project answered after that.
 - Projects other than the starter. Lazy reads are checked separately below.
 - Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` and `formal/opfs/StorageLoss.tla` in the same runner.
 

@@ -107,6 +107,54 @@ export async function deletionTest() {
   return JSON.parse(await (await (await dir.getFileHandle('moga.json')).getFile()).text()).name;
 }
 
+/** A folder deleted and made again before the mirror runs: what storage holds of it after each write or removal there, the
+ * last once the mirror has caught up. */
+export async function madeAgain() {
+  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });
+  const project = await root.getDirectoryHandle('project', { create: true });
+  await boot();
+  await ensureProject(PROJECT);
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(`${PROJECT}/notes/${file}`.replace(/\/[^/]*$/, ''), { recursive: true });
+    fs.writeFileSync(`${PROJECT}/notes/${file}`, text);
+  };
+  for (const f of ['moga.json', 'a.txt', 'sub/deep.txt', 'folder/in.txt', 'file']) write(f, 'old');
+  await flush();
+  fs.rmSync(PROJECT + '/notes', { recursive: true });
+  // a file where a folder was, and a folder where a file was
+  for (const f of ['b.txt', 'folder', 'file/in.txt', 'moga.json']) write(f, 'new');
+  const stored: Record<string, string>[] = [];
+  const look = async () => {
+    const files: Record<string, string> = {};
+    const walk = async (dir: FileSystemDirectoryHandle, at: string) => {
+      for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+        if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}${name}/`);
+        else files[at + name] = await (await (h as FileSystemFileHandle).getFile()).text();
+      }
+    };
+    await walk(await project.getDirectoryHandle('notes'), '');
+    stored.push(files);
+  };
+  const { removeEntry } = FileSystemDirectoryHandle.prototype;
+  const { close } = FileSystemWritableFileStream.prototype;
+  try {
+    FileSystemDirectoryHandle.prototype.removeEntry = async function (...args) {
+      await removeEntry.apply(this, args);
+      await look();
+    };
+    FileSystemWritableFileStream.prototype.close = async function () {
+      await close.call(this);
+      await look();
+    };
+    await flush();
+  } finally {
+    FileSystemDirectoryHandle.prototype.removeEntry = removeEntry;
+    FileSystemWritableFileStream.prototype.close = close;
+  }
+  await look();
+  return stored;
+}
+
 export async function reopen(names: string[]) {
   const listeners = written.size;
   await boot();
