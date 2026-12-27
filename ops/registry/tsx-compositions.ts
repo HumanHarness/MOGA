@@ -19,7 +19,7 @@ import { attrSource, ok } from './tsx-elements.ts';
 import { IMPORT, tsxUsedIn } from './tsx-used-in.ts';
 import { metaOf, withMeta, type TsxMeta } from '../tsx-meta.ts';
 import { hasParts, partsFolder, tsxFiles } from '../tsx-files.ts';
-import { printTree } from '../../core/tsx-tree.ts';
+import { lengthOf, printTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { refused, coded } from '../../core/error-code.ts';
 
@@ -52,7 +52,7 @@ export function tsxSetFormat(
   for (const [attr, v] of Object.entries({ ...meta, ...(i.background ? { background: i.background } : {}) }))
     tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
-  return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
+  return { composition: nameOf(rel), meta: { duration: lengthOf(tree.root[0]!) ?? 0, ...meta } };
 }
 
 /** `set_label` on a TSX composition: its label and icon are in its meta; null takes one away. */

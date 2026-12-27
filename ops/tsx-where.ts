@@ -5,7 +5,7 @@
 // a code tool cites a selection (issue #1749).
 import { windowOf } from '../core/tsx-time.ts';
 import { findElement } from '../core/tsx-attr.ts';
-import { importedFile, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { importedFile, lengthOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import fs from 'node:fs';
@@ -123,7 +123,7 @@ function whereIn(p: Project, rel: string): TsxWhere {
       }
     return opened.get(src)!;
   };
-  return { file: rel, source, tree, fps: num(root, 'fps', 30), duration: num(root, 'duration', 0), elements, open };
+  return { file: rel, source, tree, fps: num(root, 'fps', 30), duration: lengthOf(root) ?? 0, elements, open };
 }
 
 /** The project's own files a composition places, each with what places it: part of the film, as a package is not. */

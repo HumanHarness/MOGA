@@ -3,7 +3,7 @@
 // clock, what it is, and when one value's keyframes are. Pure: the files come in as trees (docs/decisions/gpu-engine.md,
 // 1.0 item 1, step 4 batch 4).
 import type { ElementNow } from './feedback-place.ts';
-import type { TsxEl, TsxTree } from './tsx-tree.ts';
+import { lengthOf, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { hasTime, isFolder, spanOf } from './tsx-time.ts';
 import { valueOf } from './tsx-values.ts';
 import { findElement } from './tsx-attr.ts';
@@ -63,7 +63,7 @@ export function tsxWorld(
   const tree = read(rel);
   const root = tree?.root.find((e) => e.tag === 'Composition');
   if (!tree || !root) return undefined;
-  const duration = num(root, 'duration') ?? 5;
+  const duration = lengthOf(root) ?? 5;
   const fps = num(root, 'fps') ?? 30;
   const element = (path: string): ElementNow | undefined => {
     let file = rel;
@@ -105,7 +105,7 @@ export function tsxWorld(
         file = nested;
         at = t;
         els = r.children;
-        clock = { ...clock, end: Math.min(clock.end, clock.at + (num(r, 'duration') ?? Infinity) / clock.rate) };
+        clock = { ...clock, end: Math.min(clock.end, clock.at + (lengthOf(r) ?? Infinity) / clock.rate) };
       } else els = el.children;
     }
     return found;

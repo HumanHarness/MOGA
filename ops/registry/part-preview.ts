@@ -4,7 +4,7 @@
 // draws it (component-source.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { isTsxPath, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { isTsxPath, lengthOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { valueAt, valueOf } from '../../core/tsx-values.ts';
 import { sourceFiles, type EngineFiles } from '../engine-preview.ts';
 import { componentSource } from './component-source.ts';
@@ -47,7 +47,10 @@ function placed(trees: Map<string, TsxTree>, dir: string, at: string, rel: strin
 
 /** How long the last of `way` shows in the film, and where its origin is halfway through that. */
 function shown(way: TsxEl[]): { duration: number; x: number; y: number } {
-  const duration = way.reduce((left, el) => Math.min(numberOf(el, 'duration') ?? Infinity, left - (numberOf(el, 'start') ?? 0)), Infinity);
+  const duration = way.reduce(
+    (left, el) => Math.min((el.tag === 'Composition' ? lengthOf(el) : numberOf(el, 'duration')) ?? Infinity, left - (numberOf(el, 'start') ?? 0)),
+    Infinity,
+  );
   let t = duration / 2;
   let [x, y] = [0, 0];
   for (const el of [...way].reverse()) {
