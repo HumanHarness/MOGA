@@ -6,16 +6,20 @@
 //!    opened moments ago does not hold all it will yet, so [`ROOMY`] is counted for each of those as well;
 //! 2. still below it, a clip not open is opened for this frame alone, and closed once its picture is decoded. Such an
 //!    export is slow, as each of its frames seeks, but it holds one decoder more, however many clips the frame shows;
-//! 3. below [`LEAST`] half the open clips are closed, again and again if need be, and no more than are left then may
-//!    stay open until there has been room for a while;
-//! 4. with none left to close, the frame is not drawn, and the export ends saying which file did not fit
-//!    ([`Media::short`]), while it still can: the system ends a process without a word.
+//! 3. below [`TIGHT`] half the open clips are closed, again and again if need be, and no more than are left then may
+//!    stay open until there has been room for a while. The same when the system refuses a decoder memory, whatever it
+//!    said was left: only the decoder knows what opening it takes for a moment, and another program may be quicker;
+//! 4. with none left to close and under [`LEAST`], or refused again, the frame is not drawn, and the export ends
+//!    saying which file did not fit ([`Media::short`]), while it still can: the system ends a process without a word.
 
-use super::{Clip, Error, Media, Pace, Source, err};
+use super::{Clip, Error, Media, Pace, Source, Stream, err};
 
 /// With this much left a clip is opened to stay: more than the frames and decoder of a clip of 8K hold.
 const ROOMY: u64 = 768 << 20;
-/// Under this nothing more is opened: a decoder, its frame and what drawing it takes would not fit.
+/// Under this clips are closed: a decoder opened for one frame, that frame and what drawing it takes would not fit. On
+/// Windows opening a clip of 4K takes over 500 MB for a moment.
+const TIGHT: u64 = if cfg!(windows) { 640 << 20 } else { LEAST };
+/// Under this nothing is opened at all, though no clip is open: between the two a small one may still fit.
 const LEAST: u64 = 256 << 20;
 /// Frames drawn after a clip was opened by which it holds all it will: its decoder's pictures and those read ahead.
 const GROWN: u64 = 2;
@@ -60,7 +64,7 @@ impl Kept {
         if self.most.is_none() {
             return;
         }
-        if left < ROOMY + LEAST {
+        if left < ROOMY + TIGHT {
             self.full = frame;
         } else if frame - self.full >= self.wait {
             self.most = None;
@@ -119,20 +123,49 @@ impl Media {
     fn room_for_one(&mut self, src: &str) -> Result<Room, Error> {
         loop {
             let left = (self.left)().unwrap_or(u64::MAX);
-            if left >= LEAST {
+            if left >= TIGHT {
                 return Ok(Room::Once);
             }
             if self.close_half() {
                 continue;
             }
-            let why = format!(
-                "not enough memory for all this frame shows: {src} did not fit after {} other videos and pictures ({} MB left on this computer)",
-                self.shown_files.saturating_sub(1),
-                left >> 20,
-            );
-            self.short = Some(why.clone());
-            return Err(err(why));
+            if left >= LEAST {
+                return Ok(Room::Once);
+            }
+            return Err(self.did_not_fit(src));
         }
+    }
+
+    fn did_not_fit(&mut self, src: &str) -> Error {
+        let why = format!(
+            "not enough memory for all this frame shows: {src} did not fit after {} other videos and pictures ({} MB left on this computer)",
+            self.shown_files.saturating_sub(1),
+            (self.left)().unwrap_or(0) >> 20,
+        );
+        self.short = Some(why.clone());
+        err(why)
+    }
+
+    /// The system refused the decoder of `key` memory: closes it and half the other clips, for it to be opened again.
+    /// Err once there was nothing to close.
+    pub(super) fn after_refusal(&mut self, key: &Stream) -> Result<(), Error> {
+        let open = self.clips.get(key).is_some_and(|clip| clip.is_ok());
+        if let Some(Ok(Clip {
+            decoder: Source::Ahead(mut reader),
+            ..
+        })) = self.clips.remove(key)
+        {
+            reader.stop(&mut self.retiring);
+        }
+        self.close_ahead();
+        if self.close_half() {
+            return Ok(());
+        }
+        if open {
+            self.kept.no_more_than(0, self.frame);
+            return Ok(());
+        }
+        Err(self.did_not_fit(&key.src))
     }
 
     /// Before an export draws a frame: the clips it keeps open may have grown, or another program may have taken
@@ -142,16 +175,16 @@ impl Media {
             return;
         };
         self.kept.has_left(left, self.frame);
-        if self.open_clips() > 1 && left < LEAST {
+        if self.open_clips() > 1 && left < TIGHT {
             self.close_ahead();
-            if (self.left)().is_some_and(|left| left < LEAST) {
+            if (self.left)().is_some_and(|left| left < TIGHT) {
                 self.close_half();
             }
         }
     }
 
-    /// Closes half the open clips, or the only one, and keeps no more open for now; false when none is. Those the frame has
-    /// already drawn go first: it has their pictures, while the others' are decoded and wait.
+    /// Closes half the open clips, or the only one, and keeps no more open for now; false when none is. Those the
+    /// frame has already drawn go first: it has their pictures, while the others' are decoded and wait.
     fn close_half(&mut self) -> bool {
         let frame = self.frame;
         let mut open: Vec<_> = self
