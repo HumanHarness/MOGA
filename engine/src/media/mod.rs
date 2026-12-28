@@ -66,6 +66,7 @@ mod proxy;
 mod reading;
 #[cfg(any(windows, test))]
 mod reuse;
+mod short;
 pub mod staging;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -1221,6 +1222,12 @@ pub struct Media {
     arrivals: Arc<ahead::Arrivals>,
     /// what the clips' readers hold ahead counts here, and stays within its budget ([`crate::memory`])
     ledger: Arc<crate::memory::Ledger>,
+    /// what the system has left ([`crate::memory::left`])
+    left: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    /// why the frame being drawn is not whole for want of memory ([`Media::short`])
+    short: Option<String>,
+    /// videos and pictures the frame being drawn asked for so far, for what [`Media::short`] says
+    shown_files: usize,
 }
 
 /// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
@@ -1289,6 +1296,9 @@ impl Media {
             steady: None,
             arrivals: Arc::default(),
             ledger: crate::memory::Ledger::shared(),
+            left: Arc::new(crate::memory::left::left),
+            short: None,
+            shown_files: 0,
         }
     }
 
@@ -1697,6 +1707,8 @@ impl Media {
         self.take_up_read();
         self.arrivals.reset();
         self.frame += 1;
+        self.short = None;
+        self.shown_files = 0;
         self.read_project_colours(true);
         self.timely = Timeliness::default();
         self.entering = (0, self.entering.0);
@@ -2046,6 +2058,10 @@ impl Media {
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64, lead: f64) {
         self.waiting
             .retain(|w| w.src != src || w.element != element);
+        // asked only for a file to open: the answer is read from the system
+        if !self.clips.contains_key(&self.stream(src, element)) && !self.reads_ahead() {
+            return;
+        }
         self.come(Waiting {
             src: src.into(),
             element: element.into(),
@@ -2276,6 +2292,7 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), -1)) {
             return Ok(p.clone());
         }
+        self.shown_files += 1;
         if self.backend.fed() {
             self.unopened.insert(Stream::file(src));
             return Err(err(PENDING));
@@ -2284,6 +2301,7 @@ impl Media {
             self.keep_picture(src, got);
         }
         if !self.pictures.contains_key(src) {
+            self.make_room(src)?;
             // An export short of memory lets go of the pixels, and decodes the file to make the texture. Decoded here as
             // well, as it was, each photo was decoded twice
             let most = match self.pace {
@@ -2332,6 +2350,9 @@ impl Media {
     /// drawing thread.
     pub(crate) fn read_picture(&mut self, src: &str, draws: u64) {
         if !self.reads_pictures() || self.given.contains_key(&(src.to_owned(), -1)) {
+            return;
+        }
+        if !self.pictures.contains_key(src) && !self.reads_ahead() {
             return;
         }
         self.take_up_pictures();
@@ -2528,6 +2549,24 @@ impl Media {
         got.map(|(p, _)| p)
     }
 
+    /// Still `k` of a clip, from a decoder opened for it alone.
+    fn decode_once(
+        &mut self,
+        key: &Stream,
+        k: i64,
+        rate: Rate,
+    ) -> Result<(Arc<Picture>, bool), Error> {
+        let src = key.src.as_str();
+        let colour = self.stream_colour(key);
+        let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
+        let frames = still_frames(decoder.timing(), rate);
+        let index = frames
+            .get(k.max(0) as usize)
+            .or_else(|| frames.last())
+            .ok_or_else(|| err(format!("{src} has no video frames")))?;
+        decoder.frame(*index).map(|p| (Arc::new(p), true))
+    }
+
     /// [`Media::still_for`], and whether the picture is the clip's own frame `k` (not one from before it).
     fn still_drawn(
         &mut self,
@@ -2540,6 +2579,7 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok((p.clone(), true));
         }
+        self.shown_files += 1;
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
         if !self.request(&key, false) {
@@ -2548,14 +2588,14 @@ impl Media {
                 self.entering.0 += 1;
                 return Err(err(PENDING));
             }
-            let colour = self.stream_colour(&key);
-            let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
-            let frames = still_frames(decoder.timing(), rate);
-            let index = frames
-                .get(k.max(0) as usize)
-                .or_else(|| frames.last())
-                .ok_or_else(|| err(format!("{src} has no video frames")))?;
-            return decoder.frame(*index).map(|p| (Arc::new(p), true));
+            return self.decode_once(&key, k, rate);
+        }
+        if !self.clips.contains_key(&key)
+            && !self.opening.contains_key(&key)
+            && !self.frames.contains_key(src)
+            && self.make_room(src)? == short::Room::Once
+        {
+            return self.decode_once(&key, k, rate);
         }
         // in real time a clip not open yet is opened off the drawing thread, as a coming cut's is
         if self.real_time() && !self.clips.contains_key(&key) && !self.frames.contains_key(src) {
@@ -5085,5 +5125,125 @@ mod tests {
         assert!((t.end - 0.12).abs() < 1e-9);
         let t = timing_of(vec![(0.0, 0.0), (0.5, 0.0)]);
         assert!((t.end - 1.0).abs() < 1e-9);
+    }
+
+    /// A computer with room for `room` clips, each of `CLIP` bytes while it is open.
+    struct Small {
+        open: Arc<std::sync::atomic::AtomicUsize>,
+        most: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    struct SmallClip(Timing, Arc<std::sync::atomic::AtomicUsize>, u8);
+
+    impl Drop for SmallClip {
+        fn drop(&mut self) {
+            self.1.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    impl Decoder for SmallClip {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            Ok(Picture::new(
+                1,
+                1,
+                Layout::Rgba8,
+                vec![self.2, i as u8, 0, 255],
+                0,
+            ))
+        }
+    }
+
+    impl Backend for Small {
+        fn name(&self) -> &'static str {
+            "small"
+        }
+        fn open_clip(
+            &self,
+            path: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
+            use std::sync::atomic::Ordering::Relaxed;
+            let open = self.open.fetch_add(1, Relaxed) + 1;
+            self.most.fetch_max(open, Relaxed);
+            let of = path.file_name().unwrap().to_str().unwrap().parse().unwrap();
+            Ok(Box::new(SmallClip(
+                timing_of((0..60).map(|i| (i as f64 / 30.0, 1.0 / 30.0)).collect()),
+                self.open.clone(),
+                of,
+            )))
+        }
+    }
+
+    /// #3091: an export of any clips, on a computer with room for few of them, draws every frame as one with room for
+    /// all does, and never has more open than there is room for; with room for none it says which file did not fit.
+    #[test]
+    fn an_export_short_of_memory_opens_no_more_clips_than_fit() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+        const CLIP: u64 = 200 << 20;
+        for seed in 1..40u32 {
+            let mut x = seed.wrapping_mul(2_654_435_769);
+            let mut below = move |n: u32| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x % n
+            };
+            let (open, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let total = Arc::new(AtomicU64::new(u64::from(below(20)) * CLIP));
+            let backend = Small {
+                open: open.clone(),
+                most: most.clone(),
+            };
+            let mut m = Media::new(Box::new(backend), "/").pace(Pace::Every);
+            let (held, all) = (open.clone(), total.clone());
+            let left = move || {
+                all.load(Relaxed)
+                    .saturating_sub(held.load(Relaxed) as u64 * CLIP)
+            };
+            let now = left.clone();
+            m.left = Arc::new(move || Some(now()));
+            let mut shown: Vec<u8> = vec![];
+            for k in 0..60i64 {
+                if below(6) == 0 {
+                    shown = (0..below(12)).map(|_| below(30) as u8).collect();
+                    shown.sort_unstable();
+                    shown.dedup();
+                }
+                m.next_frame();
+                let mut refused = false;
+                for &n in &shown {
+                    match m.still(&n.to_string(), k, 30.0) {
+                        Ok(p) => {
+                            assert!(!refused, "drew on after a file did not fit");
+                            assert_eq!(p.pixels[..2], [n, k as u8], "seed {seed} frame {k}");
+                        }
+                        Err(e) => {
+                            assert!(e.0.contains("not enough memory"), "{e}");
+                            assert!(left() < 256 << 20, "refused with {} left", left());
+                            refused = true;
+                        }
+                    }
+                }
+                assert_eq!(m.short().is_some(), refused);
+                if refused {
+                    // an export ends here
+                    break;
+                }
+                if below(2) == 0 {
+                    m.preroll(&below(30).to_string(), k, 30.0);
+                }
+            }
+            drop(m);
+            let fit = (total.load(Relaxed) / CLIP) as usize;
+            assert!(
+                most.load(Relaxed) <= fit,
+                "seed {seed}: {} clips open where {fit} fit",
+                most.load(Relaxed)
+            );
+            assert_eq!(open.load(Relaxed), 0);
+        }
     }
 }
