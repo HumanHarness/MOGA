@@ -274,7 +274,7 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
   const base = written ? new URL(written, at) : at;
   for (const b of doc.querySelectorAll('base, meta[http-equiv="refresh" i], meta[http-equiv="content-security-policy" i]')) b.remove();
   const parts: PageParts = { html: '', token, files: [], addresses: {}, modules: [], faces: {}, missing: [] };
-  const add = (type: string, body: Blob | string) => parts.files.push({ type, body }) - 1;
+  const add = (type: string, body: Blob | string, of?: string) => parts.files.push({ type, body, ...(of && { of }) }) - 1;
   const name = (i: number) => `${token}${i};`;
   const resolve = (raw: string, from: URL) => {
     try {
@@ -390,7 +390,7 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
           if (!f) throw new Error(`${by} imports ${shown(u)}, which is not in the project`);
           const type = /json|css|wasm/.test(f.type) ? f.type : 'text/javascript';
           parts.modules.push(key);
-          parts.addresses[key] = add(type, type === 'text/javascript' ? await script(await f.blob.text(), f.url, shown(u)) : f.blob);
+          parts.addresses[key] = add(type, type === 'text/javascript' ? await script(await f.blob.text(), f.url, shown(u)) : f.blob, shown(u));
         }),
       );
   };
@@ -502,7 +502,7 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
     waits.push(
       files.file(u).then(async (f) => {
         if (!f) throw new Error(`${shown(u)}: the page's script is not in the project`);
-        el.setAttribute('src', name(add('text/javascript', await script(await f.blob.text(), f.url, shown(u)))));
+        el.setAttribute('src', name(add('text/javascript', await script(await f.blob.text(), f.url, shown(u)), shown(u))));
       }),
     );
   }

@@ -105,7 +105,7 @@ export const pct = (e: Pick<Entry, 'done' | 'total'>) => (e.total ? Math.floor((
 
 /** Rows the panel's guide shows for a while (one exporting, one done), so the list has something in it: never rendered,
  * never in the project, gone when the guide ends. Their keys are below zero, apart from real ones. */
-export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 'done' | 'total' | 'encoding' | 'took'>[]) {
+export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 'done' | 'total' | 'encoding' | 'took' | 'error'>[]) {
   const w = here();
   const base = {
     project: projectOf(w),

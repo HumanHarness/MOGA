@@ -971,6 +971,16 @@ export.details_hide:
   de: 'Einstellungen ausblenden'
   fr: 'Masquer les réglages'
   pt: 'Ocultar configurações'
+export.detail_error:
+  en: 'Reason'
+  zh: '原因'
+  zh-Hant: '原因'
+  ja: '理由'
+  ko: '이유'
+  es: 'Motivo'
+  de: 'Grund'
+  fr: 'Raison'
+  pt: 'Motivo'
 export.detail_what:
   en: 'What'
   zh: '内容'
