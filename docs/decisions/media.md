@@ -180,14 +180,25 @@ picture). A stationary playhead lets the reader reach its exact frame.
 
 <a id="short-of-memory"></a>
 An export that runs short of memory ([#3091](https://github.com/HumanHarness/MOGA/issues/3091)) does with less instead
-of being ended by the system. A frame can show any number of clips, and each open one holds a decoder and a few frames,
-whatever the budget. So before it opens a file an export asks what the system has left (`memory/left.rs`: free memory
-and swap, within the limit of a container, on Linux; the commit limit on Windows; macOS swaps to the disk and is not
-asked). With under 768 MB it reads nothing more ahead and closes the clips read ahead. If that is not enough, a clip is
-opened for one frame and closed again: slow, but the frame then takes one decoder more, however many clips it shows.
-Under 256 MB the export ends and names the frame and the file (`media/short.rs`). 40 clips of 4K in one frame, in a
-container of 1.5 GB on Linux: ended by the system before; now the same picture, in 19 s for 3 frames against 14 s
-with memory to spare (3 GB).
+of being ended by the system (`media/short.rs`). Before each frame, and before it opens a file, it asks what the system
+has left (`memory/left.rs`: free memory and swap on Linux, within its control group's limit; what is left to the commit
+limit on Windows; macOS, which swaps to the disk, is not asked). With under 768 MB for the clip to come, and as much
+again for each one opened within the last two frames, it reads nothing more ahead and closes the clips read ahead. If
+that is not enough, a clip is opened for that frame alone and closed again. Under 256 MB (640 MB on Windows, where
+opening a clip of 4K takes over 500 MB for a moment), or when the system refuses a decoder memory, it closes half the
+clips it keeps open, as often as it takes, and keeps no more than are left until there has been room for 24 frames in a
+row. With none left to close the export ends and names the frame and the file. When memory runs out again soon after
+more were let in, the next try waits twice as long (at most 960 frames), so an export neither swings between opening
+and closing nor stays slow for hours because another program took memory for a moment. A clip opened moments ago has to
+be counted because it does not hold all it will: on Windows twenty 4K clips passed the check one by one, grew by some
+hundred MB together within the next frame, and every export under a limit ended there. 40 clips of 4K in one frame, in a
+container of 1.5 GB: ended by the system before, 25 s for 3 frames and a peak of 0.7 GB now, against 16 s with 8 GB
+before this rule.
+
+A software decoder keeps pictures for each of its threads, so it gets few: `media::cpu::threads` in libav, and four at
+most in Media Foundation, which left alone goes by the processors. Twenty 4K clips on Windows held 10.6 GB so and
+7.6 GB with four, in the same time; one 4K clip still decodes at 117 (H.264) and 73 (HEVC, 10 bits) frames a second.
+
 Reading across a loop must leave the current reader moving forward until the playhead wraps. At that boundary
 the player drops its held pictures and reuses the cued opening frames within its read-ahead budget. For live playback the FFmpeg process seeks to a keyframe at or before the
 requested picture and trims in presentation order. Seeking straight to a B-frame before an open GOP can return

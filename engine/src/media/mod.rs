@@ -89,6 +89,11 @@ impl Error {
     pub(crate) fn cancelled(&self) -> bool {
         self.0.contains(CANCELLED)
     }
+
+    /// Whether the system had no memory for it (Windows' E_OUTOFMEMORY, ENOMEM elsewhere): with more left it may work.
+    fn out_of_memory(&self) -> bool {
+        self.0.contains("0x8007000E") || self.0.contains("Cannot allocate memory")
+    }
 }
 
 pub(crate) fn err(s: impl Into<String>) -> Error {
@@ -1226,6 +1231,8 @@ pub struct Media {
     ledger: Arc<crate::memory::Ledger>,
     /// what the system has left ([`crate::memory::left`])
     left: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    /// the clips an export may keep open with that
+    kept: short::Kept,
     /// why the frame being drawn is not whole for want of memory ([`Media::short`])
     short: Option<String>,
     /// videos and pictures the frame being drawn asked for so far, for what [`Media::short`] says
@@ -1303,6 +1310,7 @@ impl Media {
             left: Arc::new(crate::memory::left::left),
             short: None,
             shown_files: 0,
+            kept: short::Kept::default(),
         }
     }
 
@@ -1747,6 +1755,7 @@ impl Media {
         }
         if self.pace == Pace::Every {
             self.close_passed();
+            self.keep_what_fits();
         }
         if self.pace != Pace::Live {
             self.take_up_pictures();
@@ -2545,7 +2554,13 @@ impl Media {
         if !self.frames.contains_key(src) {
             key.reading = reading.map(str::to_owned);
         }
-        let got = self.still_drawn(key.clone(), k, fps);
+        let mut got = self.still_drawn(key.clone(), k, fps);
+        while self.pace == Pace::Every && matches!(&got, Err(e) if e.out_of_memory()) {
+            got = self.after_refusal(&key).and_then(|()| {
+                self.shown_files -= 1;
+                self.still_drawn(key.clone(), k, fps)
+            });
+        }
         if self.steady.is_some() {
             self.note_steadiness(&key);
         }
@@ -2607,7 +2622,9 @@ impl Media {
             && !self.frames.contains_key(src)
             && self.make_room(src)? == short::Room::Once
         {
-            return self.decode_once(&key, k, rate);
+            let got = self.decode_once(&key, k, rate);
+            self.finish_closing();
+            return got;
         }
         // in real time a clip not open yet is opened off the drawing thread, as a coming cut's is
         if self.real_time() && !self.clips.contains_key(&key) && !self.frames.contains_key(src) {
@@ -5139,30 +5156,68 @@ mod tests {
         assert!((t.end - 1.0).abs() < 1e-9);
     }
 
-    /// A computer with room for `room` clips, each of `CLIP` bytes while it is open.
+    /// What the clips of a computer hold, in steps: one as a clip is opened, and one with each frame it decodes until
+    /// it holds [`SmallClip::ALL`]. With `fit` the system refuses what goes past it, and opening a clip takes
+    /// [`SmallClip::MOMENT`] more than it keeps.
+    #[derive(Clone)]
     struct Small {
-        open: Arc<std::sync::atomic::AtomicUsize>,
+        held: Arc<std::sync::atomic::AtomicUsize>,
         most: Arc<std::sync::atomic::AtomicUsize>,
+        fit: Option<Arc<std::sync::atomic::AtomicUsize>>,
     }
 
-    struct SmallClip(Timing, Arc<std::sync::atomic::AtomicUsize>, u8);
+    struct SmallClip {
+        timing: Timing,
+        all: Small,
+        own: usize,
+        of: u8,
+    }
+
+    impl SmallClip {
+        const ALL: usize = 4;
+        const MOMENT: usize = 3;
+
+        fn grow(&mut self, moment: usize) -> Result<(), Error> {
+            use std::sync::atomic::Ordering::Relaxed;
+            if self.own < Self::ALL {
+                let fit = self
+                    .all
+                    .fit
+                    .as_ref()
+                    .map_or(usize::MAX, |f| f.load(Relaxed));
+                let more = |held| (held + 1 + moment <= fit).then_some(held + 1);
+                let held = self.all.held.try_update(Relaxed, Relaxed, more);
+                let held = held.map_err(|_| err("no memory (0x8007000E)"))? + 1;
+                self.own += 1;
+                self.all.most.fetch_max(held, Relaxed);
+            }
+            Ok(())
+        }
+    }
 
     impl Drop for SmallClip {
         fn drop(&mut self) {
-            self.1.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            self.all
+                .held
+                .fetch_sub(self.own, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
     impl Decoder for SmallClip {
         fn timing(&self) -> &Timing {
-            &self.0
+            &self.timing
         }
         fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            // what it holds more comes after its first frame, which the drawing waits for, while others are opened
+            if self.own > 1 && self.own < Self::ALL {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            self.grow(0)?;
             Ok(Picture::new(
                 1,
                 1,
                 Layout::Rgba8,
-                vec![self.2, i as u8, 0, 255],
+                vec![self.of, i as u8, 0, 255],
                 0,
             ))
         }
@@ -5177,24 +5232,34 @@ mod tests {
             path: &Path,
             _: Option<crate::colour::Source>,
         ) -> Result<Box<dyn Decoder>, Error> {
-            use std::sync::atomic::Ordering::Relaxed;
-            let open = self.open.fetch_add(1, Relaxed) + 1;
-            self.most.fetch_max(open, Relaxed);
-            let of = path.file_name().unwrap().to_str().unwrap().parse().unwrap();
-            Ok(Box::new(SmallClip(
-                timing_of((0..60).map(|i| (i as f64 / 30.0, 1.0 / 30.0)).collect()),
-                self.open.clone(),
-                of,
-            )))
+            let mut clip = SmallClip {
+                timing: timing_of((0..60).map(|i| (i as f64 / 30.0, 1.0 / 30.0)).collect()),
+                all: self.clone(),
+                own: 0,
+                of: path.file_name().unwrap().to_str().unwrap().parse().unwrap(),
+            };
+            clip.grow(self.fit.as_ref().map_or(0, |_| SmallClip::MOMENT))?;
+            Ok(Box::new(clip))
         }
     }
 
     /// #3091: an export of any clips, on a computer with room for few of them, draws every frame as one with room for
-    /// all does, and never has more open than there is room for; with room for none it says which file did not fit.
+    /// all does, and never holds more than there is, though a clip holds more some time after it is opened; with
+    /// room for none it says which file did not fit, and once there is room again every clip stays open.
     #[test]
     fn an_export_short_of_memory_opens_no_more_clips_than_fit() {
-        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
-        const CLIP: u64 = 200 << 20;
+        exports_short_of_memory(false);
+    }
+
+    /// The same where opening a clip takes more for a moment than it keeps, and the system refuses it.
+    #[test]
+    fn an_export_refused_memory_draws_on_with_fewer_clips() {
+        exports_short_of_memory(true);
+    }
+
+    fn exports_short_of_memory(refuses: bool) {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        const STEP: u64 = 150 << 20;
         for seed in 1..40u32 {
             let mut x = seed.wrapping_mul(2_654_435_769);
             let mut below = move |n: u32| {
@@ -5203,23 +5268,33 @@ mod tests {
                 x ^= x << 5;
                 x % n
             };
-            let (open, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-            let total = Arc::new(AtomicU64::new(u64::from(below(20)) * CLIP));
+            let (held, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let total = Arc::new(AtomicUsize::new(below(60) as usize));
             let backend = Small {
-                open: open.clone(),
+                held: held.clone(),
                 most: most.clone(),
+                fit: refuses.then(|| total.clone()),
             };
             let mut m = Media::new(Box::new(backend), "/").pace(Pace::Every);
-            let (held, all) = (open.clone(), total.clone());
+            let (now_held, all) = (held.clone(), total.clone());
             let left = move || {
-                all.load(Relaxed)
-                    .saturating_sub(held.load(Relaxed) as u64 * CLIP)
+                let left = all.load(Relaxed).saturating_sub(now_held.load(Relaxed));
+                left as u64 * STEP
             };
             let now = left.clone();
             m.left = Arc::new(move || Some(now()));
             let mut shown: Vec<u8> = vec![];
             for k in 0..60i64 {
-                if below(6) == 0 {
+                // another program takes nearly all that is left beside what the open clips come to hold, or gives it back
+                let calm = k % 20 >= 10;
+                if k % 20 == 17 {
+                    m.finish_closing();
+                    let open = m.clips.len() + m.opening.len();
+                    let used = open * SmallClip::ALL;
+                    total.store(used + (below(3) * below(20)) as usize, Relaxed);
+                    most.store(0, Relaxed);
+                }
+                if !calm && below(4) == 0 {
                     shown = (0..below(12)).map(|_| below(30) as u8).collect();
                     shown.sort_unstable();
                     shown.dedup();
@@ -5234,7 +5309,10 @@ mod tests {
                         }
                         Err(e) => {
                             assert!(e.0.contains("not enough memory"), "{e}");
-                            assert!(left() < 256 << 20, "refused with {} left", left());
+                            let needs = if refuses { 5 * STEP } else { 256 << 20 };
+                            assert!(left() < needs, "refused with {} left", left());
+                            let held = held.load(Relaxed);
+                            assert_eq!(held, 0, "seed {seed}: refused with clips to close");
                             refused = true;
                         }
                     }
@@ -5244,18 +5322,32 @@ mod tests {
                     // an export ends here
                     break;
                 }
-                if below(2) == 0 {
+                if !calm && below(2) == 0 {
                     m.preroll(&below(30).to_string(), k, 30.0);
                 }
+                let fit = total.load(Relaxed);
+                assert!(
+                    most.load(Relaxed) <= fit,
+                    "seed {seed} frame {k}: {} steps held where {fit} fit",
+                    most.load(Relaxed)
+                );
+            }
+            if m.short().is_none() {
+                // the other program ends: before long every clip of a full frame stays open again
+                shown = (0..12).collect();
+                total.store(200, Relaxed);
+                let back = (60..160).any(|k| {
+                    m.next_frame();
+                    for &n in &shown {
+                        m.still(&n.to_string(), k, 30.0).unwrap();
+                    }
+                    let open = |n: &u8| m.clips.keys().any(|key| *key.src == n.to_string());
+                    shown.iter().all(open)
+                });
+                assert!(back, "seed {seed}: still opens clips for one frame");
             }
             drop(m);
-            let fit = (total.load(Relaxed) / CLIP) as usize;
-            assert!(
-                most.load(Relaxed) <= fit,
-                "seed {seed}: {} clips open where {fit} fit",
-                most.load(Relaxed)
-            );
-            assert_eq!(open.load(Relaxed), 0);
+            assert_eq!(held.load(Relaxed), 0);
         }
     }
 }
