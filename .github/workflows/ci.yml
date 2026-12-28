@@ -199,7 +199,7 @@ jobs:
       # The tests read the stage's faces from the packages.
       - uses: ./.github/actions/pnpm
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --test noise --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_process --test lone_opacity --test blur_scale --test frame_limits --test displace --test noise --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:

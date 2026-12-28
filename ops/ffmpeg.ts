@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { holdsPlace, reservePlace, tryFor, wantMemory, type Place } from './memory-ledger.ts';
 import { holdMemory, needOf, nextTry, unanswered, waiting } from './memory-pool.ts';
-import { runBeside, type Ran } from './run-beside.ts';
+import { pipeBeside, runBeside, type Program, type Ran } from './run-beside.ts';
 import {
   spawn,
   spawnSync,
@@ -158,6 +158,17 @@ export async function ffmpegBeside(cmd: string, args: string[], o: { waitMs?: nu
   const release = tryReserve(cmd) ?? (await reserveSoon(cmd, o.waitMs ?? STALL_MS));
   try {
     return await runBeside(cmd, args);
+  } finally {
+    release();
+  }
+}
+
+/** ffmpegBeside with `from`'s output as its stdin (pipe:0): both to their ends (ops/run-beside.ts pipeBeside). */
+export async function ffmpegPiped(from: Program, args: string[], signal?: AbortSignal): ReturnType<typeof pipeBeside> {
+  const cmd = ffmpeg();
+  const release = tryReserve(cmd) ?? (await reserveSoon(cmd, STALL_MS, signal));
+  try {
+    return await pipeBeside(from, { cmd, args }, { signal });
   } finally {
     release();
   }

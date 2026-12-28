@@ -34,7 +34,7 @@ import {
 import { frameRate } from './frame-rate';
 import { addNote } from '../notes';
 import { isSound } from './tab-look';
-import { hiddenLayers, hiddenPicks, solo, soloLayers, alonePicks } from './visibility';
+import { changeLook, hiddenLayers, hiddenPicks, solo, soloLayers, alonePicks } from './visibility';
 export { hiddenPicks, solo, alonePicks };
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
@@ -594,10 +594,11 @@ export function isFocused() {
 }
 /** Shows only what is picked, or everything again (F): one component alone, or the tracks several sit on. */
 export function toggleFocus() {
-  const l = selection()?.layer;
-  if (l) return solo.set(solo() === l ? null : l);
   const ts = pickedLayers();
-  if (ts.length) alonePicks.set(isFocused() ? [] : ts);
+  if (!ts.length) return;
+  const l = selection()?.layer;
+  const on = !isFocused();
+  changeLook(l ? { solo: on ? l : null } : { alone: on ? ts : [] }, on ? tr('menu.preview.solo') : tr('menu.preview.show_all'));
 }
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
 export const setSayInput = (r: ReturnType<typeof sayInput>['now']) => (sayInput().now = r);
@@ -628,7 +629,8 @@ export const pickedHidden = () => {
 export function toggleHide() {
   const ts = pickedLayers();
   if (!ts.length) return;
-  hiddenPicks.set(pickedHidden() ? hiddenPicks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenPicks(), ...ts])]);
+  if (pickedHidden()) changeLook({ hidden: hiddenPicks().filter((t) => !ts.includes(t)) }, tr('menu.preview.unhide'));
+  else changeLook({ hidden: [...new Set([...hiddenPicks(), ...ts])] }, tr('menu.preview.hide'));
 }
 /** What the preview shows: the components alone , and those hidden (visibility.tsx). */
 export const looking = scopedComputed(() => {

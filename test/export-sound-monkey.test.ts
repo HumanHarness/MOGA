@@ -7,8 +7,8 @@
 // - export_sound: random formats, bitrates, depths, rates, parts (element, from/to past the end, backwards) and
 //   out names, valid or not. Each either is refused with the reason it should be, or writes one sound stream in the
 //   format and rate asked for, as long as the stretch range() resolves, and leaves no partial file behind.
-// - The mix a film hands its encoder (mixFilm) is never shorter than the film, so the Windows route that muxes it
-//   after the picture (muxFilmSound) cuts the sound at the film's end and never the picture.
+// - The mix a film's picture is given (mixFilm, muxFilmSound) is as long as the picture, whatever the stretch, the frame
+//   rate and the bitrate, and the picture keeps every frame.
 // The engine walks need moga-gpu built (cd engine && cargo build --release --bin moga-gpu).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { AUDIO_CODECS, AUDIO_CODECS_OF, SOUND_FORMATS, type AudioCodec, type SoundFormat } from '../core/sound-formats.ts';
 import { createContext } from '../ops/context.ts';
-import { audioCodecRefusal, soundFileRefusal } from '../ops/encode.ts';
+import { audioCodecRefusal, rateArg, soundFileRefusal } from '../ops/encode.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { registry } from '../ops/registry.ts';
@@ -199,12 +199,12 @@ for (const seed of SEEDS)
   });
 
 for (const seed of SEEDS)
-  test(`film mix monkey ${seed}: the mix is never shorter than the film, so muxing it after the picture cuts the sound, not the picture`, engine, async () => {
+  test(`film mix monkey ${seed}: the sound put beside the picture ends with it, and the picture is whole`, engine, async () => {
     const r = random(seed * 104_729);
     const { dir } = project();
     const sounds = [{ src: '/tone.wav', at: TONE[0]!, dur: 2 }];
     for (let i = 0; i < (STEPS || 4); i++) {
-      const fps = pick(r, [24, 25, 30, 60]);
+      const fps = pick(r, [24, 25, 30_000 / 1001, 30, 60]);
       const from = Math.floor(r() * 2 * fps);
       const frames = 1 + Math.floor(r() * 3 * fps);
       const kbps = pick(r, [64, 100, 224, 256, 320, 512]);
@@ -215,10 +215,22 @@ for (const seed of SEEDS)
         continue;
       }
       try {
-        assert.ok(Number(probe(mix.file).format.duration) >= frames / fps - 1e-6, `mix shorter than the film: ${at}`);
         const video = path.join(dir, `v${i}.mp4`);
-        spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=gray:s=64x36:r=${fps}`, '-frames:v', String(frames), '-c:v', 'libx264', video]);
-        await muxFilmSound(video, mix.file, kbps, frames / fps);
+        spawnSync(ffmpeg(), [
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          `color=c=gray:s=64x36:r=${rateArg(fps)}`,
+          '-frames:v',
+          String(frames),
+          '-c:v',
+          'libx264',
+          video,
+        ]);
+        await muxFilmSound(video, mix, kbps);
         const p = probe(video);
         const v = p.streams.find((s) => s.codec_type === 'video')!;
         const s = p.streams.find((s) => s.codec_type === 'audio')!;

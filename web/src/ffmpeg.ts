@@ -61,6 +61,9 @@ export async function ffmpegBeside(cmd: string, args: string[], _options?: unkno
   const r = ffmpegSync(cmd, args);
   return { ...r, stdout: Buffer.from(r.stdout), stderr: String(r.stderr) };
 }
+export function ffmpegPiped(): Promise<never> {
+  return Promise.reject(refused('ffmpeg'));
+}
 export function ffmpegSync(cmd: string, args: string[], _options?: unknown) {
   // Like the child_process shim, answer from facts read ahead by the tab.
   if (cmd === 'ffprobe') return ffprobe(args);

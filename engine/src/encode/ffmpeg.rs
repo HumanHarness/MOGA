@@ -7,7 +7,7 @@
 //! lasts the whole export, so the pipe costs nothing a library in process would save; what it cannot do is read the
 //! planes in place on the GPU, which waits for wgpu to share memory with CUDA or VA-API (docs/decisions/media.md).
 
-mod mux;
+mod process;
 
 use std::io::Write;
 use std::process::{ChildStdin, Command, Stdio};
@@ -29,7 +29,7 @@ pub struct Ffmpeg {
     s: Settings,
     hardware: Option<Hardware>,
     encoder: &'static str,
-    child: mux::Process,
+    child: process::Process,
     stdin: Option<ChildStdin>,
     frames: u64,
 }
@@ -287,19 +287,6 @@ impl Ffmpeg {
         // these too: ffmpeg 9 writes a frame's own tags, unspecified ones included, over the output's
         args.extend(["-color_primaries", primaries, "-color_trc", transfer].map(String::from));
         args.extend(["-i", "-"].map(String::from));
-        mux::audio(
-            &mut args,
-            s.sound.as_deref(),
-            s.frame_count,
-            rate,
-            s.audio_kbps,
-            // a WebM holds Opus, not AAC
-            if s.codec == Codec::Vp9 {
-                "libopus"
-            } else {
-                "aac"
-            },
-        );
         let mut filters = vec![];
         if let Some([x, y, w, h]) = s.crop {
             filters.push(format!("crop={w}:{h}:{x}:{y}"));
@@ -485,7 +472,7 @@ impl Ffmpeg {
             s: s.clone(),
             hardware,
             encoder: lib,
-            child: mux::Process(child),
+            child: process::Process(child),
             stdin,
             frames: 0,
         })

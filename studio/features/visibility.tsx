@@ -1,7 +1,7 @@
 // How a tab looks at its composition: elements hidden on the preview (H) and elements shown alone (F), a way of looking
 // and never an edit (decision: docs/decisions/studio.md#view-only-visibility). Each tab keeps its own, so hiding in one
 // composition leaves every other tab as it was. With no timeline panel to turn them off from, a chip over the play bar
-// says what is in effect (`VisibilityBadge`) and one press shows everything again; both are steps undo takes back.
+// says what is in effect (`VisibilityBadge`) and one press shows everything again. Each of these is a step undo takes back.
 import { layerName } from './labels';
 import { clipOf } from './timeline-rows';
 import { View } from 'nsh';
@@ -21,29 +21,21 @@ const tabKey = () => {
   return t ? keyOf(t) : '';
 };
 const look = () => looks()[tabKey()] ?? NONE;
-/** The last step taken back from the tab column or the tool row (a tab's look before it, and what it was), until it is
- * undone or anything else changes how a tab looks. */
-const cleared = scoped<{ key: string; look: Look; what: string } | null>(null);
+/** One change of how a tab looks: the tab, its look before, and what it was. */
+type Step = { key: string; look: Look; what: string };
+/** The changes since the project's last one, oldest first: undo takes them back before it. */
+const steps = scoped<Step[]>([]);
 function put(key: string, next: Look) {
   const all = { ...looks() };
   if (next.hidden.length || next.alone.length || next.solo) all[key] = next;
   else delete all[key];
   looks.set(all);
 }
-/** One field of the tab in front's look, read and written as a signal is. */
-function field<K extends keyof Look>(k: K) {
-  const f = () => look()[k];
-  f.set = (v: Look[K]) => {
-    cleared.set(null);
-    put(tabKey(), { ...look(), [k]: v });
-  };
-  return f;
-}
 /** The elements hidden on the preview, and those shown alone (several may be), by name. */
-export const hiddenPicks = field('hidden');
-export const alonePicks = field('alone');
+export const hiddenPicks = () => look().hidden;
+export const alonePicks = () => look().alone;
 /** The one component shown alone. */
-export const solo = field('solo');
+export const solo = () => look().solo;
 
 /** The elements the preview hides, and the ones it shows alone (none: all of them), for the stage's `solo`. */
 export const hiddenLayers = scopedComputed(() => look().hidden);
@@ -55,33 +47,36 @@ const named = (layers: string[]) => [...new Set(layers.map((l) => clipOf(l)?.nam
 /** What the tab in front hides and shows alone, by element name. */
 export const inEffect = scopedComputed(() => ({ hidden: named(hiddenLayers()), focused: named(soloLayers()) }));
 
-/** Takes a step on the tab in front's look that the snack bar and undo can take back. */
-function step(next: Look, what: string, said: string) {
-  const key = tabKey();
-  const was = look();
-  put(key, next);
-  cleared.set({ key, look: was, what });
-  tell(said, { label: tr('shortcut.undo'), run: undoLook });
+/** Changes how the tab in front looks, as one step undo takes back; `what` names it. */
+export function changeLook(next: Partial<Look>, what: string): Step {
+  const s = { key: tabKey(), look: look(), what };
+  put(s.key, { ...look(), ...next });
+  steps.set([...steps(), s]);
+  return s;
 }
 /** Shows every element of the tab in front again, hidden or alone. */
 export function showAll() {
   if (look() === NONE) return;
-  step(NONE, tr('preview.show_all_step'), tr('preview.shown_all'));
+  const s = changeLook(NONE, tr('preview.show_all_step'));
+  tell(tr('preview.shown_all'), { label: tr('shortcut.undo'), run: () => void (lastIn(s.key) === s && takeBack(s)) });
 }
-/** Puts back the look the last step took back, in the tab it was in; false when there is none to put back. */
+const lastIn = (key: string) => steps().findLast((s) => s.key === key);
+function takeBack(s: Step) {
+  steps.set(steps().filter((x) => x !== s));
+  put(s.key, s.look);
+  tell(tr('shortcut.undid', { what: s.what }));
+}
+/** Takes back the last change of how the tab in front looks; false when there is none since the project changed. */
 export function undoLook() {
-  const c = cleared();
-  if (!c) return false;
-  cleared.set(null);
-  put(c.key, c.look);
-  tell(tr('shortcut.undid', { what: c.what }));
-  return true;
+  const s = lastIn(tabKey());
+  if (s) takeBack(s);
+  return !!s;
 }
-// a change to the project since is the newer step: undo takes that back first
+// a change to the project is the newer step: undo takes that back first
 const head = scopedComputed(() => versions()[0]?.id ?? '');
 scopeEffect(() => {
   head();
-  cleared.set(null);
+  steps.set([]);
 });
 
 /** How far the chip floats above the play bar's track: clear of the ticks over it. */
