@@ -215,7 +215,11 @@ test('a conversation that is answering when a newer MOGA asks for its place work
   const later = agent(dir, args);
   await later.begin();
   for (const a of [own, later]) {
-    const texts = [await a.call('note', { composition: 'teaser', t: 0, text: 'its own' }), await a.call('render', { composition: 'teaser', background: true })];
+    // a few frames: the older MOGA goes only once they are drawn, and the call from outside waits a minute for the next
+    const texts = [
+      await a.call('note', { composition: 'teaser', t: 0, text: 'its own' }),
+      await a.call('render', { composition: 'teaser', to: 0.1, background: true }),
+    ];
     for (const r of texts) assert.ok(!r.failed, r.text);
   }
   assert.equal(served, 0, 'an agent from outside goes to the next serve');
