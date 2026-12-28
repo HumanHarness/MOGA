@@ -64,11 +64,11 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVDecNumWorkerThreads, ICodecAPI, IMF2DBuffer, IMF2DBuffer2, IMFAttributes,
     IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer, IMFMediaType, IMFSample, IMFSourceReader,
-    MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
-    MF_MT_MAX_LUMINANCE_LEVEL, MF_MT_MAX_MASTERING_LUMINANCE, MF_MT_MINIMUM_DISPLAY_APERTURE,
-    MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES,
-    MF_MT_VIDEO_PROFILE, MF_MT_VIDEO_ROTATION, MF_MT_YUV_MATRIX,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
+    IMFTransform, MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND, MF_MT_FRAME_SIZE,
+    MF_MT_MAJOR_TYPE, MF_MT_MAX_LUMINANCE_LEVEL, MF_MT_MAX_MASTERING_LUMINANCE,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
+    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_VIDEO_PROFILE, MF_MT_VIDEO_ROTATION,
+    MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
     MF2DBuffer_LockFlags_Read, MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateMediaType,
@@ -161,26 +161,30 @@ static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
 /// is trimmed: 350 MB private and 180 MB of video memory after one 4K clip on BEAR-PC (#2402). That takes 17 to 40 ms
 /// there, which the drawing thread, that calls this, does not wait for.
 pub fn free_closed() {
+    if GPU.get().is_some_and(Option::is_some) {
+        // with no thread to be had, it is freed with the next clip that closes
+        let _ = crate::parallel::spawn("moga-trim".into(), free_closed_now);
+    }
+}
+
+/// [`free_closed`], done when this returns: an export short of memory opens the next clip in what this one held.
+pub fn free_closed_now() {
     let Some(Some(gpu)) = GPU.get() else { return };
-    let free = || {
-        let Ok(context) = (unsafe { gpu.device.GetImmediateContext() }) else {
-            return;
-        };
-        if let Ok(_held) = Held::new(&gpu.device) {
-            // SAFETY: this thread holds the device, so no decoder is between two calls on the context. A trim asks for
-            // its state to be cleared first; each frame split sets all it uses (`Split::run`)
-            unsafe {
-                context.ClearState();
-                context.Flush();
-            }
-        }
-        if let Ok(device) = gpu.device.cast::<IDXGIDevice3>() {
-            // SAFETY: the device is free-threaded, and lives as long as the process
-            unsafe { device.Trim() };
-        }
+    let Ok(context) = (unsafe { gpu.device.GetImmediateContext() }) else {
+        return;
     };
-    // with no thread to be had, it is freed with the next clip that closes
-    let _ = crate::parallel::spawn("moga-trim".into(), free);
+    if let Ok(_held) = Held::new(&gpu.device) {
+        // SAFETY: this thread holds the device, so no decoder is between two calls on the context. A trim asks for
+        // its state to be cleared first; each frame split sets all it uses (`Split::run`)
+        unsafe {
+            context.ClearState();
+            context.Flush();
+        }
+    }
+    if let Ok(device) = gpu.device.cast::<IDXGIDevice3>() {
+        // SAFETY: the device is free-threaded, and lives as long as the process
+        unsafe { device.Trim() };
+    }
 }
 
 /// The process's GPU, set up on first use; None with no hardware device (a remote session, a VM without one) or with
@@ -880,19 +884,36 @@ fn reading(
     })
 }
 
-/// Has a reader's software decoder split its work over [`super::cpu::threads`], as libav's does. Left alone it takes a
-/// thread for each processor and keeps a picture or more for each thread: nine 4K clips held 5.5 GB on 16 processors
-/// and 2.8 GB on 4 (#3091). A decoder that has no such setting is left as it is.
+/// Threads a clip's software decoder gets here. Media Foundation's own choice goes by the processors, and a decoder
+/// keeps a picture or more for each thread: twenty 4K clips held 10.6 GB so and 7.6 GB with four threads each, in the
+/// same time and for a fifth less work (#3091). Four decode one 4K clip at about twice its 60 frames a second.
+const THREADS: usize = 4;
+
+/// Has a reader's software decoder split its work over [`THREADS`] at most. Set once the reader's output is: before,
+/// it has no decoder yet. The H.264 decoder takes it through its codec interface; HEVC's has none, and takes it among
+/// its attributes.
 fn few_threads(r: &IMFSourceReader) {
-    let mut api: *mut std::ffi::c_void = std::ptr::null_mut();
+    let n = super::cpu::threads().min(THREADS) as u32;
+    // SAFETY: plain calls on the reader's own decoder, before it is given anything to decode
     unsafe {
-        if r.GetServiceForStream(STREAM, &GUID::zeroed(), &ICodecAPI::IID, &mut api)
-            .is_ok()
-            && !api.is_null()
+        if let Some(codec) = of_decoder::<ICodecAPI>(r) {
+            let _ = codec.SetValue(&CODECAPI_AVDecNumWorkerThreads, &VARIANT::from(n as i32));
+        } else if let Some(attributes) =
+            of_decoder::<IMFTransform>(r).and_then(|d| d.GetAttributes().ok())
         {
-            let n = VARIANT::from(super::cpu::threads() as i32);
-            let _ = ICodecAPI::from_raw(api).SetValue(&CODECAPI_AVDecNumWorkerThreads, &n);
+            let _ = attributes.SetUINT32(&CODECAPI_AVDecNumWorkerThreads, n);
         }
+    }
+}
+
+/// An interface of a reader's decoder.
+fn of_decoder<T: Interface>(r: &IMFSourceReader) -> Option<T> {
+    let mut found: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: on success `found` is a `T` with a reference of its own, which `from_raw` takes over
+    unsafe {
+        r.GetServiceForStream(STREAM, &GUID::zeroed(), &T::IID, &mut found)
+            .ok()?;
+        (!found.is_null()).then(|| T::from_raw(found))
     }
 }
 
