@@ -13,7 +13,7 @@ import { undoLook } from './visibility';
 /** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
  * bar's buttons). */
 export async function step(name: 'undo' | 'redo') {
-  // showing everything again (visibility.tsx) is the newest step until the project changes
+  // what was hidden, shown alone or shown again since the project last changed (visibility.tsx) is newer than its last change
   if (name === 'undo' && undoLook()) return;
   const w = here();
   const current = stillInProject(w);

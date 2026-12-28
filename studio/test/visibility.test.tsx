@@ -1,5 +1,5 @@
 // What is hidden (H) or shown alone (F) on the preview is said on a chip over the play bar's right end, and one press
-// shows everything again: hidden, alone, both; only in the tab it was pressed in; undo puts it back; the play row's
+// shows everything again: hidden, alone, both; only in the tab it was pressed in; undo takes back each of these before it takes back a change to the project; the play row's
 // controls never move. At a desktop's and an iPad's size, light and dark. The elements are picked on the timeline, which
 // a run with no window draws too: node scripts/studio-ui.ts studio/test/visibility.test.tsx
 import { expect, test } from 'nsh/test';
@@ -138,3 +138,96 @@ for (const [size, box] of Object.entries(SIZES))
       await openTab(app, 'cut');
       expect(chip(app)).toBe(false);
     }, 120000);
+
+const start = async () => {
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    ...SIZES.desktop,
+    colorScheme: 'light',
+    storage: { 'moga.settings': ZH, 'moga.layout.v2': SIMPLE },
+  });
+  await app.staged({ timeout: 20000 });
+  await quiet(app);
+  return app;
+};
+const undo = (app: App) => app.keyboard.press('mod+z');
+
+test('undo takes back what was hidden or shown alone, then the project', async () => {
+  const app = await start();
+  const shot = 'id:timeline-clip-v1/shot-b';
+  const deleted = async () => {
+    await app.drag(shot, { x: 0, y: 0 });
+    await app.waitFor('id:pick-toolbar', { timeout: 5000 });
+    await app.keyboard.press('Delete');
+    await app.waitUntil(() => !app.shows(shot), { timeout: 5000 });
+    await quiet(app);
+  };
+  await deleted();
+  await onPicked(app, 'v2/title', 'h');
+  const hidden = said(app);
+  await onPicked(app, 'v1/shot-a', 'f');
+  expect(said(app)).toContain('只看：');
+  await undo(app);
+  await app.waitUntil(() => said(app) === hidden, { timeout: 3000 });
+  await undo(app);
+  await app.waitUntil(() => !chip(app), { timeout: 3000 });
+  await app.wait(500);
+  expect(app.shows(shot)).toBe(false);
+  await undo(app);
+  await app.waitFor(shot, { timeout: 5000 });
+
+  // the project changed since: its change goes first, and what is hidden stays
+  await quiet(app);
+  await onPicked(app, 'v2/title', 'h');
+  await deleted();
+  await undo(app);
+  await app.waitFor(shot, { timeout: 5000 });
+  expect(said(app)).toBe(hidden);
+  await showAll(app);
+}, 120000);
+
+test('hidden, alone, shown and undone in any order in two tabs, monkey', async () => {
+  const app = await start();
+  let random = Number(process.env.SEED ?? 1) | 1;
+  const roll = (n: number) => {
+    random ^= random << 13;
+    random ^= random >>> 17;
+    random ^= random << 5;
+    return (random >>> 0) % n;
+  };
+  const tabs = [
+    { name: 'cut', clips: ['v2/title', 'v1/shot-a'], now: '', before: [] as string[] },
+    { name: 'teaser-slash', clips: ['chip'], now: '', before: [] as string[] },
+  ];
+  let tab = tabs[0]!;
+  const did: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    const what = roll(8);
+    if (what === 0) {
+      tab = tabs[1 - tabs.indexOf(tab)]!;
+      await openTab(app, tab.name);
+      did.push(tab.name);
+    } else if (what < 4) {
+      // with nothing of its own to take back, undo is the project's
+      if (!tab.before.length) continue;
+      await undo(app);
+      tab.now = tab.before.pop()!;
+      did.push('undo');
+    } else if (what === 4) {
+      if (!tab.now) continue;
+      await app.press('id:visibility');
+      tab.before.push(tab.now);
+      tab.now = '';
+      did.push('show all');
+    } else {
+      const [clip, key] = [tab.clips[roll(tab.clips.length)]!, roll(2) ? 'h' : 'f'] as const;
+      await onPicked(app, clip, key);
+      tab.before.push(tab.now);
+      tab.now = said(app);
+      did.push(`${key} ${clip}`);
+      continue;
+    }
+    await app.wait(300);
+    if (said(app) !== tab.now) throw new Error(`after ${did.join(', ')}: "${said(app)}", not "${tab.now}"`);
+  }
+}, 240000);
