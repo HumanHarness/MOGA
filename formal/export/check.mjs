@@ -12,24 +12,17 @@ const here = import.meta.dirname;
 const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar';
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
-/** What each config gives on the code as it is (engine/src/encode/readback.rs Readback::push and pop,
- * engine/src/encode/windows.rs write_frame, Sound::write, MediaFoundation::finish). */
+/** What each config gives on the code as it is (engine/src/encode/readback.rs Readback::push and pop, ops/run-beside.ts
+ * pipeBeside, ops/sound-mix.ts muxFilmSound). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }
   : {
-      // the code: the oldest copy waited for and handed over; a sound sample crossing a frame's end held for a later
-      // frame, cut only at the film's end
+      // the code: the oldest copy waited for and handed over; the film delivered once both programs ended well
       Export: 'pass',
-      // before 7ab26e99: a sample starting before the frame's end written whole (a resampled wav ran 117 ms past the film)
-      Whole: 'SoundWithin violated',
-      // before 2c0264da: the sample crossing the first frame's end cut there and the sound ended (43 ms of sound)
-      Cut: 'SoundWhole violated',
       // the newest copy handed over first: frames out of order
       Newest: 'InOrder violated',
-      // Windows at an AAC rate Media Foundation does not take: the picture alone, then the whole mix muxed by ffmpeg
-      Mux: 'pass',
-      // that route with the mix not cut at the film's end
-      MuxUncut: 'SoundWithin violated',
+      // only ffmpeg's end looked at: a mixer that dies leaves a film with half of its sound, delivered
+      OnlyFfmpeg: 'Whole violated',
     };
 
 function jar() {

@@ -2,9 +2,8 @@
 // (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
 // taken by the engine. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
-// in `--summary`), mixed by the engine's mixer (ops/sound-mix.ts mixFilm) and encoded by the same encoder and muxer as
-// the picture. A scale below 1 draws the frames at that size (`--size`): one draw and one encode, with no ffmpeg pass
-// after. Stills are drawn by the project's engine kept running (ops/engine-session.ts), but for a composition with
+// in `--summary`), mixed by the engine's mixer and put beside the finished picture (ops/sound-mix.ts muxFilmSound), which
+// is copied, not encoded again. A scale below 1 draws the frames at that size (`--size`): one draw and one encode. Stills are drawn by the project's engine kept running (ops/engine-session.ts), but for a composition with
 // `<Html>` layers, drawn here.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -185,9 +184,6 @@ async function stillsFrom(
   }
 }
 
-/** The bitrates Media Foundation's AAC encoder takes (engine/src/encode/windows.rs aac_bytes). */
-const MF_AAC_KBPS = [96, 128, 160, 192];
-
 /** Each sound as long as its file lets it play (a video's own sound, where its file has one). */
 const heard = (dir: string, sounds: PlacedSound[], signal?: AbortSignal) =>
   heardFor(sounds, async (s) => {
@@ -236,23 +232,17 @@ async function videoFrom(file: string, dir: string, o: VideoOptions & { lang?: s
   const total = range.toFrame - range.fromFrame;
   const kbps = e.audio ?? d.audio;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
-  // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
-  // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
+  // The sound's samples are ready before a frame is drawn, and mixed and encoded beside the picture once that is whole.
   // A film asked for without sound (audioCodec none) gets no track, nor does one element by itself.
   const audio = audioCodecOf(codec, e);
   const sounds = audio === 'none' || o.solo ? [] : await heard(dir, f.sounds, signal);
   const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());
-  // Media Foundation's AAC encoder takes 96, 128, 160 or 192 kbps only: any other rate is not snapped to one of them
-  // but encoded by ffmpeg beside the hardware's picture (its video copied, not encoded again)
-  const byMf = process.platform === 'win32' && (codec === 'h264' || codec === 'h265');
-  // The engine's encoders write AAC beside ProRes: PCM is put there after, the picture copied
-  const after = mix && (audio === 'pcm' || (byMf && !MF_AAC_KBPS.includes(kbps)));
   let muxer: FfmpegJob | undefined;
   try {
     // taken before the picture is drawn: refused then, it costs nothing, and refused after, the whole film
-    if (after) muxer = await holdFfmpegSoon('ffmpeg', signal);
+    if (mix) muxer = await holdFfmpegSoon('ffmpeg', signal);
     const r = await gpu(
       [
         '--source',
@@ -270,7 +260,6 @@ async function videoFrom(file: string, dir: string, o: VideoOptions & { lang?: s
         '--threads',
         String(cores.n),
         ...(scale === 1 ? [] : ['--size', `${size.w}x${size.h}`]),
-        ...(mix && !after ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
         ...langArgs(o.lang),
         ...engineEncodeArgs(e, o.fast),
         ...(o.alpha ? ['--no-ground', '--alpha'] : []),
@@ -288,8 +277,8 @@ async function videoFrom(file: string, dir: string, o: VideoOptions & { lang?: s
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    if (after) await muxer!.run(() => muxFilmSound(partial, mix.file, kbps, total / f.fps, audio === 'pcm' ? 'pcm' : 'aac'));
-    const sound = soundReport(mix?.mixed);
+    const written = mix && audio !== 'none' ? await muxer!.run(() => muxFilmSound(partial, mix, kbps, audio, signal)) : undefined;
+    const sound = soundReport(written?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
     return {

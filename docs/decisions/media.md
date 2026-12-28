@@ -1066,11 +1066,8 @@ until the dip is laid along its time map.
 ## Backlog (in order)
 
 1. ~~Zero-copy decode on Apple~~ (section 2).
-2. ~~**Sound in export.**~~ `encode::Settings::sound`, the mix from `ops/sound-mix.ts`: on Apple read as PCM by an
-   AVAssetReader and encoded to AAC by the writer, interleaved with the picture; ffmpeg takes it as a second input.
-   Both write 48 kHz stereo AAC ending with the last frame. In sync to the sample on the Mac mini, at no measurable cost
-   to the hardware path (184 frames/s with and without). Mixing itself still needs ffmpeg; on iOS it will need its own
-   mixer (AVAudioEngine offline, or a Rust one).
+2. ~~**Sound in export.**~~ Mixed by the engine and put beside the finished picture by ffmpeg
+   ([gpu-engine.md](gpu-engine.md), "Sound beside the picture").
 3. ~~**`render` through the engine**~~ (section 4, opt-in) ~~and the CRF to Quality mapping~~. Measured on the Mac
    mini at 1080p60 over `examples/sample` el-ch1..3 and the transitions slideshow (transitions removed), each against a
    lossless reference: the Quality whose VMAF equals libx264's at CRF 16 to 32 lies on Q = 1.077 − 0.021·CRF within
@@ -1081,7 +1078,7 @@ until the dip is laid along its time map.
 4. ~~**Decode ahead**~~ (section 3): exports draw the same frames, byte for byte, as before.
 5. ~~**Pre-roll cuts**~~ (section 3): the preview asks for a clip's first frames a second before it comes into view, so a cut never waits on a seek.
 6. **Windows hardware encode** (done, zero-copy included): `encode/windows.rs` writes H.264 or HEVC (Main, Main 10
-   for HDR10) through Media Foundation's sink writer and the GPU's own MFT (NVIDIA's on BEAR-PC), with the sound as AAC,
+   for HDR10) through Media Foundation's sink writer and the GPU's own MFT (NVIDIA's on BEAR-PC),
    in every colour space a video is written in: Display P3 is tagged P3-D65 (`MFVideoPrimaries_Display_P3`, 13, newer
    than the bindings) with BT.709's curve and matrix, as Apple writes it (until #1525 it fell to libx264/libx265). The
    sink writer puts those tags in `colr`, but NVIDIA's MFTs write their own VUI and leave P3's primaries and HLG's

@@ -6,9 +6,6 @@
 //! which goes to `VTCompressionSessionEncodeFrame` as it is: the frame never reaches the CPU. Encoded samples come back
 //! on VideoToolbox's thread and are appended to the file on ours, in decode order, as AVAssetWriter wants them.
 //!
-//! The film's sound, mixed beforehand, is read by an AVAssetReader as PCM and encoded to AAC by the writer, interleaved
-//! with the picture: sound up to a second past each frame goes in before it, as the writer interleaves tracks by time.
-//!
 //! Every file carries a timecode track starting at 00:00:00:00 (drop-frame at 29.97, 59.94 and 119.88), tied to the
 //! picture, as the ffmpeg backend's `-timecode` gives editors: written by AVAssetWriter into a QuickTime movie, and added
 //! to an MP4 once it is written (super::timecode), as AVAssetWriter takes no timecode into an MP4.
@@ -20,12 +17,10 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
-    AVAssetReader, AVAssetReaderStatus, AVAssetReaderTrackOutput, AVAssetWriter,
-    AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4, AVFileTypeQuickTimeMovie,
-    AVMediaTypeAudio, AVMediaTypeTimecode, AVMediaTypeVideo, AVTrackAssociationTypeTimecode,
-    AVURLAsset,
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4,
+    AVFileTypeQuickTimeMovie, AVMediaTypeTimecode, AVMediaTypeVideo,
+    AVTrackAssociationTypeTimecode,
 };
 use objc2_core_foundation::{
     CFBoolean, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType,
@@ -48,7 +43,7 @@ use objc2_core_video::{
     kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
     kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
 };
-use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSString, NSURL};
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
@@ -306,7 +301,6 @@ pub struct VideoToolbox {
     lent: Option<usize>,
     writer: Retained<AVAssetWriter>,
     input: Option<Retained<AVAssetWriterInput>>,
-    sound: Option<Sound>,
     /// the frame rate as a fraction: frame n is at n · den / num seconds, exact for 29.97 (30000/1001)
     rate: crate::time::Rate,
     frames: u64,
@@ -505,11 +499,6 @@ impl VideoToolbox {
             lent: None,
             writer,
             input: None,
-            sound: s
-                .sound
-                .as_deref()
-                .map(|p| Sound::open(p, s.audio_kbps))
-                .transpose()?,
             rate: crate::time::Rate::from_f64(s.fps),
             frames: 0,
         })
@@ -623,12 +612,6 @@ impl VideoToolbox {
                     } else {
                         None
                     };
-                    if let Some(sound) = &self.sound {
-                        if !self.writer.canAddInput(&sound.input) {
-                            return Err("AVAssetWriter cannot take this sound".into());
-                        }
-                        self.writer.addInput(&sound.input);
-                    }
                     if !self.writer.startWriting() {
                         return Err(self.writer_error("start"));
                     }
@@ -642,19 +625,11 @@ impl VideoToolbox {
                     }
                     self.input = Some(input);
                 }
-                let at = sample.presentation_time_stamp().seconds();
-                // the sound up to a second past this frame first: the writer interleaves by time, and waits for it
-                if let Some(sound) = &mut self.sound {
-                    sound.feed(at + 1.0)?;
-                }
                 let input = self.input.as_ref().unwrap();
                 let since = Instant::now();
                 while !input.isReadyForMoreMediaData() {
                     if since.elapsed() > Duration::from_secs(10) {
                         return Err("AVAssetWriter stopped taking frames".into());
-                    }
-                    if let Some(sound) = &mut self.sound {
-                        sound.feed(f64::INFINITY)?;
                     }
                     std::thread::sleep(Duration::from_micros(500));
                 }
@@ -740,17 +715,11 @@ impl Backend for VideoToolbox {
             self.drain()?;
             let input = self.input.as_ref().ok_or("no frame was encoded")?;
             input.markAsFinished();
-            // the film ends with its last frame, the sound with it
+            // the film ends with its last frame
             let end = CMTime::new(
                 self.frames as i64 * self.rate.den as i64,
                 self.rate.num as i32,
             );
-            if let Some(sound) = &mut self.sound {
-                sound.feed(end.seconds())?;
-                if !sound.done {
-                    sound.input.markAsFinished();
-                }
-            }
             self.writer.endSessionAtSourceTime(end);
             let (tx, rx) = std::sync::mpsc::channel();
             let done = block2::RcBlock::new(move || {
@@ -782,136 +751,6 @@ impl Drop for VideoToolbox {
         // no callback may run once `encoded` is freed
         // SAFETY: invalidating our own session
         unsafe { self.session.invalidate() };
-    }
-}
-
-/// The film's sound: a reader putting out its first audio track as PCM, and the writer's input encoding it to AAC.
-struct Sound {
-    reader: Retained<AVAssetReader>,
-    output: Retained<AVAssetReaderTrackOutput>,
-    input: Retained<AVAssetWriterInput>,
-    /// a sample read but not yet appended (the writer was not ready, or it starts past where feeding stopped)
-    next: Option<Retained<CMSampleBuffer>>,
-    /// no more sound to read
-    done: bool,
-}
-
-/// An AVFoundation settings dictionary. The AVFAudio keys' values are their own names (`AVFormatIDKey` is
-/// @"AVFormatIDKey"), so they are spelled out here rather than linking AVFAudio for four strings.
-fn settings(pairs: &[(&str, Retained<NSNumber>)]) -> Retained<NSDictionary<NSString, AnyObject>> {
-    let keys: Vec<Retained<NSString>> = pairs.iter().map(|(k, _)| NSString::from_str(k)).collect();
-    let keys: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
-    let values: Vec<&AnyObject> = pairs.iter().map(|(_, v)| &***v as &AnyObject).collect();
-    NSDictionary::from_slices(&keys, &values)
-}
-
-/// 'lpcm' and 'aac ' (Core Audio's kAudioFormatLinearPCM, kAudioFormatMPEG4AAC).
-const LINEAR_PCM: u32 = u32::from_be_bytes(*b"lpcm");
-const AAC: u32 = u32::from_be_bytes(*b"aac ");
-
-impl Sound {
-    fn open(path: &std::path::Path, kbps: u32) -> Result<Self, String> {
-        let path = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        // SAFETY: AVFoundation calls on objects made here, from one thread
-        unsafe {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-            let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
-            #[allow(deprecated)]
-            let tracks = asset.tracksWithMediaType(AVMediaTypeAudio.ok_or("no audio media type")?);
-            let track = tracks
-                .firstObject()
-                .ok_or_else(|| format!("{} has no sound", path.display()))?;
-            let reader = AVAssetReader::assetReaderWithAsset_error(&asset)
-                .map_err(|e| format!("AVAssetReader: {}", e.localizedDescription()))?;
-            let pcm = settings(&[("AVFormatIDKey", NSNumber::new_u32(LINEAR_PCM))]);
-            let output = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
-                &track,
-                Some(&pcm),
-            );
-            output.setAlwaysCopiesSampleData(false);
-            reader.addOutput(&output);
-            if !reader.startReading() {
-                return Err(format!(
-                    "AVAssetReader could not read {}: {}",
-                    path.display(),
-                    reader
-                        .error()
-                        .map(|e| e.localizedDescription().to_string())
-                        .unwrap_or_default()
-                ));
-            }
-            // AAC at the mix's own rate, stereo, at the export's bitrate
-            let aac = settings(&[
-                ("AVFormatIDKey", NSNumber::new_u32(AAC)),
-                ("AVSampleRateKey", NSNumber::new_f64(48_000.0)),
-                ("AVNumberOfChannelsKey", NSNumber::new_u32(2)),
-                (
-                    "AVEncoderBitRateKey",
-                    NSNumber::new_u32(kbps.saturating_mul(1000)),
-                ),
-            ]);
-            let input = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
-                AVMediaTypeAudio.ok_or("no audio media type")?,
-                Some(&aac),
-            );
-            input.setExpectsMediaDataInRealTime(false);
-            Ok(Self {
-                reader,
-                output,
-                input,
-                next: None,
-                done: false,
-            })
-        }
-    }
-
-    /// Appends the sound that starts before `until` seconds, as far as the writer takes it now.
-    fn feed(&mut self, until: f64) -> Result<(), String> {
-        // SAFETY: AVFoundation calls on objects we own, from one thread
-        unsafe {
-            loop {
-                if self.next.is_none() {
-                    if self.done {
-                        return Ok(());
-                    }
-                    match self.output.copyNextSampleBuffer() {
-                        Some(b) => self.next = Some(b),
-                        None => {
-                            self.done = true;
-                            // a sound shorter than the film ends early, or the writer would wait for more to interleave
-                            self.input.markAsFinished();
-                            if self.reader.status() == AVAssetReaderStatus::Failed {
-                                return Err(format!(
-                                    "AVAssetReader stopped reading the sound: {}",
-                                    self.reader
-                                        .error()
-                                        .map(|e| e.localizedDescription().to_string())
-                                        .unwrap_or_default()
-                                ));
-                            }
-                            return Ok(());
-                        }
-                    }
-                }
-                let b = self.next.as_ref().unwrap();
-                if b.presentation_time_stamp().seconds() >= until
-                    || !self.input.isReadyForMoreMediaData()
-                {
-                    return Ok(());
-                }
-                if !self.input.appendSampleBuffer(b) {
-                    return Err("AVAssetWriter could not append the sound".into());
-                }
-                self.next = None;
-            }
-        }
-    }
-}
-
-impl Drop for Sound {
-    fn drop(&mut self) {
-        // SAFETY: cancelling our own reader
-        unsafe { self.reader.cancelReading() };
     }
 }
 

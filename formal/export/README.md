@@ -1,19 +1,14 @@
-# Export: frames read back, sound written beside them
+# Export: frames read back, sound put beside them
 
-Run `pnpm verify:export` (Node and Java). `Export.tla` checks the export that reads its frames back to memory and writes them with the film's sound (Media Foundation on Windows, ffmpeg's pipe):
+Run `pnpm verify:export` (Node and Java). `Export.tla` checks the export that reads its frames back to memory, encodes them, and then has the film's sound put beside the finished picture by two programs: `moga-gpu --mix` mixes it and ffmpeg encodes it, reading it from a pipe as it is mixed.
 
 - **InOrder, AllFrames:** the encoder is handed every frame once, in order, though the GPU finishes the copies back in any order. There are `SLOTS` copies in flight (`engine/src/encode/readback.rs`).
-- **SoundWithin, SoundWhole:** the sound never runs past the film's end. When the film is done, the sound runs from 0 to the film's end, or to its own end if that comes first, with no gap (`Sound::write` and `write_frame` in `engine/src/encode/windows.rs`).
+- **Whole:** a film is delivered only with all of its sound, whichever program dies and whenever it does.
+- **Delivered, Ends:** a film is refused only when a program ended badly, and neither program waits on the other for ever.
 
-The sounds checked have short samples, long ones (a resampled wav's), a sound shorter than the film, one sample longer than the film, and a sample crossing two frames.
+The negative controls:
 
-The negative controls are the two bugs BEAR-PC found:
+- `Newest` hands over the newest copy first.
+- `OnlyFfmpeg` looks at ffmpeg's end alone. A mixer that dies closes the pipe, which ffmpeg takes for the sound's end, so it writes half of the sound and exits 0.
 
-- `Whole` writes a sample that starts before a frame's end whole. Before 7ab26e99 this ran 117 ms past the film.
-- `Cut` cuts the sample crossing the first frame's end and ends the sound. Before 2c0264da this left 43 ms of sound.
-
-A third control, `Newest`, hands over the newest copy first.
-
-`Mux` checks the Windows route for AAC bitrates Media Foundation's encoder lacks (anything but 96, 128, 160 or 192 kbps): the encoder writes the picture alone, then ffmpeg puts the whole mix beside it, cut at the film's end (`muxFilmSound` in `ops/sound-mix.ts`, ffmpeg's `atrim`). Its control, `MuxUncut`, muxes the mix without that cut and lets a sound longer than the film run past its end.
-
-The same rule is fuzzed in Rust by `encode::sound::tests` (random sample lengths, frame lengths and sound lengths).
+`test/sound-mux.test.ts` does the same with real programs: a mixer that dies half way, an ffmpeg that fails or drops frames, and a cancel.

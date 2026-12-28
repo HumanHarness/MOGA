@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Sound } from '../core/types.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
-import { ffmpegBeside, ffmpeg } from './ffmpeg.ts';
-import { runBeside } from './run-beside.ts';
+import { ffmpegBeside, ffmpeg, ffmpegPiped } from './ffmpeg.ts';
+import type { Program } from './run-beside.ts';
 import { engineBinary, engineMemoryArgs } from './engine-render.ts';
 import { RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
 import { srcFile } from './media-ids.ts';
-import { audioArgs, LOSSLESS_SOUND, SOUND_DEFAULTS, soundFileArgs, type SoundFile } from './encode.ts';
+import { audioArgs, LOSSLESS_SOUND, SOUND_DEFAULTS, soundFileArgs, type AudioCodec, type SoundFile } from './encode.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
  * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */
@@ -71,46 +71,49 @@ export async function writeSoundFile(
 ): Promise<{ mixed?: Mixed } | undefined> {
   const lossy = !LOSSLESS_SOUND.includes(file.format);
   const m = lossy ? lowered(master, file.kbps ?? SOUND_DEFAULTS.kbps[file.format as keyof typeof SOUND_DEFAULTS.kbps]) : master;
-  const write = async (input: string[], maps: string[]) => {
-    const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', ...input, ...maps, ...soundFileArgs(file), '-f', MUXER[file.format], out]);
-    if (p.status) throw new Error('ffmpeg: ' + p.stderr.trim());
-  };
+  const output = [...soundFileArgs(file), ...MUXER[file.format], out];
   if (!fs.existsSync(engineBinary())) {
     noEffects(sounds);
     const g = await ffmpegGraph(dir, sounds, from, len, m, 0);
     if (!g) return undefined;
-    await write(g.inputs, ['-filter_complex', g.graph, '-map', '[mix]']);
+    const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', ...g.inputs, '-filter_complex', g.graph, '-map', '[mix]', ...output]);
+    if (p.status) throw new Error('ffmpeg: ' + p.stderr.trim());
     return { mixed: { loudness: await measureWithFfmpeg(out), limited: 0 } };
   }
-  const mix = await engineMix(dir, sounds, from, len, m, 'wav');
+  const mix = await engineMix(dir, sounds, from, len, m);
   if (!mix) return;
   try {
-    await write(['-i', mix.file], ['-map', '0:a']);
-    return { mixed: mix.mixed };
+    const written = await writeMix(mix, [], ['-map', '0:a', ...output]);
+    if (!written) fs.rmSync(out, { force: true });
+    return written;
   } finally {
     mix.dispose();
   }
 }
 
-/** The muxer each sound file is written with, whatever its name ends in (a hidden partial file's name says nothing). */
-const MUXER: Record<SoundFile['format'], string> = { wav: 'wav', flac: 'flac', m4a: 'ipod', mp3: 'mp3', opus: 'ogg' };
+/** The muxer each sound file is written with, whatever its name ends in (a hidden partial file's name says nothing). A
+ * WAV past the 4 GB its header can say (4 h 8 min at 24 bits) is written as RF64, its 64-bit form. */
+const MUXER: Record<SoundFile['format'], string[]> = {
+  wav: ['-f', 'wav', '-rf64', 'auto'],
+  flac: ['-f', 'flac'],
+  m4a: ['-f', 'ipod'],
+  mp3: ['-f', 'mp3'],
+  opus: ['-f', 'ogg'],
+};
 
-/** A film's sound mixed by the engine as an export hands it to its encoder (`moga-gpu --sound`): a 32-bit float WAVE
- * of the stretch [from, from + len) seconds, through its master, with the ceiling lowered for `kbps` as mixSounds
- * lowers it. Undefined when nothing sounds in the stretch; `dispose` removes the file. */
-export async function mixFilm(dir: string, sounds: Sound[], from: number, len: number, kbps = 192, master: SoundMaster = {}) {
-  return engineMix(dir, sounds, from, len, lowered(master, kbps), 'wav');
-}
+/** A mix ready to be written: the program that writes its samples (RATE, stereo, 32-bit floats) to its stdout as it
+ * mixes them, so a mix of any length takes no memory and no disk of its own, and says last on its stderr what the mix
+ * came to; `dispose` removes what it was told to mix. */
+export type Mix = Program & { dispose: () => void };
 
-/** The engine's mix (moga-gpu --mix) of the sounds that play in [from, from + len), written as raw samples or a WAVE. */
-async function engineMix(
-  dir: string,
-  sounds: Sound[],
-  from: number,
-  len: number,
-  master: SoundMaster,
-  as: 'f32' | 'wav',
-): Promise<{ file: string; mixed?: Mixed; dispose: () => void } | undefined> {
+/** A film's sound over [from, from + len) seconds, ready to be put beside its picture (muxFilmSound), through its master
+ * with the ceiling lowered for `kbps` as writeSoundFile lowers it. Its samples are decoded by now, so what is missing is
+ * said before the film is drawn. Undefined when nothing sounds in the stretch. */
+export const mixFilm = (dir: string, sounds: Sound[], from: number, len: number, kbps = 192, master: SoundMaster = {}): Promise<Mix | undefined> =>
+  engineMix(dir, sounds, from, len, lowered(master, kbps));
+
+/** The engine's mix (moga-gpu --mix) of the sounds that play in [from, from + len). */
+async function engineMix(dir: string, sounds: Sound[], from: number, len: number, master: SoundMaster): Promise<Mix | undefined> {
   const placed: Sound[] = [];
   for (const s of sounds) {
     const f = srcFile(dir, s.src);
@@ -122,66 +125,67 @@ async function engineMix(
   }
   if (!placed.length) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mix-'));
-  const dispose = () => fs.rmSync(work, { recursive: true, force: true });
-  try {
-    const spec = path.join(work, 'mix.json');
-    const file = path.join(work, `mix.${as}`);
-    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master }));
-    const r = await runBeside(engineBinary(), ['--mix', spec, file, ...engineMemoryArgs()]);
-    if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
-    const said = JSON.parse(r.stdout.toString()) as { frames: number } & Partial<Mixed>;
-    if (!said.frames) {
-      dispose();
-      return;
-    }
-    return { file, dispose, ...(said.loudness && { mixed: { loudness: said.loudness, limited: said.limited ?? 0 } }) };
-  } catch (e) {
-    dispose();
-    throw e;
-  }
+  const spec = path.join(work, 'mix.json');
+  fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master }));
+  return {
+    cmd: engineBinary(),
+    args: ['--mix', spec, '-', ...engineMemoryArgs()],
+    dispose: () => fs.rmSync(work, { recursive: true, force: true }),
+  };
 }
 
-/** A film's mix (mixFilm's WAVE) encoded as AAC at `kbps` beside the picture an encoder wrote without it, in place and
- * cut at the film's end (`len` seconds): for a bitrate the encoder's own AAC does not take (Media Foundation's stops at
- * 192 kbps). */
-export async function muxFilmSound(video: string, wav: string, kbps: number, len: number, codec: 'aac' | 'pcm' = 'aac'): Promise<void> {
-  await mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a', ...endAt(len)], audioArgs(codec, kbps));
+/** Runs ffmpeg with the mix as its input after those of `before`, as it is mixed. Answers what the mix came to, or
+ * undefined when nothing sounded, and then what ffmpeg wrote is no sound. */
+async function writeMix(mix: Program, before: string[], after: string[], signal?: AbortSignal): Promise<{ mixed?: Mixed } | undefined> {
+  const input = ['-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', 'pipe:0'];
+  const r = await ffmpegPiped(mix, ['-v', 'error', '-y', ...before, ...input, ...after], signal);
+  signal?.throwIfAborted();
+  const last = r.from.stderr.trim().split('\n').at(-1) ?? '';
+  const said = r.from.status === 0 ? (JSON.parse(last) as { frames: number } & Partial<Mixed>) : undefined;
+  if (said?.frames === 0) return;
+  if (r.failed)
+    throw new Error(
+      `${r.failed === r.from ? 'moga-gpu --mix' : 'ffmpeg'}: ${r.failed.stderr.trim() || r.failed.error?.message || `stopped by ${r.failed.signal}`}`,
+    );
+  return { ...(said?.loudness && { mixed: { loudness: said.loudness, limited: said.limited ?? 0 } }) };
 }
 
-/** Ends the sound at `len` seconds, to the sample. */
-const endAt = (len: number) => ['-af', `atrim=end_sample=${Math.round(len * RATE)}`];
-
-/** How many packets of picture a file holds, counted from the packets themselves. */
-async function picturePackets(file: string): Promise<number> {
-  const r = await ffmpegBeside('ffprobe', [
-    '-v',
-    'error',
-    '-count_packets',
-    '-select_streams',
-    'v:0',
-    '-show_entries',
-    'stream=nb_read_packets',
-    '-of',
-    'csv=p=0',
-    file,
-  ]);
-  const n = Number.parseInt(r.stdout.toString(), 10);
-  if (r.status || !(n > 0)) throw new Error(`ffprobe could not count the frames of ${path.basename(file)}: ${(r.stderr || r.error?.message || '').trim()}`);
+/** How many pictures a file holds: from its index where it has one (an MP4 or .mov lists every sample it holds), else (a
+ * WebM) counted from the packets themselves, which reads the whole file. */
+async function pictures(file: string): Promise<number> {
+  const ask = async (entry: 'nb_frames' | 'nb_read_packets') => {
+    const count = entry === 'nb_read_packets' ? ['-count_packets'] : [];
+    const r = await ffmpegBeside('ffprobe', ['-v', 'error', ...count, '-select_streams', 'v:0', '-show_entries', `stream=${entry}`, '-of', 'csv=p=0', file]);
+    if (r.status !== 0) throw new Error(`ffprobe could not count the frames of ${path.basename(file)}: ${(r.stderr || r.error?.message || '').trim()}`);
+    return Number.parseInt(r.stdout.toString(), 10);
+  };
+  const n = (await ask('nb_frames')) || (await ask('nb_read_packets'));
+  if (!(n > 0)) throw new Error(`${path.basename(file)} has no picture`);
   return n;
 }
 
-/** The video with the sound `input` gives (mapped by `maps`, which ends it with the picture) encoded beside its picture
- * with `args`, in place. Never with -shortest: when the sound's end reaches ffmpeg's muxer before the last pictures, it
- * drops them and still exits 0 (#2392). The picture is counted, so a file missing any is refused, not delivered. */
-async function mux(video: string, input: string[], maps: string[], args: string[]): Promise<void> {
-  const ext = path.extname(video) || '.mp4';
-  const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
+/** A film's mix (mixFilm) encoded as `codec` at `kbps` beside the picture an encoder wrote, in place: the picture is
+ * copied, not encoded again. The mix is as long as the film, so nothing here cuts either: ffmpeg's -shortest, when the
+ * sound's end reaches its muxer before the last pictures, drops them and still exits 0 (#2392). The pictures are counted,
+ * so a file missing any is refused, not delivered. Answers what the mix came to; undefined, the picture left as it was,
+ * when nothing sounded. */
+export async function muxFilmSound(
+  video: string,
+  mix: Program,
+  kbps: number,
+  codec: Exclude<AudioCodec, 'none'> = 'aac',
+  signal?: AbortSignal,
+): Promise<{ mixed?: Mixed } | undefined> {
+  const ext = path.extname(video);
+  const tmp = `${video.slice(0, video.length - ext.length)}.sound${ext}`;
+  const index = ext === '.webm' ? [] : ['-movflags', '+faststart'];
   try {
-    const p = await ffmpegBeside(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, tmp]);
-    if (p.status !== 0) throw new Error('ffmpeg: ' + (p.stderr.trim() || p.error?.message || `stopped by ${p.signal}`));
-    const [want, got] = [await picturePackets(video), await picturePackets(tmp)];
+    const written = await writeMix(mix, ['-i', video], ['-map', '0:v', '-map', '1:a', '-c:v', 'copy', ...audioArgs(codec, kbps), ...index, tmp], signal);
+    if (!written) return;
+    const [want, got] = [await pictures(video), await pictures(tmp)];
     if (got !== want) throw new Error(`ffmpeg wrote ${got} of the film's ${want} frames beside its sound`);
     fs.renameSync(tmp, video);
+    return written;
   } finally {
     fs.rmSync(tmp, { force: true });
   }
