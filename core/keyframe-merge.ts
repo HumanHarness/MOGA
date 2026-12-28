@@ -9,19 +9,24 @@ type Segment = { prop: string; at: number; dur: number; from: number; to: number
 type Track = (Key | Segment)[];
 type Span = { lo: number; hi: number };
 
-/** Whether a track's times are written in frames, the unit they are then compared and written back in. One in both
- * seconds and frames cannot be put in order here, with no fps: null. */
-function inFrames(src: string): boolean | null {
-  const [one, two] = [valueOf(src, 1), valueOf(src, 2)];
-  if (one.kind !== 'keys' || two.kind !== 'keys' || !one.frames) return false;
-  return one.stops.every((k, i) => k.at === 2 * two.stops[i]!.at) ? true : null;
+type Unit = 'frames' | 'seconds';
+
+/** The unit a list's times are compared and written back in: undefined for one with every key at 0 (either), null for
+ * one in both, which cannot be put in order with no fps. A time in frames is half as long at twice the rate. */
+function unitOf(stops: Stop[], twice: Stop[]): Unit | undefined | null {
+  const units = new Set(stops.flatMap((k, i): Unit[] => (k.at === 0 ? [] : [k.at === twice[i]!.at ? 'seconds' : 'frames'])));
+  if (units.has('frames') && !stops.every((k, i) => k.at === 2 * twice[i]!.at)) return null;
+  return [...units][0];
 }
 
-function keys(src: unknown): Key[] | undefined {
-  if (typeof src !== 'string' || !src.startsWith('{') || !src.endsWith('}') || inFrames(src) === null) return;
-  const v = valueOf(src, 1);
-  if (v.kind === 'number' && Number.isFinite(v.n)) return [{ at: 0, value: v.n }];
-  if (v.kind !== 'keys' || !v.numeric) return;
+function keys(src: unknown): { track: Key[]; unit?: Unit } | undefined {
+  if (typeof src !== 'string' || !src.startsWith('{') || !src.endsWith('}')) return;
+  const v = valueOf(src, 1),
+    twice = valueOf(src, 2);
+  if (v.kind === 'number' && Number.isFinite(v.n)) return { track: [{ at: 0, value: v.n }] };
+  if (v.kind !== 'keys' || twice.kind !== 'keys' || !v.numeric) return;
+  const unit = unitOf(v.stops, twice.stops);
+  if (unit === null) return;
   const stops = v.stops;
   if (stops[0].at === stops[1]?.at) return;
   if (
@@ -33,7 +38,7 @@ function keys(src: unknown): Key[] | undefined {
         (k.ease === undefined || k.ease === 'hold' || k.ease === 'linear'),
     )
   )
-    return stops as Key[];
+    return { track: stops as Key[], unit };
 }
 
 function segments(v: unknown, prop: string): Segment[] | undefined {
@@ -164,18 +169,32 @@ function windows(a: Track, b: Track): Span[] | undefined {
 /** No stretch of one meets a stretch of the other, not even at one time: touching stretches stay apart. */
 const apart = (x: Span[], y: Span[]) => x.every((u) => y.every((v) => u.hi < v.lo || v.hi < u.lo));
 
-function track(file: string, path: string[], value: unknown) {
-  const parent = path.at(-2);
-  if (parent === 'attrs' && isTsxPath(file)) return keys(value);
-  const item = path.at(-1);
-  if (parent === 'anim' && item?.startsWith('@') && /^compositions\/.+\.json$/.test(file)) return segments(value, item.slice(1));
+/** Every value as a track, times all in one unit. undefined: one is no track, or one is in frames and another in
+ * seconds, whose times say nothing of each other without the composition's fps. */
+function tracks<const T extends unknown[]>(file: string, path: string[], values: T): { tracks: { [K in keyof T]: Track }; unit?: Unit } | undefined {
+  const parent = path.at(-2),
+    item = path.at(-1);
+  const out: Track[] = [];
+  let unit: Unit | undefined;
+  for (const value of values) {
+    if (parent === 'attrs' && isTsxPath(file)) {
+      const k = keys(value);
+      if (!k || (unit && k.unit && k.unit !== unit)) return;
+      unit ??= k.unit;
+      out.push(k.track);
+    } else if (parent === 'anim' && item?.startsWith('@') && /^compositions\/.+\.json$/.test(file)) {
+      const s = segments(value, item.slice(1));
+      if (!s) return;
+      out.push(s);
+    } else return;
+  }
+  return { tracks: out as { [K in keyof T]: Track }, unit };
 }
 
 export function curveSpan(file: string, path: string[], from: unknown, to: unknown) {
   if (typeof from === 'string' && typeof to === 'string' && !from.includes('[') && !to.includes('[')) return;
-  const a = track(file, path, from);
-  const b = a && track(file, path, to);
-  return a && b && windows(a, b);
+  const read = tracks(file, path, [from, to]);
+  return read && windows(...read.tracks);
 }
 
 // Split a track around a stretch: the stops before it, in it (its edges included), and after it.
@@ -187,11 +206,9 @@ function split(keys: Track, { lo, hi }: Span) {
 
 /** Two edits of one curve change stretches that never meet (each against the curve it was made on). */
 export function separate(file: string, path: string[], from: unknown, to: unknown, peerFrom: unknown, peerTo: unknown) {
-  const a = track(file, path, from),
-    b = track(file, path, to);
-  const c = track(file, path, peerFrom),
-    d = track(file, path, peerTo);
-  if (!a || !b || !c || !d) return false;
+  const read = tracks(file, path, [from, to, peerFrom, peerTo]);
+  if (!read) return false;
+  const [a, b, c, d] = read.tracks;
   const first = windows(a, b),
     second = windows(c, d);
   return !!(first && second && apart(first, second));
@@ -202,10 +219,9 @@ export function separate(file: string, path: string[], from: unknown, to: unknow
 // outside every changed stretch both sides hold the same stops as it, so they are taken from them.
 // mine: where stretches of both sides meet, take this side's (putting a kept version back), else nothing is merged.
 function combine(file: string, path: string[], from: unknown, to: unknown, current: unknown, mine: boolean) {
-  const base = track(file, path, from);
-  const ours = base && track(file, path, to);
-  const theirs = base && track(file, path, current);
-  if (!base || !ours || !theirs) return;
+  const read = tracks(file, path, [from, to, current]);
+  if (!read) return;
+  const [base, ours, theirs] = read.tracks;
   // An offline copy may have batched several recordings into a single write: each is a stretch of its own, and
   // the two sides' stretches may interleave (#2044) as long as none meets one of the other's.
   const a = windows(base, ours) ?? [],
@@ -235,7 +251,7 @@ function combine(file: string, path: string[], from: unknown, to: unknown, curre
   // one side whole: its value as it was written
   if (JSON.stringify(merged) === JSON.stringify(ours)) return to;
   if (JSON.stringify(merged) === JSON.stringify(theirs)) return current;
-  return 'dur' in base[0] ? merged : recordingSource(merged as Key[], [from, to, current].some((v) => inFrames(v as string)) ? 1 : undefined).value;
+  return 'dur' in base[0] ? merged : recordingSource(merged as Key[], read.unit === 'frames' ? 1 : undefined).value;
 }
 
 export function mergeCurve(file: string, path: string[], from: unknown, to: unknown, current: unknown) {
