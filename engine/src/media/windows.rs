@@ -62,12 +62,13 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGIDevice3, IDXGIResource1,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
-    IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND,
-    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MAX_LUMINANCE_LEVEL, MF_MT_MAX_MASTERING_LUMINANCE,
-    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
-    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_VIDEO_PROFILE, MF_MT_VIDEO_ROTATION,
-    MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
+    CODECAPI_AVDecNumWorkerThreads, ICodecAPI, IMF2DBuffer, IMF2DBuffer2, IMFAttributes,
+    IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer, IMFMediaType, IMFSample, IMFSourceReader,
+    MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+    MF_MT_MAX_LUMINANCE_LEVEL, MF_MT_MAX_MASTERING_LUMINANCE, MF_MT_MINIMUM_DISPLAY_APERTURE,
+    MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES,
+    MF_MT_VIDEO_PROFILE, MF_MT_VIDEO_ROTATION, MF_MT_YUV_MATRIX,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
     MF2DBuffer_LockFlags_Read, MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateMediaType,
@@ -81,6 +82,7 @@ use windows::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
@@ -842,6 +844,9 @@ fn reading(
             .ok()
             .and_then(|o| Some((set_own_output(&o, colour)?, o)));
         if let Some((layout, own)) = own {
+            if gpu.is_none() {
+                few_threads(&own);
+            }
             let now =
                 unsafe { own.GetCurrentMediaType(STREAM) }.map_err(|e| Open::Failed(mf(e)))?;
             let turn = unsafe { native.GetUINT32(&MF_MT_VIDEO_ROTATION) }.unwrap_or(0) / 90 % 4;
@@ -862,6 +867,9 @@ fn reading(
     }
     // no Y′CbCr output: as before, which knows no colour but sRGB's
     let out = set_output(&r, path)?;
+    if gpu.is_none() {
+        few_threads(&r);
+    }
     Ok(Reading {
         reader: r,
         out,
@@ -870,6 +878,22 @@ fn reading(
         seat: None,
         cpu: gpu.is_none().then(|| super::places::software().hold()),
     })
+}
+
+/// Has a reader's software decoder split its work over [`super::cpu::threads`], as libav's does. Left alone it takes a
+/// thread for each processor and keeps a picture or more for each thread: nine 4K clips held 5.5 GB on 16 processors
+/// and 2.8 GB on 4 (#3091). A decoder that has no such setting is left as it is.
+fn few_threads(r: &IMFSourceReader) {
+    let mut api: *mut std::ffi::c_void = std::ptr::null_mut();
+    unsafe {
+        if r.GetServiceForStream(STREAM, &GUID::zeroed(), &ICodecAPI::IID, &mut api)
+            .is_ok()
+            && !api.is_null()
+        {
+            let n = VARIANT::from(super::cpu::threads() as i32);
+            let _ = ICodecAPI::from_raw(api).SetValue(&CODECAPI_AVDecNumWorkerThreads, &n);
+        }
+    }
 }
 
 /// What the GPU said to a clip asking for a reader there.
