@@ -148,7 +148,7 @@ export class Renderer extends EventEmitter {
       let outcome: Pick<Job, 'status' | 'result' | 'error'>;
       try {
         const result = await task(stop.signal, save.write);
-        outcome = { status: 'done', result: o.shape ? o.shape(result) : result };
+        outcome = { status: 'done', result: o.shape ? await o.shape(result) : result };
       } catch (e) {
         outcome = stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) };
       }
