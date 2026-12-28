@@ -185,8 +185,10 @@ has left (`memory/left.rs`: free memory and swap on Linux, within its control gr
 limit on Windows; macOS, which swaps to the disk, is not asked). With under 768 MB for the clip to come, and as much
 again for each one opened within the last two frames, it reads nothing more ahead and closes the clips read ahead. If
 that is not enough, a clip is opened for that frame alone and closed again. Under 256 MB it closes half the clips it
-keeps open, as often as it takes, and keeps no more than are left from there on; with none left to close the export ends
-and names the frame and the file. A clip opened moments ago has to be counted because it does not hold all it will: on
+keeps open, as often as it takes, and keeps no more than are left until there has been room for 24 frames in a row; with
+none left to close the export ends and names the frame and the file. When memory runs out again soon after more were let
+in, the next try waits twice as long (at most 960 frames), so an export neither swings between opening and closing nor
+stays slow for hours because another program took memory for a moment. A clip opened moments ago has to be counted because it does not hold all it will: on
 Windows twenty 4K clips passed the check one by one, grew by some hundred MB together within the next frame, and every
 export under a limit ended there. 40 clips of 4K in one frame, in a container of 1.5 GB: ended by the system before,
 25 s for 3 frames and a peak of 0.7 GB now, against 16 s with 8 GB before this rule.

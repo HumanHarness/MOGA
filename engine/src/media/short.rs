@@ -7,7 +7,7 @@
 //! 2. still below it, a clip not open is opened for this frame alone, and closed once its picture is decoded. Such an
 //!    export is slow, as each of its frames seeks, but it holds one decoder more, however many clips the frame shows;
 //! 3. below [`LEAST`] half the open clips are closed, again and again if need be, and no more than are left then may
-//!    stay open from there on;
+//!    stay open until there has been room for a while;
 //! 4. with none left to close, the frame is not drawn, and the export ends saying which file did not fit
 //!    ([`Media::short`]), while it still can: the system ends a process without a word.
 
@@ -19,6 +19,10 @@ const ROOMY: u64 = 768 << 20;
 const LEAST: u64 = 256 << 20;
 /// Frames drawn after a clip was opened by which it holds all it will: its decoder's pictures and those read ahead.
 const GROWN: u64 = 2;
+/// Frames in a row with room after which an export that had to close clips may keep more open again.
+const SOON: u64 = 24;
+/// The same at most, when what it then opened did not fit time and again.
+const LATE: u64 = 40 * SOON;
 
 /// The clips an export may keep open.
 #[derive(Default)]
@@ -27,6 +31,42 @@ pub(super) struct Kept {
     growing: Vec<u64>,
     /// no more than this many, once memory ran out with more
     most: Option<usize>,
+    /// the last frame without room for one more, while `most` holds
+    full: u64,
+    /// how many frames with room it takes to let go of `most`
+    wait: u64,
+    /// at which frame it was let go of last
+    freed: u64,
+}
+
+impl Kept {
+    /// Memory ran out at `frame`: no more than `most` clips from here on. When it ran out soon after more were let in,
+    /// they were too many, so the next try waits twice as long; later than that, something else took the memory.
+    fn no_more_than(&mut self, most: usize, frame: u64) {
+        if self.most.is_none() {
+            let soon = self.wait > 0 && frame - self.freed <= self.wait;
+            self.wait = if soon {
+                (self.wait * 2).min(LATE)
+            } else {
+                SOON
+            };
+        }
+        self.most = Some(most);
+        self.full = frame;
+    }
+
+    /// Lets more clips stay open again once there has been room for one, and some to spare, for long enough.
+    fn has_left(&mut self, left: u64, frame: u64) {
+        if self.most.is_none() {
+            return;
+        }
+        if left < ROOMY + LEAST {
+            self.full = frame;
+        } else if frame - self.full >= self.wait {
+            self.most = None;
+            self.freed = frame;
+        }
+    }
 }
 
 /// Whether a clip about to be opened may stay open.
@@ -95,9 +135,14 @@ impl Media {
         }
     }
 
-    /// Before an export draws a frame: the clips it keeps open may have grown, or another program may have.
+    /// Before an export draws a frame: the clips it keeps open may have grown, or another program may have taken
+    /// memory or given it back.
     pub(super) fn keep_what_fits(&mut self) {
-        if self.open_clips() > 1 && (self.left)().is_some_and(|left| left < LEAST) {
+        let Some(left) = (self.left)() else {
+            return;
+        };
+        self.kept.has_left(left, self.frame);
+        if self.open_clips() > 1 && left < LEAST {
             self.close_ahead();
             if (self.left)().is_some_and(|left| left < LEAST) {
                 self.close_half();
@@ -105,8 +150,8 @@ impl Media {
         }
     }
 
-    /// Closes half the open clips, or the only one, and keeps no more open from here on; false when none is. Those the
-    /// frame has already drawn go first: it has their pictures, while the others' are decoded and wait.
+    /// Closes half the open clips, or the only one, and keeps no more open for now; false when none is. Those the frame has
+    /// already drawn go first: it has their pictures, while the others' are decoded and wait.
     fn close_half(&mut self) -> bool {
         let frame = self.frame;
         let mut open: Vec<_> = self
@@ -119,7 +164,7 @@ impl Media {
         }
         open.sort_by_key(|(waits, _)| *waits);
         let most = open.len() / 2;
-        self.kept.most = Some(most);
+        self.kept.no_more_than(most, frame);
         for (_, key) in open.drain(..open.len() - most) {
             if let Some(Ok(Clip {
                 decoder: Source::Ahead(mut reader),
@@ -169,5 +214,45 @@ impl Media {
         }
         #[cfg(windows)]
         super::windows::free_closed_now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Frames of 5,000 before which an export lets more clips in again, where memory runs out by `out(frame, freed)`.
+    fn tries(out: impl Fn(u64, u64) -> bool) -> Vec<u64> {
+        let mut kept = Kept::default();
+        kept.no_more_than(4, 0);
+        let mut tries = vec![];
+        for frame in 1..5_000 {
+            kept.has_left(4 * ROOMY, frame);
+            if kept.most.is_none() && kept.freed == frame {
+                tries.push(frame);
+            }
+            if out(frame, kept.freed) {
+                kept.no_more_than(4, frame);
+            }
+        }
+        tries
+    }
+
+    #[test]
+    fn clips_that_never_fit_are_tried_ever_less_and_a_moment_without_memory_is_soon_over() {
+        let never_fit = tries(|frame, freed| frame == freed + GROWN);
+        let gaps: Vec<_> = never_fit.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(
+            gaps.is_sorted() && gaps[0] < gaps[gaps.len() - 1],
+            "{gaps:?}"
+        );
+        assert!(never_fit.len() < 12, "{never_fit:?}");
+
+        let another_program = tries(|frame, _| frame % 500 == 0);
+        assert_eq!(another_program.len(), 10);
+        assert!(
+            another_program[1..].iter().all(|at| at % 500 < 2 * SOON),
+            "{another_program:?}"
+        );
     }
 }

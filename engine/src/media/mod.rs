@@ -5238,17 +5238,17 @@ mod tests {
             let now = left.clone();
             m.left = Arc::new(move || Some(now()));
             let mut shown: Vec<u8> = vec![];
-            let mut changed = 0;
             for k in 0..60i64 {
-                // once the open clips hold all they will, another program takes nearly all that is left, or gives it back
-                if k > changed + 6 && below(4) == 0 {
-                    let used = held.load(Relaxed) as u64 * STEP;
+                // another program takes nearly all that is left beside what the open clips come to hold, or gives it back
+                let calm = k % 20 >= 10;
+                if k % 20 == 17 {
+                    m.finish_closing();
+                    let open = m.clips.len() + m.opening.len();
+                    let used = (open * SmallClip::ALL) as u64 * STEP;
                     total.store(used + u64::from(below(3) * below(20)) * STEP, Relaxed);
                     most.store(0, Relaxed);
-                    changed = k;
                 }
-                if below(6) == 0 {
-                    changed = k;
+                if !calm && below(4) == 0 {
                     shown = (0..below(12)).map(|_| below(30) as u8).collect();
                     shown.sort_unstable();
                     shown.dedup();
@@ -5275,9 +5275,8 @@ mod tests {
                     // an export ends here
                     break;
                 }
-                if below(2) == 0 {
+                if !calm && below(2) == 0 {
                     m.preroll(&below(30).to_string(), k, 30.0);
-                    changed = k;
                 }
                 let fit = (total.load(Relaxed) / STEP) as usize;
                 assert!(
@@ -5285,6 +5284,20 @@ mod tests {
                     "seed {seed} frame {k}: {} steps held where {fit} fit",
                     most.load(Relaxed)
                 );
+            }
+            if m.short().is_none() {
+                // the other program ends: before long every clip of a full frame stays open again
+                shown = (0..12).collect();
+                total.store(200 * STEP, Relaxed);
+                let back = (60..160).any(|k| {
+                    m.next_frame();
+                    for &n in &shown {
+                        m.still(&n.to_string(), k, 30.0).unwrap();
+                    }
+                    let open = |n: &u8| m.clips.keys().any(|key| *key.src == n.to_string());
+                    shown.iter().all(open)
+                });
+                assert!(back, "seed {seed}: still opens clips for one frame");
             }
             drop(m);
             assert_eq!(held.load(Relaxed), 0);
