@@ -46,7 +46,7 @@ import { fileSource } from './media-read.ts';
 import { soundSamples } from './denoise-job.ts';
 import { exportFile, NoRoom } from './export-file.ts';
 import { exportsHeld, holdExport, stampHere, storable } from './export-run.ts';
-import { goesOn, mediaOf, noRoom, otherEncoder, sourcesOf } from '../../ops/export-inputs.ts';
+import { coloursOf, goesOn, mediaOf, noRoom, otherEncoder, sourcesOf } from '../../ops/export-inputs.ts';
 import {
   changed,
   dropExport,
@@ -230,7 +230,7 @@ async function addFonts(e: EngineServer, project: string, chars: Set<number>) {
 
 /** What is drawn: the TSX file at `rel` of `sources` (the folder of the project in `project`, or an earlier version's
  * files) with the project's media; in `lang`, a language of the project, or as it is written. `settings`: the folder of
- * the moga.json that says its working space, the project's unless set. */
+ * the moga.json and the media table that say its colours, the project's unless set. */
 export type Drawn = { project: string; rel: string; lang?: string; sources?: string; settings?: string };
 /** A target as the engine draws it: its TSX file. */
 export function drawnOf(project: Project, tg: Target, sources?: string): Drawn {
@@ -253,9 +253,9 @@ async function loaded({ project, rel, lang, sources = project, settings = projec
   const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
-  const config = configChange(e, await projectColourBundle(project));
+  const config = configChange(e, await projectColourBundle(project, settings));
   if (config) await e.ask(config.req, config.bytes);
-  for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
+  for (const req of colourChanges(e, colourTable(settings))) await e.ask(req);
   const working = workingChange(e, projectWorking(settings));
   if (working) await e.ask(working);
   await e.ask({ op: 'deliver', colour: leaves.colour ?? 'sdr' });
@@ -443,11 +443,21 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
     const sources = sourcesOf(what.sources ?? what.project, what.rel, what.lang);
     const source = sourceDigest(sources);
     if (found) {
-      goesOn(found, { source, asItWas: kept!.unfinished === 'continue', media: changed(found.media, (m) => stampHere(m.file, m)), engine: ENGINE });
+      goesOn(found, {
+        source,
+        colours: coloursOf(
+          what.project,
+          found.media.map((m) => m.file),
+        ),
+        asItWas: kept!.unfinished === 'continue',
+        media: changed(found.media, (m) => stampHere(m.file, m)),
+        engine: ENGINE,
+      });
       return found;
     }
     // only one that can be gone on with has to know later whether its files are the same
-    const media = kept ? (await mediaOf(what.project, what.rel, { lang: what.lang })).map((f) => stampHere(f)) : [];
+    const files = kept ? await mediaOf(what.project, what.rel, { lang: what.lang }) : [];
+    const media = files.map((f) => stampHere(f));
     const { kept: _, ...options } = o;
     return run.begin(
       {
@@ -458,6 +468,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
         options: options as Run['options'],
         source,
         media,
+        colours: coloursOf(what.project, files),
         engine: ENGINE,
       },
       sources,

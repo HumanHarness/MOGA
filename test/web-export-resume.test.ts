@@ -25,11 +25,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-export-resume-'));
 let server: Awaited<ReturnType<typeof preview>>;
 let browser: Awaited<ReturnType<typeof launchChromium>>;
 const tone = path.join(tmp, 'tone.wav');
+const photo = path.join(tmp, 'photo.png');
 
 before(async () => {
   if (need.skip) return;
   const made = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${SECONDS}`, '-ac', '2', tone]);
   assert.equal(made.status, 0, made.stderr?.toString());
+  const shot = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=80x40', '-frames:v', '1', photo]);
+  assert.equal(shot.status, 0, shot.stderr?.toString());
   const real = process.env.MOGA_WEB_DIST;
   const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
   if (!real) {
@@ -130,8 +133,10 @@ async function taken(page: Page, rel: string): Promise<string> {
 async function opened(more?: string): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext();
   const page = await tab(context);
-  const r = await op(page, 'import_file', { name: 'tone.wav', data: fs.readFileSync(tone).toString('base64') });
-  assert.ok(r.ok, r.error);
+  for (const file of [tone, photo]) {
+    const r = await op(page, 'import_file', { name: path.basename(file), data: fs.readFileSync(file).toString('base64') });
+    assert.ok(r.ok, r.error);
+  }
   await page.waitForTimeout(1000);
   await store(page, 'compositions/film.tsx', film(more));
   await page.close();
@@ -247,7 +252,7 @@ test('an export whose composition has changed since is refused, and finished as 
   await page.close();
   const again = await tab(context);
   const refused = await rendered(again, { out: 'out/film.mp4' });
-  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed']);
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], refused.error);
   assert.equal((await unfinished(again)).length, 1, 'refused, it is still there');
   const top = (file: string) => {
     const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:v', '-vf', 'crop=320:8:0:10,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
@@ -260,6 +265,35 @@ test('an export whose composition has changed since is refused, and finished as 
     was.every((v) => v > 128),
     'no frame has what was added later',
   );
+  await context.close();
+});
+
+test('every frame is drawn with what the media was said to be recorded in when the export began', need, async () => {
+  const { context, page } = await opened('\n    <Image id="photo" src="media/photo.png" w={80} h={40} x={270} y={150} />');
+  const grey = (file: string) => {
+    const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:v', '-vf', 'crop=40:20:250:140,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    return [...r.stdout];
+  };
+  assert.equal((await rendered(page, { out: 'out/before.mp4' })).status, 'done');
+  const was = grey(await taken(page, 'out/before.mp4'))[0]!;
+  await begun(page, { out: 'out/film.mp4' }, 1);
+  await page.close();
+  const again = await tab(context);
+  const said = await op(again, 'interpret_media', { media: 'media/photo.png', colour: 'slog3-sgamut3cine' });
+  assert.ok(said.ok, said.error);
+  const refused = await rendered(again, { out: 'out/film.mp4' });
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], refused.error);
+  const job = await rendered(again, { out: 'out/film.mp4', unfinished: 'continue' });
+  assert.equal(job.status, 'done', job.error);
+  const got = grey(await taken(again, 'out/film.mp4'));
+  assert.equal(got.length, FRAMES);
+  assert.ok(
+    got.every((v) => Math.abs(v - was) <= 2),
+    `${Math.min(...got)} to ${Math.max(...got)}, as ${was} before`,
+  );
+  const after = await rendered(again, { out: 'out/after.mp4' });
+  assert.equal(after.status, 'done', after.error);
+  assert.ok(Math.abs(grey(await taken(again, 'out/after.mp4'))[0]! - was) > 10, 'what it was recorded in shows');
   await context.close();
 });
 
