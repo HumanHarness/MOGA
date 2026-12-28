@@ -152,7 +152,7 @@ const start = async () => {
 };
 const undo = (app: App) => app.keyboard.press('mod+z');
 
-test('undo takes back what was hidden or shown alone, then the project (#3109)', async () => {
+test('undo takes back what was hidden or shown alone, then the project', async () => {
   const app = await start();
   const shot = 'id:timeline-clip-v1/shot-b';
   const deleted = async () => {
