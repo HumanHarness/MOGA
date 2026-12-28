@@ -157,7 +157,7 @@ export function planSlip(tree: TsxTree, i: { elements: string[]; by: number }) {
       throw coded('timeline/time_written', { id: f.el.id }, `"${name}"'s time is remapped (time): change its keyframes instead`);
     // what it plays in that time, at its speed; a still frame plays nothing, so it moves by the time itself
     const still = numberOf(f.el, 'speed') === 0;
-    const moved = still ? { offset: `{${(numberOf(f.el, 'offset') ?? 0) + by}}` } : playedIn(f.el, f.el.attrs, by);
+    const moved = still ? { offset: `{${(numberOf(f.el, 'offset') ?? 0) + by}}` } : playedIn(f.el, f.el.attrs, by, fpsOf(tree));
     if ('why' in moved) throw refused(moved as Refusal);
     const next = Math.round((numberOf({ ...f.el, attrs: moved }, 'offset') ?? 0) * 10000) / 10000;
     if (next < 0) throw coded('timeline/source_bounds', { id: f.el.id }, `"${name}" would show from before its source starts`);

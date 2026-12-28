@@ -6,7 +6,7 @@
 // ripple. Pure: ops/registry/tsx-speed.ts reads and writes the file.
 import { fpsOf, freeId, timeSource, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt } from './tsx-attr.ts';
-import { clockInSeconds, numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
+import { numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
 import type { Refusal } from './error-code.ts';
 import { inlineShared } from './tsx-shared.ts';
 
@@ -66,8 +66,8 @@ export function freezeFrame(tree: TsxTree, element: string, at: number, duration
   // named as a cut is (core/tsx-time.ts split), after the cut has taken its own name
   const id = freeId(f.el.id, new Set(siblings(tree.root).map((s) => s.id)));
   // the held copy plays from the cut: keys shared from a file's const are its own, moved with the rest
-  const own = clockInSeconds(inlineShared(tree, f.el), fps);
-  const shown = playedIn(own, shiftKeys(own, -cut), cut) as Record<string, string>;
+  const own = inlineShared(tree, f.el);
+  const shown = playedIn(own, shiftKeys(own, -cut, fps), cut, fps) as Record<string, string>;
   const held: TsxEl = {
     ...f.el,
     id,

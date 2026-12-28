@@ -174,10 +174,10 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
     if ('why' in f) throw refused(f);
     const src = resolvedSource(tree, f.el.attrs[l.attr]);
     protectDriven(src, l.attr);
-    const now = src === undefined ? null : valueOf(src);
+    const now = src === undefined ? null : valueOf(src, fpsOf(tree));
     const kept = now?.kind === 'keys' ? now.stops.filter((s) => !l.stops.some((p) => Math.abs(p.at - s.at) < 1e-4)) : [];
     const stops = [...kept, ...l.stops].sort((a, b) => a.at - b.at);
-    tree = ok(editTree(tree, { edit: 'attr', element: l.element, attr: l.attr, value: attrSource(stops) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: l.element, attr: l.attr, value: attrSource(stops, now?.kind === 'keys' ? now.frames : undefined) }));
   }
   writeTsxTree(ctx.project.dir, rel, tree);
   return { keys: i.keys.length * (i.elements?.length ?? 1) };

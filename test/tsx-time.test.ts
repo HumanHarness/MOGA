@@ -41,7 +41,7 @@ const el = (t: TsxTree, name: string) => {
 };
 const win = (t: TsxTree, name: string) => windowOf(t, el(t, name).path) as { start: number; end: number };
 const stops = (t: TsxTree, name: string, attr: string) => {
-  const v = valueOf(el(t, name).el.attrs[attr]!);
+  const v = valueOf(el(t, name).el.attrs[attr]!, 30);
   assert.equal(v.kind, 'keys');
   return v.kind === 'keys' ? v.stops.map((s) => [s.at, s.value]) : [];
 };
@@ -377,11 +377,11 @@ test('a split keeps vector paths, spring parameters and the layer clock on the s
   await registry.run('split_element', { composition: 'film', element: 'shape', at: 2.5 }, createContext(dir));
   const next = parseTsx(fs.readFileSync(file, 'utf8'));
   const attrs = el(next, 'shape-2').el.attrs;
-  assert.deepEqual(literalKeys(attrs.position!), [
+  assert.deepEqual(literalKeys(attrs.position!, 30), [
     { at: -1.5, value: [30, 40] },
     { at: 0.5, value: [50, 60] },
   ]);
-  assert.deepEqual(literalKeys(attrs.w!), [
+  assert.deepEqual(literalKeys(attrs.w!, 30), [
     { at: -1.5, value: 10 },
     { at: 0.5, value: 30, spring: { bounce: 0.2, duration: 1 } },
   ]);

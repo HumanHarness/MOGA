@@ -120,6 +120,7 @@ Two edits of one value's curve from the same revision (`formal/keys/Ranges.tla`,
 | `InterleavedCells.cfg` | per-stretch merge, nothing kept | `NoSilentLoss` broken |
 | `InterleavedHullKeep.cfg` | kept versions, one window per batch | `Kept` broken |
 | `InterleavedMemory.cfg` | kept versions only in the copies' memory | `NoSilentLoss` broken by a restart |
+| `InterleavedUnread.cfg` | times written in frames on one copy and in seconds on the other compared as bare numbers (#3118 at first; the code merges only one unit) | `NoSilentLoss` broken: stretches that meet are merged, and nothing is kept |
 | `InterleavedOff.cfg` | no range merge | `Kept` broken |
 | `InterleavedEvict.cfg` | the code, and the room lets a kept version go (past 50, 1 MiB or 30 days) | `NoSilentLoss` broken: the bound, told to nobody |
 

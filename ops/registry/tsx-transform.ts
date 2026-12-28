@@ -9,7 +9,7 @@
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { windowOf } from '../../core/tsx-time.ts';
-import type { TsxTree } from '../../core/tsx-tree.ts';
+import { fpsOf, type TsxTree } from '../../core/tsx-tree.ts';
 import { keyAt, valueOf } from '../../core/tsx-values.ts';
 import { apply, invert, type Mat, type Pt } from '../../core/preview-boxes.ts';
 import type { Context } from '../context.ts';
@@ -28,10 +28,12 @@ export function setAt(tree: TsxTree, path: string, attr: string, value: number, 
   const f = findElement(tree, path);
   if ('why' in f) throw refused(f);
   const src = f.el.attrs[attr];
-  const now = src === undefined ? null : valueOf(src);
+  const now = src === undefined ? null : valueOf(src, fpsOf(tree));
   if (now && now.kind !== 'number' && now.kind !== 'keys') throw new Error(`${f.el.id}'s ${attr} is worked out in the file: change it there`);
   const v = round(value);
-  return ok(editTree(tree, { edit: 'attr', element: path, attr, value: attrSource(now?.kind === 'keys' ? keyAt(now.stops, round(t), v) : v) }));
+  return ok(
+    editTree(tree, { edit: 'attr', element: path, attr, value: now?.kind === 'keys' ? attrSource(keyAt(now.stops, round(t), v), now.frames) : attrSource(v) }),
+  );
 }
 
 export async function tsxTransformElements(

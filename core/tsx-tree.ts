@@ -5,7 +5,7 @@
 // room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (the engine's own reader,
 // engine/format as Wasm, whose printer gives these same bytes).
 
-import { framesSeconds } from './rate.ts';
+import { frameAt, framesSeconds } from './rate.ts';
 import { inPackage } from './source-package-file.ts';
 
 /** One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
@@ -258,9 +258,8 @@ export function timeOf(el: TsxEl, attr: 'start' | 'duration', fps: number): numb
  * in seconds, to the microsecond unless `exact`. */
 export function timeSource(el: TsxEl, attr: 'start' | 'duration', seconds: number, fps: number, exact = false): string {
   const was = el.attrs[attr] ?? el.attrs[attr === 'start' ? 'duration' : 'start'];
-  const n = Math.round(seconds * fps);
-  // a time worked out at a rate's label (n / 29.97) drifts from the frame's own (n × 1001 / 30000) as the film goes on
-  if (was !== undefined && FRAMES.test(was) && Math.abs(framesSeconds(n, fps) - seconds) < SAME) return `"${n}f"`;
+  const n = was !== undefined && FRAMES.test(was) ? frameAt(seconds, fps, SAME) : null;
+  if (n !== null) return `"${n}f"`;
   return `{${exact ? seconds : +seconds.toFixed(6)}}`;
 }
 

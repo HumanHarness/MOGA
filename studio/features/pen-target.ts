@@ -8,12 +8,12 @@ import type { Tokens } from '../../core/types.ts';
 import { keyEdit } from './tsx-keys.ts';
 import type { TsxPick } from './tsx-pick.ts';
 
-function placement(el: TsxEl, t: number, tokens: () => Tokens): Mat | null {
+function placement(el: TsxEl, t: number, fps: number, tokens: () => Tokens): Mat | null {
   if (['position', 'parent', 'rotateX', 'rotateY', 'anchorX', 'anchorY', 'z'].some((k) => k in el.attrs)) return null;
   const num = (attr: string, fallback = 0) => {
     const src = el.attrs[attr];
     if (!src) return fallback;
-    const v = valueOf(src);
+    const v = valueOf(src, fps);
     if (v.kind === 'number') return v.n;
     if (v.kind !== 'keys' || !v.numeric || !v.stops.length) return NaN;
     const { a, b, u } = between(v.stops, t, tokens);
@@ -62,7 +62,7 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
   if (!clock) return null;
   const { fps, at, offset } = clock;
   const t = at - offset;
-  const value = valueOf(src);
+  const value = valueOf(src, fps);
   let contour: Outline | null = null;
   if (value.kind === 'text') contour = readOutline(value.text);
   else if (value.kind === 'keys' && value.stops.length) {
@@ -75,8 +75,8 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
     if (left && right) contour = u === 0 ? left : blendOutline(left, right, u);
   }
   if (!contour) return null;
-  const outer = box ? multiply(box.matrix, [1, 0, 0, 1, box.anchorX, box.anchorY]) : placement(layer, t, tokens);
-  const inner: Mat | null = node === layer ? [1, 0, 0, 1, 0, 0] : placement(node, t, tokens);
+  const outer = box ? multiply(box.matrix, [1, 0, 0, 1, box.anchorX, box.anchorY]) : placement(layer, t, fps, tokens);
+  const inner: Mat | null = node === layer ? [1, 0, 0, 1, 0, 0] : placement(node, t, fps, tokens);
   if (!outer || !inner) return null;
   const matrix = multiply(outer, inner),
     inverse = invert(matrix);
@@ -97,7 +97,7 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
       if (!parsed || !sameStructure(next, parsed)) return null;
       stops.push({ ...s, value: result });
     }
-    return { d, src: sourceOf({ kind: 'keys', numeric: false, stops }) };
+    return { d, src: sourceOf({ ...value, stops }) };
   };
   const source = (d: unknown) => {
     if (!keyed) return JSON.stringify(d);
@@ -112,13 +112,13 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
     const result = keyEdit(base, { t: at, value: d }, fps, offset);
     return 'src' in result ? result.src : src;
   };
-  return { contour, matrix, inverse, keyed, src, at, layer: owner, node: node.id, source, reshape };
+  return { contour, matrix, inverse, keyed, src, fps, at, layer: owner, node: node.id, source, reshape };
 }
 
 export type PenTarget = NonNullable<ReturnType<typeof penTarget>>;
 
 export function paintTrack(src: string | undefined, clock: ReturnType<typeof penClock>, tokens: () => Tokens, resolve: (s: string) => string) {
-  const v = src ? valueOf(src) : undefined;
+  const v = src ? valueOf(src, clock?.fps ?? 30) : undefined;
   const keyed = v?.kind === 'keys';
   const stops = keyed ? [...v.stops].sort((a, b) => a.at - b.at) : [];
   const t = clock ? clock.at - clock.offset : 0;

@@ -38,10 +38,10 @@ try {
     const J = findElement(readTsx(dir, file).tree, 'J');
     assert.ok('el' in J);
     assert.deepEqual(
-      stopsOf(J.el.attrs.y!)!.map((k) => k.at),
+      stopsOf(J.el.attrs.y!, 30)!.map((k) => k.at),
       [0.2, 0.7, 1.2],
     );
-    assert.ok(stopsOf(J.el.attrs.scaleY!)!.length <= 5);
+    assert.ok(stopsOf(J.el.attrs.scaleY!, 30)!.length <= 5);
     assert.match(read(), /id="height" value=\{160\}/);
     await registry.run('undo', {}, ctx);
     await registry.run('undo', {}, ctx);

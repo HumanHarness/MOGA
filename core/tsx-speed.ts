@@ -7,7 +7,7 @@
 // keyframes, and a remapped time by its own. Pure: ops/registry/tsx-speed.ts reads and writes the file.
 import { canonValue, fpsOf, timeSource, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt, type AttrWritten } from './tsx-attr.ts';
-import { clockInSeconds, numberOf, round, windowOf } from './tsx-time.ts';
+import { numberOf, round, windowOf } from './tsx-time.ts';
 import { sourceOf, valueOf } from './tsx-values.ts';
 import { keyDomain } from './keyframe-domain.ts';
 import type { Refusal } from './error-code.ts';
@@ -23,10 +23,10 @@ const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r 
 const num = (n: number) => `{${round(n)}}`;
 
 /** Each keyframe list of the element, its times from `from` scaled by `k`. */
-function scaleKeys(el: TsxEl, from: number, k: number): Record<string, string> {
+function scaleKeys(el: TsxEl, from: number, k: number, fps: number): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const [a, src] of Object.entries(el.attrs)) {
-    const v = valueOf(src);
+    const v = valueOf(src, fps);
     attrs[a] =
       v.kind === 'keys' && keyDomain(el.tag, a).shiftsWithClock
         ? canonValue(sourceOf({ ...v, stops: v.stops.map((s) => ({ ...s, at: round(from + (s.at - from) * k) })) }))
@@ -75,8 +75,8 @@ export function setSpeed(tree: TsxTree, element: string, speed: number, keep: Sp
   const fps = fpsOf(tree);
   if (duration < 0.5 / fps) return refuse({ code: 'timeline/too_short', args: { id: f.el.id }, why: `\`${f.el.id}\` would last less than a frame` });
   // keys shared from a file's const are its own once scaled
-  const own = clockInSeconds(inlineShared(tree, f.el), fps);
-  const attrs = { ...scaleKeys(own, 0, k), duration: timeSource(own, 'duration', duration, fps), speed: num(speed) };
+  const own = inlineShared(tree, f.el);
+  const attrs = { ...scaleKeys(own, 0, k, fps), duration: timeSource(own, 'duration', duration, fps), speed: num(speed) };
   const root = swapAt(tree.root, f.path, (x) => ({ ...x, attrs }));
   return { ok: true, tree: { ...tree, root } };
 }

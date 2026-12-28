@@ -155,7 +155,7 @@ test('a keyed path edits the layer-local frame and keeps both surrounding keys',
   assert.equal(t.matrix[4], 110);
   assert.equal(writeOutline(t.contour), 'M0 0 C10 30 20 30 30 0');
   const next = t.source(writeOutline(movePart(t.contour, [0], 0, 'point', [2, 3], false, false)));
-  const v = valueOf(next);
+  const v = valueOf(next, 30);
   assert.ok(v.kind === 'keys');
   assert.deepEqual(
     v.stops.map((s) => s.at),
@@ -190,7 +190,7 @@ for (const closed of [false, true])
       const replacement = penTarget(tree, pick, 1)!;
       const curve = toggleAnchor(replacement.contour, i);
       attrs.d = replacement.source(writeOutline(curve));
-      const keys = valueOf(attrs.d);
+      const keys = valueOf(attrs.d, 30);
       assert.ok(keys.kind === 'keys');
       assert.deepEqual(
         keys.stops.map((s) => s.at),
@@ -242,7 +242,7 @@ test('splitting the same segment across keys preserves the animated curve, inclu
   attrs.d = split.src;
   assert.equal(writeOutline(penTarget(tree, pick, 1)!.contour), split.d);
   assert.equal(writeOutline(penTarget(tree, pick, 0)!.contour), 'M0 0 L30 0 L120 0 L120 100 Z');
-  const keys = valueOf(split.src);
+  const keys = valueOf(split.src, 30);
   assert.ok(keys.kind === 'keys');
   assert.deepEqual(
     keys.stops.map((s) => [s.at, s.ease]),
@@ -325,7 +325,7 @@ test('pen paint sampling respects alpha, tokens and easing, and edits preserve a
   const widths = '{[{at:0,value:0},{at:1,value:8,ease:"smooth"}]}';
   assert.equal(paint(widths, 1.25).value, 1.25);
   const updated = paint(widths, 2).source(10);
-  assert.deepEqual(valueOf(updated), {
+  assert.deepEqual(valueOf(updated, 30), {
     kind: 'keys',
     numeric: true,
     stops: [

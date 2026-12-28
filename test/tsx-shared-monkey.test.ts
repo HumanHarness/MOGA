@@ -64,7 +64,7 @@ const named = (tree: TsxTree): Named[] => {
 /** The keys a shared value holds and those of its element once cut: the first part of a split (or before a
  * held frame) goes on naming the const, whose keys past the cut it never plays, where keys of its own end at the cut. */
 function playsAlike(shared: string, own: string): boolean {
-  const [a, b] = [valueOf(shared), valueOf(own)];
+  const [a, b] = [valueOf(shared, 30), valueOf(own, 30)];
   if (a.kind !== 'keys' || b.kind !== 'keys') return false;
   const cut = b.stops.at(-1)!.at;
   const near = (t: number) => b.stops.some((s) => Math.abs(s.at - t) < 1e-4);

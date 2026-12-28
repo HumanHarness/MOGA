@@ -34,6 +34,8 @@ const INTERLEAVED = {
   InterleavedHullKeep: 'Kept violated',
   // guard off: the kept version only in the copies' memory: a restart loses it
   InterleavedMemory: 'NoSilentLoss violated',
+  // times in frames and in seconds compared as bare numbers: stretches that meet are merged, and nothing is kept
+  InterleavedUnread: 'NoSilentLoss violated',
   // guard off: no range merge at all
   InterleavedOff: 'Kept violated',
   // the code lets a kept version go past 50, 1 MiB or 30 days and tells nobody: a bound, not a told loss

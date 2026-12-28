@@ -1,6 +1,6 @@
-// An element's `start` and `duration` are written in seconds or in whole frames at the composition's fps
+// An element's `start` and `duration`, and a keyframe's `at`, are written in seconds or in whole frames at the composition's fps
 // (docs/motion-spec.md#timing-in-a-moga-tsx-composition). Everything that reads them reads both, and an edit writes back
-// what the author wrote: frames stay frames (#3115). The same film written both ways, edited the same way at random, is
+// what the author wrote: frames stay frames (#3115, #3118). The same film written both ways, edited the same way at random, is
 // the same film. ELEMENT_TIME_SEED and ELEMENT_TIME_SEEDS choose the walks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,12 +13,16 @@ import { inSeconds } from '../core/tsx-retime.ts';
 import { setSpeed } from '../core/tsx-speed.ts';
 import { folderAt, timeEdit, windowOf, type TimeEdit } from '../core/tsx-time.ts';
 import { clipSpan } from '../core/tsx-tracks.ts';
+import { valueOf } from '../core/tsx-values.ts';
 import { fpsOf, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { tsxPlaceOf, tsxWhere } from '../ops/tsx-where.ts';
+import { findElement, setAttr } from '../core/tsx-attr.ts';
+import { mergeCurve } from '../core/keyframe-merge.ts';
+import { keyEdit, tsxParams } from '../studio/features/tsx-keys.ts';
 import { tmpProject } from './helpers.ts';
 
 const film = (body: string, fps = 30, more = '') =>
@@ -105,6 +109,59 @@ test('edit_elements writes frames back, and a copy into a film of another rate l
   assert.deepEqual(timesOf(parseTsx(fs.readFileSync(file('film'), 'utf8')), 'r'), ['"60f"', '"30f"']);
 });
 
+const KEYED = '<Rect id="r" start="30f" duration="90f" w={9} h={9} x={[{ at: 0, value: 0 }, { at: "30f", value: 90 }]} />';
+
+test('a keyframe written in frames is one, for all that read it', () => {
+  const tree = parseTsx(film(KEYED));
+  const row = tsxParams('compositions/film.tsx', tree).params.find((p) => p.prop === 'x')!;
+  assert.deepEqual(
+    row.stops!.map((s) => s.t),
+    [1, 2],
+  );
+  assert.deepEqual(
+    tsxWorld(() => tree, 'compositions/film.tsx')!
+      .element('r')!
+      .keys('x'),
+    [0, 1],
+  );
+});
+
+test('operations read and write keyframes in frames', async (t) => {
+  const dir = tmpProject('launch');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.writeFileSync(file, film(KEYED));
+  const ctx = createContext(dir);
+  const run = async (name: string, i: object) => {
+    await registry.run(name, { composition: 'film', ...i }, ctx);
+    const src = found(parseTsx(fs.readFileSync(file, 'utf8')).root, 'r').attrs.x!;
+    assert.doesNotMatch(src, /at: [\d.]*[1-9]/, `${name} wrote seconds: ${src}`);
+    const v = valueOf(src, 30);
+    return v.kind === 'keys' ? v.stops.map((s) => [s.at, s.value]) : assert.fail(src);
+  };
+  // prettier-ignore
+  assert.deepEqual(await run('set_param', { element: 'r', name: 'x', t: 1, value: 60 }), [[0, 0], [1, 60]]);
+  // prettier-ignore
+  assert.deepEqual(await run('set_param', { element: 'r', name: 'x', t: 2, value: 80 }), [[0, 0], [1, 60], [2, 80]]);
+  // prettier-ignore
+  assert.deepEqual(await run('set_param', { element: 'r', name: 'x', t: 2, to: 1.5 }), [[0, 0], [1, 60], [1.5, 80]]);
+  // prettier-ignore
+  assert.deepEqual(await run('set_param', { element: 'r', name: 'x', t: 1, remove: true }), [[0, 0], [1.5, 80]]);
+  // prettier-ignore
+  assert.deepEqual(await run('edit_elements', { elements: [{ element: 'r', keyframes: { x: [{ t: 0, v: 5 }, { t: 0.5, v: 6 }] } }] }), [[0, 5], [0.5, 6]]);
+});
+
+test('keyframes in frames edited on two devices apart are both kept', () => {
+  const list = (stops: [number, number][]) => `{[${stops.map(([f, v]) => `{ at: "${f}f", value: ${v} }`).join(', ')}]}`;
+  // prettier-ignore
+  const [was, mine, theirs] = [list([[0, 0], [30, 1], [60, 2], [90, 3], [120, 4]]), list([[0, 9], [30, 1], [60, 2], [90, 3], [120, 4]]), list([[0, 0], [30, 1], [60, 2], [90, 3], [120, 9]])];
+  const merged = mergeCurve('compositions/film.tsx', ['root', 'attrs', 'x'], was, mine, theirs);
+  // prettier-ignore
+  assert.deepEqual(valueOf(merged as string, 30), valueOf(list([[0, 9], [30, 1], [60, 2], [90, 3], [120, 9]]), 30));
+  // one in frames and one in seconds have no order without the film's fps: not merged, as any other value
+  assert.equal(mergeCurve('compositions/film.tsx', ['root', 'attrs', 'x'], was, mine, theirs.replace('"120f"', '4')), undefined);
+});
+
 const first = Number(process.env.ELEMENT_TIME_SEED ?? 1);
 const seeds = Number(process.env.ELEMENT_TIME_SEEDS ?? 200);
 
@@ -132,7 +189,10 @@ function films(r: ReturnType<typeof random>, fps: number): [seconds: string, fra
     const [timed, tag] = [r.chance(0.8), r.of(['Rect', 'Video', 'Layer'])];
     // one of the two at least, so there is a way of writing to keep
     const ended = !timed || r.chance(0.8);
-    const inner = both((k) => `<Rect id="in${id}" w={9} h={9} y={[{ at: 0, value: 0 }, { at: ${key[k]}, value: 0.1 }]} />`);
+    const inner = both(
+      (k) =>
+        `<Rect id="in${id}" w={9} h={9} y={[{ at: 0, value: 0 }, { at: ${key[k]}, value: 0.1 }]} rotate={{ keys: [{ at: 0, value: 0 }, { at: ${key[k]}, value: 0.1 }], expr: (value, t) => value + t }} />`,
+    );
     const head = both(
       (k) =>
         `<${tag} id="e${id}"${timed ? ` start=${start[k]}` : ''}${ended ? ` duration=${long[k]}` : ''} x={[{ at: 0, value: 0 }, { at: ${key[k]}, value: 0.1 }]}`,
@@ -150,8 +210,49 @@ function films(r: ReturnType<typeof random>, fps: number): [seconds: string, fra
 
 type Edited = { tree: TsxTree } | { why: string };
 
+/** An edit of one list of keyframes, by the timeline's operation or the Studio's keyframe row. */
+function randomKeyEdit(r: ReturnType<typeof random>, tree: TsxTree, fps: number): ((t: TsxTree) => Edited) | null {
+  const lists: { element: string; attr: string; at: number[] }[] = [];
+  const walk = (els: TsxEl[], up: string) => {
+    for (const e of els) {
+      const element = `${up}/${e.id}`;
+      for (const [attr, src] of Object.entries(e.attrs)) {
+        const v = valueOf(src, fps);
+        if (v.kind === 'keys') lists.push({ element, attr, at: v.stops.map((s) => s.at) });
+      }
+      walk(e.children, element);
+    }
+  };
+  walk(tree.root[0]!.children, 'film');
+  if (!lists.length) return null;
+  const { element, attr, at: times } = r.of(lists);
+  const [t, by, value] = [r.of(times), (r.up(41) - 20) / fps, r.up(9) / 10];
+  const row = (ask: Parameters<typeof keyEdit>[1]) => (now: TsxTree) => {
+    const f = findElement(now, element);
+    if ('why' in f) return f;
+    const got = keyEdit(f.el.attrs[attr]!, ask, fps);
+    if ('refused' in got) return { why: got.refused };
+    const w = setAttr(now, element, attr, got.src);
+    return w.ok ? { tree: w.tree } : { why: w.why };
+  };
+  const timeline = (e: { move: number; copy?: boolean } | { remove: true } | { ease: string }) => (now: TsxTree) =>
+    timeEdit(now, { edit: 'keys', element, attr, at: [t], ...e });
+  return r.of([
+    timeline({ move: by }),
+    timeline({ move: by, copy: true }),
+    timeline({ remove: true }),
+    timeline({ ease: 'out' }),
+    row({ t, to: t + by }),
+    row({ t: t + by, value }),
+    row({ t: t + by, split: true }),
+    row({ t, remove: true }),
+  ]);
+}
+
 /** The same edit of either film, at whole frames. */
 function randomEdit(r: ReturnType<typeof random>, tree: TsxTree, fps: number): (t: TsxTree) => Edited {
+  const keys = r.chance(0.4) ? randomKeyEdit(r, tree, fps) : null;
+  if (keys) return keys;
   const paths: string[][] = [];
   const walk = (els: TsxEl[], up: string[], layer: boolean) => {
     for (const e of els) {
@@ -167,7 +268,9 @@ function randomEdit(r: ReturnType<typeof random>, tree: TsxTree, fps: number): (
   const el = found(tree.root, ids.at(-1)!);
   if (el.tag === 'Group' && r.chance(0.3)) return (t) => folderAt(t, ids, at, at + to);
   if (el.tag === 'Video' && r.chance(0.4)) {
-    const speed = r.of([0.5, 2]);
+    const w = windowOf(tree, ids);
+    // one frame at twice the speed is half a frame, which is on the edge of too short either way
+    const speed = 'why' in w || w.end - w.start < 1.5 / fps ? 0.5 : r.of([0.5, 2]);
     return r.chance(0.5) ? (t) => setSpeed(t, element, speed) : (t) => freezeFrame(t, element, at, to);
   }
   return r.of([
@@ -187,6 +290,12 @@ const drawn = (tree: TsxTree) => {
   return { text: src.replace(NUMBER, '#'), numbers: src.match(NUMBER)!.map(Number) };
 };
 
+const keyLists = (tree: TsxTree) =>
+  printTree(tree)
+    .replace(/\s+/g, ' ')
+    .match(/\[ ?\{ ?at:[^\]]*\]/g) ?? [];
+const [SECONDS, FRAMES] = [/\bat: -?[\d.]*[1-9]/, /\bat: "/];
+
 test('a film written in frames, edited at random, is the film written in seconds edited so', () => {
   let taken = 0;
   for (let seed = first; seed < first + seeds; seed++) {
@@ -200,12 +309,17 @@ test('a film written in frames, edited at random, is the film written in seconds
       assert.equal('tree' in b, 'tree' in a, say());
       if (!('tree' in a) || !('tree' in b)) continue;
       taken++;
+      // a list left with its key at 0 alone does not say how it was written
+      const forgot = keyLists(frames).some((l) => !FRAMES.test(l));
       [seconds, frames] = [a.tree, b.tree];
       const [x, y] = [drawn(seconds), drawn(frames)];
       assert.equal(y.text, x.text, say());
       for (const [k, n] of x.numbers.entries()) assert.ok(Math.abs(n - y.numbers[k]!) < 5e-5, `${n} ≠ ${y.numbers[k]}: ${say()}`);
       // every edit was at whole frames, so every time is still in frames
-      if (!/speed=/.test(printTree(frames))) assert.doesNotMatch(printTree(frames), /<(?!Composition)\w+ [^>]*?\b(start|duration)=\{/, say());
+      if (!/speed=/.test(printTree(frames))) {
+        assert.doesNotMatch(printTree(frames), /<(?!Composition)\w+ [^>]*?\b(start|duration)=\{/, say());
+        for (const l of keyLists(frames)) assert.ok(!SECONDS.test(l) || (!FRAMES.test(l) && forgot), `${l}: ${say()}`);
+      }
     }
   }
   assert.ok(taken > seeds, `${taken} edits taken`);

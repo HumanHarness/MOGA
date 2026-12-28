@@ -22,7 +22,7 @@ import type { Picked } from './geometry-queries';
 import { held } from './held-stage';
 import { holdTsx, setTsx, tsxHeld, type TsxValueAt } from './held-tsx';
 import { viewOnlyNow } from './read-only';
-import { tsxOpen } from './tsx-open';
+import { tsxFps, tsxOpen } from './tsx-open';
 import { frameOwner, inThisWindow } from './frame-owner';
 
 /** What the field holds, for the composition (`path`) it was opened on. */
@@ -61,12 +61,12 @@ function heldText(text: TextAt): TsxValueAt {
     attr: text.attr,
     read: (src) => {
       if (src === undefined) return '';
-      const v = valueOf(src);
+      const v = valueOf(src, tsxFps());
       return v.kind === 'text' ? v.text : v.kind === 'color' ? v.color : v.kind === 'keys' && !v.numeric ? textAtTime(v.stops, local()) : undefined;
     },
     source: (words) =>
       text.stops
-        ? sourceOf({ kind: 'keys', stops: keyAt(text.stops, local(), String(words)), numeric: false })
+        ? sourceOf({ kind: 'keys', stops: keyAt(text.stops, local(), String(words)), numeric: false, frames: text.frames })
         : sourceOf({ kind: 'text', text: String(words) }),
   };
 }
@@ -90,7 +90,7 @@ export function editTextAt(answer: Picked, target: { layer: string; box: Region 
   }
   playing.set(false);
   const at = heldText(text);
-  const words = text.stops ? String(at.read(sourceOf({ kind: 'keys', stops: text.stops, numeric: false }))) : text.text;
+  const words = text.stops ? String(at.read(sourceOf({ kind: 'keys', stops: text.stops, numeric: false, frames: text.frames }))) : text.text;
   finishTextEdit();
   textEdit.set({ path: open.path, at, box: target.box, text: words });
   // the field is the frame's until it closes: a camera pan or wheel, a press, another composition to the front

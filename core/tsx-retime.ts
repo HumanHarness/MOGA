@@ -5,6 +5,7 @@
 
 import { framesSeconds } from './rate.ts';
 import { timeOf, type TsxEl } from './tsx-tree.ts';
+import { atWritten, framesOf, timeAt } from './tsx-values.ts';
 
 /** One token of an expression: where it is in the source and what it is. */
 type Token = { at: number; end: number; kind: 'id' | 'num' | 'str' | 'tpl' | 'punct' | 'space'; text: string };
@@ -69,7 +70,7 @@ function tokens(src: string): Token[] | null {
 }
 
 /** An attribute's source with its keyframes' times (`at`, a spring's `duration`) that are written in frames
- * (`{ at: "30f", … }`) written in seconds: what shifts, cuts or scales them works on seconds. */
+ * (`{ at: "30f", … }`) written in seconds. */
 export function keysInSeconds(src: string, fps: number): string {
   if (!src.startsWith('{') || !/\df["']/.test(src)) return src;
   const all = tokens(src);
@@ -100,9 +101,12 @@ const fmt = (n: number) => String(+n.toFixed(6));
 /** Why an expression cannot be read on another clock here, or null when it can. */
 const UNRETIMABLE = new Set(['valueAt', 'loopOut', 'loopIn']);
 
-/** `src`, an expression (without its braces), written for τ where it was for τ + d: or why it cannot be. */
-export function earlierExpr(src: string, d: number, split = false): { src: string } | { why: string } {
+/** `src`, an expression (without its braces), written for τ where it was for τ + d: or why it cannot be. Its keyframes'
+ * times written in frames need the `fps` they count in, and stay in frames where they still fall on one. */
+export function earlierExpr(src: string, d: number, split = false, fps?: number): { src: string } | { why: string } {
   if (Math.abs(d) < 1e-9) return { src };
+  const frames = fps === undefined ? undefined : framesOf(src, fps);
+  const moved = (at: number) => JSON.stringify(atWritten(+(at - d).toFixed(6), frames));
   const ts = tokens(src);
   if (!ts) return { why: 'it is not an expression MOGA reads' };
   const sig = ts.map((t, k) => k).filter((k) => ts[k]!.kind !== 'space');
@@ -152,19 +156,29 @@ export function earlierExpr(src: string, d: number, split = false): { src: strin
     if (split && tk.text === 'wiggle' && next(k)?.text === '(') return { why: 'wiggle reads the clock implicitly' };
     if (tk.kind === 'id' && UNRETIMABLE.has(tk.text) && next(k)?.text === '(') return { why: `\`${tk.text}\` reads its keyframes at another time` };
     const key = tk.kind === 'id' && next(k)?.text === ':' && ['{', ','].includes(prev(k)?.text ?? '') && objectAt(k);
-    if (tk.kind === 'num' && prev(k)?.text === ':') {
+    const framed = tk.kind === 'str' && fps !== undefined && prev(k)?.text === ':' ? timeAt(tk.text.slice(1, -1), fps) : null;
+    if (framed !== null) {
+      // a keyframe's time in frames: `{ at: "45f", value: … }`
+      const name = prev(sig[sig.indexOf(k) - 1]!);
+      if (name?.text === 'at' && objectAt(k)) text = moved(framed);
+    } else if (tk.kind === 'num' && prev(k)?.text === ':') {
       // a keyframe's time: `{ at: 1.5, value: … }`
       const name = prev(sig[sig.indexOf(k) - 1]!);
-      if (name?.text === 'at' && objectAt(k)) text = fmt(Number(tk.text) - d);
+      if (name?.text === 'at' && objectAt(k)) text = moved(Number(tk.text));
     } else if (tk.kind === 'id' && tk.text === 'at' && key) {
       const value = next(sig[sig.indexOf(k) + 1]!);
-      if (value && value.kind !== 'num' && !(value.text === '-' && next(sig[sig.indexOf(k) + 2]!)?.kind === 'num'))
+      if (
+        value &&
+        value.kind !== 'num' &&
+        !(fps !== undefined && timeAt(value.text.slice(1, -1), fps) !== null) &&
+        !(value.text === '-' && next(sig[sig.indexOf(k) + 2]!)?.kind === 'num')
+      )
         return { why: "a keyframe's time is not a number" };
     } else if (tk.kind === 'punct' && tk.text === '-' && next(k)?.kind === 'num' && prev(k)?.text === ':') {
       const name = prev(sig[sig.indexOf(k) - 1]!);
       if (name?.text === 'at' && objectAt(k)) {
         const n = next(k)!;
-        out += fmt(-Number(n.text) - d);
+        out += moved(-Number(n.text));
         // the number itself is written already
         ts[ts.indexOf(n)] = { ...n, text: '' };
         continue;
@@ -188,7 +202,7 @@ export function earlierExpr(src: string, d: number, split = false): { src: strin
             else if (s[j] === '}') depth--;
             j++;
           }
-          const inner = earlierExpr(s.slice(i + 2, j - 1), d, split);
+          const inner = earlierExpr(s.slice(i + 2, j - 1), d, split, fps);
           if ('why' in inner) return inner;
           r += '${' + inner.src + '}';
           i = j;
@@ -202,8 +216,8 @@ export function earlierExpr(src: string, d: number, split = false): { src: strin
 }
 
 /** An attribute's source (`"text"` or `{expression}`) written for τ where it was for τ + d, or why it cannot be. */
-export function earlier(src: string, d: number, split = false): { src: string } | { why: string } {
+export function earlier(src: string, d: number, split = false, fps?: number): { src: string } | { why: string } {
   if (!src.startsWith('{')) return { src };
-  const r = earlierExpr(src.slice(1, -1), d, split);
+  const r = earlierExpr(src.slice(1, -1), d, split, fps);
   return 'why' in r ? r : { src: `{${r.src}}` };
 }
