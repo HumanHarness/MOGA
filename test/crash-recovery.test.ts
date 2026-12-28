@@ -10,7 +10,7 @@
 // tested.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +18,7 @@ import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { thisDevice } from '../ops/device.ts';
 import * as history from '../ops/history.ts';
+import { breakIfLeft, lockTiming } from '../ops/history-lock.ts';
 import { noted, noteWrite } from '../ops/history-note.ts';
 import { journal } from '../ops/history-recovery.ts';
 import { filmProject } from './helpers.ts';
@@ -163,52 +164,31 @@ test("another computer's lock (a shared folder) is not broken by this computer's
   assert.ok(fs.existsSync(path.join(lock, 'owner')));
 });
 
-/** A process starting on the project while a lock of the given owner is held and still beating (its folder touched
- * every 100 ms): whether it took the lock within 4 s. */
-async function lookWhileBeating(owner: object) {
-  const dir = setup();
-  const lock = path.join(dir, 'history', 'lock');
+/** Whether a waiter leaves alone a lock of the given owner that last beat `ago` ms ago. The time is written, not kept
+ * by a timer here: a busy machine that holds up this process would let the lock really stop beating (#3138). */
+function keeps(owner: object, ago: number) {
+  const lock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-lock-')), 'lock');
   fs.mkdirSync(lock);
   fs.writeFileSync(path.join(lock, 'owner'), JSON.stringify(owner));
-  const beat = setInterval(() => {
-    const now = new Date();
-    if (fs.existsSync(lock)) fs.utimesSync(lock, now, now);
-  }, 100);
-  try {
-    const c = spawn(process.execPath, ['test/crash-child.ts', 'look', dir], {
-      cwd: repo,
-      env: { ...process.env, MOGA_LOCK_STALE_MS: '500', MOGA_LOCK_BEAT_MS: '200' },
-    });
-    let out = '';
-    c.stdout.on('data', (d) => (out += d));
-    const done = await new Promise<boolean>((ok) => {
-      const t = setTimeout(() => {
-        c.kill('SIGTERM');
-        ok(false);
-      }, 4_000);
-      c.on('exit', () => {
-        clearTimeout(t);
-        ok(true);
-      });
-    });
-    return { took: done, out, ownerLeft: fs.existsSync(path.join(lock, 'owner')) };
-  } finally {
-    clearInterval(beat);
-  }
+  const beat = new Date(Date.now() - ago);
+  fs.utimesSync(lock, beat, beat);
+  breakIfLeft(lock);
+  return fs.existsSync(path.join(lock, 'owner'));
 }
 // a pid that runs nowhere here
 const DEAD = 2 ** 22 + 7;
 
-test('a beating lock of another machine with this host name (WSL and Windows, two Macs of one name) is not broken', { timeout: 30_000 }, async () => {
-  const r = await lookWhileBeating({ pid: DEAD, token: 'twin', host: os.hostname(), machine: 'another-moga-home' });
-  assert.equal(r.took, false, `took the twin machine's lock: ${r.out}`);
-  assert.ok(r.ownerLeft);
+test('a lock of another machine with this host name (WSL and Windows, two Macs of one name) is not broken by its pid or a stalled beat', () => {
+  const twin = { pid: DEAD, token: 'twin', host: os.hostname(), machine: 'another-moga-home' };
+  assert.ok(keeps(twin, 0), "took the twin machine's lock while it beat");
+  assert.ok(keeps(twin, 2 * lockTiming.staleMs), "took the twin machine's lock when its beat stalled");
+  assert.ok(!keeps(twin, 2 * lockTiming.hardMs), 'a lock left for good is never taken');
 });
 
-test("a beating lock with this machine's id and a pid not running here (a cloned machine) is not broken", { timeout: 30_000 }, async () => {
-  const r = await lookWhileBeating({ pid: DEAD, token: 'clone', host: os.hostname(), machine: thisDevice().id });
-  assert.equal(r.took, false, `took a lock that is still beating: ${r.out}`);
-  assert.ok(r.ownerLeft);
+test("a beating lock with this machine's id and a pid not running here (a cloned machine) is not broken", () => {
+  const clone = { pid: DEAD, token: 'clone', host: os.hostname(), machine: thisDevice().id };
+  assert.ok(keeps(clone, 0), 'took a lock that is still beating');
+  assert.ok(!keeps(clone, 3 * lockTiming.beatMs), 'a lock that missed its beats is not taken');
 });
 
 test('a MOGA home that cannot save its id names no machine in a lock', () => {
