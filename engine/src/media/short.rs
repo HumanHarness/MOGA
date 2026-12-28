@@ -6,9 +6,9 @@
 //!    opened moments ago does not hold all it will yet, so [`ROOMY`] is counted for each of those as well;
 //! 2. still below it, a clip not open is opened for this frame alone, and closed once its picture is decoded. Such an
 //!    export is slow, as each of its frames seeks, but it holds one decoder more, however many clips the frame shows;
-//! 3. below [`TIGHT`] half the open clips are closed, again and again if need be, and no more than are left then may
-//!    stay open until there has been room for a while. The same when the system refuses a decoder memory, whatever it
-//!    said was left: only the decoder knows what opening it takes for a moment, and another program may be quicker;
+//! 3. below [`TIGHT`] open clips are closed, one by one until there is that much again, and no more than are left then
+//!    may stay open until there has been room for a while. When the system refuses a decoder memory, whatever it said
+//!    was left, half of them are: only the decoder knows what opening it takes for a moment;
 //! 4. with none left to close and under [`LEAST`], or refused again, the frame is not drawn, and the export ends
 //!    saying which file did not fit ([`Media::short`]), while it still can: the system ends a process without a word.
 
@@ -126,7 +126,7 @@ impl Media {
             if left >= TIGHT {
                 return Ok(Room::Once);
             }
-            if self.close_half() {
+            if self.close_down_to(self.open_clips().saturating_sub(1)) {
                 continue;
             }
             if left >= LEAST {
@@ -158,7 +158,7 @@ impl Media {
             reader.stop(&mut self.retiring);
         }
         self.close_ahead();
-        if self.close_half() {
+        if self.close_down_to(self.open_clips() / 2) {
             return Ok(());
         }
         if open {
@@ -177,26 +177,26 @@ impl Media {
         self.kept.has_left(left, self.frame);
         if self.open_clips() > 1 && left < TIGHT {
             self.close_ahead();
-            if (self.left)().is_some_and(|left| left < TIGHT) {
-                self.close_half();
-            }
+            while self.open_clips() > 1
+                && (self.left)().is_some_and(|left| left < TIGHT)
+                && self.close_down_to(self.open_clips() - 1)
+            {}
         }
     }
 
-    /// Closes half the open clips, or the only one, and keeps no more open for now; false when none is. Those the
+    /// Closes open clips until `most` are left, and keeps no more open for now; false with none to close. Those the
     /// frame has already drawn go first: it has their pictures, while the others' are decoded and wait.
-    fn close_half(&mut self) -> bool {
+    fn close_down_to(&mut self, most: usize) -> bool {
         let frame = self.frame;
         let mut open: Vec<_> = self
             .clips
             .iter()
             .filter_map(|(key, clip)| Some((clip.as_ref().ok()?.drawn != frame, key.clone())))
             .collect();
-        if open.is_empty() {
+        if open.len() <= most {
             return false;
         }
         open.sort_by_key(|(waits, _)| *waits);
-        let most = open.len() / 2;
         self.kept.no_more_than(most, frame);
         for (_, key) in open.drain(..open.len() - most) {
             if let Some(Ok(Clip {
