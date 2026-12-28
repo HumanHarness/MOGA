@@ -233,7 +233,10 @@ function use(url: string): true {
 async function find(): Promise<{ up: boolean; there: { url: string; usable: boolean } | null }> {
   const there = await running();
   const byHand = await Storage.getItem('moga.server').catch(() => null);
-  if (byHand && byHand !== there?.url && (await answers())) return { up: true, there };
+  if (byHand && byHand !== there?.url && (await answers())) {
+    engineState.set('running');
+    return { up: true, there };
+  }
   return { up: !!there?.usable && use(there.url), there };
 }
 

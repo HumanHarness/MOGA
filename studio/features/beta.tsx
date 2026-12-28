@@ -38,12 +38,19 @@ const forced = Storage.getItem('moga.beta')
 export const beta = signal<BetaStatus | null>(null);
 /** MOGA answered: false while nothing answers at the server's address. */
 export const reachable = signal<boolean | null>(null);
+/** The MOGA the app runs on (`engineState` running) was asked and has answered or failed to: until then it is still
+ * coming up, and after that one that does not answer is not there. */
+const heard = signal(false);
 /** Asks MOGA whether this computer may use the beta (checked on this computer only). */
-export const loadBeta = () =>
-  rpc('beta', {}).then(
-    (s) => (reachable.set(true), beta.set(s), s),
-    () => (reachable.set(false), null),
-  );
+export const loadBeta = () => {
+  const ran = engineState() === 'running';
+  return rpc('beta', {})
+    .then(
+      (s) => (reachable.set(true), beta.set(s), s),
+      () => (reachable.set(false), null),
+    )
+    .finally(() => heard.set(ran));
+};
 // checked once on launch: unlocking is once, so there is nothing to check again
 // the released app carries MOGA and starts it when nothing answers (./engine.ts); the lock asks again as it comes up
 const first = Promise.all([forced, loadBeta()]);
@@ -476,7 +483,7 @@ const openLink = (url: string) => void openUrl(url).catch(() => {});
 /** The app's own MOGA is being unpacked or started: a moment, the first time a little longer. */
 /** The wall clock, read off render (the starting card's timer ticks it). */
 const wallClock = () => Date.now();
-const engineBusy = () => engineState() === 'unpacking' || engineState() === 'starting';
+const engineBusy = () => engineState() === 'unpacking' || engineState() === 'starting' || (engineState() === 'running' && !heard());
 
 function StartingMoga() {
   // the time it has taken, once it is long enough to wonder about
@@ -496,7 +503,7 @@ function StartingMoga() {
         <Text class={`${BODY} flex-1 font-medium text-foreground`} testID="beta-engine-step">
           {label()}
         </Text>
-        <If when={engineSince() > 0 && seconds() >= 10}>
+        <If when={engineState() !== 'running' && engineSince() > 0 && seconds() >= 10}>
           <Text class={`${BODY} text-muted-foreground tabular-nums`} testID="beta-engine-elapsed">
             {tr('beta.engine_elapsed', { s: seconds() })}
           </Text>
