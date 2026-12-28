@@ -16,12 +16,12 @@ libav = ["moga-gpu/libav-static"]
 # NSH's crates as an nshm asks for them, by version: the nsh CLI that builds the Studio (built from the project's fork
 # at the revision patched in below, scripts/setup-nsh.ts) sends them to its own checkout, so the Studio's hosts and
 # this crate share one core.
-nsh-core = "0.10"
+nsh-core = "0.11"
 
 # The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499), and the
 # camera panel's picture (src/camera, #1503), on every desktop the app links this crate on.
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
-nsh-gpu = "0.10"
+nsh-gpu = "0.11"
 moga-gpu = { path = "../../../engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -93,5 +93,5 @@ sha2 = "0.10"
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "c474abb0bf0f2a29d5852ae9b9386eb1428b09ee" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "c474abb0bf0f2a29d5852ae9b9386eb1428b09ee" }

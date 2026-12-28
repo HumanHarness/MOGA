@@ -1202,7 +1202,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation 0.3.2",
  "parlance",
- "read-fonts 0.47.0",
+ "read-fonts",
  "roxmltree",
  "smallvec",
  "windows 0.62.2",
@@ -1441,7 +1441,7 @@ checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
- "read-fonts 0.47.0",
+ "read-fonts",
  "smallvec",
  "yoke",
 ]
@@ -2204,7 +2204,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "skrifa 0.50.0",
+ "skrifa",
  "usvg",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -2421,8 +2421,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d#cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d"
+version = "0.11.1"
+source = "git+https://github.com/HumanHarness/nsh?rev=c474abb0bf0f2a29d5852ae9b9386eb1428b09ee#c474abb0bf0f2a29d5852ae9b9386eb1428b09ee"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2438,7 +2438,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "skrifa 0.44.0",
+ "skrifa",
  "taffy",
  "tokio",
  "unicode-linebreak",
@@ -2450,8 +2450,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-gpu"
-version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d#cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d"
+version = "0.11.1"
+source = "git+https://github.com/HumanHarness/nsh?rev=c474abb0bf0f2a29d5852ae9b9386eb1428b09ee#c474abb0bf0f2a29d5852ae9b9386eb1428b09ee"
 dependencies = [
  "js-sys",
  "log",
@@ -2465,13 +2465,13 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d#cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d"
+version = "0.11.1"
+source = "git+https://github.com/HumanHarness/nsh?rev=c474abb0bf0f2a29d5852ae9b9386eb1428b09ee#c474abb0bf0f2a29d5852ae9b9386eb1428b09ee"
 dependencies = [
  "imagesize",
  "proc-macro2",
  "quote",
- "skrifa 0.44.0",
+ "skrifa",
  "syn 2.0.119",
  "wuff",
 ]
@@ -3700,17 +3700,6 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
-dependencies = [
- "bytemuck",
- "font-types",
- "once_cell",
-]
-
-[[package]]
-name = "read-fonts"
 version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
@@ -4125,23 +4114,13 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skrifa"
-version = "0.44.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
-dependencies = [
- "bytemuck",
- "read-fonts 0.41.0",
-]
-
-[[package]]
-name = "skrifa"
 version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
 dependencies = [
  "bytemuck",
  "once_cell",
- "read-fonts 0.47.0",
+ "read-fonts",
  "smallvec",
  "yoke",
 ]
@@ -4295,9 +4274,9 @@ dependencies = [
 
 [[package]]
 name = "taffy"
-version = "0.16.1"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0540afe6467b1fe9ac55f748212d517f3ae349e77c00aaafb3e57095576c2c8b"
+checksum = "53d148f24fdaab91dc43a46c92c0f7e5723ed36d5a6b1f3c7bda93203420a574"
 dependencies = [
  "serde",
  "slotmap",
