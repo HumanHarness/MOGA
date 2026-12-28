@@ -223,7 +223,8 @@ written the same way.
   leaves no film. It used to end with a film only in memory.
 - **The project deleted meanwhile:** the export stops at once. Its part file's handle would keep the browser from
   removing the folder, and the finished film would bring it back without its `moga.json` (`formal/opfs/OpfsMirror.tla`
-  `MakeFilm`, `FilmMade`; `MadeHeld` is the code without the stop).
+  `MakeFilm`, `FilmMade`; `MadeHeld` is the code without the stop). An export of several files is held as a whole
+  (`whileThere`): deleted between two of them, when none is open, the next would make the folder again (`MadeBetween`).
 - **A tab that ends mid-way** leaves the piece it was writing, which the next start drops, and the export's whole parts,
   which it goes on from ([below](#export-parts)).
 - **A second open tab** hears of the film and reads it from storage through a handle of its own

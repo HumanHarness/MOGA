@@ -59,6 +59,7 @@ import {
   type KeptSound,
   type Run,
 } from '../../ops/export-run.ts';
+import { whileThere } from './made-in-storage.ts';
 import { roomFor } from './store.ts';
 import { usedClip } from '../../ops/footage-cache.ts';
 import { FRAME_BYTES, RATE, type Conformed } from '../../ops/sound-conform.ts';
@@ -417,18 +418,22 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
   const { kept } = o;
   const id = kept && runId(o.out, what.lang, kept.input);
   try {
-    return await oneAtATime(() => {
-      mine = true;
-      return id ? holdExport(id, () => film(ExportRun.hold(id, o.out))) : film(ExportRun.own(o.out));
-    }, !!onFrame);
+    // from when it is asked for until it is over: whichever of its files is being made then, or none, a project deleted ends it
+    return await whileThere(o.out, (gone) =>
+      oneAtATime(() => {
+        mine = true;
+        return id ? holdExport(id, () => film(ExportRun.hold(id, o.out), gone)) : film(ExportRun.own(o.out), gone);
+      }, !!onFrame),
+    );
   } finally {
     stop();
     signal?.removeEventListener('abort', stopped);
   }
 
-  async function film(run: ExportRun): Promise<VideoResult> {
+  async function film(run: ExportRun, gone: AbortSignal): Promise<VideoResult> {
     try {
-      return await make(run, await begun(run));
+      gone.throwIfAborted();
+      return await make(run, await begun(run, gone), gone);
     } catch (e) {
       if (!kept || !run.parts().length) run.clear();
       throw e;
@@ -438,7 +443,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
   }
 
   /** The export this goes on with, or a new one. */
-  async function begun(run: ExportRun): Promise<Run> {
+  async function begun(run: ExportRun, gone: AbortSignal): Promise<Run> {
     const found = kept && kept.unfinished !== 'restart' && run.parts().length ? run.read() : undefined;
     const sources = sourcesOf(what.sources ?? what.project, what.rel, what.lang);
     const source = sourceDigest(sources);
@@ -459,6 +464,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
     const files = kept ? await mediaOf(what.project, what.rel, { lang: what.lang }) : [];
     const media = files.map((f) => stampHere(f));
     const { kept: _, ...options } = o;
+    gone.throwIfAborted();
     return run.begin(
       {
         project: what.project,
@@ -476,7 +482,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
   }
 
   /** Makes what is missing of it, puts it together and the video in its place. */
-  async function make(run: ExportRun, plan: Run): Promise<VideoResult> {
+  async function make(run: ExportRun, plan: Run, gone: AbortSignal): Promise<VideoResult> {
     const t0 = performance.now();
     // what it began with: a composition that has changed since may be another length, or its element in another place
     const o = plan.options as VideoItem['options'];
@@ -503,7 +509,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
 
     // the picture and the sound are made beside each other: when one fails, or there is no room, the other stops
     const failed = new AbortController();
-    const both = signal ? AbortSignal.any([signal, failed.signal]) : failed.signal;
+    const both = AbortSignal.any([gone, failed.signal, ...(signal ? [signal] : [])]);
     const stopping = (work: Promise<void>) =>
       work.catch((x: unknown) => {
         failed.abort(x);
@@ -528,6 +534,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
           const file = path.join(run.dir, name);
           const began = performance.now();
           const work = (kept?.seconds ?? PART_SECONDS) * 1000;
+          both.throwIfAborted();
           const { to, stream: made } = await exportFile(file, (put) =>
             encodePicture(e.ask, {
               write: put,
@@ -577,6 +584,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
       }
       try {
         const name = `sound${ext}`;
+        both.throwIfAborted();
         const mixed = await exportFile(path.join(run.dir, name), (put) => encodeSound(mix, { codec, bitrate: audioBitrate, write: put, signal: both }));
         sound = run.saySound(name, mixed);
       } finally {
@@ -601,7 +609,7 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
             parts: parts.map((p) => ({ from: p.from, to: p.to, file: fileSource(p.file) })),
             sound: sound?.file ? fileSource(sound.file) : undefined,
             write: put,
-            signal,
+            signal: both,
           }),
         write,
       );

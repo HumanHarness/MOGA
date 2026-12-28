@@ -20,6 +20,8 @@ const EXPECT = {
   RepairOnly: 'pass',
   // an export going on in a deleted project (#3047): its file brings the folder back, without moga.json
   MadeHeld: 'StaysDeleted or NoFolderWithoutJson violated',
+  // the same with nothing of it open just then, between two of its parts (#3089)
+  MadeBetween: 'StaysDeleted or NoFolderWithoutJson violated',
   // a folder deleted and made again before the mirror (#3052): what the first one held stays in storage
   MadeAgain: 'SameAsMemory violated',
 };

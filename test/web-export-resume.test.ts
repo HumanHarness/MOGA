@@ -69,11 +69,11 @@ const film = (more = '') => `export default (
 );
 `;
 
-const op = async (page: Page, name: string, body: object) =>
+const op = async (page: Page, name: string, body: object, at = '') =>
   (await page.evaluate(
-    async ([name, body]) =>
-      (await fetch(`/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(),
-    [name, body] as const,
+    async ([name, body, at]) =>
+      (await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(),
+    [name, body, at] as const,
   )) as { ok: boolean; result: any; error?: string; code?: string }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const started = (page: Page) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
 
@@ -101,8 +101,8 @@ const store = (page: Page, rel: string, body: string) =>
     },
     [rel, body] as const,
   );
-/** Every file of the project's out/ and of the MOGA home's exports/ in browser storage. */
-const kept = (page: Page) =>
+/** Every file in browser storage. */
+const stored = (page: Page) =>
   page.evaluate(async () => {
     const out: string[] = [];
     const go = async (d: FileSystemDirectoryHandle, at: string) => {
@@ -111,8 +111,10 @@ const kept = (page: Page) =>
         else out.push(at + name);
     };
     await go(await navigator.storage.getDirectory(), '');
-    return out.filter((f) => /\.export\/|\/exports\//.test(f));
+    return out;
   });
+/** What an export keeps while it is made: its folder's files, and the MOGA home's word of it. */
+const kept = async (page: Page) => (await stored(page)).filter((f) => /\.export\/|\/exports\//.test(f));
 /** A file of the project as browser storage has it, on this disk. */
 async function taken(page: Page, rel: string): Promise<string> {
   const b64 = await page.evaluate(async (rel) => {
@@ -323,6 +325,36 @@ test('a transparent WebM is put together from its parts with its alpha', need, a
   assert.ok(
     r.stdout.every((v) => v < 16),
     'clear beside the bar in every frame',
+  );
+  await context.close();
+});
+
+test('a project deleted between two parts of its export stays deleted', need, async () => {
+  const { context, page } = await opened();
+  const starter = (await op(page, 'list_projects', {})).result.find((p: { dir: string }) => p.dir === '/moga/project');
+  const other = (await op(page, 'new_project', { name: 'Other' })).result;
+  // the room for the rest is asked for once a part is kept, when no file of the export is being made: it waits there
+  type Held = { goOn?: () => void };
+  const worker = page.workers().find((w) => /engine/.test(w.url())) ?? page.workers()[0]!;
+  await worker.evaluate(() => {
+    const get = FileSystemDirectoryHandle.prototype.getFileHandle;
+    FileSystemDirectoryHandle.prototype.getFileHandle = async function (name, o) {
+      if (name.startsWith('.room.')) await new Promise<void>((resolve) => ((globalThis as Held).goOn ??= resolve));
+      return get.call(this, name, o);
+    };
+  });
+  assert.ok((await render(page, { out: 'out/film.mp4', encode: { audioCodec: 'none' } })).ok);
+  while (!(await worker.evaluate(() => !!(globalThis as Held).goOn))) await page.waitForTimeout(20);
+  assert.equal((await kept(page)).filter((f) => /\/\d+[^/]*\.mp4$/.test(f)).length, 1);
+  const deleted = await op(page, 'delete_project', { id: starter.id, trash: false, close: true }, `/p/${other.id}`);
+  assert.ok(deleted.ok, deleted.error);
+  await worker.evaluate(() => (globalThis as Held).goOn!());
+  await page.waitForFunction(async () => !(await navigator.locks.query()).held?.some((l) => l.name?.startsWith('moga-export-')));
+  // the mirror runs every second
+  await page.waitForTimeout(2500);
+  assert.deepEqual(
+    (await stored(page)).filter((f) => f.startsWith('moga/project/')),
+    [],
   );
   await context.close();
 });
