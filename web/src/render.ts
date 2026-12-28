@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { DisplayView } from '../../core/project-colour.ts';
 import type { Range } from '../../core/types.ts';
 import { stripFrames, type Crop, type Encode } from '../../ops/encode.ts';
-import type { PreviewResult } from '../../ops/render.ts';
+import type { PreviewResult, Unfinished } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { JobProgress } from '../../ops/render-jobs.ts';
 import { mediaStill, probe } from './media.ts';
@@ -129,6 +129,13 @@ export class Renderer extends EventEmitter {
       }
       return out;
     };
+  }
+  /** The project's exports that were cut off: a tab keeps none yet (#3089). The Exports panel asks. */
+  unfinished(): Promise<Unfinished[]> {
+    return Promise.resolve([]);
+  }
+  dropUnfinished(id: string): Promise<void> {
+    return Promise.reject(new Error(`no unfinished export "${id}"`));
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;

@@ -190,3 +190,18 @@ test('with the tab in the background, a still says to bring it to the front and 
   assert.match((await op('still', { composition: 'plain', t: ['0f'] })).error ?? '', /background/);
   assert.equal((await op('cancel', { job: id })).result.status, 'cancelled');
 });
+
+test('the tab answers the Exports panel, which asks for the exports that were cut off', { timeout: 120_000 }, async () => {
+  const chrome = await launchChromium();
+  try {
+    const page = await chrome.newPage();
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const asked = await page.evaluate(async () =>
+      (await fetch('/api/ops/unfinished_exports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json(),
+    );
+    assert.deepEqual([asked.error, asked.result], [undefined, []]);
+  } finally {
+    await chrome.close();
+  }
+});
