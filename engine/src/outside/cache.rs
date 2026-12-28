@@ -89,6 +89,8 @@ pub struct Cached {
     inner: LazyCell<Renderer, Start>,
     /// the project's folder, which a page's src is relative to
     base: PathBuf,
+    /// the folder whose moga.json says which domains its pages may read
+    settings: PathBuf,
     dir: PathBuf,
     /// each file of the pages' folders, hashed, and each folder's hash as this frame found it
     files: HashMap<PathBuf, Seen>,
@@ -111,6 +113,12 @@ pub struct Cached {
 }
 
 impl Cached {
+    /// The folder whose moga.json says which domains a page may read, in place of the project's: an export's own copy.
+    pub fn settings(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.settings = dir.into();
+        self
+    }
+
     /// Keep exact frames in `dir` (made if missing), at most `budget` bytes. Start the
     /// browser only on a miss. CEF can start once per process, so keep a failure too.
     pub fn new(
@@ -119,7 +127,7 @@ impl Cached {
         dir: impl Into<PathBuf>,
         budget: u64,
     ) -> Result<Self, String> {
-        let dir = dir.into();
+        let (base, dir) = (base.into(), dir.into());
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let (send, take) = mpsc::sync_channel(QUEUE);
         let at = dir.clone();
@@ -129,7 +137,8 @@ impl Cached {
             .map_err(|e| format!("page frames: {e}"))?;
         Ok(Self {
             inner: LazyCell::new(Box::new(start)),
-            base: base.into(),
+            settings: base.clone(),
+            base,
             dir,
             files: HashMap::new(),
             folders: HashMap::new(),
@@ -216,7 +225,7 @@ impl Cached {
             files.push((rel.join("/"), self.files[&path].hash));
         }
         // what the project lets its pages read from the web decides what they show, as their files do
-        let domains = super::domains::of_project(&self.base);
+        let domains = super::domains::of_project(&self.settings);
         if !domains.is_empty() {
             let said = xxhash_rust::xxh3::xxh3_128(domains.join("\n").as_bytes());
             files.push((super::domains::HASHED_AS.to_owned(), said));
@@ -704,6 +713,7 @@ mod tests {
             preview_cache: None,
             inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
+            settings: PathBuf::new(),
             dir: PathBuf::new(),
             files: HashMap::new(),
             folders: HashMap::new(),

@@ -11,6 +11,7 @@ import type { Context } from '../context.ts';
 import { ALPHA_CODECS, audioCodecRefusal, colourRefusal, videoExt, type Codec } from '../encode.ts';
 import type { Job, Progress, VideoResult } from '../render.ts';
 import type { FileCheck, NotedJob, RenderedVideo } from '../../core/render-rpc.ts';
+import type { Range } from '../../core/types.ts';
 import { background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { EXPORT_SOUND } from './export-sound.ts';
@@ -25,7 +26,7 @@ export const RENDER_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact. Its sound is AAC in an MP4 or .mov and Opus in a WebM, at encode.audio kbps; encode.audioCodec "pcm" writes 24-bit PCM in a ProRes .mov, "none" leaves the sound out (export_sound writes the sound alone). alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it. view picks the OpenColorIO display and view the film is written through once, after compositing (default: the project\'s delivery view, set_delivery_view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); the answer names it. For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
+      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact. Its sound is AAC in an MP4 or .mov and Opus in a WebM, at encode.audio kbps; encode.audioCodec "pcm" writes 24-bit PCM in a ProRes .mov, "none" leaves the sound out (export_sound writes the sound alone). alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it. view picks the OpenColorIO display and view the film is written through once, after compositing (default: the project\'s delivery view, set_delivery_view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); the answer names it. For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused. A render that is cut off (a crash, a power cut, a full disk, a cancel) keeps what it has made: the same call goes on from there (unfinished_exports lists them).',
     positional: ['composition'],
     run: async (ctx, i) => {
       if (i.alone && !i.element) throw new Error('alone renders one element: name it with element');
@@ -79,9 +80,20 @@ export const RENDER_OPERATIONS: Operation[] = [
           },
         };
       };
-      const items = await Promise.all(langs.map(draw));
+      // what names an export: how it is run, and which of its languages is made, is not part of it
+      const { background: _b, unfinished, absolute_out: _a, lang: _l, ...asked } = i;
+      const items = (await Promise.all(langs.map(draw))).map((x, k) => ({
+        ...x,
+        options: {
+          ...x.options,
+          kept: {
+            input: { ...asked, ...(langs[k] && { lang: langs[k] }) },
+            ...(unfinished && { unfinished }),
+          },
+        },
+      }));
       // one file, one render at a time: two encoders writing it at once spoil it and each other
-      const key = JSON.stringify({ ...i, background: undefined });
+      const key = JSON.stringify({ ...i, background: undefined, unfinished: undefined });
       for (const { options } of items) {
         const w = writerOf(options.out);
         if (!w) continue;
@@ -97,14 +109,16 @@ export const RENDER_OPERATIONS: Operation[] = [
             : `${file} is being written by another render: wait for it, or render to another out`,
         );
       }
+      const fpsOf = (r: Range) => r.frames / (r.to - r.from);
       const shape = async (rs: VideoResult[]) => {
         const out = await Promise.all(
           rs.map(async (r, k) => ({
             ...r,
             ...(all ? { lang: langs[k] } : {}),
             out: i.absolute_out ? r.out : rel(ctx, r.out),
-            from: +items[k].rg.from.toFixed(3),
-            to: +items[k].rg.to.toFixed(3),
+            // of the video made: one gone on with is of the composition as it was
+            from: +(r.fromFrame / fpsOf(items[k].rg)).toFixed(3),
+            to: +(r.toFrame / fpsOf(items[k].rg)).toFixed(3),
             check: await fileCheck(r.out, rel(ctx, r.out)),
             ...(view ? { view: viewAnswer(view) } : {}),
           })),
@@ -129,6 +143,17 @@ export const RENDER_OPERATIONS: Operation[] = [
       } finally {
         unclaim();
       }
+    },
+  }),
+  rpcOperation('unfinished_exports', {
+    writes: true,
+    idempotent: true,
+    fr: 'FR4',
+    description:
+      'The video renders of this project that were cut off (a crash, a power cut, a full disk, a cancel), latest first, with the frames made so far (done/total), the disk they take (bytes) and the input render was called with: calling render with it again makes only the rest. drop removes one and what it had made. One not gone on with for 14 days is removed.',
+    run: async (ctx, i) => {
+      if (i.drop) await ctx.renderer.dropUnfinished(i.drop);
+      return (await ctx.renderer.unfinished()).map((u) => ({ ...u, out: rel(ctx, u.out) }));
     },
   }),
   EXPORT_SOUND,
@@ -212,7 +237,7 @@ export const JOB_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR4',
     description:
-      'Render, preview and proxy jobs (render with background: true, or one that outlasted an MCP call) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish (over MCP at most 45 s a call: call again while it still runs); cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
+      'Render, preview and proxy jobs (render with background: true, or one that outlasted an MCP call) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish (over MCP at most 45 s a call: call again while it still runs); cancel=true stops it (a video render keeps what it has made: rendering it again goes on from there).',
     run: async (ctx, i) => {
       const id = i.job ?? i.id;
       if (!id) return ctx.renderer.list();
@@ -229,7 +254,7 @@ export const JOB_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Stop a proxy or background render job (render with background: true). Its pages close and its encoder is killed; frames already rendered stay in the frame cache, so rendering again reuses them. A job that has ended stays as it was. Returns the job; jobs lists them.',
+      'Stop a proxy or background render job (render with background: true). Its encoder is killed; a video render keeps what it has made, and rendering it again goes on from there (unfinished_exports lists and drops them). A job that has ended stays as it was. Returns the job; jobs lists them.',
     positional: ['job'],
     run: (ctx, i) => {
       const id = i.job ?? i.id;

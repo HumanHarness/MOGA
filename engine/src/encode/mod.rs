@@ -64,6 +64,15 @@ impl Codec {
             _ => Err(format!("unknown codec {s} (h264, h265, prores, vp9)")),
         }
     }
+
+    /// The extension of the file it is written into.
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::H264 | Self::Hevc => "mp4",
+            Self::ProRes => "mov",
+            Self::Vp9 => "webm",
+        }
+    }
 }
 
 /// How the planes an export's frames are converted into are laid out.
@@ -196,6 +205,9 @@ pub struct Settings {
     pub alpha: bool,
     /// The part of the frame written, in its pixels (x, y, width, height), each even: one element cut to its box.
     pub crop: Option<[u32; 4]>,
+    /// The file is one part of a film, joined with the others afterwards: its light levels are left unmeasured in it
+    /// ([`light::UNMEASURED`]), as they are the whole film's to say.
+    pub part: bool,
 }
 
 impl Settings {
@@ -216,6 +228,7 @@ impl Settings {
             threads: None,
             alpha: false,
             crop: None,
+            part: false,
         }
     }
 
@@ -674,8 +687,9 @@ struct Pending {
 pub struct Encoder {
     backend: Box<dyn Backend>,
     convert: Convert,
-    /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
-    light: Option<(light::Meter, PathBuf)>,
+    /// a PQ film's content light levels, measured as it is drawn, and the file they are stamped into once it is
+    /// finished (none for a part of a film)
+    light: Option<(light::Meter, Option<PathBuf>)>,
     pending: Option<Pending>,
     /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
@@ -693,7 +707,8 @@ impl Encoder {
                 s.encoded,
             ),
             backend,
-            light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
+            light: (s.colour == Output::Pq)
+                .then(|| (light::Meter::new(device), (!s.part).then(|| s.path.clone()))),
             pending: None,
             times: Vec::new(),
         }
@@ -812,12 +827,12 @@ impl Encoder {
         let mut summary = self.backend.finish()?;
         if let Some((light, path)) = measured {
             #[cfg(not(target_arch = "wasm32"))]
-            {
+            if let Some(path) = path {
                 light::stamp(&path, light)?;
                 summary.bytes = std::fs::metadata(&path).map_or(summary.bytes, |m| m.len());
             }
             #[cfg(target_arch = "wasm32")]
-            let _ = (&path, &mut summary);
+            let _ = (path, &mut summary);
             return Ok((summary, Some(light)));
         }
         Ok((summary, None))

@@ -52,13 +52,14 @@ impl Inputs {
         self.config.as_ref().map(|(c, w)| (c, w.as_str()))
     }
 
-    /// Reads moga.json's `colour` again when the file changed since, and the config it names: true when what the
+    /// Reads the `colour` of `settings`' moga.json again when the file changed since, and the config it names, found
+    /// from `root` as every file of the project is: true when what the
     /// engine reads through changed. A config that does not load is said once and read as none: the files that name
     /// its spaces are drawn by their tags, and `project_colour` tells the person why (ops/project-colour.ts). The web
     /// engine reads no files: its host sends the config ([`Inputs::set`], protocol `colourConfig`).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn read(&mut self, root: &std::path::Path) -> bool {
-        let file = root.join("moga.json");
+    pub(crate) fn read(&mut self, root: &std::path::Path, settings: &std::path::Path) -> bool {
+        let file = settings.join("moga.json");
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
         if self.seen.as_ref().is_some_and(|(m, _)| *m == modified) {
             return false;

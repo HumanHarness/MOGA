@@ -1169,6 +1169,8 @@ pub struct Media {
     pace: Pace,
     /// where a relative `src` is looked up (the project's folder)
     root: PathBuf,
+    /// the folder whose moga.json and library/media.json say how its files are read ([`Media::settings`])
+    settings: PathBuf,
     clips: HashMap<Stream, Result<Clip, Error>>,
     /// clips the host made of frames it named (baked preview frames), by src
     frames: HashMap<String, Arc<dyn Frames>>,
@@ -1262,10 +1264,12 @@ impl Drop for Media {
 
 impl Media {
     pub fn new(backend: Box<dyn Backend>, root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
         Self {
             backend: Arc::from(backend),
             pace: Pace::Asked,
-            root: root.into(),
+            settings: root.clone(),
+            root,
             clips: HashMap::new(),
             frames: HashMap::new(),
             opening: HashMap::new(),
@@ -1300,6 +1304,14 @@ impl Media {
             short: None,
             shown_files: 0,
         }
+    }
+
+    /// Reads the project's settings (moga.json's colour, library/media.json's colours) from `dir`, a copy of them as
+    /// they were, while its files are still found in the project: an export draws all of its frames with the settings
+    /// it began with.
+    pub fn settings(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.settings = dir.into();
+        self
     }
 
     /// Counts what the clips' readers hold in `ledger`, within its budget, rather than the process's shared one
@@ -1499,11 +1511,11 @@ impl Media {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.inputs.read(&self.root.clone()) && self.project_colours.is_some() {
+        if self.inputs.read(&self.root, &self.settings) && self.project_colours.is_some() {
             // the config changed: every file naming one of its spaces reads again
             self.forget_all();
         }
-        let file = self.root.join("library").join("media.json");
+        let file = self.settings.join("library").join("media.json");
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
         if let Some(was) = &self.project_colours
             && was.modified == modified

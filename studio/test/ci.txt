@@ -31,6 +31,7 @@ studio/test/error-notice.test.tsx
 studio/test/export-alone.test.tsx
 studio/test/export-destination.test.tsx
 studio/test/export-failed.test.tsx
+studio/test/export-unfinished.test.tsx
 studio/test/file-import-window.test.tsx
 studio/test/font-picker.test.tsx
 studio/test/format-new.test.tsx

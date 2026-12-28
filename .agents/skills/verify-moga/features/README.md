@@ -47,3 +47,4 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Preview tabs, property layouts, track groups and time filtering | Studio | no | [preview-range.md](preview-range.md) |
 | What a version changed: the layer rows' change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |
 | Compare two to four compositions or versions together or independently | CLI, HTTP, MCP, Studio | no | [version-grid.md](version-grid.md) |
+| Exports that go on: a video export cut off half way is finished by exporting the same again | CLI, HTTP, MCP | no | [unfinished-exports.md](unfinished-exports.md) |

@@ -1216,6 +1216,7 @@ struct Shown {
 /// The CEF outside renderer: a browser per page (its source, size and scale), kept between frames.
 pub struct Cef {
     base: PathBuf,
+    settings: PathBuf,
     own: std::sync::Arc<super::OwnSheets>,
     three: Option<PathBuf>,
     cache: PathBuf,
@@ -1356,6 +1357,12 @@ impl Shipped {
 }
 
 impl Cef {
+    /// The folder whose moga.json says which domains a page may read, in place of the project's: an export's own copy.
+    pub fn settings(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.settings = dir.into();
+        self
+    }
+
     /// Starts CEF in this process. `base` is the project's folder, which .html sources are found in. Once a process:
     /// CEF cannot start again after it has shut down. `shipped`: what a page may read that comes with MOGA.
     pub fn new(base: impl Into<PathBuf>, shipped: &Shipped) -> Result<Self, String> {
@@ -1414,6 +1421,7 @@ impl Cef {
                 .map(|b| file_url(&b.to_string_lossy())),
         );
         Ok(Cef {
+            settings: base.clone(),
             base,
             own: own.into(),
             three: shipped.three.clone(),
@@ -1475,7 +1483,7 @@ impl Cef {
             Requests::new(Fetches::new(
                 self.own.clone(),
                 self.three.clone(),
-                super::domains::of_project(&self.base).into(),
+                super::domains::of_project(&self.settings).into(),
             )),
         );
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the

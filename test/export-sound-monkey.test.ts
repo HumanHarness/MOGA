@@ -7,7 +7,7 @@
 // - export_sound: random formats, bitrates, depths, rates, parts (element, from/to past the end, backwards) and
 //   out names, valid or not. Each either is refused with the reason it should be, or writes one sound stream in the
 //   format and rate asked for, as long as the stretch range() resolves, and leaves no partial file behind.
-// - The mix a film's picture is given (mixFilm, muxFilmSound) is as long as the picture, whatever the stretch, the frame
+// - The mix a film's picture is given (mixFilm, encodeFilmSound, joinFilm) is as long as the picture, whatever the stretch, the frame
 //   rate and the bitrate, and the picture keeps every frame.
 // The engine walks need moga-gpu built (cd engine && cargo build --release --bin moga-gpu).
 import assert from 'node:assert/strict';
@@ -20,8 +20,9 @@ import { createContext } from '../ops/context.ts';
 import { audioCodecRefusal, rateArg, soundFileRefusal } from '../ops/encode.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
+import { concatList } from '../ops/export-run.ts';
 import { registry } from '../ops/registry.ts';
-import { mixFilm, muxFilmSound } from '../ops/sound-mix.ts';
+import { encodeFilmSound, joinFilm, mixFilm } from '../ops/sound-mix.ts';
 import {
   AUDIO_KBPS,
   encodeSound,
@@ -230,8 +231,13 @@ for (const seed of SEEDS)
           'libx264',
           video,
         ]);
-        await muxFilmSound(video, mix, kbps);
-        const p = probe(video);
+        const sound = path.join(dir, `s${i}.m4a`);
+        const list = path.join(dir, `v${i}.txt`);
+        const out = path.join(dir, `film${i}.mp4`);
+        await encodeFilmSound(mix, sound, kbps);
+        fs.writeFileSync(list, concatList([{ from: 0, to: frames, file: video }], fps));
+        await joinFilm(list, sound, out, frames);
+        const p = probe(out);
         const v = p.streams.find((s) => s.codec_type === 'video')!;
         const s = p.streams.find((s) => s.codec_type === 'audio')!;
         assert.equal(Number(v.nb_frames), frames, `the picture is whole: ${at}`);

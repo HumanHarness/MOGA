@@ -55,6 +55,18 @@ export const contracts = {
     model: 'formal/frame-supply/DiskTotal',
     monkey: 'cache-sweep',
   },
+  exports: {
+    keep: 'The parts of a film already made, and the composition as it was when the export began.',
+    overwrite: 'One process works on an export at a time. A finished film replaces the file of its name.',
+    retry: 'Render the same again: only the frames no part has are drawn.',
+    offline: 'The parts are on this computer, beside the film. Nothing waits for the room or the Hub.',
+    permission: 'Who may render may go on with an export or remove it.',
+    undo: 'No history entry. A removed export is made again from its beginning.',
+    recovery: 'Refused with why when what it was made of changed: finish it as it was, or start over.',
+    journey: 'unfinished-exports',
+    model: 'formal/export/Resume',
+    monkey: 'export-run',
+  },
   document: {
     ...room,
     keep: 'Independent files, keys and distinct item ids.',
@@ -276,6 +288,7 @@ export const reviewed = {
     both: 'fetch_media relink_media import_file',
   },
   // a gesture on the preview's frame writes one of these when the hand lets go (#1801); an agent moves the camera too
+  exports: { external: 'unfinished_exports' },
   frame: { both: 'move_camera', person: 'transform_elements' },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },

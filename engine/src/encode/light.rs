@@ -31,6 +31,17 @@ pub struct Light {
 }
 
 impl Light {
+    /// The levels of a film made of two parts, either of which may not say.
+    pub fn brighter(a: Option<Self>, b: Option<Self>) -> Option<Self> {
+        let (Some(x), Some(y)) = (a, b) else {
+            return a.or(b);
+        };
+        Some(Self {
+            max_cll: x.max_cll.max(y.max_cll),
+            max_fall: x.max_fall.max(y.max_fall),
+        })
+    }
+
     /// The levels as written (MaxCLL then MaxFALL, big-endian), each raised by at most 1 cd/m² so no two zero bytes
     /// meet in them or before the byte after them: in the stream, two zero bytes and a third below 4 would need an
     /// emulation prevention byte, which a stamp in place cannot add.

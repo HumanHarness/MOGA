@@ -31,7 +31,7 @@ type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: strin
 /** An outside agent's own tools: CORE, and what making a film takes besides its own file tools, so a first film needs
  * no load_tools. It changes a composition as its file (compositions/<name>.tsx, a new file a new composition), and
  * lint answers what does not compile (issue #1905). */
-const EDITOR_OUTSIDE = new Set(['list_projects', 'new_project', 'jobs', 'cancel', 'inbox', 'wait_feedback', 'info']);
+const EDITOR_OUTSIDE = new Set(['list_projects', 'new_project', 'jobs', 'cancel', 'unfinished_exports', 'inbox', 'wait_feedback', 'info']);
 export const MCP_CORE = [...CORE, 'inbox', 'timeline', 'element_params', 'note', 'render', 'jobs', 'link'];
 
 /** These pick the project the tools after them work on. */

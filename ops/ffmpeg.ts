@@ -154,10 +154,10 @@ export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptio
 
 /** Runs ffmpeg or ffprobe to its end beside this thread, once there is memory for it (at most `waitMs`), and answers how
  * it ended and all it said. runFfmpeg is for a run that can be stopped or can stall. */
-export async function ffmpegBeside(cmd: string, args: string[], o: { waitMs?: number } = {}): Promise<Ran> {
-  const release = tryReserve(cmd) ?? (await reserveSoon(cmd, o.waitMs ?? STALL_MS));
+export async function ffmpegBeside(cmd: string, args: string[], o: { waitMs?: number; signal?: AbortSignal } = {}): Promise<Ran> {
+  const release = tryReserve(cmd) ?? (await reserveSoon(cmd, o.waitMs ?? STALL_MS, o.signal));
   try {
-    return await runBeside(cmd, args);
+    return await runBeside(cmd, args, { signal: o.signal });
   } finally {
     release();
   }

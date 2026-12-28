@@ -803,6 +803,20 @@
       "controls": ["export-list", "export-stop-*", "export-retry-*", "export-show-*", "export-clear"]
     },
     {
+      "id": "export-unfinished",
+      "panel": "exports",
+      "en": {
+        "title": "Unfinished exports",
+        "what": "Go on with an export that was cut off, finish it as it was, start it over, or give it up."
+      },
+      "zh": {
+        "title": "未完成的导出",
+        "what": "继续被中断的导出，按当时的内容做完，重新开始，或放弃。"
+      },
+      "controls": ["export-continue-*", "export-restart-*", "export-drop-*"],
+      "keywords": ["继续导出", "断点续导", "resume", "unfinished"]
+    },
+    {
       "id": "feedback-list",
       "panel": "chat",
       "en": {
@@ -13463,6 +13477,13 @@
       "features": ["export-queue"]
     },
     {
+      "id": "export-continue-*",
+      "panel": "exports",
+      "kind": "Button",
+      "file": "studio/features/export-unfinished.tsx",
+      "features": ["export-unfinished"]
+    },
+    {
       "id": "export-detail-*",
       "panel": "exports",
       "kind": "View",
@@ -13477,6 +13498,17 @@
         "zh": "收起导出设置"
       },
       "file": "studio/features/export-pane.tsx"
+    },
+    {
+      "id": "export-drop-*",
+      "panel": "exports",
+      "kind": "IconButton",
+      "label": {
+        "en": "Give up",
+        "zh": "放弃"
+      },
+      "file": "studio/features/export-unfinished.tsx",
+      "features": ["export-unfinished"]
     },
     {
       "id": "export-file-*",
@@ -13585,6 +13617,17 @@
       "file": "studio/features/export-pane.tsx"
     },
     {
+      "id": "export-restart-*",
+      "panel": "exports",
+      "kind": "Button",
+      "label": {
+        "en": "Start over",
+        "zh": "重新开始"
+      },
+      "file": "studio/features/export-unfinished.tsx",
+      "features": ["export-unfinished"]
+    },
+    {
       "id": "export-retry-*",
       "panel": "exports",
       "kind": "IconButton",
@@ -13622,6 +13665,18 @@
       },
       "file": "studio/features/export-pane.tsx",
       "features": ["export-queue"]
+    },
+    {
+      "id": "export-unfinished-*",
+      "panel": "exports",
+      "kind": "View",
+      "file": "studio/features/export-unfinished.tsx"
+    },
+    {
+      "id": "export-unfinished-line-*",
+      "panel": "exports",
+      "kind": "Text",
+      "file": "studio/features/export-unfinished.tsx"
     },
     {
       "id": "exports-actions",

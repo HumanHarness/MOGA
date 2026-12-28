@@ -2742,6 +2742,16 @@ tool.doctor:
   de: 'Umgebung prüfen'
   fr: 'Vérifier l’environnement'
   pt: 'Verificar ambiente'
+tool.unfinished_exports:
+  en: 'Unfinished exports'
+  zh: '未完成的导出'
+  zh-Hant: '未完成的匯出'
+  ja: '未完了の書き出し'
+  ko: '끝나지 않은 내보내기'
+  es: 'Exportaciones sin terminar'
+  de: 'Unfertige Exporte'
+  fr: 'Exports inachevés'
+  pt: 'Exportações inacabadas'
 tool.cut_still:
   en: 'Cut from still'
   zh: '从静帧裁切'

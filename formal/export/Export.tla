@@ -1,7 +1,7 @@
 ------------------------------ MODULE Export ------------------------------
 (***************************************************************************)
 (* An export that reads its frames back to memory and hands them to an    *)
-(* encoder, then puts the film's sound beside the finished picture.        *)
+(* encoder, and encodes the film's sound to be put beside the picture.     *)
 (*                                                                         *)
 (* The promises:                                                           *)
 (*  1. The encoder is handed every frame once, in order, though the GPU    *)
@@ -18,7 +18,7 @@
 (*                                                                         *)
 (* Code: engine/src/encode/readback.rs (Readback::push, pop: SLOTS copies *)
 (* in flight, the oldest waited for and handed over), ops/run-beside.ts    *)
-(* pipeBeside, ops/sound-mix.ts muxFilmSound.                              *)
+(* pipeBeside, ops/sound-mix.ts encodeFilmSound.                           *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
