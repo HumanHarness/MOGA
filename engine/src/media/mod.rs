@@ -5257,6 +5257,34 @@ mod tests {
         exports_short_of_memory(true);
     }
 
+    /// With a little too much held, an export closes a clip, not many: each closed one is opened again every frame.
+    #[test]
+    fn an_export_short_of_a_little_memory_closes_one_clip() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        let held = Arc::new(AtomicUsize::new(0));
+        let total = Arc::new(AtomicUsize::new(200));
+        let backend = Small {
+            held: held.clone(),
+            most: Arc::default(),
+            fit: None,
+        };
+        let mut m = Media::new(Box::new(backend), "/").pace(Pace::Every);
+        let (now_held, all) = (held.clone(), total.clone());
+        m.left = Arc::new(move || {
+            let left = all.load(Relaxed).saturating_sub(now_held.load(Relaxed));
+            Some(left as u64 * (150 << 20))
+        });
+        for k in 0..6 {
+            m.next_frame();
+            for n in 0..8 {
+                m.still(&n.to_string(), k, 30.0).unwrap();
+            }
+        }
+        total.store(8 * SmallClip::ALL + 1, Relaxed);
+        m.next_frame();
+        assert_eq!(m.clips.len(), 7);
+    }
+
     fn exports_short_of_memory(refuses: bool) {
         use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
         const STEP: u64 = 150 << 20;
