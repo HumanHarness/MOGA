@@ -92,6 +92,7 @@ test/colour-views.test.ts
 test/compare-marks.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
+test/composition-length.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
 test/convert-core.test.ts
@@ -137,6 +138,7 @@ test/effects-lint.test.ts
 test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
+test/element-time-frames.test.ts
 test/encode.test.ts
 test/engine-bake-monkey.test.ts
 test/engine-bake.test.ts
@@ -180,6 +182,7 @@ test/feedback-state.test.ts
 test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts
 test/file-paths.test.ts
+test/file-waits.test.ts
 test/files.test.ts
 test/fit-keys.test.ts
 test/follow-plan.test.ts
@@ -280,6 +283,7 @@ test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
 test/lint-pages.test.ts
+test/linux-gpu.test.ts
 test/listed-sample.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts

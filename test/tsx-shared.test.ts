@@ -46,7 +46,7 @@ const shared = (tree: TsxTree, name = 'fade') => {
   return v && 'value' in v ? v.value : v;
 };
 const el = (tree: TsxTree, id: string) => tree.root[0]!.children.find((c) => c.id === id)!;
-const keysOf = (tree: TsxTree, id: string, attr = 'opacity') => literalKeys(resolvedSource(tree, el(tree, id).attrs[attr])!)?.map((k) => [k.at, k.value]);
+const keysOf = (tree: TsxTree, id: string, attr = 'opacity') => literalKeys(resolvedSource(tree, el(tree, id).attrs[attr])!, 30)?.map((k) => [k.at, k.value]);
 
 test('saving keys on an element that names a shared const writes the const, so every element sharing it changes', () => {
   const tree = ok(setAttr(parseTsx(TWO), 'a', 'opacity', '{[{ at: 0, value: 0 }, { at: 1, value: 0.5 }]}'));

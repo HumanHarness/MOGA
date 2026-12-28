@@ -23,7 +23,8 @@ const PAINTS = 3;
 export type PageParts = {
   html: string;
   token: string;
-  files: { type: string; body: Blob | string }[];
+  /** `of`: the project file a script is a copy of */
+  files: { type: string; body: Blob | string; of?: string }[];
   /** the file at each address the page may use */
   addresses: Record<string, number>;
   /** the addresses that are modules, for the page's import map */
@@ -330,9 +331,12 @@ function realm(k: Kit) {
     throw new TypeError(`cannot import "${s}": write its address out in the import`);
   };
   w.__mogaMeta = (url: string) => ({ url, resolve: (s: string) => new RealURL(s, url).href });
+  /** The file each script the page runs is a copy of: the shim can name only the copy. */
+  const copies = new Map<string, string>();
+  const named = (text: string) => text.replace(/blob:[^\s:]+/g, (copy) => copies.get(copy) ?? copy);
   const error = console.error.bind(console);
   console.error = (...a: unknown[]) => {
-    if (typeof a[0] === 'string' && a[0].startsWith('moga: ')) said = a[0].slice(6).split('\n')[0]!;
+    if (typeof a[0] === 'string' && a[0].startsWith('moga: ')) said = named(a[0].slice(6).split('\n')[0]!);
     error(...a);
   };
 
@@ -641,6 +645,7 @@ function realm(k: Kit) {
     const imports: Record<string, string> = {};
     for (const f of parts.files)
       urls.push(urlOf(typeof f.body === 'string' ? new Blob([filled(f.body)], { type: f.type }) : f.body.slice(0, f.body.size, f.type)));
+    for (const [i, f] of parts.files.entries()) if (f.of) copies.set(urls[i]!, f.of);
     for (const [address, i] of Object.entries(parts.addresses)) have.set(address, i < 0 ? null : urls[i]!);
     for (const address of parts.modules) imports[address] = have.get(address)!;
     for (const [at, face] of Object.entries(parts.faces)) {

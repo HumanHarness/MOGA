@@ -116,7 +116,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   let open: { text: string } | null = null;
   const server = await serveEngine(
     film ? undefined : ({} as HTMLCanvasElement),
-    (e) => void (e.moga === 'unplayable' && said.push(e)),
+    (e) => void ((e.moga === 'unplayable' || e.moga === 'playable') && said.push(e)),
     { pages: 'canvas' },
     async (pages: PageWanted[]) => {
       if (film) {
@@ -327,4 +327,34 @@ test('a page let go while it is drawn is not said to have failed, and one that f
     p.said.map((e) => e.moga === 'unplayable' && e.error),
     ['its script threw'],
   );
+});
+
+test('a page said to have failed is said to be drawn once a later load draws it, and one that fails again is not', async (t) => {
+  const p = await preview(t, 'pages/card.html', 10);
+  const load = (entry = 'a.tsx') => p.server.ask({ op: 'load', entry });
+  const said = () => p.said.map((e) => (e.moga === 'unplayable' ? e.error : e.moga));
+  await load();
+  p.ends.with = 'its script threw';
+  await p.still(0);
+  await sleep(100);
+  // an edit loads it again, and it still fails: neither said again nor said to be drawn
+  await load();
+  await p.still(1);
+  await sleep(100);
+  assert.deepEqual(said(), ['its script threw']);
+  p.ends.with = '';
+  await load();
+  await p.still(2);
+  await sleep(100);
+  assert.deepEqual(said(), ['its script threw', 'playable']);
+  // from now on it is a page like any other: drawn is no news, and a failure is
+  await load();
+  await p.still(3);
+  await sleep(100);
+  p.ends.with = 'its script threw';
+  p.write('new');
+  await load();
+  await p.still(4);
+  await sleep(100);
+  assert.deepEqual(said(), ['its script threw', 'playable', 'its script threw']);
 });

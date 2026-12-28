@@ -17,6 +17,24 @@ export async function dirFor(root: FileSystemDirectoryHandle, rel: string, creat
   return { dir: d, name: parts.at(-1)! };
 }
 
+/** Writes a file through `write`, given its handle. A file has to be made, empty, before it can be written: one made here
+ * and then refused (no room) is removed again, so storage never holds an empty file nobody wrote, which the next mirror
+ * would take for another tab's and put over the one in memory (#3096, formal/opfs/RefusedWrite.tla). */
+export async function writeFile(dir: FileSystemDirectoryHandle, name: string, write: (file: FileSystemFileHandle) => Promise<void>) {
+  let made = false;
+  const file = await dir.getFileHandle(name).catch((err: Error) => {
+    if (err.name !== 'NotFoundError') throw err;
+    made = true;
+    return dir.getFileHandle(name, { create: true });
+  });
+  try {
+    await write(file);
+  } catch (err) {
+    if (made) await dir.removeEntry(name).catch(() => {});
+    throw err;
+  }
+}
+
 /** Removes a file or folder; one already gone is no error. */
 export async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
   try {

@@ -1,12 +1,12 @@
 // 为整条轨道生成字幕 on a track's menu: the recording is transcribed first when it was not, and its captions follow by
-// themselves; made again they ask first and take the place of the old ones; a failed transcription makes none. A
+// themselves, also after a retry; made again they ask first and take the place of the old ones; a failed transcription makes none. A
 // subtitle file let go on a clip follows its cut, let go elsewhere starts at the drop, and says what of its look stayed
 // behind; a captions track's menu writes it out as SRT or VTT.
 import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/api/ops/';
 const ok = (result: unknown) => ({ body: { ok: true, result } });
-const running = ok({
+const job = {
   id: 'transcribe-1',
   kind: 'transcribe',
   input: { media: 'media:talk', src: 'media/talk.mp4' },
@@ -14,7 +14,8 @@ const running = ok({
   done: 0,
   total: 0,
   started: '2026-12-20',
-});
+};
+const running = ok(job);
 const written = ok({ media: 'media:talk', file: 'transcripts/talk.json', lang: 'zh', duration: 6, segments: 1, words: 8 });
 const made = ok({ tracks: [{ track: 'captions', lines: 3 }], start: 0 });
 const exported = ok({ out: 'out/film-captions.srt', lines: 3, skipped: 1 });
@@ -62,6 +63,54 @@ test('a transcription that fails makes no captions', async () => {
   await choose(app, 'track', '为整条轨道生成字幕');
   await app.waitUntil(() => says(app, '完成后会自动生成字幕'));
   await app.keyboard.press('f6');
+  await app.wait(300);
+  expect(asked(app, 'add_captions')).toEqual([]);
+});
+
+/** Asks for the track's captions, and its transcription fails; every job asked for is a new one. */
+const failed = async () => {
+  let n = 0;
+  const app = await started(() => ok({ ...job, id: `transcribe-${++n}`, started: `2026-12-2${n}` }));
+  await choose(app, 'track', '为整条轨道生成字幕');
+  await app.waitUntil(() => says(app, '完成后会自动生成字幕'));
+  await app.keyboard.press('f6');
+  await app.waitFor('id:transcribe-retry-talk.mp4');
+  return app;
+};
+const retry = async (app: App) => {
+  await app.press('id:transcribe-retry-talk.mp4');
+  await app.waitFor('id:transcribe-stop-talk.mp4');
+};
+
+test('a transcription that failed and is done on its retry makes the captions, once', async () => {
+  const app = await failed();
+  await retry(app);
+  // it can fail more than once
+  await app.keyboard.press('f6');
+  await app.waitFor('id:transcribe-retry-talk.mp4');
+  await retry(app);
+  expect(asked(app, 'add_captions')).toEqual([]);
+  await app.keyboard.press('f5');
+  await app.waitUntil(() => says(app, '已生成 3 条字幕'));
+  expect(asked(app, 'add_captions').map((a) => a.from)).toEqual(['main']);
+});
+
+test('captions asked for again after a failure are made once', async () => {
+  const app = await failed();
+  await choose(app, 'track', '为整条轨道生成字幕');
+  await app.waitFor('id:transcribe-stop-talk.mp4');
+  await app.keyboard.press('f5');
+  await app.waitUntil(() => says(app, '已生成 3 条字幕'));
+  await app.wait(300);
+  expect(asked(app, 'add_captions').length).toBe(1);
+});
+
+test('once a failure is put away, transcribing the recording later makes no captions', async () => {
+  const app = await failed();
+  await app.press('id:transcribe-dismiss-talk.mp4');
+  await app.waitUntil(() => !app.shows('id:transcribe-jobs'));
+  // the same recording is transcribed anew, by an agent or from its own menu
+  await app.keyboard.press('f10');
   await app.wait(300);
   expect(asked(app, 'add_captions')).toEqual([]);
 });

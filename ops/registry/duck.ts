@@ -12,6 +12,7 @@ import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { refused } from '../../core/error-code.ts';
 import { editTree } from '../../core/tsx-edits.ts';
+import { fpsOf } from '../../core/tsx-tree.ts';
 import { sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import { parseTranscript, transcriptPath } from '../../core/transcript.ts';
 import type { Context } from '../context.ts';
@@ -163,7 +164,7 @@ export const DUCK_OPERATIONS: Operation[] = [
           const f = findElement(tree, name);
           if ('why' in f) throw refused(f);
           const src = f.el.attrs.duckedFrom ?? f.el.attrs.volume ?? '{1}';
-          const v = valueOf(src);
+          const v = valueOf(src, fpsOf(tree));
           if (v.kind !== 'number' && !(v.kind === 'keys' && v.numeric && v.stops.every((k) => k.ease === undefined || k.ease === 'linear')))
             throw new Error(`${name}'s volume is ${src}: duck_music lays its dip over a still volume or straight keys`);
           const base: number | Stop[] = v.kind === 'number' ? v.n : v.stops;
@@ -180,7 +181,11 @@ export const DUCK_OPERATIONS: Operation[] = [
               edit: 'attr',
               element: at,
               attr: 'volume',
-              value: sourceOf(typeof next === 'number' ? { kind: 'number', n: next } : { kind: 'keys', numeric: true, stops: next }),
+              value: sourceOf(
+                typeof next === 'number'
+                  ? { kind: 'number', n: next }
+                  : { kind: 'keys', numeric: true, stops: next, frames: v.kind === 'keys' ? v.frames : undefined },
+              ),
             }),
           );
           done.push({ element: name, keys: typeof next === 'number' ? 0 : next.length });

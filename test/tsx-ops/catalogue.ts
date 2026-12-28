@@ -104,7 +104,7 @@ export function elements(tree: TsxTree): Found[] {
     for (const el of list) {
       const p = [...up, el.id];
       const keys = Object.entries(el.attrs).flatMap(([attr, src]) => {
-        const v = valueOf(src);
+        const v = valueOf(src, 30);
         return v.kind === 'keys' ? [{ attr, at: v.stops.map((s) => s.at) }] : [];
       });
       out.push({ path: [root.id, ...p].join('/'), el, keys, ...(layer ? { layer } : {}) });
@@ -204,15 +204,15 @@ export const KINDS: Kind[] = [
         op,
         input: { keys },
         check: ({ after }) => {
-          const before = valueOf(e!.el.attrs[value]!);
+          const before = valueOf(e!.el.attrs[value]!, 30);
           assert.equal(before.kind, 'keys');
           const left = before.stops.filter((s) => !times.some((t) => frame(t) === frame(s.at)));
-          const now = valueOf(elements(after.tree).find((x) => x.path === element)!.el.attrs[value]!);
+          const now = valueOf(elements(after.tree).find((x) => x.path === element)!.el.attrs[value]!, 30);
           if (left.length) assert.deepEqual(now, { ...before, stops: left });
           else {
             const rest = before.stops.length === 1 ? before.stops[0] : before.stops.find((s) => s.at === 0);
             assert.ok(rest);
-            assert.deepEqual(now, valueOf(`{${JSON.stringify(rest.value)}}`));
+            assert.deepEqual(now, valueOf(`{${JSON.stringify(rest.value)}}`, 30));
           }
         },
       };

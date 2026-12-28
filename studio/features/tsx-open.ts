@@ -4,7 +4,7 @@
 // tsxOpen is what the preview and the tab column read: the file, its tree, and the revision the preview reloads on
 // (it goes up only after the file was written).
 import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
-import { formatOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
+import { formatOf, fpsOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
 import { tellError } from '../error-notice';
 import { t as tr } from 'nsh/i18n';
 import { op, rpc } from '../api';
@@ -30,6 +30,9 @@ export function addedIds(): string[] {
   const { flight, queue } = tsxState();
   return [flight, ...queue].flatMap((e) => (e && 'edit' in e && e.edit.edit === 'add' ? [e.edit.node.id] : []));
 }
+
+/** The fps the open file's times in frames count in (core/tsx-tree.ts fpsOf). */
+export const tsxFps = scopedComputed(() => fpsOf(tsxState().tree ?? { root: [] }));
 
 /** The composition in TSX's own format (core/tsx-tree.ts `formatOf`): what the play bar runs over while no timeline is
  * read for it. */

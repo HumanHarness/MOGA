@@ -1,3 +1,4 @@
+import { fpsOf } from '../../core/tsx-tree.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { compileTsx } from '../tsx-compile.ts';
@@ -57,7 +58,7 @@ export const APPLY_TAKE = rpcOperation('apply_take', {
         const src = hit.el.attrs[attr];
         if (!Object.hasOwn(hit.el.attrs, attr)) throw new Error(`No such attribute: ${id}`);
         try {
-          return { element, attr, value: applyTake(src, i.take, target) };
+          return { element, attr, value: applyTake(src, i.take, target, fpsOf(tree)) };
         } catch (error) {
           throw new Error(`${id}: ${(error as Error).message}`);
         }

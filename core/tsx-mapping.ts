@@ -3,7 +3,7 @@ import type { MappingCurve } from './mapping-input.ts';
 import { controls, rangeOf } from './tool-bindings.ts';
 import { instanceAttrs, trackKind, rigControls } from './tsx-inputs.ts';
 import { findElement } from './tsx-attr.ts';
-import type { TsxTree, TsxEl } from './tsx-tree.ts';
+import { fpsOf, type TsxTree, type TsxEl } from './tsx-tree.ts';
 import { dependencies } from './tsx-dependencies.ts';
 import { windowOf } from './tsx-time.ts';
 import type { Driver, Mapping, MappingInput, MappingPlan } from './mapping-input.ts';
@@ -90,6 +90,7 @@ export function drivers(tree: TsxTree) {
     if (!src || trackKind(tree, item.el, c.attr, src) !== 'number') return [];
     return [{ element: c.element, attr: c.attr, min: r.min, max: r.max }];
   });
+  const fps = fpsOf(tree);
   for (const el of tree.root[0]?.children ?? []) {
     if (!id.test(el.id) || retimed(el)) continue;
     const rig = rigControls(el);
@@ -98,7 +99,7 @@ export function drivers(tree: TsxTree) {
       const m = readMap(src, tree);
       if (!m && trackKind(tree, el, attr, src) !== 'number') continue;
       const declared = rig[attr] ?? tree.definitions?.[el.tag]?.inputs?.[attr];
-      const v = valueOf(src);
+      const v = valueOf(src, fps);
       const values = m ? [m.low, m.high] : v.kind === 'keys' ? v.stops.map((k) => Number(k.value)) : v.kind === 'number' ? [v.n] : [];
       let min = declared?.min ?? 0,
         max = declared?.max ?? 1;
@@ -165,7 +166,7 @@ function independentKeys(tree: TsxTree, target: string, m: Mapping) {
   if ('why' in from || 'why' in to) throw Error('Mapping endpoint missing');
   if (m.curve && m.curve !== 'linear') throw Error('Keep the nonlinear mapping: converting only endpoints would change the motion');
   const src = instanceAttrs(from.el, tree)[m.attr];
-  const v = src ? valueOf(src) : null;
+  const v = src ? valueOf(src, fpsOf(tree)) : null;
   if (!v || !(v.kind === 'number' || (v.kind === 'keys' && v.numeric))) throw Error('Expected a numeric control');
   const ends = [from, to].map((e) => windowOf(tree, e.path));
   if (
@@ -187,7 +188,12 @@ function independentKeys(tree: TsxTree, target: string, m: Mapping) {
     )
   )
     throw Error('Keep the mapping: clipping the curve may change its motion');
-  return sourceOf({ kind: 'keys', numeric: true, stops: stops.map((s) => ({ ...s, value: mappedValue(m, Number(s.value)) })) });
+  return sourceOf({
+    kind: 'keys',
+    numeric: true,
+    ...(v.kind === 'keys' && v.frames ? { frames: v.frames } : {}),
+    stops: stops.map((s) => ({ ...s, value: mappedValue(m, Number(s.value)) })),
+  });
 }
 
 /** A proposal, a graph edit and a batch edit all go through the same checks. */

@@ -54,7 +54,7 @@ function literal(src: string): unknown {
   }
 }
 export function plain(src: string): Plain {
-  const v = valueOf(src);
+  const v = valueOf(src, 30);
   switch (v.kind) {
     case 'number':
       return v.n;

@@ -2,6 +2,8 @@
 // writes with createWritable where the browser has it (store.ts); Safari before 26 (iOS 18 and earlier) has
 // getFileHandle but no createWritable, and there createSyncAccessHandle, which only a worker may call, is the way to
 // write. Safari 15.2–16 returned promises from the handle's methods (an older draft of the standard), so each is awaited.
+import { writeFile } from './opfs-dir.ts';
+
 /** The end of a file's name while it is written beside the file it replaces (store.ts reads it too). */
 const TMP = '.moga-tmp';
 export type WriteRequest = { id: number; path: string; data: Uint8Array };
@@ -49,7 +51,7 @@ self.onmessage = async (e: MessageEvent<WriteRequest>) => {
       }
     }
     if (!moved) {
-      await writeWhole(await dir.getFileHandle(name, { create: true }), data);
+      await writeFile(dir, name, (file) => writeWhole(file, data));
       await dir.removeEntry(name + TMP).catch(() => {});
     }
     self.postMessage({ id } satisfies WriteReply);

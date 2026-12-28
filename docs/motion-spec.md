@@ -260,6 +260,8 @@ Write a composition’s `duration`, a layer’s `start` and `duration`, and keyf
 or whole frames with an `f` suffix. The composition’s `fps` sets the frame rate (default 30). At 30 fps,
 `start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A keyframe
 `{ at: "30f", value: 100 }` lands one second after the layer starts. The host still supplies `t` in seconds.
+An edit writes a layer’s `start` and `duration`, and the keyframes of a list, back as they were written: frames stay
+frames, unless the new time falls between two of them. Frames in a component count in the `fps` of the composition that places it.
 On `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life. Use a number from 0 to 1.
 
 ### Checking a MOGA TSX composition

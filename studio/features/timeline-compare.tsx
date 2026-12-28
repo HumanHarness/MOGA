@@ -525,7 +525,7 @@ function Bar(props: { mark: Mark; row: MarkRow; side: 'before' | 'after'; top: n
 /** A value's keyframes on both sides: hollow where they were, solid where they are. */
 function ValueLane(props: { field: MarkField; mark: Mark }) {
   const keys = (src: string | undefined) => {
-    const v = src === undefined ? null : valueOf(src);
+    const v = src === undefined ? null : valueOf(src, laneRows()?.fps ?? 30);
     return v?.kind === 'keys' ? v.stops : [];
   };
   const from = (side: 'before' | 'after') => (side === 'before' ? (oldSpan(props.mark, contentShifts())?.start ?? 0) : (props.mark.after?.clip.start ?? 0));

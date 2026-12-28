@@ -13,10 +13,11 @@ import { ListRow } from '../ui/list';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 import { here, scoped, type Win } from '../scope';
 import { rpc, type Note } from '../api';
-import { noteAt, noteComposition, quote, refresh, shownNotes, timeline, timelineComposition } from '../store';
+import { noteAt, noteComposition, quote, refresh, shownNotes, tellError, timeline, timelineComposition } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
 import { agentMode } from './agent-access';
+import { errorWords } from './error-words';
 import { noteFocused, seek } from './feedback';
 
 /** The person's notes on the composition in front: kept for the batch, or handed and still open. */
@@ -154,7 +155,7 @@ export const agentWaiter = waiter;
 
 /** The batch: the notes kept (each sent alone or deleted) or the ones handed, and the buttons that hand all that is
  * kept, each to its own agent. In the popup by 批注 under the play bar and at the foot of 反馈's 批注 side. `start`:
- * which list shows first; `done`: after a hand. */
+ * which list shows first; `done`: a hand was pressed. */
 export function Batch(props: {
   start?: 'kept' | 'handed';
   done?: () => void;
@@ -172,7 +173,10 @@ export function Batch(props: {
   const rows = () => (shown() === 'kept' ? kept() : handed());
   const hand = (to: To) => {
     props.onGone?.(kept().map((n) => n.id));
-    void handFeedback(to).then(() => props.done?.());
+    // closed as it is pressed: closed once answered, it would take away a list opened again meanwhile
+    props.done?.();
+    const w = here();
+    void handFeedback(to).catch((e) => w.run(() => tellError(errorWords(e), e)));
   };
   return (
     <View class={props.class ?? 'gap-(--space-2)'} style={props.style} testID={props.testID}>

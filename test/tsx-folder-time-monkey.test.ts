@@ -54,7 +54,7 @@ function layersOf(tree: TsxTree): Layer[] {
     }
     const w = windowOf(tree, path);
     assert.ok(!('why' in w));
-    const v = valueOf(el.attrs.w!);
+    const v = valueOf(el.attrs.w!, 30);
     const stops =
       v.kind === 'keys' ? v.stops.map((s) => [s.at, s.value as number] as const) : v.kind === 'number' ? [[0, v.n] as const] : assert.fail(el.attrs.w);
     const wide = (t: number) => {
@@ -65,7 +65,7 @@ function layersOf(tree: TsxTree): Layer[] {
       const [a, b] = [stops[k - 1]!, stops[k]!];
       return a[1] + ((b[1] - a[1]) * (at - a[0])) / (b[0] - a[0]);
     };
-    const long = valueOf(el.attrs.duration!);
+    const long = valueOf(el.attrs.duration!, 30);
     assert.ok(long.kind === 'number');
     // a layer cut in two is one film still: its second half has the name of the first
     out.push({ id: el.id, path: path.join('/'), from: frames(w.start), to: frames(w.start + long.n), wide });

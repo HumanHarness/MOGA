@@ -28,9 +28,9 @@ const stroke = (from: number, to: number, x: number): PerformanceInput['takes'][
 const first = stroke(250, 750, 1);
 const last = stroke(1500, 2000, 0.75);
 const base = '{[{at: 0, value: 0}, {at: 3, value: 90}]}';
-const left = applyTake(base, first, mapping);
-const right = applyTake(base, last, mapping);
-const both = applyTake(left, last, mapping);
+const left = applyTake(base, first, mapping, 30);
+const right = applyTake(base, last, mapping, 30);
+const both = applyTake(left, last, mapping, 30);
 
 schedules('disjoint apply_take recordings and local reversals preserve both cuts', async (seed, random, t) => {
   const room = memoryRoom('owner', undefined, 'org_team');
@@ -126,7 +126,7 @@ test('a successful merge does not offer to restore the whole attribute, but over
   const peer = change(base, right);
   assert.deepEqual(overlap(mine, peer, undefined), []);
   for (const take of [stroke(250, 750, 0.5), stroke(500, 1000, 0.5)]) {
-    const other = applyTake(base, take, mapping);
+    const other = applyTake(base, take, mapping, 30);
     // the curve both edited goes with it, so the room keeps it beside the value it replaces (#2044)
     assert.deepEqual(overlap(mine, change(base, other), undefined), [{ file, path: ['attrs', 'x'], base }]);
     const files = { [file]: attr(other) };
@@ -158,9 +158,9 @@ test('unchanged protocol for ordinary values, opaque expressions and older rooms
 
 test('a scalar start, a hold and insertion and removal on either side of another take', () => {
   for (const src of ['{42}', '{[{at: 0, value: 1}, {at: 3, value: 2, ease: "hold"}]}']) {
-    const a = applyTake(src, first, mapping);
-    const b = applyTake(src, last, mapping);
-    const expected = applyTake(a, last, mapping);
+    const a = applyTake(src, first, mapping, 30);
+    const b = applyTake(src, last, mapping, 30);
+    const expected = applyTake(a, last, mapping, 30);
     for (const [mine, peer] of [
       [a, b],
       [b, a],
@@ -184,12 +184,12 @@ test('temporal influence includes interpolated frames outside the changed stop t
 test('three recordings from one revision, including the middle arriving last, can each be reversed', () => {
   const src = '{[{at: 0, value: 0}, {at: 4, value: 120}]}';
   const takes = [200, 1500, 2750].map((ms, i) => stroke(ms, ms + 500, 0.3 + i * 0.1));
-  const values = takes.map((take) => applyTake(src, take, mapping));
+  const values = takes.map((take) => applyTake(src, take, mapping, 30));
   // The uninterrupted parts of the original move are linear. Use the original pins to
   // avoid comparing different floating-point evaluation orders at sub-frame boundaries.
-  const pieces = values.map((s) => stopsOf(s)!.slice(1, -1));
+  const pieces = values.map((s) => stopsOf(s, 30)!.slice(1, -1));
   const expected = (ids: number[]) => recordingSource([{ at: 0, value: 0 }, ...ids.flatMap((i) => pieces[i]), { at: 4, value: 120 }]).value;
-  const offline = applyTake(values[0], takes[2], mapping);
+  const offline = applyTake(values[0], takes[2], mapping, 30);
   const middle = values[1];
   for (const order of [
     [middle, offline],
@@ -258,7 +258,7 @@ for (const op of ['undo', 'redo'])
       const members = [a, b];
       await ready(room, members, 1);
       const put = (m: typeof a, value: string) => m.run('set_tsx_attr', { path: file, element: 'bar', attr: 'x', value });
-      const mine = applyTake('{0}', first, mapping);
+      const mine = applyTake('{0}', first, mapping, 30);
       await put(a, mine);
       await ready(room, members, 2);
       if (op === 'redo') {
@@ -272,27 +272,27 @@ for (const op of ['undo', 'redo'])
       await a.run(op);
       await until(members, () => a.up.length === 1);
       if (conflict) {
-        await put(b, applyTake('{0}', stroke(250, 750, 0.25), mapping));
+        await put(b, applyTake('{0}', stroke(250, 750, 0.25), mapping, 30));
         await ready(room, [b], ++rev);
       }
-      await put(b, applyTake(prior, last, mapping));
+      await put(b, applyTake(prior, last, mapping, 30));
       await ready(room, [b], ++rev);
       a.hold(false);
       await ready(room, members, ++rev);
       assert.equal(room.applied.at(-1)!.dropped ?? 0, conflict ? 1 : 0);
       const bytes = formatFile(file, room.saved.files[file]);
       const x = parseTsx(bytes).root[0].children[0].children[0].attrs.x;
-      assert.equal(x, applyTake(conflict ? prior : reversed, last, mapping));
+      assert.equal(x, applyTake(conflict ? prior : reversed, last, mapping, 30));
       for (const m of members) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), bytes);
     });
   }
 
 test('interleaved offline batches keep both, each batch as its own stretches (#2044)', () => {
   const src = '{0}';
-  const batch = (ms: number) => applyTake(applyTake(src, stroke(ms, ms + 500, 1), mapping), stroke(ms + 1800, ms + 2300, 0.5), mapping);
+  const batch = (ms: number) => applyTake(applyTake(src, stroke(ms, ms + 500, 1), mapping, 30), stroke(ms + 1800, ms + 2300, 0.5), mapping, 30);
   const a = batch(200),
     b = batch(1100);
-  const all = applyTake(applyTake(a, stroke(1100, 1600, 1), mapping), stroke(2900, 3400, 0.5), mapping);
+  const all = applyTake(applyTake(a, stroke(1100, 1600, 1), mapping, 30), stroke(2900, 3400, 0.5), mapping, 30);
   for (const [mine, peer] of [
     [a, b],
     [b, a],
@@ -300,6 +300,6 @@ test('interleaved offline batches keep both, each batch as its own stretches (#2
     const files = { [file]: attr(peer) };
     assert.equal(overlap(change(src, mine), change(src, peer), undefined).length, 0);
     applyAll(files, change(src, mine));
-    assert.deepEqual(stopsOf(files[file].attrs.x), stopsOf(all));
+    assert.deepEqual(stopsOf(files[file].attrs.x, 30), stopsOf(all, 30));
   }
 });

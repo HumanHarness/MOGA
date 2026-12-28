@@ -8,7 +8,7 @@
 import { controlSchema, linkValue } from './tsx-link.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, lengthOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { layerRef, sourceOf, valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
@@ -53,7 +53,7 @@ function addLayer(ctx: Context, rel: string, tag: string, want: string, id: stri
   const root = tree.root[0]!;
   const taken = new Set(root.children.map((c) => c.id));
   if (id !== undefined && taken.has(id)) throw coded('element/taken', { id }, `there is already an element "${id}"`);
-  const length = rootNumber(root, 'duration', 0);
+  const length = lengthOf(root) ?? 0;
   if (time.at !== undefined && length && time.at >= length) throw new Error(`at ${time.at} s is past the end of the composition (${length} s)`);
   if (time.dur !== undefined && time.dur <= 0) throw new Error('dur must be above 0');
   const own = { ...attrs, ...(time.at ? { start: tidy(time.at) } : {}), ...(time.dur !== undefined ? { duration: tidy(time.dur) } : {}) };

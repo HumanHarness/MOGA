@@ -1,9 +1,12 @@
 // A page's chance is seeded by MOGA's clock shim (engine/src/outside/shim.js): what it draws from random values and ids
-// is the same each time it is opened, so a kept frame of it is the frame it would draw again.
+// is the same each time it is opened, so a kept frame of it is the frame it would draw again. And what the shim says of a
+// page.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launchChromium } from './web-chromium.ts';
 
 const shim = fs.readFileSync(path.join(import.meta.dirname, '../engine/src/outside/shim.js'), 'utf8');
@@ -80,4 +83,25 @@ test('a page says what it does that its clock does not reach, and an ordinary pa
   assert.match((await after('new WebSocket("wss://fixture.invalid/").close();'))!, /live connection/);
   assert.match((await after('new AudioContext().currentTime;'))!, /audio clock/);
   await page.close();
+});
+
+test('a script that is not JavaScript is named as its file is, where the pages are files (#3113)', { timeout: 60_000 }, async (t) => {
+  // as the desktop renderer opens a project's pages (engine/src/outside/cef.rs)
+  const files = await launchChromium({ args: ['--allow-file-access-from-files'] });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-page-names-'));
+  t.after(async () => {
+    await files.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const page = await files.newPage();
+  await page.addInitScript(shim);
+  for (const name of ['three.js', '100%.js', '中 文.js']) {
+    fs.writeFileSync(path.join(dir, name), '\n<!doctype html>');
+    for (const type of ['module', 'text/javascript']) {
+      fs.writeFileSync(path.join(dir, 'card.html'), `<!doctype html><script type="${type}" src="${name}"></script>`);
+      const said = page.waitForEvent('console', (m) => m.text().startsWith('moga: '));
+      await page.goto(pathToFileURL(path.join(dir, 'card.html')).href);
+      assert.equal((await said).text(), `moga: loading a script failed: SyntaxError: Unexpected token '<' (${name}:2)`);
+    }
+  }
 });

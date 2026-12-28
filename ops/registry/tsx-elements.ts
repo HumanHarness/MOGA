@@ -7,11 +7,11 @@ import { rigControls } from '../../core/tsx-inputs.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { setAttr, findElement } from '../../core/tsx-attr.ts';
 import { timeEdit } from '../../core/tsx-time.ts';
-import type { TsxTree } from '../../core/tsx-tree.ts';
+import { fpsOf, type TsxTree } from '../../core/tsx-tree.ts';
 import { instanceAttrs, keyable, trackKind } from '../../core/tsx-inputs.ts';
 import { resolveKeyAt } from '../../core/keyframe-domain.ts';
 import { fitKeys, insertKey, type NoFit } from '../../core/tsx-key-motion.ts';
-import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
+import { atWritten, keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { nodeAttr } from './tsx-timeline.ts';
@@ -26,8 +26,9 @@ export function byItsMiddle({ width, height }: { width?: number; height?: number
 }
 
 /** A value as the operations take it (JSON) written as an attribute's source: a text as "text", anything else as an
- * expression; a keyframe list as the file writes one. */
-export function attrSource(v: unknown): string {
+ * expression; a keyframe list as the file writes one, its times in frames of `frames` when it is given
+ * (core/tsx-values.ts framesOf). */
+export function attrSource(v: unknown, frames?: number): string {
   if (typeof v === 'string') return JSON.stringify(v);
   if (typeof v === 'number' || typeof v === 'boolean') return `{${v}}`;
   if (Array.isArray(v) && v.length && v.every((s) => s && typeof s === 'object' && 'at' in s && 'value' in s)) {
@@ -39,7 +40,7 @@ export function attrSource(v: unknown): string {
           .map(
             (s) =>
               '{ at: ' +
-              JSON.stringify(s.at) +
+              JSON.stringify(atWritten(s.at, frames)) +
               ', value: ' +
               JSON.stringify(s.value) +
               (s.ease === undefined ? '' : ', ease: ' + JSON.stringify(s.ease)) +
@@ -57,7 +58,7 @@ export function attrSource(v: unknown): string {
         ']}'
       );
     const stops = v as Stop[];
-    return sourceOf({ kind: 'keys', stops, numeric: stops.every((s) => typeof s.value === 'number') });
+    return sourceOf({ kind: 'keys', stops, numeric: stops.every((s) => typeof s.value === 'number'), frames });
   }
   return `{${JSON.stringify(v)}}`;
 }
@@ -120,7 +121,8 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
     if (i.value === undefined) throw coded('input/invalid', {}, 'set_param takes a value (or t with remove, to or ease)');
     const { element, attr, el } = where(names[0]!);
     const src = instanceAttrs(el, tree)[attr];
-    const now = src === undefined ? null : valueOf(src);
+    const fps = fpsOf(tree);
+    const now = src === undefined ? null : valueOf(src, fps);
     if ((now?.kind === 'source' && !rigControls(el)[attr]?.type.startsWith('point')) || now?.kind === 'ref')
       throw coded('key/written', { attr }, `${attr} has a formula, path or binding. Edit its source to preserve the track.`);
     if (i.t === undefined) {
@@ -133,11 +135,10 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
       if (!kind || !keyable(el.tag, attr)) throw coded('key/not_keyable', { attr }, attr + ' cannot be keyframed');
       if (typeof i.value !== (kind === 'boolean' || kind === 'number' ? kind : 'string'))
         throw coded('param/invalid_value', { name: attr }, attr + ' requires ' + kind);
-      const fps = Number(tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
       const at = resolveKeyAt(el.tag, attr, i.t, fps);
       if (!at.ok) throw refused(at.refusal);
       const stops: Stop[] = now?.kind === 'keys' ? keyAt(now.stops, at.at, i.value as Stop['value']) : [{ at: at.at, value: i.value as Stop['value'] }];
-      tree = ok(setAttr(tree, element, attr, attrSource(stops)));
+      tree = ok(setAttr(tree, element, attr, attrSource(stops, now?.kind === 'keys' ? now.frames : undefined)));
     }
   }
   const w = writeTsxTree(ctx.project.dir, rel, tree);
@@ -148,11 +149,11 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
 function keepingMotion(tree: TsxTree, path: string, name: string, i: SetParamInput): { tree: TsxTree; answer: object } {
   const { element, attr, el } = nodeAttr(tree, path, name);
   const src = instanceAttrs(el, tree)[attr];
-  const now = src === undefined ? null : valueOf(src);
+  const fps = fpsOf(tree);
+  const now = src === undefined ? null : valueOf(src, fps);
   if (now?.kind !== 'keys') throw coded('key/missing', { attr }, `${attr} has no keyframes that can be split or fitted`);
-  const fps = Number(tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
   const geometric = el.tag === 'Camera' && attr === 'zoom';
-  const write = (stops: Stop[]) => ok(setAttr(tree, element, attr, attrSource(stops)));
+  const write = (stops: Stop[]) => ok(setAttr(tree, element, attr, attrSource(stops, now.frames)));
   if (i.fit) {
     const ask = i.fit as Parameters<typeof fitKeys>[2];
     const r = geometric ? { why: 'jump' as const } : fitKeys(now.stops, fps, ask);

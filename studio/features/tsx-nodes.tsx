@@ -38,7 +38,7 @@ import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
 import { cameraMark, nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
-import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
+import { editTsx, tsxFps, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { BakePanel } from './bake-panel';
 import { DrivenField } from './graph-focus';
 import { TextValues, type RowProps } from './text-values';
@@ -709,7 +709,7 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
 }
 
 export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }) {
-  const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src)));
+  const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src, tsxFps())));
   const id = () => `${props.graph ? 'graph' : 'tsx'}-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
   const element = () => (props.layer ? props.layer + '/' + props.node : props.node);

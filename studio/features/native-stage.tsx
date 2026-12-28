@@ -88,6 +88,7 @@ const makeStage = () =>
       tuned: { error?: string };
       viewpoint: { n: number };
       unplayable: { src: string; message: string; html: true; failed: true };
+      playable: { src: string };
     }
   >('moga/stage', {
     props: [
@@ -110,7 +111,7 @@ const makeStage = () =>
       'viewpoint',
       'cacheView',
     ],
-    events: ['cached', 'loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
+    events: ['cached', 'loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable', 'playable'],
   });
 let generation = 0;
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
@@ -584,6 +585,7 @@ export function EngineView(props: {
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       // an <Html> page the page server could not draw, or the page server itself: told as the engine page tells it
       onUnplayable={bind((d: { src: string; message: string; html: true; failed: true }) => say({ type: 'unplayable', ...d }))}
+      onPlayable={bind((d: { src: string }) => say({ type: 'playable', src: d.src }))}
       onEnded={bind((d: { plays?: number }) => {
         if (stale(d?.plays)) return;
         move({ type: 'ended', duration: meta?.duration });

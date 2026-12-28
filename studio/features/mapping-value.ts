@@ -5,7 +5,7 @@ import { valueOf, valueAt } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
 import { playhead } from '../store';
 import { byName, params, shown } from './params';
-import { tsxOpen } from './tsx-open';
+import { tsxFps, tsxOpen } from './tsx-open';
 
 // The uncommitted control sample shown by the stage. Keep it local to the window and file.
 export const controlSample = scoped<{ file: string; element: string; value: number; owner: object } | null>(null);
@@ -25,6 +25,6 @@ export function mappingInputValue(m: { element: string; attr: string }, seen = n
   const x = byName().get(key),
     p = params();
   if (x && p && Number.isFinite(Number(shown(p, x)))) return Number(shown(p, x));
-  const v = valueOf(raw);
+  const v = valueOf(raw, tsxFps());
   return v.kind === 'number' ? v.n : v.kind === 'keys' && v.numeric ? valueAt(v.stops, playhead()) : NaN;
 }

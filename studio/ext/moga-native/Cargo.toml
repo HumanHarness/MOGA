@@ -28,6 +28,9 @@ serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
 cpal = "0.18"
 log = "0.4"
+# the MOGA the app carries (src/unpacking.rs)
+tar = { version = "0.4", default-features = false }
+zstd = "0.13"
 # the engine's renderer made and checked (src/stage.rs): native wgpu answers its error scopes at once
 pollster = "1"
 
@@ -90,5 +93,5 @@ sha2 = "0.10"
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "04d5364f004d2199c2e0bb5eb9fa37b5d143e37d" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "04d5364f004d2199c2e0bb5eb9fa37b5d143e37d" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "cd2641f6bd8fedc944b7d7f066fdd2ce56baea4d" }

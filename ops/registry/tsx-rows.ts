@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { versionSource } from '../engine-history.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { fpsOf, type TsxEl } from '../../core/tsx-tree.ts';
 import { layerRef, valueOf, displayNameOf } from '../../core/tsx-values.ts';
 import { numberOf } from '../../core/tsx-time.ts';
 import { placedAt } from '../../core/tsx-source.ts';
@@ -73,13 +73,13 @@ function playsOf(el: TsxEl): { from: number; speed: number } | undefined {
 
 /** What a sound or a video plays, to draw its waveform (RowClip.wave): its file, offset and speed, and its volume. None
  * when its speed or time is keyed (its source time is then not a straight line), or it names no file. */
-function waveOf(dir: string, el: TsxEl): RowClip['wave'] | undefined {
+function waveOf(dir: string, el: TsxEl, fps: number): RowClip['wave'] | undefined {
   if ((el.tag !== 'Video' && el.tag !== 'Audio') || el.attrs.time !== undefined || !el.attrs.src) return;
   const src = valueOf(el.attrs.src);
   const speed = numberOf(el, 'speed') ?? 1;
   const offset = numberOf(el, 'offset') ?? 0;
   if (src.kind !== 'text' || speed === null || offset === null) return;
-  const v = el.attrs.volume === undefined ? null : valueOf(el.attrs.volume);
+  const v = el.attrs.volume === undefined ? null : valueOf(el.attrs.volume, fps);
   const volume = v?.kind === 'number' ? v.n : v?.kind === 'keys' && v.numeric ? v.stops.map((s) => ({ at: s.at, value: s.value as number })) : undefined;
   return { src: videoPath(dir, src.text), offset, speed, ...(volume !== undefined && volume !== 1 ? { volume } : {}) };
 }
@@ -102,6 +102,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: 
   const c = compositionOf(rel, await compileTsxSources(source.entry, source.files)).composition;
   const tree = parseTsx(source.files[source.entry]!);
   const root = tree.root[0]!;
+  const fps = fpsOf(tree);
   const plan = root.children.some((el) => el.tag === 'Camera') ? await camerasIn(source.entry, source.files) : null;
   await readAhead(clipFiles(ctx.project.dir, root));
   const rows: TimelineRow[] = [];
@@ -111,7 +112,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: 
   const keysOf = (el: TsxEl, includeChildren: boolean): Pick<RowClip, 'keys'> => {
     const own = (e: TsxEl): { t: number }[][] => [
       ...Object.values(e.attrs).flatMap((src) => {
-        const v = valueOf(src);
+        const v = valueOf(src, fps);
         return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at }))] : [];
       }),
       ...(includeChildren ? e.children.flatMap(own) : []),
@@ -161,7 +162,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string, i: { version?: 
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const plays = file ? playsOf(el) : undefined;
-      const wave = waveOf(ctx.project.dir, el);
+      const wave = waveOf(ctx.project.dir, el, fps);
       // what people call it (`displayName`, any text); the id stays what the operations name it by
       const named = displayNameOf(el);
       const clip = {

@@ -801,7 +801,8 @@ exported. People heard at once get a track each.
 
 After another cut they are made again `into` the same track: the texts are replaced, the look of the first is kept, and
 the Studio asks first, because words typed over are lost. In the Studio it is on a clip's menu (every picked clip) and a
-track's; a file not transcribed yet is transcribed first and the captions follow by themselves. The operation itself
+track's; a file not transcribed yet is transcribed first and the captions follow by themselves, also after a retry of one that
+failed. The operation itself
 refuses and names such a file, so an agent transcribes it as a job it can follow. `nest_elements` turns the captions'
 track into one clip, moved, scaled or given an effect as a whole.
 

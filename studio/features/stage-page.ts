@@ -7,7 +7,7 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, info, previewRevision, tell, tsxOpen } from '../store';
+import { activeTab, info, notice, previewRevision, tell, tsxOpen, type Notice } from '../store';
 import { supportsNativePreview } from './preview-quality';
 import { base, inAppStage, WEB } from '../api';
 import { refusedDomain } from '../../core/page-domains.ts';
@@ -114,8 +114,13 @@ export const settingsOpenedBy = (open: () => void) => {
 
 /** The engine page's `unplayable`: a clip its browser cannot decode (HEVC where the system has no decoder), or an
  * `<Html>` page where it has no HTML-in-Canvas (`html`, web.md section 7a), is drawn without it, so the user is told
- * which and where it plays. False for any other message. */
+ * which and where it plays, until it is drawn after all (`playable`) or another composition is shown (`letGoUnplayable`).
+ * False for any other message. */
 export function unplayable(m: { type?: string; src?: string; message?: string; html?: boolean; failed?: boolean; missing?: string[] }): boolean {
+  if (m.type === 'playable') {
+    if (left().src === m.src) letGoUnplayable();
+    return true;
+  }
   if (m.type !== 'unplayable') return false;
   note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html, failed: !!m.failed } });
   // an <Html> page that could not be drawn here, or the page server that draws them (#1548): what went wrong, said
@@ -124,7 +129,7 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
   if (domain) {
     // where the domain is added, unless the project is a view of a public link, which nothing changes
     const settings = untracked(info)?.view ? undefined : { label: tr('projects.settings_title'), run: () => openSettings() };
-    tell(tr('preview.html_domain', { domain }), settings, true);
+    leftOut(m.src, tr('preview.html_domain', { domain }), settings);
     return true;
   }
   const text = m.missing?.length
@@ -136,8 +141,20 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
       : m.html
         ? tr('preview.no_html')
         : tr('preview.unplayable', { file });
-  tell(text, undefined, true);
+  leftOut(m.src, text);
   return true;
+}
+/** The notice up about what the preview leaves out, and the file it is about. */
+const left = perScope((): { notice: Notice | null; src: string | undefined } => ({ notice: null, src: undefined }));
+function leftOut(src: string | undefined, text: string, action?: Notice['action']) {
+  tell(text, action, true);
+  Object.assign(left(), { notice: untracked(notice), src });
+}
+/** Takes that notice away; one said since stays. */
+export function letGoUnplayable() {
+  const own = left();
+  if (own.notice && untracked(notice) === own.notice) notice.set(null);
+  Object.assign(own, { notice: null, src: undefined });
 }
 
 /** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */

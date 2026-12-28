@@ -1,7 +1,8 @@
 //! The Studio's own native code, an nshm of its own (`studio/nsh.json` `"dependencies"`, linked on macOS, Windows and
 //! Linux): the app icon the Dock and the taskbar show while MOGA runs, its pictures drawn by `scripts/app-icons.ts` into
 //! `icons/` and built into the app; the preview drawn natively by MOGA's engine (`stage`); and the camera panel's
-//! picture (`camera`); and a program started to outlive the app (`outside`).
+//! picture (`camera`); a program started to outlive the app (`outside`); and the MOGA the app carries, unpacked
+//! (`unpacking`).
 
 use nsh_core::prelude::*;
 
@@ -20,6 +21,8 @@ mod sound;
 mod stage;
 #[cfg(target_os = "windows")]
 mod taskbar;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod unpacking;
 
 #[native_module("moga-native")]
 fn native(registry: &mut Registry) {
@@ -30,6 +33,9 @@ fn native(registry: &mut Registry) {
     // the shared `moga serve`, started to outlive the app (#2501)
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     registry.module::<outside::Outside>();
+    // the MOGA the app carries, unpacked at a version's first start (#3098)
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    registry.class::<unpacking::Unpacking>();
     // the preview drawn by MOGA's engine on the Studio's device (#1499)
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     stage::register(registry);

@@ -40,7 +40,7 @@ function fixture(text = source) {
   const keys = (element: string, attr: string) => {
     const found = findElement(tree(), element);
     assert.ok('el' in found);
-    return stopsOf(found.el.attrs[attr]!)!;
+    return stopsOf(found.el.attrs[attr]!, 30)!;
   };
   async function sample(track?: string, midi?: MidiEvent[]) {
     const { before, takes } = (await registry.run('tool_console_target', { path: rel, track, sample: true, midi }, ctx)) as ConsoleEdit;

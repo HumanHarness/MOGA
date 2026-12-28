@@ -23,7 +23,7 @@ function fixture(source: string) {
   const keys = (id: string, attr: string) => {
     const found = findElement(tree(), id);
     assert.ok('el' in found);
-    return stopsOf(found.el.attrs[attr]!)!;
+    return stopsOf(found.el.attrs[attr]!, 30)!;
   };
   const undo = () => registry.run('undo', {}, ctx);
   return { ctx, dir, file, tree, read, keys, undo };
