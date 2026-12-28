@@ -37,7 +37,7 @@ import {
   type KeptSound,
   type Run,
 } from './export-run.ts';
-import { goesOn, mediaOf, noRoom, otherEncoder, sourcesOf } from './export-inputs.ts';
+import { coloursOf, goesOn, mediaOf, noRoom, otherEncoder, sourcesOf } from './export-inputs.ts';
 import { renameWhenFree } from './write-atomic.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type VideoOptions, type VideoResult } from './render.ts';
@@ -241,11 +241,22 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
     const found = kept && kept.unfinished !== 'restart' && run.parts().length ? run.read() : undefined;
     const sources = sourcesOf(dir, rel, lang);
     const source = sourceDigest(sources);
-    if (found) goesOn(found, { source, asItWas: kept!.unfinished === 'continue', media: changed(found.media), engine: engineIs(engineBinary()) });
+    if (found)
+      goesOn(found, {
+        source,
+        colours: coloursOf(
+          dir,
+          found.media.map((m) => m.file),
+        ),
+        asItWas: kept!.unfinished === 'continue',
+        media: changed(found.media),
+        engine: engineIs(engineBinary()),
+      });
     let plan = found;
     if (!plan) {
       // the composition is compiled before anything of an earlier run is let go
-      const media = (await mediaOf(dir, rel, o)).map(stamp);
+      const files = await mediaOf(dir, rel, o);
+      const media = files.map(stamp);
       const engine = engineIs(engineBinary());
       plan = run.begin(
         {
@@ -256,6 +267,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions & 
           options,
           source,
           media,
+          colours: coloursOf(dir, files),
           engine,
         },
         sources,
@@ -327,6 +339,8 @@ async function makeVideo(
           file,
           '--media',
           dir,
+          '--settings',
+          path.join(run.dir, plan.root),
           '--from',
           String(from),
           '--to',

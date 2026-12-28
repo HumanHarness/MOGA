@@ -100,6 +100,10 @@
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
+//!
+//! `--settings <dir>` reads the project's settings from another folder than `--media`: its moga.json (the colour
+//! configuration, the domains its pages may read) and its library/media.json (what each file was recorded in). An export
+//! names its own copy of them, so all of its frames are drawn with those it began with.
 
 use std::time::{Duration, Instant};
 
@@ -564,6 +568,7 @@ fn run() -> Result<(), String> {
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
+    let mut settings = None::<String>;
     // colour interpretations (`--interpret <src>=<id>`), by src
     let mut interpretations = Vec::new();
     let mut working = moga_gpu::colour::Working::BT709;
@@ -623,6 +628,7 @@ fn run() -> Result<(), String> {
             }
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
+            "--settings" => settings = args.next(),
             "--media-backend" => media_backend = args.next(),
             "--interpret" => {
                 let v = args.next().ok_or("--interpret <src>=<id>")?;
@@ -684,6 +690,7 @@ fn run() -> Result<(), String> {
             })
         })
         .unwrap_or_else(|| ".".into());
+    let settings = settings.unwrap_or_else(|| project.clone());
     // a source file is compiled here, in process, and sampled here: nothing in between
     let mut compile_ms = None;
     let mut chars = None::<String>;
@@ -808,7 +815,8 @@ fn run() -> Result<(), String> {
             .unwrap_or_else(|| ".".into()),
     )
     // every frame, in order: the next few decode while one is drawn and encoded
-    .pace(moga_gpu::media::Pace::Every);
+    .pace(moga_gpu::media::Pace::Every)
+    .settings(&settings);
     for (src, colour) in interpretations {
         media.interpret(&src, Some(colour));
     }
@@ -888,19 +896,22 @@ fn run() -> Result<(), String> {
                 // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
                 match page_cache.as_deref().filter(|_| !unexact) {
                     Some(dir) => {
-                        let base = project.clone();
+                        let (base, said) = (project.clone(), settings.clone());
                         let cached = moga_gpu::outside::cache::Cached::new(
-                            move || Ok(Box::new(Cef::new(base, &shipped)?)),
+                            move || Ok(Box::new(Cef::new(base, &shipped)?.settings(said))),
                             &project,
                             dir,
                             page_budget,
-                        )?;
+                        )?
+                        .settings(&settings);
                         let counts = cached.counts();
                         gpu.outside = Some(Box::new(cached));
                         Some(counts)
                     }
                     None => {
-                        gpu.outside = Some(Box::new(Cef::new(project.clone(), &shipped)?));
+                        gpu.outside = Some(Box::new(
+                            Cef::new(project.clone(), &shipped)?.settings(&settings),
+                        ));
                         None
                     }
                 }

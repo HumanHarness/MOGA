@@ -5,7 +5,7 @@
 //
 // Its folder is hidden beside the video it makes, so the parts are on the volume that has to hold the video:
 //   run.json            what is exported and from what (Run), written before the first frame
-//   source/             the composition's files as they were then
+//   source/             the composition's files and the project's settings as they were then
 //   <from>-<to>.<ext>   a part, and <from>-<to>.json, written once the part is on the disk
 //   sound.<ext>         the whole sound, and sound.json, written once that is
 // The MOGA home names the folder (<home>/exports/<id>.json), so an unfinished export is found again wherever its video
@@ -52,12 +52,16 @@ export type Run = {
   source: string;
   /** the media, fonts and pages it draws and sounds */
   media: Stamp[];
+  /** what the project said those of them were recorded in that it says it of, by file */
+  colours: Record<string, string>;
   engine: string;
 };
 /** A composition's files by absolute path, all under `root`. */
 export type Sources = {
   entry: string;
   files: Record<string, string>;
+  /** the project's settings beside moga.json that an export is drawn with, kept with the files */
+  settings?: Record<string, string>;
   root: string;
 };
 /** Frames [from, to) made and on the disk. */
@@ -148,7 +152,7 @@ export class ExportRun {
   begin(run: Omit<Run, 'version' | 'entry' | 'root' | 'started'>, files: Sources): Run {
     this.clear();
     const at = (f: string) => path.join('source', path.relative(files.root, f));
-    for (const [f, text] of Object.entries(files.files)) {
+    for (const [f, text] of Object.entries({ ...files.files, ...files.settings })) {
       const to = path.join(this.dir, at(f));
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.writeFileSync(to, text, { flush: true });

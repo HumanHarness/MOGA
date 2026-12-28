@@ -865,7 +865,9 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   video, with a copy of the composition's files and the sound, encoded once for the whole film since one encoded in parts
   would click where they meet. The same `render` again draws only the frames no part has; then ffmpeg copies the parts one
   after another into the film. It goes on only with what the parts were made of: the same media (size and time), the same
-  build of the engine, the same encoder on the same GPU. A changed composition is a person's choice (`unfinished:
+  build of the engine, the same encoder on the same GPU. Every frame is drawn with the settings the project had when the
+  export began, what its media was recorded in and its colour configuration too: `moga-gpu --settings` reads the copy. A
+  changed composition, or other colours for its media, is a person's choice (`unfinished:
   "continue"` finishes it as it was, `"restart"` begins again). HDR's light levels are of the whole film: the brightest of
   its parts, stamped after the join. After each part the film's size is foreseen, and an export the disk has no room for
   stops then, not hours later. Left alone for 14 days, an unfinished export is removed.

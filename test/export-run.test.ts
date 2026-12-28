@@ -89,6 +89,12 @@ const FILM = `export default (
   </Composition>
 );
 `;
+/** Says in the project's media table what each file was recorded in. */
+const recorded = (dir: string, files: Record<string, string>) => {
+  fs.mkdirSync(path.join(dir, 'library'), { recursive: true });
+  const table = Object.entries(files).map(([at, colour], i) => [`f${i}`, { path: at, bytes: 0, hash: '', colour }]);
+  fs.writeFileSync(path.join(dir, 'library', 'media.json'), JSON.stringify(Object.fromEntries(table)));
+};
 let whole: string[];
 const env = process.env.MOGA_GPU;
 function project(t: { after: (f: () => void) => void }) {
@@ -174,7 +180,7 @@ for (const seed of SEEDS)
   });
 
 test('an export goes on as the composition was only when asked, and not with other media, another encoder or engine', standIn, async (t) => {
-  const { film, photo, render, list, kept, out } = project(t);
+  const { dir, film, photo, render, list, kept, out } = project(t);
   const cutOff = async () => {
     plan({ part: 10, die: 2 });
     await assert.rejects(() => render({ unfinished: 'restart' }), /kept: render it again/);
@@ -191,6 +197,14 @@ test('an export goes on as the composition was only when asked, and not with oth
   await assert.rejects(() => render(), { code: 'export/changed' });
   // asked for with what the list says it was, as the Studio does
   assert.equal((await render({ ...(await list())[0]!.input, unfinished: 'continue' })).cached, 20);
+
+  // what the project says the photo was recorded in changes how it is drawn; another file's does not
+  await cutOff();
+  plan({ part: 10 });
+  recorded(dir, { 'photo.png': 'slog3-sgamut3cine', 'other.png': 'slog3-sgamut3cine' });
+  await assert.rejects(() => render(), { code: 'export/changed' });
+  recorded(dir, { 'other.png': 'slog3-sgamut3cine' });
+  assert.equal((await render()).cached, 20);
 
   await cutOff();
   plan({ part: 10 });
@@ -291,5 +305,37 @@ test(
       JSON.stringify(video),
     );
     assert.deepEqual(await make('parts.mp4', 0), whole);
+  },
+);
+
+test(
+  'every frame of an export is drawn with what its media was said to be recorded in when it began',
+  { skip: !fs.existsSync(engineBinary()) && 'moga-gpu is not built' },
+  async () => {
+    const dir = tmpProject();
+    fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+    run(['-f', 'lavfi', '-i', 'color=c=gray:s=160x90', '-frames:v', '1', path.join(dir, 'photo.png')]);
+    fs.writeFileSync(
+      path.join(dir, 'compositions', 'film.tsx'),
+      `export default (
+  <Composition id="film" width={160} height={90} fps={30} duration={2}>
+    <Image id="photo" src="photo.png" x={80} y={45} w={160} h={90} />
+  </Composition>
+);
+`,
+    );
+    const make = async (name: string, unfinished?: 'continue', cut?: AbortController) => {
+      const out = path.join(dir, name);
+      const onFrame = (n: number) => n >= 20 && cut?.abort();
+      const range = { fromFrame: 0, toFrame: 60, from: 0, to: 2, frames: 60 };
+      const encode = { codec: 'h264', keyframe: 0.3 } as const;
+      await engineVideoOf(dir, 'compositions/film.tsx', { out, encode, range, onFrame, kept: { input: {}, seconds: 0, unfinished } }, cut?.signal);
+      return pictures([], out);
+    };
+    const before = await make('before.mp4');
+    await assert.rejects(() => make('cut.mp4', undefined, new AbortController()));
+    recorded(dir, { 'photo.png': 'slog3-sgamut3cine' });
+    assert.notDeepEqual(await make('after.mp4'), before, 'what it was recorded in shows');
+    assert.deepEqual(await make('cut.mp4', 'continue'), before);
   },
 );

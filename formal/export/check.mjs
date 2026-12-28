@@ -31,9 +31,11 @@ const EXPECT = process.env.ONLY
       RemoveFirst: 'Whole violated',
       // gone on with though its media changed: a film of two
       AnyMedia: 'Whole violated',
+      // drawn with what the project says of its media now, not when the export began: a film of two
+      LiveSettings: 'Whole violated',
     };
 /** The module a config is of. */
-const RESUME = ['Resume', 'NoteFirst', 'RemoveFirst', 'AnyMedia'];
+const RESUME = ['Resume', 'NoteFirst', 'RemoveFirst', 'AnyMedia', 'LiveSettings'];
 
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
