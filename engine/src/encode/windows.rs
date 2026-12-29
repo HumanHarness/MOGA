@@ -391,6 +391,10 @@ impl Backend for MediaFoundation {
         }
     }
 
+    fn taken(&self) -> u64 {
+        self.frames
+    }
+
     fn finish(mut self: Box<Self>) -> Result<Summary, String> {
         let name = self.name();
         let (writer, rate, frames) = (&self.writer, self.rate, &mut self.frames);

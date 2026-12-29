@@ -705,6 +705,10 @@ impl Backend for VideoToolbox {
         self.drain()
     }
 
+    fn taken(&self) -> u64 {
+        self.frames
+    }
+
     fn finish(mut self: Box<Self>) -> Result<Summary, String> {
         // SAFETY: flushing and closing what we opened
         unsafe {

@@ -505,9 +505,22 @@ impl Backend for Ffmpeg {
         self.planes.push(n, |_, frame| write(stdin, frames, frame))
     }
 
-    fn finish(mut self: Box<Self>) -> Result<Summary, String> {
+    fn taken(&self) -> u64 {
+        self.frames
+    }
+
+    fn settle(&mut self) -> Result<(), String> {
         let (stdin, frames) = (&mut self.stdin, &mut self.frames);
         while self.planes.pop(|_, frame| write(stdin, frames, frame))? {}
+        Ok(())
+    }
+
+    fn go_back(&mut self, stopped: u64) {
+        self.planes.go_back(stopped);
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<Summary, String> {
+        self.settle()?;
         drop(self.stdin.take());
         let status = self.child.0.wait().map_err(|e| format!("ffmpeg: {e}"))?;
         if !status.success() {

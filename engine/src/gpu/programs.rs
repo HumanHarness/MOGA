@@ -94,7 +94,6 @@ impl Programs {
     }
 
     /// Has the texture made again before the next frame, each program where it was: starts are kept by who asked.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn forget(&mut self) {
         self.rows = 0;
     }

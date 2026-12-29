@@ -167,7 +167,7 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   submission.
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
-  export still gives up on a frame whose GPU work passes 5 s.
+  export still gives up on a frame whose GPU work passes 5 s (15 s on a Mac, `gpu::PATIENCE`).
 - **On Windows everything goes to D3D12, in steps** (decided 2026-12-27, #1459; the preview has drawn there since
   2026-12-24, #2401). The preview draws on the device NSH opens for the Studio, D3D12, which hands frames to the window
   without a copy; on Vulkan every frame would be read back. `moga-gpu` and `moga-play` still draw on what wgpu picks
@@ -198,7 +198,16 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   an export's first conversion; and running out of memory making a texture or buffer outside a frame.
   `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
   an engine on a new device
-  (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+  (`ops/engine-session.ts`).
+- **What macOS stops is drawn again** (#3160). macOS ends a command buffer that hangs, after about 5 s, or faults, and
+  can end others queued beside it, whichever app they are from. The device stays good, the picture is missing or partly
+  drawn, and wgpu calls the work finished. `engine/vendor` has wgpu-hal count such buffers before it signals their
+  submission, so whoever has waited for a picture can ask whether any was stopped (`gpu::stopped`). It cannot be done
+  from outside: wgpu records a pass in command buffers of its own. Any stopped one spoils everything not yet handed on,
+  as a picture or layer kept for later frames may be what was not drawn. So an export goes back to the first frame its
+  encoder has not taken, lets go of what is kept on the GPU, and draws on (`Encoder::stretch`, `Renderer::recover`);
+  a still or a cover is drawn again (`Renderer::whole`), and a page's picture is not kept on disk. A frame
+  stopped three times in a row is an error that names it. The Studio's preview does not look yet.
 - **A process has one GPU instance** (`gpu::instance` in `engine/src/gpu.rs`, #2580, #2842). The first look for GPUs on
   an instance makes Vulkan's loader free the drivers that found none, while opening a device, and naming anything on an
   open one, makes it walk the drivers of every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has

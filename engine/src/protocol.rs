@@ -1328,8 +1328,18 @@ impl Session {
 /// Draws `frame` into a texture of its own and reads its pixels back: RGBA, premultiplied, row by row, at the
 /// frame's size, or shrunk on the GPU to `width` (its height in proportion, at least 1) when that is smaller, so a
 /// cover reads a ninth of a 1080p frame's bytes. Natively the device is polled until the copy lands; on the web the
-/// browser maps the buffer later.
+/// browser maps the buffer later. Drawn again when the system stopped the GPU meanwhile ([`Renderer::whole`]).
 pub async fn read(
+    painter: &mut Painter,
+    gpu: &mut Renderer,
+    frame: &Frame,
+    width: Option<u32>,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    gpu.whole(async |gpu| read_once(painter, gpu, frame, width).await)
+        .await
+}
+
+async fn read_once(
     painter: &mut Painter,
     gpu: &mut Renderer,
     frame: &Frame,
@@ -1376,6 +1386,24 @@ fn planes_layout(colour: crate::colour::Output) -> crate::encode::Layout {
 /// the first time into `convert`, in the renderer's colour space): NV12 (P010 in HDR), Y then CbCr, rows packed. Its size is the
 /// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
+    painter: &mut Painter,
+    gpu: &mut Renderer,
+    convert: &mut Option<crate::encode::Convert>,
+    frame: &Frame,
+    size: Option<(u32, u32)>,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    gpu.whole(async |gpu| {
+        let drawn = planes_once(painter, gpu, convert, frame, size).await;
+        if gpu.was_stopped() {
+            // its constants are on the GPU too
+            *convert = None;
+        }
+        drawn
+    })
+    .await
+}
+
+async fn planes_once(
     painter: &mut Painter,
     gpu: &mut Renderer,
     convert: &mut Option<crate::encode::Convert>,

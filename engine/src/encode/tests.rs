@@ -251,3 +251,184 @@ fn pq_planes_and_light_match_the_separate_meter_across_frames() {
         }
     }
 }
+
+/// An encoder that keeps the planes it is given: read back frame by frame, or a few frames late as ffmpeg's are.
+struct Kept {
+    planes: Readback,
+    late: bool,
+    frames: std::rc::Rc<std::cell::RefCell<Vec<(u64, Vec<u8>)>>>,
+}
+
+impl super::Backend for Kept {
+    fn name(&self) -> String {
+        "kept".into()
+    }
+    fn planes(&mut self) -> Result<super::Planes, String> {
+        Ok(self.planes.planes())
+    }
+    fn submit(&mut self, n: u64) -> Result<(), String> {
+        let frames = &self.frames;
+        let keep = |n, bytes: &[u8]| {
+            frames.borrow_mut().push((n, bytes.to_vec()));
+            Ok(())
+        };
+        self.planes.push(n, keep)?;
+        if self.late { Ok(()) } else { self.settle() }
+    }
+    fn waits_for_planes(&self) -> bool {
+        !self.late
+    }
+    fn taken(&self) -> u64 {
+        self.frames.borrow().len() as u64
+    }
+    fn settle(&mut self) -> Result<(), String> {
+        let frames = &self.frames;
+        while self.planes.pop(|n, bytes| {
+            frames.borrow_mut().push((n, bytes.to_vec()));
+            Ok(())
+        })? {}
+        Ok(())
+    }
+    fn go_back(&mut self, stopped: u64) {
+        self.planes.go_back(stopped);
+    }
+    fn finish(self: Box<Self>) -> Result<super::Summary, String> {
+        unreachable!("the test reads what it kept")
+    }
+}
+
+/// `count` frames of a film encoded in two parts, `disturb` called before the frame it is given is drawn (true: another
+/// picture is drawn in its place). Answers the planes the encoder took, by frame, and how many times a frame was drawn.
+fn encoded_with(
+    late: bool,
+    count: usize,
+    mut disturb: impl FnMut(&gpu::Renderer, usize) -> bool,
+) -> (Result<(), String>, Vec<(u64, Vec<u8>)>, usize) {
+    let out = crate::parts::compile(
+        r##"export default (<Composition id="c" width={256} height={144} fps={30} duration={1} background="#204060">
+  <Layer id="still" x={60} y={60} blur={4}><Rect id="s" w={60} h={40} fill="#0f0" /><Draw id="draw" in={[ref("s")]} /><Output id="o" in={ref("draw")} /></Layer>
+  <Rect id="a" x={[{ at: 0, value: 20 }, { at: 1, value: 220 }]} y={90} w={40} h={40} fill="#f80" />
+</Composition>);"##,
+    );
+    assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+    let film = out.comp.unwrap();
+    let (_, device, queue) = pollster::block_on(gpu::device(None)).unwrap();
+    let mut gpu = gpu::Renderer::new(device.clone(), queue.clone());
+    let mut painter = crate::Painter::new(false);
+    let frames = std::rc::Rc::<std::cell::RefCell<Vec<_>>>::default();
+    let settings = super::Settings::new("unused", 256, 144, 30.0);
+    let mut drawn = 0;
+    let mut from = 0;
+    while from < count {
+        let backend = Kept {
+            planes: Readback::new(
+                &device,
+                &queue,
+                Layout::Nv12,
+                256,
+                144,
+                U::RENDER_ATTACHMENT,
+            ),
+            late,
+            frames: frames.clone(),
+        };
+        let mut encoder = super::Encoder::new(&device, Box::new(backend), &settings);
+        let part = encoder.stretch(&mut gpu, from, |encoder, gpu, i| {
+            drawn += 1;
+            let wrong = disturb(gpu, i);
+            let t = if wrong { 0.9 } else { i as f64 / 30.0 };
+            let prims = painter.paint(&film.frame(t)).0;
+            let working = gpu.draw_working(&prims);
+            assert_eq!(gpu.refused_frame(), None);
+            encoder.frame(&gpu.device, &gpu.queue, &working, i as u64)?;
+            Ok(i + 1 == count / 2 || i + 1 == count)
+        });
+        match part {
+            Ok(to) => from = to,
+            Err(e) => return (Err(e), frames.take(), drawn),
+        }
+    }
+    (Ok(()), frames.take(), drawn)
+}
+
+/// Whichever frames the system stops, the encoder is given each frame once, in order, as a film never disturbed has it.
+#[test]
+fn frames_the_system_stopped_are_drawn_again() {
+    for late in [false, true] {
+        let (done, whole, drawn) = encoded_with(late, 12, |_, _| false);
+        done.unwrap();
+        assert_eq!((whole.len(), drawn), (12, 12));
+        assert!(whole.windows(2).all(|w| w[0].1 != w[1].1));
+        // the first of a part, two in a row, the last of a part, the film's last, each stopped twice
+        let mut left = [0, 3, 4, 5, 11].map(|i| (i, 2)).to_vec();
+        let (done, again, drawn) = encoded_with(late, 12, |_, i| {
+            let hit = left.iter_mut().find(|(at, times)| *at == i && *times > 0);
+            hit.is_some_and(|(_, times)| {
+                *times -= 1;
+                gpu::PRETENDED.set(gpu::PRETENDED.get() + 1);
+                true
+            })
+        });
+        done.unwrap();
+        assert!(drawn > 12);
+        assert!(again == whole, "late: {late}");
+        gpu::PRETENDED.set(0);
+    }
+}
+
+/// A frame stopped every time ends the export, and none of its pictures is encoded.
+#[test]
+fn a_frame_always_stopped_ends_the_export() {
+    for late in [false, true] {
+        let (done, taken, _) = encoded_with(late, 8, |_, i| {
+            let stop = i == 2;
+            gpu::PRETENDED.set(gpu::PRETENDED.get() + u64::from(stop));
+            stop
+        });
+        assert_eq!(done.unwrap_err(), gpu::STOPPED);
+        assert!(taken.iter().map(|f| f.0).eq(0..2), "late: {late}");
+        gpu::PRETENDED.set(0);
+    }
+}
+
+/// macOS itself stops a command buffer that waits for what never comes, in the middle of an export.
+#[cfg(target_os = "macos")]
+#[test]
+fn work_macos_stops_is_drawn_again() {
+    use objc2_metal::{MTLCommandBuffer, MTLDevice, MTLEvent};
+    use wgpu::hal::api::Metal;
+    let hang = |gpu: &gpu::Renderer| {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        // SAFETY: the event is of the encoder's own device, which the command buffer keeps
+        unsafe {
+            let event = (gpu.device.as_hal::<Metal>().unwrap())
+                .raw_device()
+                .newSharedEvent()
+                .unwrap();
+            enc.as_hal_mut::<Metal, _, _>(|hal| {
+                let raw = hal.unwrap().raw_command_buffer().unwrap();
+                let event: &objc2::runtime::ProtocolObject<dyn MTLEvent> = event.as_ref();
+                raw.encodeWaitForEvent_value(event, 1);
+            });
+            // unretained references: kept past the end of the test's work
+            std::mem::forget(event);
+        }
+        gpu.queue.submit([enc.finish()]);
+    };
+    for late in [false, true] {
+        let (done, whole, _) = encoded_with(late, 12, |_, _| false);
+        done.unwrap();
+        let (mut hung, mut stopped) = (false, 0);
+        let (done, again, drawn) = encoded_with(late, 12, |gpu, i| {
+            stopped = gpu::stopped(&gpu.queue);
+            if i == 7 && !std::mem::replace(&mut hung, true) {
+                hang(gpu);
+            }
+            false
+        });
+        done.unwrap();
+        eprintln!("late: {late}: {stopped} command buffers stopped, {drawn} frames drawn for 12");
+        assert!(stopped > 0 && drawn > 12);
+        assert!(again == whole, "late: {late}");
+    }
+}

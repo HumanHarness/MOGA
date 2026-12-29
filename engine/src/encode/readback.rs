@@ -26,6 +26,8 @@ pub struct Readback {
     layout: Layout,
     size: (u32, u32),
     packed: Vec<u8>,
+    /// the command buffers the system had stopped when the frames in flight were begun ([`crate::gpu::stopped`])
+    stopped: u64,
 }
 
 impl Readback {
@@ -82,6 +84,7 @@ impl Readback {
             layout,
             size: (w, h),
             packed: Vec::new(),
+            stopped: 0,
         }
     }
 
@@ -143,6 +146,16 @@ impl Readback {
         Ok(())
     }
 
+    /// Lets go of the frames in flight, once the GPU is done with them: they are drawn again
+    /// ([`super::Backend::go_back`]).
+    pub fn go_back(&mut self, stopped: u64) {
+        for (_, buffer, _) in self.flight.drain(..) {
+            buffer.unmap();
+            self.spare.push(buffer);
+        }
+        self.stopped = stopped;
+    }
+
     /// The oldest frame in flight, waited for and packed, to `take`; false when none is.
     pub fn pop(
         &mut self,
@@ -157,10 +170,15 @@ impl Readback {
             &self.queue,
             wgpu::PollType::Wait {
                 submission_index: Some(index),
-                timeout: Some(std::time::Duration::from_secs(5)),
+                timeout: Some(crate::gpu::PATIENCE),
             },
         )
         .map_err(|e| format!("frame {n}: the GPU did not finish copying it back: {e}"))?;
+        if crate::gpu::stopped(&self.queue) != self.stopped {
+            buffer.unmap();
+            self.spare.push(buffer);
+            return Err(crate::gpu::STOPPED.into());
+        }
         let (w, h) = self.size;
         let (cw, ch) = self.layout.chroma(w, h);
         let bytes = self.layout.bits().div_ceil(8);

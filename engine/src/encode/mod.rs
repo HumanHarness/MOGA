@@ -323,6 +323,15 @@ pub trait Backend {
     fn waits_for_planes(&self) -> bool {
         true
     }
+    /// How many frames it has taken the pictures of. One submitted may still be on its way back from the GPU.
+    fn taken(&self) -> u64;
+    /// Waits for every frame submitted, so all are taken.
+    fn settle(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    /// Lets go of the frames submitted and not taken: the system stopped the GPU's work ([`crate::gpu::STOPPED`]) and they
+    /// are drawn again. `stopped` is how many command buffers it has stopped by now.
+    fn go_back(&mut self, _stopped: u64) {}
     /// Flush every frame and close the file.
     fn finish(self: Box<Self>) -> Result<Summary, String>;
 }
@@ -691,6 +700,8 @@ pub struct Encoder {
     /// finished (none for a part of a film)
     light: Option<(light::Meter, Option<PathBuf>)>,
     pending: Option<Pending>,
+    /// the command buffers the system had stopped when the frames not taken yet were begun ([`crate::gpu::stopped`])
+    stopped: u64,
     /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
 }
@@ -710,6 +721,7 @@ impl Encoder {
             light: (s.colour == Output::Pq)
                 .then(|| (light::Meter::new(device), (!s.part).then(|| s.path.clone()))),
             pending: None,
+            stopped: 0,
             times: Vec::new(),
         }
     }
@@ -781,9 +793,9 @@ impl Encoder {
         };
         let n = pending.n;
         let start = Instant::now();
-        let timeout = Duration::from_secs(5);
+        let timeout = crate::gpu::PATIENCE;
         // Avoid Metal's millisecond polling sleeps. The notification only wakes this thread;
-        // wgpu still checks the submission and reports any GPU error within the same budget.
+        // wgpu still checks the submission within the same budget.
         #[cfg(target_vendor = "apple")]
         let timeout = if let Some(done) = pending.done {
             let _ = done.recv_timeout(timeout);
@@ -800,7 +812,62 @@ impl Encoder {
             },
         )
         .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
+        if crate::gpu::stopped(queue) != self.stopped {
+            return Err(crate::gpu::STOPPED.into());
+        }
         self.submit(n, start, pending.recorded)
+    }
+
+    /// Draws and encodes frames from `from` on, until `frame` says one was the last, and has the encoder take them all.
+    /// `frame` draws the one it is given and queues it ([`Self::frame`]). Answers the frame after the last.
+    ///
+    /// When the system stops the GPU's work, it goes back to the first frame the encoder has not taken, whose pictures are
+    /// drawn again with nothing kept from before ([`crate::gpu::Renderer::recover`]). So `frame` can be asked for one again.
+    pub fn stretch(
+        &mut self,
+        gpu: &mut crate::gpu::Renderer,
+        from: usize,
+        mut frame: impl FnMut(&mut Self, &mut crate::gpu::Renderer, usize) -> Result<bool, String>,
+    ) -> Result<usize, String> {
+        self.stopped = gpu.known_stopped();
+        self.backend.go_back(self.stopped);
+        let before = self.backend.taken();
+        let mut i = from;
+        // the frame last gone back to, and how often it was drawn
+        let mut tries = (from, 1);
+        loop {
+            let done = frame(self, gpu, i).and_then(|last| {
+                // one gone back to is taken before the next is drawn, whose work may be what is stopped each time
+                if last || (i == tries.0 && tries.1 > 1) {
+                    self.drain(&gpu.device, &gpu.queue)?;
+                    self.backend.settle()?;
+                }
+                Ok(last)
+            });
+            match done {
+                Ok(false) => i += 1,
+                Ok(true) => return Ok(i + 1),
+                Err(e) if e.contains(crate::gpu::STOPPED) => {
+                    i = from + (self.backend.taken() - before) as usize;
+                    tries = (i, if tries.0 == i { tries.1 + 1 } else { 2 });
+                    if tries.1 > crate::gpu::TRIES {
+                        return Err(e);
+                    }
+                    let stopped = gpu.recover()?;
+                    self.go_back(&gpu.device, stopped);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// Lets go of the frames not taken, and of the conversion: its constants are on the GPU too.
+    fn go_back(&mut self, device: &wgpu::Device, stopped: u64) {
+        self.pending = None;
+        self.backend.go_back(stopped);
+        let c = &self.convert;
+        self.convert = Convert::new(device, c.colour, &c.working, c.planes, c.encoded);
+        self.stopped = stopped;
     }
 
     fn submit(&mut self, n: u64, start: Instant, recorded: Duration) -> Result<(), String> {

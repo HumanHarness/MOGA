@@ -984,10 +984,12 @@ fn run() -> Result<(), String> {
             }
         }
         let b = Instant::now();
-        gpu.draw(&prims, &view);
-        check_frame(&gpu, line.n)?;
-        let pixels =
-            read_back(&gpu, &target, w, h).map_err(|e| format!("frame {}: {e}", line.n))?;
+        let drawn = gpu.whole(async |gpu| {
+            gpu.draw(&prims, &view);
+            check_frame(gpu, line.n)?;
+            read_back(gpu, &target, w, h).map_err(|e| format!("frame {}: {e}", line.n))
+        });
+        let pixels = pollster::block_on(drawn).map_err(|e| lost_at(line.n, e))?;
         let c = Instant::now();
         if observe {
             let snapshot = gpu
@@ -1413,47 +1415,53 @@ impl Export {
         let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
         // per frame, milliseconds: sampling and painting (with the wait for its clips' frames), then drawing
         let mut times = Vec::with_capacity(count);
-        for i in 0..count {
-            let n = film.number(i);
-            let base = *first.get_or_insert(n);
-            let a = Instant::now();
-            let prims = film.paint(i, painter, self.size);
-            prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
-            if i + lead < count {
-                film.preroll(i + lead, lead as u64, painter);
-            }
-            let b = Instant::now();
-            let working = gpu.draw_working(&prims);
-            check_frame(gpu, n)?;
-            times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
-            encoder
-                .frame(&gpu.device, &gpu.queue, &working, n - base)
-                .map_err(|e| lost_at(n, e))?;
-            if let Some(at) = said.as_mut().filter(|at| at.elapsed() >= PROGRESS) {
-                eprintln!("moga-gpu: encoded {}", i + 1);
-                *at = Instant::now();
-            }
-            if let Some(parts) = &mut segments
-                && i + 1 < count
-                && begun.elapsed() >= parts.each
-                && (n + 1 - base).is_multiple_of(gop)
-            {
-                encoded.append(&mut encoder.times);
-                let (summary, light) = encoder
-                    .finish(&gpu.device, &gpu.queue)
-                    .map_err(|e| lost_at(n, e))?;
-                parts.keep(ext, base, n + 1, &summary, light)?;
-                kept.push(summary);
-                brightest = encode::light::Light::brighter(brightest, light);
-                encoder = open(gpu, &mut segments)?;
-                first = None;
-                begun = Instant::now();
-            }
-        }
         let last = film.number(count - 1);
-        encoder
-            .drain(&gpu.device, &gpu.queue)
-            .map_err(|e| lost_at(last, e))?;
+        let mut from = 0;
+        loop {
+            let mut at = from;
+            let to = encoder.stretch(gpu, from, |encoder, gpu, i| {
+                at = i;
+                let n = film.number(i);
+                let base = *first.get_or_insert(n);
+                let a = Instant::now();
+                let prims = film.paint(i, painter, self.size);
+                prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
+                if i + lead < count {
+                    film.preroll(i + lead, lead as u64, painter);
+                }
+                let b = Instant::now();
+                let working = gpu.draw_working(&prims);
+                check_frame(gpu, n)?;
+                times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
+                encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
+                if let Some(at) = said.as_mut().filter(|at| at.elapsed() >= PROGRESS) {
+                    eprintln!("moga-gpu: encoded {}", i + 1);
+                    *at = Instant::now();
+                }
+                let part_ends = segments
+                    .as_ref()
+                    .is_some_and(|parts| begun.elapsed() >= parts.each)
+                    && (n + 1 - base).is_multiple_of(gop);
+                Ok(part_ends || i + 1 == count)
+            });
+            from = to.map_err(|e| lost_at(film.number(at), e))?;
+            if from == count {
+                break;
+            }
+            // `segments` ended a part there
+            let Some(parts) = &mut segments else { continue };
+            let (base, n) = (first.unwrap_or(last), film.number(from - 1));
+            encoded.append(&mut encoder.times);
+            let (summary, light) = encoder
+                .finish(&gpu.device, &gpu.queue)
+                .map_err(|e| lost_at(n, e))?;
+            parts.keep(ext, base, n + 1, &summary, light)?;
+            kept.push(summary);
+            brightest = encode::light::Light::brighter(brightest, light);
+            encoder = open(gpu, &mut segments)?;
+            first = None;
+            begun = Instant::now();
+        }
         encoded.append(&mut encoder.times);
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
@@ -1602,14 +1610,13 @@ fn check_frame(gpu: &Renderer, n: u64) -> Result<(), String> {
     check_pages(gpu)
 }
 
-/// An encoder's error at frame `n` of the film. A lost GPU is said with that frame: the encoder counts from the
+/// An error at frame `n` of the film. A GPU lost, or stopped again and again, is said with that frame: the encoder counts from the
 /// export's first, and one it was still waiting for may be a few before.
 fn lost_at(n: u64, e: String) -> String {
-    if e.contains(gpu::LOST) {
-        format!("frame {n}: {}", gpu::LOST)
-    } else {
-        e
-    }
+    [gpu::LOST, gpu::STOPPED]
+        .into_iter()
+        .find(|why| e.contains(why))
+        .map_or(e, |why| format!("frame {n}: {why}"))
 }
 
 /// One message of `--serve`: its JSON and the bytes beside it; None at the end of the input.
@@ -1755,9 +1762,13 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             });
         match answered {
             Ok((v, px)) => put(&mut out, &v, &px)?,
-            // a lost device draws nothing more, and one that refused a frame may be out of memory: this process ends and
-            // whoever asks next starts another
-            Err(e) if e.contains(gpu::LOST) || e.contains(gpu::REFUSED) => {
+            // a lost device draws nothing more, one that refused a frame may be out of memory, and one the system stops again
+            // and again may go on so: this process ends and whoever asks next starts another
+            Err(e)
+                if [gpu::LOST, gpu::REFUSED, gpu::STOPPED]
+                    .iter()
+                    .any(|why| e.contains(why)) =>
+            {
                 put(
                     &mut out,
                     &serde_json::json!({ "error": e, "lost": true }),
