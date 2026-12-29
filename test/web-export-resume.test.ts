@@ -154,12 +154,40 @@ async function rendered(page: Page, asked: Asked) {
   return (await op(page, 'jobs', { job: result.id, wait: true })).result;
 }
 const partsOf = async (page: Page) => (await kept(page)).filter((f) => /\/\d+-\d+\.json$/.test(f));
-/** A render that goes on, once browser storage has `parts` of its parts. */
-async function begun(page: Page, asked: Asked, parts: number): Promise<string> {
+type Held = { hold?: boolean; made?: boolean; goOn?: () => void };
+/** A render that has made one part and waits before the next, once browser storage has the part's note: it cannot end
+ * meanwhile, however fast this machine is. `goOn` lets it go on. */
+async function begun(page: Page, asked: Asked): Promise<{ id: string; goOn: () => Promise<unknown> }> {
+  const had = (await partsOf(page)).length;
+  // between two parts an export asks what room there is (web/src/export-run.ts storable), and waits there
+  for (const worker of page.workers())
+    await worker.evaluate(() => {
+      const held = globalThis as Held;
+      const get = FileSystemDirectoryHandle.prototype.getFileHandle;
+      held.hold = true;
+      FileSystemDirectoryHandle.prototype.getFileHandle = async function (name, o) {
+        if (/^\d{8}\./.test(name)) held.made = true;
+        if (name.startsWith('.room.') && held.hold && held.made) await new Promise<void>((resolve) => (held.goOn = resolve));
+        return get.call(this, name, o);
+      };
+    });
   const { ok, result, error } = await render(page, asked);
   assert.ok(ok, error);
-  while ((await partsOf(page)).length < parts) await page.waitForTimeout(20);
-  return result.id;
+  while ((await partsOf(page)).length <= had) {
+    const job = (await op(page, 'jobs', { job: result.id })).result;
+    assert.equal(job.status, 'running', `it ended before a part of it was stored: ${job.error}`);
+    await page.waitForTimeout(20);
+  }
+  const goOn = () =>
+    Promise.all(
+      page.workers().map((worker) =>
+        worker.evaluate(() => {
+          (globalThis as Held).hold = false;
+          (globalThis as Held).goOn?.();
+        }),
+      ),
+    );
+  return { id: result.id, goOn };
 }
 const unfinished = async (page: Page): Promise<Unfinished[]> => (await op(page, 'unfinished_exports', {})).result;
 
@@ -205,7 +233,7 @@ test('an export goes on after its tab is closed, and makes the film an uninterru
   assert.equal((await rendered(page, { out: 'out/whole.mp4' })).status, 'done');
   assert.deepEqual(await kept(page), [], 'nothing is left of an export that ended');
 
-  await begun(page, { out: 'out/film.mp4' }, 1);
+  await begun(page, { out: 'out/film.mp4' });
   await page.close();
   const again = await tab(context);
   const [cut, ...more] = await unfinished(again);
@@ -215,7 +243,7 @@ test('an export goes on after its tab is closed, and makes the film an uninterru
   const before = await partsOf(again);
 
   // cut off a second time: what was made the first time is still there, and is not made again
-  await begun(again, { out: 'out/film.mp4' }, before.length + 1);
+  await begun(again, { out: 'out/film.mp4' });
   await again.close();
   const last = await tab(context);
   for (const part of before) assert.ok((await partsOf(last)).includes(part), `${part} is kept`);
@@ -232,7 +260,7 @@ test('an export goes on after its tab is closed, and makes the film an uninterru
 test('one tab writes an export: a second is refused, and goes on with it once the first is closed', need, async () => {
   const { context, page } = await opened();
   const other = await tab(context);
-  await begun(page, { out: 'out/film.mp4' }, 1);
+  await begun(page, { out: 'out/film.mp4' });
   const refused = await rendered(other, { out: 'out/film.mp4' });
   assert.deepEqual([refused.status, refused.code], ['failed', 'export/busy']);
   assert.deepEqual(await unfinished(other), [], 'one being written is not an unfinished one');
@@ -249,12 +277,12 @@ test('one tab writes an export: a second is refused, and goes on with it once th
 
 test('an export whose composition has changed since is refused, and finished as it was when asked', need, async () => {
   const { context, page } = await opened();
-  await begun(page, { out: 'out/film.mp4' }, 1);
+  await begun(page, { out: 'out/film.mp4' });
   await store(page, 'compositions/film.tsx', film('\n    <Rect id="new" w={320} h={40} x={160} y={20} fill="#000000" />'));
   await page.close();
   const again = await tab(context);
   const refused = await rendered(again, { out: 'out/film.mp4' });
-  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], refused.error);
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], String(refused.error));
   assert.equal((await unfinished(again)).length, 1, 'refused, it is still there');
   const top = (file: string) => {
     const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:v', '-vf', 'crop=320:8:0:10,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
@@ -278,13 +306,13 @@ test('every frame is drawn with what the media was said to be recorded in when t
   };
   assert.equal((await rendered(page, { out: 'out/before.mp4' })).status, 'done');
   const was = grey(await taken(page, 'out/before.mp4'))[0]!;
-  await begun(page, { out: 'out/film.mp4' }, 1);
+  await begun(page, { out: 'out/film.mp4' });
   await page.close();
   const again = await tab(context);
   const said = await op(again, 'interpret_media', { media: 'media/photo.png', colour: 'slog3-sgamut3cine' });
   assert.ok(said.ok, said.error);
   const refused = await rendered(again, { out: 'out/film.mp4' });
-  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], refused.error);
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], String(refused.error));
   const job = await rendered(again, { out: 'out/film.mp4', unfinished: 'continue' });
   assert.equal(job.status, 'done', job.error);
   const got = grey(await taken(again, 'out/film.mp4'));
@@ -333,22 +361,12 @@ test('a project deleted between two parts of its export stays deleted', need, as
   const { context, page } = await opened();
   const starter = (await op(page, 'list_projects', {})).result.find((p: { dir: string }) => p.dir === '/moga/project');
   const other = (await op(page, 'new_project', { name: 'Other' })).result;
-  // the room for the rest is asked for once a part is kept, when no file of the export is being made: it waits there
-  type Held = { goOn?: () => void };
-  const worker = page.workers().find((w) => /engine/.test(w.url())) ?? page.workers()[0]!;
-  await worker.evaluate(() => {
-    const get = FileSystemDirectoryHandle.prototype.getFileHandle;
-    FileSystemDirectoryHandle.prototype.getFileHandle = async function (name, o) {
-      if (name.startsWith('.room.')) await new Promise<void>((resolve) => ((globalThis as Held).goOn ??= resolve));
-      return get.call(this, name, o);
-    };
-  });
-  assert.ok((await render(page, { out: 'out/film.mp4', encode: { audioCodec: 'none' } })).ok);
-  while (!(await worker.evaluate(() => !!(globalThis as Held).goOn))) await page.waitForTimeout(20);
+  // it waits where no file of the export is being made
+  const { goOn } = await begun(page, { out: 'out/film.mp4', encode: { audioCodec: 'none' } });
   assert.equal((await kept(page)).filter((f) => /\/\d+[^/]*\.mp4$/.test(f)).length, 1);
   const deleted = await op(page, 'delete_project', { id: starter.id, trash: false, close: true }, `/p/${other.id}`);
   assert.ok(deleted.ok, deleted.error);
-  await worker.evaluate(() => (globalThis as Held).goOn!());
+  await goOn();
   await page.waitForFunction(async () => !(await navigator.locks.query()).held?.some((l) => l.name?.startsWith('moga-export-')));
   // the mirror runs every second
   await page.waitForTimeout(2500);
@@ -359,15 +377,39 @@ test('a project deleted between two parts of its export stays deleted', need, as
   await context.close();
 });
 
+test('no part is made before storage has what the export is drawn from', need, async () => {
+  const { context, page } = await opened();
+  // storage refuses the copy of the sources, and takes everything else
+  type Refusing = { refusing?: boolean };
+  for (const worker of page.workers())
+    await worker.evaluate(() => {
+      const get = FileSystemDirectoryHandle.prototype.getDirectoryHandle;
+      (globalThis as Refusing).refusing = true;
+      FileSystemDirectoryHandle.prototype.getDirectoryHandle = async function (name, o) {
+        if (name === 'source' && o?.create && (globalThis as Refusing).refusing) throw new DOMException('refused', 'InvalidStateError');
+        return get.call(this, name, o);
+      };
+    });
+  const ended = await rendered(page, { out: 'out/film.mp4' });
+  assert.deepEqual([ended.status, ended.done], ['failed', 0], String(ended.error));
+  assert.deepEqual(await unfinished(page), []);
+  for (const worker of page.workers()) await worker.evaluate(() => void ((globalThis as Refusing).refusing = false));
+  const done = await rendered(page, { out: 'out/film.mp4' });
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(bars(await taken(page, 'out/film.mp4')).length, FRAMES);
+  await context.close();
+});
+
 test('with storage full an export stops, says so, and keeps its parts to go on from', need, async () => {
   const { context, page } = await opened();
   const cdp = await context.newCDPSession(page);
   const origin = new URL(page.url()).origin;
-  const id = await begun(page, { out: 'out/film.mp4' }, 1);
+  const { id, goOn } = await begun(page, { out: 'out/film.mp4' });
   const { usage } = await page.evaluate(() => navigator.storage.estimate());
   await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage! + 1000 });
+  await goOn();
   const ended = (await op(page, 'jobs', { job: id, wait: true })).result;
-  assert.deepEqual([ended.status, ended.code], ['failed', 'export/disk'], ended.error);
+  assert.deepEqual([ended.status, ended.code], ['failed', 'export/disk'], String(ended.error));
   const [cut] = await unfinished(page);
   assert.ok(cut!.done > 0);
   // no more room: said before anything is drawn

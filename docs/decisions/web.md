@@ -255,6 +255,10 @@ part has, and `joinFilm` copies the packets of them all into the film.
 
 - **One tab at a time**: an export is held by a lock of the browser (`navigator.locks`), let go when its tab ends,
   however it ends. A second tab is refused while the first writes it, and goes on with it afterwards.
+- **What it began with is stored first** (#3158). `ExportRun.begin` writes the copied sources and `run.json` in the tab's
+  memory, and the mirror stores them later; a part goes straight to storage. So no frame is encoded before storage holds
+  them (`keptInStorage`): a tab that ended in between left parts that nothing could go on from. Storage that refuses them
+  ends the export before it starts.
 - **What must be the same** to go on: the engine's build, the stream the encoder writes (its decoder configuration, compared
   at the first packet, so another browser version or GPU is refused only where it matters), and the media. A file in
   storage is known by its size and time. One held in memory gets another time when it is read back after a reload, so it is
