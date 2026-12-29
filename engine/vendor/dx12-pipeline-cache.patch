@@ -1,0 +1,378 @@
+diff --git a/wgpu-core-31.0.1/src/pipeline_cache.rs b/wgpu-core-31.0.1/src/pipeline_cache.rs
+index be54a40..b2c33a2 100644
+--- a/wgpu-core-31.0.1/src/pipeline_cache.rs
++++ b/wgpu-core-31.0.1/src/pipeline_cache.rs
+@@ -157,6 +157,7 @@ struct PipelineCacheHeader {
+     /// This is used to validate that this pipeline cache (probably) was produced for
+     /// the expected device.
+     /// On Vulkan: it is a combination of vendor ID and device ID
++    /// On DX12: the same for every adapter, as the cache holds bytecode only
+     adapter_key: [u8; 15],
+     /// A key used to validate that this device is still compatible with the cache
+     ///
+@@ -233,6 +234,8 @@ fn adapter_key(adapter: &AdapterInfo) -> Result<[u8; 15], PipelineCacheValidatio
+             ];
+             Ok(adapter)
+         }
++        // Bytecode, which every adapter takes: the validation key says which compiler made it
++        wgt::Backend::Dx12 => Ok([255; 15]),
+         _ => Err(PipelineCacheValidationError::Unsupported),
+     }
+ }
+diff --git a/wgpu-hal-31.0.1/Cargo.toml b/wgpu-hal-31.0.1/Cargo.toml
+index d993a5a..e645c4f 100644
+--- a/wgpu-hal-31.0.1/Cargo.toml
++++ b/wgpu-hal-31.0.1/Cargo.toml
+@@ -74,6 +74,7 @@ dx12 = [
+     "windows/Win32_Graphics_Dxgi_Common",
+     "windows/Win32_Graphics_Gdi",
+     "windows/Win32_Security",
++    "windows/Win32_System_Com",
+     "windows/Win32_System_Diagnostics_Debug",
+     "windows/Win32_System_Kernel",
+     "windows/Win32_System_Performance",
+diff --git a/wgpu-hal-31.0.1/src/dx12/adapter.rs b/wgpu-hal-31.0.1/src/dx12/adapter.rs
+index 4637f3d..a5c1fbd 100644
+--- a/wgpu-hal-31.0.1/src/dx12/adapter.rs
++++ b/wgpu-hal-31.0.1/src/dx12/adapter.rs
+@@ -565,6 +565,7 @@ impl super::Adapter {
+             | wgt::Features::MEMORY_DECORATION_COHERENT
+             | wgt::Features::MULTI_DRAW_INDIRECT_COUNT
+             | wgt::Features::PASSTHROUGH_SHADERS
++            | wgt::Features::PIPELINE_CACHE
+             | wgt::Features::POLYGON_MODE_LINE
+             | wgt::Features::PRIMITIVE_INDEX
+             | wgt::Features::RG11B10UFLOAT_RENDERABLE
+diff --git a/wgpu-hal-31.0.1/src/dx12/device.rs b/wgpu-hal-31.0.1/src/dx12/device.rs
+index 4eb2b53..b55e4e7 100644
+--- a/wgpu-hal-31.0.1/src/dx12/device.rs
++++ b/wgpu-hal-31.0.1/src/dx12/device.rs
+@@ -285,6 +285,7 @@ impl super::Device {
+         naga_stage: naga::ShaderStage,
+         fragment_stage: Option<&crate::ProgrammableStage<super::ShaderModule>>,
+         multisampled: bool,
++        cache: Option<&super::PipelineCache>,
+     ) -> Result<super::CompiledShader, crate::PipelineError> {
+         let stage_bit = auxil::map_naga_stage(naga_stage);
+ 
+@@ -406,23 +407,42 @@ impl super::Device {
+             }
+         };
+ 
++        let full_stage = format!(
++            "{}_{}",
++            naga::back::hlsl::shader_stage_to_hlsl_str(naga_stage),
++            key.shader_model.to_str()
++        );
++        let kept = cache.map(|cache| {
++            let key = super::pipeline_cache::Key {
++                source: key.source.clone(),
++                entry_point: key.entry_point.clone(),
++                target: full_stage.clone(),
++            };
++            (cache, key)
++        });
++        if let Some((cache, key)) = &kept {
++            if let Some(shader) = cache.shaders.lock().get(key) {
++                return Ok(super::CompiledShader(shader.clone()));
++            }
++        }
++        let keep = |shader: &super::CompiledShader| {
++            if let Some((cache, key)) = kept {
++                cache.shaders.lock().insert(key, shader.0.clone());
++            }
++        };
++
+         {
+             let mut shader_cache = self.shader_cache.lock();
+             let nr_of_shaders_compiled = shader_cache.nr_of_shaders_compiled;
+             if let Some(value) = shader_cache.entries.get_mut(&key) {
+                 value.last_used = nr_of_shaders_compiled;
++                keep(&value.shader);
+                 return Ok(value.shader.clone());
+             }
+         }
+ 
+         let source_name = stage.module.raw_name.as_deref();
+ 
+-        let full_stage = format!(
+-            "{}_{}",
+-            naga::back::hlsl::shader_stage_to_hlsl_str(naga_stage),
+-            key.shader_model.to_str()
+-        );
+-
+         let compiled_shader = self.compiler_container.compile(
+             self,
+             &key.source,
+@@ -450,6 +470,7 @@ impl super::Device {
+             }
+         }
+ 
++        keep(&compiled_shader);
+         Ok(compiled_shader)
+     }
+ 
+@@ -2051,6 +2072,7 @@ impl crate::Device for super::Device {
+                     naga::ShaderStage::Fragment,
+                     None,
+                     1 < desc.multisample.count,
++                    desc.cache,
+                 )?)
+             }
+             None => None,
+@@ -2165,6 +2187,7 @@ impl crate::Device for super::Device {
+                     naga::ShaderStage::Vertex,
+                     desc.fragment_stage.as_ref(),
+                     1 < desc.multisample.count,
++                    desc.cache,
+                 )?);
+ 
+                 for (i, (stride, vbuf)) in vertex_strides.iter_mut().zip(vertex_buffers).enumerate()
+@@ -2239,6 +2262,7 @@ impl crate::Device for super::Device {
+                         naga::ShaderStage::Task,
+                         desc.fragment_stage.as_ref(),
+                         1 < desc.multisample.count,
++                        desc.cache,
+                     )?)
+                 } else {
+                     None
+@@ -2255,6 +2279,7 @@ impl crate::Device for super::Device {
+                     naga::ShaderStage::Mesh,
+                     desc.fragment_stage.as_ref(),
+                     1 < desc.multisample.count,
++                    desc.cache,
+                 )?);
+                 stream_desc.task_shader = task_shader;
+                 stream_desc.mesh_shader = blob_ms.as_ref().unwrap().create_native_shader();
+@@ -2313,6 +2338,7 @@ impl crate::Device for super::Device {
+             naga::ShaderStage::Compute,
+             None,
+             false,
++            desc.cache,
+         )?;
+ 
+         let pair = {
+@@ -2377,12 +2403,27 @@ impl crate::Device for super::Device {
+ 
+     unsafe fn create_pipeline_cache(
+         &self,
+-        _desc: &crate::PipelineCacheDescriptor<'_>,
++        desc: &crate::PipelineCacheDescriptor<'_>,
+     ) -> Result<super::PipelineCache, crate::PipelineCacheError> {
+-        Ok(super::PipelineCache)
++        let shaders = desc.data.map(|data| {
++            super::pipeline_cache::read(data).unwrap_or_else(|| {
++                log::warn!("The pipeline cache data is not whole, so nothing of it is used");
++                Default::default()
++            })
++        });
++        Ok(super::PipelineCache {
++            shaders: Mutex::new(shaders.unwrap_or_default()),
++        })
++    }
++    fn pipeline_cache_validation_key(&self) -> Option<[u8; 16]> {
++        Some(self.compiler_container.validation_key(self))
+     }
+     unsafe fn destroy_pipeline_cache(&self, _: super::PipelineCache) {}
+ 
++    unsafe fn pipeline_cache_get_data(&self, cache: &super::PipelineCache) -> Option<Vec<u8>> {
++        Some(super::pipeline_cache::write(&cache.shaders.lock()))
++    }
++
+     unsafe fn create_query_set(
+         &self,
+         desc: &wgt::QuerySetDescriptor<crate::Label>,
+diff --git a/wgpu-hal-31.0.1/src/dx12/mod.rs b/wgpu-hal-31.0.1/src/dx12/mod.rs
+index d33748a..453b123 100644
+--- a/wgpu-hal-31.0.1/src/dx12/mod.rs
++++ b/wgpu-hal-31.0.1/src/dx12/mod.rs
+@@ -83,6 +83,7 @@ mod conv;
+ mod descriptor;
+ mod device;
+ mod instance;
++mod pipeline_cache;
+ mod pipeline_desc;
+ mod sampler;
+ mod shader_compilation;
+@@ -1101,8 +1102,12 @@ pub struct RayTracingPipeline {}
+ 
+ impl crate::DynRayTracingPipeline for RayTracingPipeline {}
+ 
++/// The bytecode of the shaders its pipelines were made with. Unlike [`ShaderCache`], the
++/// application can keep it for its next run.
+ #[derive(Debug)]
+-pub struct PipelineCache;
++pub struct PipelineCache {
++    shaders: Mutex<HashMap<pipeline_cache::Key, Arc<[u8]>>>,
++}
+ 
+ impl crate::DynPipelineCache for PipelineCache {}
+ 
+diff --git a/wgpu-hal-31.0.1/src/dx12/pipeline_cache.rs b/wgpu-hal-31.0.1/src/dx12/pipeline_cache.rs
+new file mode 100644
+index 0000000..5b6d50a
+--- /dev/null
++++ b/wgpu-hal-31.0.1/src/dx12/pipeline_cache.rs
+@@ -0,0 +1,103 @@
++//! The contents of a [`PipelineCache`](super::PipelineCache): compiled shaders by the HLSL they
++//! were compiled from, so that a later run of the application does not compile them again.
++//!
++//! The driver keeps what it makes from bytecode itself. What nothing else keeps is the bytecode.
++
++use alloc::{string::String, sync::Arc, vec::Vec};
++
++use hashbrown::HashMap;
++
++/// What a shader is compiled from, apart from what the validation key covers
++/// (the compiler and its flags).
++#[derive(Clone, Debug, PartialEq, Eq, Hash)]
++pub(super) struct Key {
++    pub source: String,
++    pub entry_point: String,
++    /// The stage and shader model, such as `ps_6_0`.
++    pub target: String,
++}
++
++/// The layout [`write`] gives the data. Part of the validation key.
++pub(super) const FORMAT: u8 = 1;
++
++/// Every entry as four byte strings (source, entry point, target, bytecode), each after its
++/// length as a little-endian `u32`.
++pub(super) fn write(entries: &HashMap<Key, Arc<[u8]>>) -> Vec<u8> {
++    let mut data = Vec::new();
++    for (key, bytecode) in entries {
++        let parts = [
++            key.source.as_bytes(),
++            key.entry_point.as_bytes(),
++            key.target.as_bytes(),
++            bytecode,
++        ];
++        // No compiler takes a source this long.
++        if parts.iter().any(|part| u32::try_from(part.len()).is_err()) {
++            continue;
++        }
++        for part in parts {
++            data.extend_from_slice(&(part.len() as u32).to_le_bytes());
++            data.extend_from_slice(part);
++        }
++    }
++    data
++}
++
++/// The entries of data [`write`] made, or `None` if it is not whole.
++pub(super) fn read(mut data: &[u8]) -> Option<HashMap<Key, Arc<[u8]>>> {
++    fn part<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
++        let (len, rest) = data.split_first_chunk::<4>()?;
++        let (part, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
++        *data = rest;
++        Some(part)
++    }
++    fn text(data: &mut &[u8]) -> Option<String> {
++        core::str::from_utf8(part(data)?).ok().map(String::from)
++    }
++
++    let mut entries = HashMap::new();
++    while !data.is_empty() {
++        let key = Key {
++            source: text(&mut data)?,
++            entry_point: text(&mut data)?,
++            target: text(&mut data)?,
++        };
++        entries.insert(key, Arc::from(part(&mut data)?));
++    }
++    Some(entries)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn entries() -> HashMap<Key, Arc<[u8]>> {
++        ["ps_6_0", "vs_6_0"]
++            .into_iter()
++            .map(|target| {
++                let key = Key {
++                    source: String::from("float4 main() { return 0; } // é"),
++                    entry_point: String::from("main"),
++                    target: String::from(target),
++                };
++                (key, Arc::from(target.as_bytes()))
++            })
++            .collect()
++    }
++
++    #[test]
++    fn entries_come_back_as_written() {
++        assert_eq!(read(&write(&entries())), Some(entries()));
++        assert_eq!(read(&[]), Some(HashMap::new()));
++    }
++
++    #[test]
++    fn data_cut_short_is_refused_or_holds_whole_entries() {
++        let data = write(&entries());
++        for len in 0..data.len() {
++            if let Some(read) = read(&data[..len]) {
++                assert!(read.iter().all(|(k, v)| entries().get(k) == Some(v)));
++            }
++        }
++    }
++}
+diff --git a/wgpu-hal-31.0.1/src/dx12/shader_compilation.rs b/wgpu-hal-31.0.1/src/dx12/shader_compilation.rs
+index 72283d6..02b22d7 100644
+--- a/wgpu-hal-31.0.1/src/dx12/shader_compilation.rs
++++ b/wgpu-hal-31.0.1/src/dx12/shader_compilation.rs
+@@ -105,6 +105,54 @@ impl CompilerContainer {
+         }
+     }
+ 
++    /// Tells bytecode this compiler makes for `device` from bytecode it would make otherwise:
++    /// the compiler, its version and the flags [`compile_fxc`] and [`compile_dxc`] choose.
++    pub(super) fn validation_key(&self, device: &super::Device) -> [u8; 16] {
++        let debug = device
++            .shared
++            .private_caps
++            .instance_flags
++            .contains(wgt::InstanceFlags::DEBUG);
++        let debug_info = debug
++            && !device
++                .shared
++                .private_caps
++                .workarounds
++                .avoid_shader_debug_info;
++        let small_types = device
++            .features
++            .intersects(wgt::Features::SHADER_F16 | wgt::Features::SHADER_I16);
++
++        // FXC has one version, that of the `d3dcompiler_47.dll` in Windows.
++        let (kind, dxc) = match self {
++            Self::Fxc(..) => (0, None),
++            Self::DynamicDxc(dxc) => (1, Some(&dxc.compiler)),
++            Self::StaticDxc(dxc) => (2, Some(&dxc.compiler)),
++        };
++        let (mut major, mut minor, mut commits) = (0, 0, 0);
++        if let Some(dxc) = dxc {
++            if let Ok(info) = dxc.cast::<Dxc::IDxcVersionInfo>() {
++                // A version that cannot be read stays 0.
++                let _ = unsafe { info.GetVersion(&mut major, &mut minor) };
++            }
++            if let Ok(info) = dxc.cast::<Dxc::IDxcVersionInfo2>() {
++                let mut hash = core::ptr::null_mut();
++                if unsafe { info.GetCommitInfo(&mut commits, &mut hash) }.is_ok() {
++                    unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(hash.cast())) };
++                }
++            }
++        }
++
++        let mut key = [0; 16];
++        key[0] = super::pipeline_cache::FORMAT;
++        key[1] = kind;
++        key[2] = u8::from(debug) | u8::from(debug_info) << 1 | u8::from(small_types) << 2;
++        key[4..8].copy_from_slice(&major.to_le_bytes());
++        key[8..12].copy_from_slice(&minor.to_le_bytes());
++        key[12..].copy_from_slice(&commits.to_le_bytes());
++        key
++    }
++
+     pub(super) fn compile(
+         &self,
+         device: &super::Device,

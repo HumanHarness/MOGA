@@ -105,6 +105,8 @@ const ENGINE = [
   /^pnpm-lock\.yaml$/,
   /^runtime\/engine-(?:serve|worker|client|media|pages)\.ts$/,
   /^rust-toolchain\.toml$/,
+  // the patched crates its builds take (engine/vendor)
+  /^\.cargo\//,
   /^\.github\/workflows\/ci\.yml$/,
   /^scripts\/changes\.ts$/,
 ];

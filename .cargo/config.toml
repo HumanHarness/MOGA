@@ -1,0 +1,6 @@
+# wgpu 31.0.1 with D3D12's compiled shaders kept between starts (engine/vendor/README.md), for every Rust build in this
+# repository: the engine's, the Studio's native code, and the workspace the nsh CLI makes for the Studio's hosts, whose
+# manifest is not ours to write. Goes once wgpu has it.
+[patch.crates-io]
+wgpu-core = { path = "engine/vendor/wgpu-core" }
+wgpu-hal = { path = "engine/vendor/wgpu-hal" }

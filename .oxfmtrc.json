@@ -15,6 +15,7 @@
     "engine/library/product-ui/pages/device-3d.html",
     "packages/player/dist/**",
     "engine/format/dist/**",
+    "engine/vendor/**",
     "packages/cli/dist/**",
     "packages/player/motion-tokens.json",
     "out/**",

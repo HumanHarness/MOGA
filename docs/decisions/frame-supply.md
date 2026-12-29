@@ -533,7 +533,7 @@ memory account would lend the same bytes again to a decoder or a job. So:
 
 **Built so far** (`engine/src/memory/video.rs`): the figure as a second limit on the textures the preview keeps for
 later (whole frames, layers), on every device, beside the budget they are already counted in. Once a second the
-account's thread asks the system (Vulkan's memory budget, Metal's working set) and leaves the kept textures what the
+account's thread asks the system (Vulkan's memory budget, Direct3D 12's through DXGI, Metal's working set) and leaves the kept textures what the
 rest of the process does not use, an eighth of the figure kept free. Five rules:
 
 - **What was let go is in use for a moment longer, and nobody says until when.** So after a give-back the rest is
@@ -552,7 +552,7 @@ rest of the process does not use, an eighth of the figure kept free. Five rules:
   memory plays on whatever the GPU is short of.
 
 Not yet: on a device with its own video memory the kept textures still count in the memory account too, so it says
-more than is held there; Direct3D 12 is not asked (MOGA draws with Vulkan there).
+more than is held there.
 
 **The hardware decoder asks too** before it opens a clip: DXGI on Windows, NVML for NVDEC on Linux
 (`engine/src/media/nvml.rs`), where Vulkan's own figure of what is used leaves out what CUDA holds. NVDEC allocates on a

@@ -6,6 +6,7 @@ mod batch;
 mod batch_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod input_tests;
+mod kept;
 mod observe;
 mod pipelines;
 mod programs;
@@ -473,6 +474,8 @@ pub struct Renderer {
     group: Option<wgpu::BindGroup>,
     /// OpenColorIO conversions' programs, bound with the frame (`programs`)
     programs: programs::Programs,
+    /// what the pipelines are made with, and kept in
+    kept: kept::Kept,
     /// where the display view's program starts (docs/decisions/colour.md#views): run once on the finished frame by
     /// the present pass in place of the output transform, so what leaves is that display's code values
     view: Option<u32>,
@@ -528,6 +531,8 @@ struct Kit {
     config_pictures: pipelines::Apart,
     presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     programs: programs::Programs,
+    /// what the pipelines are made with, and kept in
+    kept: kept::Kept,
 }
 
 impl Kit {
@@ -535,6 +540,7 @@ impl Kit {
     fn new(
         device: &wgpu::Device,
         output: wgpu::TextureFormat,
+        kept: kept::Kept,
         blend_ready: impl FnOnce(&pipelines::Apart),
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -640,7 +646,7 @@ impl Kit {
             immediate_size: 0,
         });
         let pipeline = |layout, vs, fs, format, blend| {
-            render_pipeline(device, &shader, layout, vs, fs, format, blend)
+            render_pipeline(device, &shader, layout, vs, fs, format, blend, &kept)
         };
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         // a `<Shader>`: one triangle over its texture, its fragment shader reading one uniform block
@@ -697,7 +703,7 @@ impl Kit {
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
-        let blend = pipelines::Apart::blend(device, &shader, &with_backdrop);
+        let blend = pipelines::Apart::blend(device, &shader, &with_backdrop, &kept);
         // told before the others are made, so a film that needs it waits no longer than were it one of them
         blend_ready(&blend);
         // The presents without a display view: a frame that has one makes its own ([`Renderer::present_for`]). On the
@@ -722,7 +728,7 @@ impl Kit {
                 }),
                 Box::new(|| {
                     let tagged = PictureShader::Tagged;
-                    let make = || pipelines::picture(device, &shader, &with_picture, tagged);
+                    let make = || pipelines::picture(device, &shader, &with_picture, tagged, &kept);
                     native.then(make).into_iter().collect()
                 }),
                 Box::new(|| {
@@ -733,7 +739,7 @@ impl Kit {
                 Box::new(|| {
                     formats
                         .iter()
-                        .map(|f| present_pipeline(device, &shader, &with_layer, *f, false))
+                        .map(|f| present_pipeline(device, &shader, &with_layer, *f, false, &kept))
                         .collect()
                 }),
             ],
@@ -749,7 +755,8 @@ impl Kit {
             .next()
             .map_or_else(Default::default, Into::into);
         let presents = formats.iter().map(|f| (*f, false)).zip(presents).collect();
-        let config_pictures = pipelines::Apart::config(device, &shader, &with_picture);
+        kept.save();
+        let config_pictures = pipelines::Apart::config(device, &shader, &with_picture, &kept);
         Self {
             group0,
             group1,
@@ -772,6 +779,7 @@ impl Kit {
             config_pictures,
             presents,
             programs: programs::Programs::new(device),
+            kept,
         }
     }
 }
@@ -831,7 +839,9 @@ impl Making {
             // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
             let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 pollster::block_on(refused_while(&on, || {
-                    Kit::new(&on, output, |blend| awaited.ready(blend))
+                    Kit::new(&on, output, kept::Kept::open(&on), |blend| {
+                        awaited.ready(blend)
+                    })
                 }))
             }));
             // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
@@ -929,7 +939,7 @@ impl Renderer {
         Self::of(
             device.clone(),
             queue,
-            Kit::new(&device, output, |_| {}),
+            Kit::new(&device, output, kept::Kept::open(&device), |_| {}),
             decoders,
         )
     }
@@ -957,6 +967,7 @@ impl Renderer {
             config_pictures,
             presents,
             programs,
+            kept,
         } = kit;
         let Decoders {
             staging,
@@ -1012,6 +1023,7 @@ impl Renderer {
             buffers: Default::default(),
             group: None,
             programs,
+            kept,
             view: None,
             viewed: None,
             shader_pipes: HashMap::new(),
@@ -1098,7 +1110,15 @@ impl Renderer {
         if self.presents.contains_key(&(format, full)) {
             return;
         }
-        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format, full);
+        let p = present_pipeline(
+            &self.device,
+            &self.shader,
+            &self.with_layer,
+            format,
+            full,
+            &self.kept,
+        );
+        self.kept.save_soon();
         self.presents.insert((format, full), p);
     }
 
@@ -2327,6 +2347,7 @@ impl Renderer {
                                     &self.shader,
                                     &self.with_picture,
                                     *with,
+                                    &self.kept,
                                 )
                             };
                             rp.set_pipeline(match with {
@@ -2991,8 +3012,9 @@ impl Renderer {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: self.kept.cache(),
             });
+        self.kept.save_soon();
         self.shader_pipes.insert(key, pipe);
         key
     }
@@ -3616,6 +3638,7 @@ fn exactly<const N: usize>(made: Vec<wgpu::RenderPipeline>) -> [wgpu::RenderPipe
     made.try_into().expect("as many pipelines as the job makes")
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
@@ -3624,6 +3647,7 @@ fn render_pipeline(
     fs: &str,
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
+    kept: &kept::Kept,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(fs),
@@ -3648,7 +3672,7 @@ fn render_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-        cache: None,
+        cache: kept.cache(),
     })
 }
 
@@ -3662,6 +3686,7 @@ fn present_pipeline(
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     full: bool,
+    kept: &kept::Kept,
 ) -> wgpu::RenderPipeline {
     let entry = if full {
         "present_fs"
@@ -3694,7 +3719,7 @@ fn present_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-        cache: None,
+        cache: kept.cache(),
     })
 }
 
@@ -5694,7 +5719,9 @@ async fn on(adapter: wgpu::Adapter) -> Result<(wgpu::Adapter, wgpu::Device, wgpu
             required_features: adapter.features()
                 & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-                    | wgpu::Features::TEXTURE_FORMAT_NV12),
+                    | wgpu::Features::TEXTURE_FORMAT_NV12
+                    // the shaders D3D12's compiler made, kept (gpu/kept.rs)
+                    | wgpu::Features::PIPELINE_CACHE),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             // the memory the default reserves ahead bought no measurable speed: a page server holds 190 MB less (#2403)
             memory_hints: wgpu::MemoryHints::MemoryUsage,

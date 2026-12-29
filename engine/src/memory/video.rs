@@ -104,9 +104,55 @@ pub fn figure(device: &wgpu::Device) -> Option<Figure> {
     Some(figure)
 }
 
+#[cfg(windows)]
+fn system(device: &wgpu::Device) -> Option<Figure> {
+    direct3d(device).or_else(|| vulkan(device))
+}
+
+#[cfg(target_os = "linux")]
+fn system(device: &wgpu::Device) -> Option<Figure> {
+    vulkan(device)
+}
+
+/// What DXGI says of a D3D12 device's adapter.
+#[cfg(windows)]
+fn direct3d(device: &wgpu::Device) -> Option<Figure> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIFactory4,
+    };
+    // SAFETY: the hal device is only read for its adapter's LUID, and only while wgpu keeps it alive
+    unsafe {
+        let luid = device
+            .as_hal::<wgpu::hal::api::Dx12>()?
+            .raw_device()
+            .GetAdapterLuid();
+        let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        adapter(&factory.EnumAdapterByLuid(luid).ok()?)
+    }
+}
+
+/// What DXGI lets this process use of an adapter's own memory (an integrated GPU's: what it shares of the system's).
+#[cfg(windows)]
+pub(crate) fn adapter(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter3) -> Option<Figure> {
+    use windows::Win32::Graphics::Dxgi::{
+        DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+    };
+    let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+    // SAFETY: the structure DXGI fills is a live local
+    unsafe {
+        adapter
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+            .ok()?;
+    }
+    Some(Figure {
+        used: info.CurrentUsage,
+        budget: info.Budget,
+    })
+}
+
 /// Vulkan's `VK_EXT_memory_budget`, which wgpu enables where the driver has it: the largest heap on the device.
 #[cfg(any(target_os = "linux", windows))]
-fn system(device: &wgpu::Device) -> Option<Figure> {
+fn vulkan(device: &wgpu::Device) -> Option<Figure> {
     use ash::vk;
     // SAFETY: the hal device is only read, and only while wgpu keeps it alive; the structures the driver fills are
     // live locals, and the budget one is chained only when the extension that defines it is enabled.
@@ -365,5 +411,39 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The preview's device on Windows: without a figure its cache fills past what the system lets the process use.
+    #[cfg(windows)]
+    #[test]
+    fn a_d3d12_device_has_a_figure_that_counts_its_textures() {
+        let Some((_, device, _)) = crate::gpu::device_on(wgpu::Backends::DX12) else {
+            eprintln!("skipped: no D3D12 device");
+            return;
+        };
+        let before = figure(&device).expect("a figure");
+        assert!(before.budget > 0);
+        let kept: Vec<_> = (0..4)
+            .map(|_| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d {
+                        width: 4096,
+                        height: 4096,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+            })
+            .collect();
+        let after = figure(&device).expect("a figure");
+        assert!(after.used > before.used, "{before:?}, then {after:?}");
+        drop(kept);
     }
 }
