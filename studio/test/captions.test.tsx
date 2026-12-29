@@ -28,7 +28,9 @@ const started = (transcribe: unknown, captions = made) =>
     network: {
       [`POST ${base}transcribe`]: transcribe,
       [`POST ${base}add_captions`]: (r: { body?: string }) =>
-        JSON.parse(r.body ?? '{}').subtitles?.endsWith('.ass') ? ok({ tracks: [{ track: 'captions', lines: 2 }], format: 'ass', left_out: ['styles'] }) : captions,
+        JSON.parse(r.body ?? '{}').subtitles?.endsWith('.ass')
+          ? ok({ tracks: [{ track: 'captions', lines: 2 }], format: 'ass', left_out: ['styles'] })
+          : captions,
       [`POST ${base}export_captions`]: exported,
     } as never,
   });
