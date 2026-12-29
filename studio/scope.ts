@@ -18,7 +18,7 @@ import { focusedWindow } from 'nsh/desktop';
 export type Win = {
   /** Unique for the life of the app (s1, s2, …). */
   readonly key: string;
-  /** The id of its window: `main` for the first. */
+  /** The id of its window, which no other open one has: `main` for the first. */
   readonly win: string;
   /** Its window closed: its effects stop doing anything. */
   closed: boolean;
@@ -93,8 +93,12 @@ export function focusScope(s: Win) {
 
 /** A new scope for a window: every piece of scoped state made fresh in it, and every per-scope setup run in it. Call it
  * from an event handler or a module's top level, never while a component renders (what it makes would go with that
- * component). */
-export function newScope(win: string): Win {
+ * component). `name` is its window's id while no open window has it: the window of a project that was closed in it, or
+ * that moved to another, keeps the id it opened with, and the system finds a window, its focus and its picture by it. */
+export function newScope(name: string): Win {
+  const taken = new Set(untracked(scopes).map((s) => s.win));
+  let win = name;
+  for (let n = 2; taken.has(win); n++) win = `${name}-${n}`;
   const s: Win = {
     key: `s${++seq}`,
     win,
