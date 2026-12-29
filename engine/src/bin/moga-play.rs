@@ -603,8 +603,11 @@ fn main() {
         feature = "cef",
         any(target_os = "macos", target_os = "linux", windows)
     ))]
-    if let Some(code) = moga_gpu::outside::cef::subprocess() {
-        std::process::exit(code);
+    {
+        moga_gpu::outside::cef::prepare();
+        if let Some(code) = moga_gpu::outside::cef::subprocess() {
+            std::process::exit(code);
+        }
     }
     if let Err(e) = run() {
         eprintln!("moga-play: {e}");

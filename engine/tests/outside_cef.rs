@@ -1647,3 +1647,40 @@ fn an_export_goes_on_when_a_process_of_chromium_ends() {
     let _ = std::fs::remove_dir_all(project);
     let _ = std::fs::remove_dir_all(outs);
 }
+
+/// The process [`cef_loads_while_other_threads_allocate`] starts: with one test thread libtest runs it on the main one,
+/// the only one there is.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "a process of its own, started by another test"]
+fn loads_cef_among_threads() {
+    let Some(prepared) = std::env::var_os("MOGA_TEST_LOAD_CEF") else {
+        return;
+    };
+    moga_gpu::outside::cef::load_among_threads(prepared == "prepared").unwrap();
+}
+
+/// CEF's allocator replaces the system's while other threads allocate and free: without room kept for it a thread that
+/// frees at that moment ends the process (engine/src/outside/early_zone.rs, #2379).
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs CEF"]
+fn cef_loads_while_other_threads_allocate() {
+    let crashed = |how: &str| {
+        (0..40)
+            .filter(|_| {
+                !Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "loads_cef_among_threads", "--ignored"])
+                    .args(["--test-threads", "1"])
+                    .env("MOGA_TEST_LOAD_CEF", how)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            })
+            .count()
+    };
+    // how often it does without says whether this can see the fault here
+    eprintln!("of 40 loads, not prepared: {} crashed", crashed("not"));
+    assert_eq!(crashed("prepared"), 0);
+}
