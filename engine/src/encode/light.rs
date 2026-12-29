@@ -195,8 +195,19 @@ impl Meter {
         pass.dispatch_workgroups(1, 1, 1);
     }
 
-    /// The levels over every frame measured.
+    /// The levels over every frame measured, read again when the system stopped the GPU's work meanwhile.
     pub fn light(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Light, String> {
+        for _ in 0..crate::gpu::TRIES {
+            let before = crate::gpu::stopped(queue);
+            let light = self.read(device, queue)?;
+            if crate::gpu::stopped(queue) == before {
+                return Ok(light);
+            }
+        }
+        Err(crate::gpu::STOPPED.into())
+    }
+
+    fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Light, String> {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu light"),
         });
@@ -212,7 +223,7 @@ impl Meter {
             queue,
             wgpu::PollType::Wait {
                 submission_index: Some(index),
-                timeout: Some(std::time::Duration::from_secs(5)),
+                timeout: Some(crate::gpu::PATIENCE),
             },
         )
         .map_err(|e| format!("the GPU did not finish measuring the film's light: {e}"))?;

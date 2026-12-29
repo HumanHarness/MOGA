@@ -405,6 +405,8 @@ pub struct Renderer {
     layer_batching: bool,
     /// why the last frame asked for was not drawn ([`Renderer::refused_frame`])
     refused_frame: Option<String>,
+    /// the command buffers the system had stopped when what is kept here was last let go of ([`Renderer::recover`])
+    stopped: u64,
     /// how much of a frame one submission holds ([`submissions`]); a test makes it smaller
     most: Load,
     /// the passes the GPU may still have to draw
@@ -1006,6 +1008,7 @@ impl Renderer {
             layout_budget_percent: 100,
             layer_batching: true,
             refused_frame: None,
+            stopped: 0,
             most: Load::MOST,
             flight: submissions::Flight::default(),
             presents,
@@ -1242,9 +1245,51 @@ impl Renderer {
         }
     }
 
+    /// The command buffers the system had stopped when [`Renderer::recover`] was last asked.
+    pub(crate) fn known_stopped(&self) -> u64 {
+        self.stopped
+    }
+
+    /// Whether the system stopped some of the GPU's work ([`stopped`]) since [`Renderer::recover`] was last asked. Known of
+    /// a frame once it was waited for.
+    pub fn was_stopped(&self) -> bool {
+        stopped(&self.queue) != self.stopped
+    }
+
+    /// After the system stopped some of the GPU's work: waits for the rest and lets go of what frames keep, any of which
+    /// may be what was not drawn. The next frame is drawn whole. Answers how many command buffers were stopped so far.
+    pub fn recover(&mut self) -> Result<u64, String> {
+        wait(
+            &self.device,
+            &self.queue,
+            wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(PATIENCE),
+            },
+        )?;
+        self.forget();
+        self.stopped = stopped(&self.queue);
+        Ok(self.stopped)
+    }
+
+    /// What `draw` draws and reads back, asked again when the system stopped some of the GPU's work meanwhile. `draw`
+    /// waits for the GPU before it answers.
+    pub async fn whole<T>(
+        &mut self,
+        mut draw: impl AsyncFnMut(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        for _ in 0..TRIES {
+            let drawn = draw(self).await;
+            if !self.was_stopped() {
+                return drawn;
+            }
+            self.recover()?;
+        }
+        Err(STOPPED.into())
+    }
+
     /// Lets go of what frames keep on the GPU: after one the device refused, any of it may be a resource that could not
     /// be made, or a picture or layer never drawn, which the next frame would show as it is.
-    #[cfg(not(target_arch = "wasm32"))]
     fn forget(&mut self) {
         self.buffers = Default::default();
         self.group = None;
@@ -5542,6 +5587,41 @@ pub const REFUSED: &str = "the GPU refused the frame";
 
 /// What a frame asked of a lost device fails with.
 pub const LOST: &str = "the GPU stopped drawing: its driver was reset, as Windows does when one piece of work takes too long, or it ran out of memory";
+
+/// What a frame fails with whose GPU work the system stopped [`TRIES`] times in a row.
+pub const STOPPED: &str = "macOS stopped the GPU's work before the frame was drawn, again and again: it took too long, or another app disturbed it";
+
+/// How often a frame is drawn at most when the system stops the GPU's work.
+pub const TRIES: u32 = 3;
+
+/// How long an export waits for a frame's GPU work before it gives up. macOS stops work that hangs only after some 5 s,
+/// and what it stopped can be drawn again.
+pub const PATIENCE: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(target_vendor = "apple") { 15 } else { 5 });
+
+/// How many of `queue`'s command buffers the system has stopped: what they were to draw is missing, or partly there.
+/// macOS stops one that takes too long or faults, and others queued beside it, whichever app they are from. The device
+/// is good and draws on, and wgpu says nothing, so whoever hands a picture on asks this once it has waited for it.
+/// Other systems lose the device instead ([`LOST`]).
+pub fn stopped(queue: &wgpu::Queue) -> u64 {
+    #[cfg(test)]
+    let pretended = PRETENDED.get();
+    #[cfg(not(test))]
+    let pretended = 0;
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: only a counter of the queue is read
+    if let Some(hal) = unsafe { queue.as_hal::<wgpu::hal::api::Metal>() } {
+        return pretended + hal.stopped_command_buffers();
+    }
+    let _ = queue;
+    pretended
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Stopped command buffers a test on this thread pretends, where no system stops any.
+    pub(crate) static PRETENDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 /// A uniform buffer holding `bytes`, filled through the queue: one made mapped panics when the device cannot make it.
 pub(crate) fn uniform(device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) -> wgpu::Buffer {

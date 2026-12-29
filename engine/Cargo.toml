@@ -86,6 +86,7 @@ objc2-metal = { version = "0.3", default-features = false, features = [
   "MTLCommandBuffer",
   "objc2-io-surface",
   "MTLDevice",
+  "MTLEvent",
   "MTLTexture",
   "MTLPixelFormat",
   "MTLResource",

@@ -107,7 +107,9 @@ pub struct Cached {
     asked: bool,
     writer: Option<(mpsc::SyncSender<Write>, std::thread::JoinHandle<()>)>,
     /// the device of the copies back, waited for on it once a frame is done
-    device: Option<wgpu::Device>,
+    device: Option<(wgpu::Device, wgpu::Queue)>,
+    /// the command buffers the system had stopped when copies were last handed on ([`crate::gpu::stopped`])
+    stopped: u64,
     counts: std::rc::Rc<std::cell::Cell<Counts>>,
     ledger: Arc<Ledger>,
 }
@@ -150,6 +152,7 @@ impl Cached {
             asked: false,
             writer: Some((send, writer)),
             device: None,
+            stopped: 0,
             counts: Default::default(),
             ledger: Ledger::shared(),
         })
@@ -327,7 +330,7 @@ impl Cached {
                 queue,
                 texture,
             } => {
-                self.device = Some(device.clone());
+                self.device = Some((device.clone(), queue.clone()));
                 self.copy_back(device, queue, texture, name, charge);
             }
             Target::Pixels(pixels) => {
@@ -396,11 +399,17 @@ impl Cached {
     }
 
     /// The copies started this frame, handed to the writer: their maps are done once the device has been polled.
-    fn hand_copies(&mut self, device: &wgpu::Device) {
+    fn hand_copies(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.copies.is_empty() {
             return;
         }
         if crate::gpu::poll(device, wgpu::PollType::wait_indefinitely()).is_err() {
+            self.copies.clear();
+            return;
+        }
+        // one may be of a page the GPU never drew: none is kept
+        let stopped = crate::gpu::stopped(queue);
+        if stopped != std::mem::replace(&mut self.stopped, stopped) {
             self.copies.clear();
             return;
         }
@@ -501,8 +510,8 @@ impl OutsideRenderer for Cached {
     }
 
     fn end_frame(&mut self) {
-        if let Some(device) = self.device.take() {
-            self.hand_copies(&device);
+        if let Some((device, queue)) = self.device.take() {
+            self.hand_copies(&device, &queue);
         }
         if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
             // a page seen only now doing what its clock does not reach: what it drew before is no surer
@@ -724,6 +733,7 @@ mod tests {
             asked: false,
             writer: None,
             device: None,
+            stopped: 0,
             counts: Default::default(),
             ledger: Arc::default(),
         };
