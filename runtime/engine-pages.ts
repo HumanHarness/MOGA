@@ -235,6 +235,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
   type Page = {
     src: string;
     iframe: HTMLIFrameElement;
+    /** its size, as the page sees it */
+    css: [number, number];
     port: MessagePort;
     /** the parts of the page are with it: it can be asked for frames */
     ready: Promise<void>;
@@ -288,6 +290,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
     const p: Page = {
       src: w.src,
       iframe,
+      css: w.css,
       port: channel.port1,
       ready: Promise.resolve(),
       opened: performance.now(),
@@ -310,6 +313,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
       iframe.onload = () => {
         iframe.onload = null;
         try {
+          iframe.contentWindow!.postMessage({ css: p.css }, '*');
           iframe.contentWindow!.postMessage(hello, '*', [channel.port2]);
         } catch {
           p.failed = 'page capture failed';
@@ -478,6 +482,11 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
       const [cw, ch] = w.css;
       const style = `border:0;display:block;position:absolute;left:0;top:0;width:${cw}px;height:${ch + MARKER}px`;
       if (p.iframe.style.cssText !== style) p.iframe.style.cssText = style;
+      if (p.css[0] !== cw || p.css[1] !== ch) {
+        p.css = w.css;
+        // one that has not loaded is told when it has (`show`)
+        p.iframe.contentWindow?.postMessage({ css: w.css }, '*');
+      }
       const page: Page = p;
       const job = ask(page, w);
       let stop = () => {};
