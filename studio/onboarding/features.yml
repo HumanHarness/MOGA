@@ -417,6 +417,10 @@ features:
     en: { title: 'Panels', what: "The rail's switches open each panel; drag one out to put its panel where it lands." }
     zh: { title: '面板', what: '左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。' }
     controls: [rail-*]
+  - id: desktop-app
+    en: { title: 'Desktop app', what: 'In the web version, download MOGA for this computer.' }
+    zh: { title: '桌面版', what: '在网页版里下载适合这台电脑的 MOGA 桌面版。' }
+    controls: [rail-download, rail-tip-download]
   - id: search
     en:
       {

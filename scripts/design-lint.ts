@@ -11,7 +11,8 @@
 //   size/*   no source file over the line limit in design/max-lines.json; files already over it are listed there
 //            with their length and may only shrink (`pnpm design` lowers the recorded lengths)
 //   style/*  the Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
-//            no borders, rings, outlines or dividers, and no colour literals; a value is dragged through studio/ui/scrub.tsx
+//            no borders, rings, outlines or dividers, and no colour literals; a tooltip is an element (<Hint>), as words
+//            alone are not shown; a value is dragged through studio/ui/scrub.tsx
 //            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider; nested corners are
 //            concentric (inner radius = outer radius - padding, scripts/concentric.ts; the ones from before the rule
 //            are counted in design/concentric.json and may only go down)
@@ -318,6 +319,13 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
         'this Dialog is sized without dialogBox',
         'Use style={dialogBox(width)} (or style={{ ...dialogBox(width), … }}) from studio/ui/dialog.ts and put its body in <Scroll class="shrink">, so a short window (an iPad\'s browser) scrolls it instead of cutting it off.',
       );
+  // NSH shows an element in a tooltip and nothing for words, and the type lets words through (#3137)
+  for (const m of code.matchAll(/\btooltip=(?:(['"])|\{)/g)) {
+    const brace = m.index + m[0].length - 1;
+    // what makes one: a tag in it, or a bubble made beside the element (studio/ui/button.tsx, chip.tsx)
+    if (m[1] || !/<[A-Z]|^\{\s*tip(?:\(\))?\s*\}$/.test(code.slice(brace, closing(code, brace) + 1)))
+      add('style/tooltip', m.index, 'this tooltip is given words, which are not shown', 'Wrap them: tooltip={<Hint>{words}</Hint>} (studio/ui/button.tsx).');
+  }
   // an element is drawn with its own icon wherever it shows (an @ mention, a chip, the search, a tab, a tool call): one
   // that elementLook (studio/features/labels.ts) gives from its type, never one written in place
   if (rel !== 'studio/features/labels.ts') {

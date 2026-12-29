@@ -188,3 +188,11 @@ test('the repo protocols hold', () => {
   );
   assert.deepEqual(checkProtocols(design, files), []);
 });
+
+test('a studio tooltip is given an element, as words alone are not shown', () => {
+  const attribute = (value: string) => `<Press onPress={go} tooltip=${value} testID="x">`;
+  for (const bad of [`"Search"`, `{tr('rail.search')}`, '{`${a} · ${b({ c })}`}', `{open() ? tr('a') : tr('b')}`, '{p()}'])
+    assert.deepEqual(rules(checkStudioStyle('studio/features/x.tsx', attribute(bad))), ['style/tooltip'], bad);
+  for (const ok of [`{<Hint>{tr('a')}</Hint>}`, `{open() ? undefined : (<Tooltip delay={600}><Text>{a}</Text></Tooltip>)}`, '{tip}', '{tip()}'])
+    assert.deepEqual(checkStudioStyle('studio/features/x.tsx', attribute(ok)), [], ok);
+});
