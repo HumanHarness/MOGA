@@ -94,9 +94,10 @@ pub fn load_among_threads(prepared: bool) -> Result<(), String> {
         super::early_zone::reserve();
     }
     let done = std::sync::atomic::AtomicBool::new(false);
+    // sched: exempt a test's four threads, which keep half a thousand small blocks each
     std::thread::scope(|s| {
         for _ in 0..4 {
-            // sched: exempt a test's
+            // sched: exempt as above
             s.spawn(|| {
                 let mut held: Vec<Vec<u8>> = (0..512).map(|n| vec![1; 16 + n]).collect();
                 let mut at = 0;
