@@ -121,7 +121,7 @@ function start(dir: string, memory: string[]): Engine {
   let pipe: Retired | undefined;
   p.on('exit', retire);
   p.on('error', (e) => end(new Error(fs.existsSync(engineBinary()) ? `moga-gpu (${engineBinary()}): ${e.message}` : engineMissing())));
-  p.on('close', (code) => end(pipe ?? new Error(`moga-gpu ended (${code}): ${err.trim().split('\n').at(-1) ?? ''}`)));
+  p.on('close', (code, by) => end(pipe ?? new Error(`moga-gpu ended (${code ?? by}): ${err.trim().split('\n').at(-1) ?? ''}`)));
   p.stdin.on('error', (e: NodeJS.ErrnoException) => {
     retire();
     if (e.code === 'EPIPE') pipe = new Retired(`moga-gpu: ${e.message}`);
