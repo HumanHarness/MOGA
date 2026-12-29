@@ -12,7 +12,9 @@ const REPO = path.resolve(import.meta.dirname, '..');
 /** Each list's flags after the ones every list shares. */
 export const LISTS = {
   // node:ffi: test/tsx-ops/resources.ts has glibc give back freed memory before it reads what a test holds
-  fast: process.platform === 'linux' ? ['--experimental-ffi'] : [],
+  // the timeout names a test that hangs, fails it and goes on with the others, before CI's 10-minute limit cancels the job
+  // without a word; the slowest file takes about a minute there
+  fast: ['--test-timeout=240000', ...(process.platform === 'linux' ? ['--experimental-ffi'] : [])],
   // Node's --test-timeout counts for a whole file, so it is only a file's guard: render tests take `test` from
   // test/slow-test.ts, which fails a stuck test after 90 s
   render: ['--test-timeout=300000'],
