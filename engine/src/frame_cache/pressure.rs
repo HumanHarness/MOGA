@@ -992,6 +992,68 @@ fn a_draw_takes_in_one_frame_ahead_and_none_when_it_paints() {
     }
 }
 
+/// A film played from disk is not paced by a frame it had to draw before (#3145): the frames ahead that the disk has
+/// count as kept though only one is taken in a draw, and those it lacks count as drawn once the reader has looked.
+#[test]
+fn a_film_on_disk_plays_at_its_rate_after_a_frame_was_drawn() {
+    use crate::playback::FrameCosts;
+    use std::time::{Duration, Instant};
+    let store = Arc::new(TestStore::default());
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let place = |film: i64| Place {
+        at: film as u64,
+        film,
+    };
+    let mut first = with_disk(&store);
+    for film in 1..40 {
+        at_place(&mut first, &mut gpu, &mut painter, &red, place(film));
+        assert!(first.disk.as_mut().unwrap().wait_for_write());
+    }
+    drop(first);
+    // a frame drawn, at two and a half frames' time, and one shown from the cache
+    let mut costs = FrameCosts::default();
+    costs.observe(false, 0.04, 60.0);
+    costs.observe(true, 0.001, 60.0);
+    let aim = |c: &FrameCache, head: i64| {
+        costs.aim(
+            (head + 1..=head + 15).filter_map(|f| c.comes_kept(place(f), size)),
+            60.0,
+        )
+    };
+    let settle = |c: &mut FrameCache, head: i64| {
+        c.playhead(head, head + 15);
+        for f in head + 1..=head + 15 {
+            c.want(&gpu, place(f), size);
+        }
+        let until = Instant::now() + Duration::from_secs(5);
+        while c.disk.as_ref().unwrap().waiting_to_show() == 0 {
+            c.tend(&gpu);
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let mut c = with_disk(&store);
+    settle(&mut c, 0);
+    let held = (1..=15).filter(|&f| c.holds_place(place(f))).count();
+    assert!(held < 15, "all of them held: nothing was still to come");
+    assert_eq!(aim(&c, 0), 1.0);
+    // another film: none of its frames is on disk
+    let mut c = with_disk(&Arc::new(TestStore::default()));
+    c.playhead(0, 15);
+    let until = Instant::now() + Duration::from_secs(5);
+    while aim(&c, 0) == 1.0 {
+        for f in 1..=15 {
+            c.want(&gpu, place(f), size);
+        }
+        c.tend(&gpu);
+        assert!(Instant::now() < until, "frames to be drawn slow nothing");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// A frame that takes another's place is drawn, or read, into its texture; short of memory, a frame let go gives its
 /// texture back.
 #[test]

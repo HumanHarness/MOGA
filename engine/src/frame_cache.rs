@@ -792,6 +792,25 @@ impl FrameCache {
             .is_some_and(|(_, k)| self.kept.contains_key(k))
     }
 
+    /// Whether the frame at `place`, at the view's `size`, comes from the cache once its turn comes: it is held, or on
+    /// disk and read before then (a playing host takes in one frame ahead a draw, so most of them are still to come).
+    /// None while the reader has yet to say whether the disk has it.
+    pub fn comes_kept(&self, place: Place, size: (u32, u32, wgpu::TextureFormat)) -> Option<bool> {
+        if self.holds_place(place) {
+            return Some(true);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(d) = &self.disk
+            && disk::Disk::takes(size.2)
+            && !self.prefer_draw(place.film)
+        {
+            return d.comes(self.place_key(place), size);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = size;
+        Some(false)
+    }
+
     /// Draws the frame kept under `key` into `target` and answers true, remembering it at `place`, or answers false
     /// when none is kept (the caller paints it and hands it to [`FrameCache::draw`]).
     pub fn show<'t>(

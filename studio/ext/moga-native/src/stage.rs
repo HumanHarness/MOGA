@@ -2773,13 +2773,14 @@ impl GpuRenderer for Stage {
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
             let (placed, seen) = (self.placed, self.seen_from);
+            let size = (width, height, frame.target().texture().format());
+            // One the disk has counts as kept before it is read in. Counted as drawn, a film played from disk was
+            // paced by the last frames it had drawn, however long ago (#3145).
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
-                .map(|f| {
-                    shelf
-                        .frames
-                        .as_ref()
-                        .is_some_and(|c| c.holds_place(place_of(f, sizes, placed, seen)))
+                .filter_map(|f| match shelf.frames.as_ref() {
+                    Some(c) => c.comes_kept(place_of(f, sizes, placed, seen), size),
+                    None => Some(false),
                 });
             self.playback.aim_pace(self.costs.aim(ahead, fps));
         } else {

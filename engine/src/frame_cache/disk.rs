@@ -992,6 +992,23 @@ impl Disk {
         (looked && !self.active.contains_key(&file)).then_some(false)
     }
 
+    /// Whether the frame kept under `key` can be read back: it is on disk or on its way there, and there is room to
+    /// read. None when it was not asked for yet, or the reader has not answered.
+    pub fn comes(&self, key: u128, size: (u32, u32, wgpu::TextureFormat)) -> Option<bool> {
+        if self.waiting.is_some() {
+            return Some(false);
+        }
+        let file = name(key, &self.stamp, size.0, size.1, size.2);
+        if self.written.contains(&file) || self.writing.contains(&file) {
+            return Some(true);
+        }
+        if let Some(l) = self.ready.iter().find(|l| l.name == file) {
+            return Some(l.whole);
+        }
+        // one looked for and not found stays asked for
+        (self.asked.contains(&file) && !self.active.contains_key(&file)).then_some(false)
+    }
+
     /// The film stands differently from now on.
     pub fn stands(&mut self) {
         self.since = SystemTime::now();
