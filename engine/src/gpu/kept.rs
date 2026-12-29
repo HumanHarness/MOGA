@@ -4,8 +4,9 @@
 //! (engine/vendor/README.md), and this file keeps that cache in the MOGA home, `shaders/`.
 //!
 //! What it holds is keyed by the shader's own text, so a changed shader is compiled again and a stale entry is never
-//! drawn with; wgpu refuses a file another version of the compiler made. The file is named by the engine's shaders, so
-//! an update begins a new one and the one before goes.
+//! drawn with; wgpu refuses a file another version of the compiler made. It does not look for damage, and D3D12 refuses
+//! a pipeline of damaged bytecode at every start, so the file ends in a hash of its own and is begun anew where that
+//! does not match. The file is named by the engine's shaders, so an update begins a new one and the one before goes.
 
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ pub(super) struct Kept(Option<Arc<File>>);
 struct File {
     cache: wgpu::PipelineCache,
     path: std::path::PathBuf,
-    /// the bytes the file holds, as this process read or wrote it: what is made only grows
+    /// the bytes of the cache the file holds, as this process read or wrote it: what is made only grows
     bytes: std::sync::Mutex<usize>,
     /// a thread is about to write it
     due: std::sync::atomic::AtomicBool,
@@ -98,10 +99,9 @@ impl File {
         let name = format!("d3d12-{:016x}.bin", shaders_hash());
         clear(dir, &name);
         let path = dir.join(name);
-        let small = path.metadata().is_ok_and(|m| m.len() <= MOST);
-        let data = small.then(|| std::fs::read(&path).ok()).flatten();
-        // SAFETY: the data is what `get_data` gave, in the person's own MOGA home; wgpu checks who made it and that it
-        // is whole, and begins an empty cache where it is not (`fallback`)
+        let data = read(&path);
+        // SAFETY: the data is what `get_data` gave, in the person's own MOGA home, whole by its hash; wgpu checks which
+        // compiler made it, and begins an empty cache where it was another (`fallback`)
         let cache = unsafe {
             device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
                 label: Some("moga-gpu"),
@@ -131,16 +131,47 @@ impl File {
         {
             return;
         }
-        // another process writes the same file: each moves a whole one into place, and the last one stays
-        let part = self
-            .path
-            .with_extension(format!("{}.part", std::process::id()));
-        if std::fs::write(&part, &data).is_ok() && std::fs::rename(&part, &self.path).is_ok() {
+        if write(&self.path, &data).is_ok() {
             *bytes = data.len();
-        } else {
-            let _ = std::fs::remove_file(&part);
         }
     }
+}
+
+/// What `write` put at `path`; none where it is not there, past `MOST`, or not as it was written.
+#[cfg(not(target_arch = "wasm32"))]
+fn read(path: &std::path::Path) -> Option<Vec<u8>> {
+    if path.metadata().ok()?.len() > MOST {
+        return None;
+    }
+    let mut data = std::fs::read(path).ok()?;
+    let (held, hash) = data.split_last_chunk()?;
+    let (len, whole) = (held.len(), hash_of(held) == *hash);
+    data.truncate(len);
+    whole.then_some(data)
+}
+
+/// `data` and its hash, at `path`. Another process writes the same file: each moves a whole one into place, and the last
+/// one stays. It is on the disk before it is moved, or a power cut could leave the name on bytes never written.
+#[cfg(not(target_arch = "wasm32"))]
+fn write(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let part = path.with_extension(format!("{}.part", std::process::id()));
+    let written = std::fs::File::create(&part)
+        .and_then(|mut file| {
+            file.write_all(data)?;
+            file.write_all(&hash_of(data))?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&part, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn hash_of(data: &[u8]) -> [u8; 16] {
+    xxhash_rust::xxh3::xxh3_128(data).to_le_bytes()
 }
 
 /// Tells this engine's shaders from another version's.
@@ -172,8 +203,38 @@ fn clear(dir: &std::path::Path, name: &str) {
 mod tests {
     use super::*;
 
-    /// A second start makes its pipelines from what the first kept: it has nothing new to keep, and a file cut short
-    /// is begun anew rather than drawn from.
+    /// A file changed since it was written is not taken, whatever its length: wgpu checks only that.
+    #[test]
+    fn a_damaged_file_is_not_taken() {
+        let dir = std::env::temp_dir().join(format!("moga-shaders-damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("kept.bin");
+        let data: Vec<u8> = (0..20_000u32).flat_map(|i| i.to_le_bytes()).collect();
+        write(&path, &data).unwrap();
+        assert_eq!(read(&path).as_ref(), Some(&data));
+
+        let whole = std::fs::read(&path).unwrap();
+        let end = whole.len();
+        let damaged = |change: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = whole.clone();
+            change(&mut bytes);
+            assert_ne!(bytes, whole);
+            std::fs::write(&path, bytes).unwrap();
+            read(&path)
+        };
+        assert_eq!(damaged(&|b| b[end - 4096..].fill(0)), None, "zeroed tail");
+        assert_eq!(damaged(&|b| b.fill(0)), None, "all zeros");
+        assert_eq!(damaged(&|b| b[end / 2] ^= 1), None, "one bit");
+        assert_eq!(damaged(&|b| b[16] ^= 1), None, "the header");
+        assert_eq!(damaged(&|b| b.truncate(end / 2)), None, "cut short");
+        assert_eq!(damaged(&|b| b.clear()), None, "empty");
+        // the cache alone, as it was written before the hash
+        assert_eq!(damaged(&|b| b.truncate(data.len())), None, "no hash");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A second start makes its pipelines from what the first kept: it has nothing new to keep, and a damaged file is
+    /// begun anew rather than drawn from.
     #[test]
     fn a_second_start_compiles_nothing_again() {
         let Some((_, device, _)) = crate::gpu::device_on(wgpu::Backends::DX12) else {
@@ -185,25 +246,28 @@ mod tests {
         let start = || {
             let kept = Kept::open_in(&device, &dir);
             let file = kept.0.clone().expect("D3D12 keeps shaders");
-            let read = *file.bytes.lock().unwrap();
+            let had = *file.bytes.lock().unwrap();
             let from = std::time::Instant::now();
             crate::gpu::Kit::new(&device, crate::gpu::FORMAT, kept, |_| {});
             let took = from.elapsed();
             let holds = file.cache.get_data().expect("its data").len();
-            (read, holds, took, file.path.clone())
+            (had, holds, took, file.path.clone())
         };
-        let (read, first, cold, path) = start();
-        assert_eq!(read, 0);
-        assert_eq!(path.metadata().unwrap().len(), first as u64);
-        let (read, second, warm, _) = start();
-        assert_eq!((read, second), (first, first));
+        let (had, first, cold, path) = start();
+        assert_eq!(had, 0);
+        assert_eq!(read(&path).map(|d| d.len()), Some(first));
+        let (had, second, warm, _) = start();
+        assert_eq!((had, second), (first, first));
         eprintln!("{first} bytes kept; made in {cold:?}, then in {warm:?}");
 
-        let data = std::fs::read(&path).unwrap();
-        std::fs::write(&path, &data[..data.len() / 2]).unwrap();
-        let (_, again, ..) = start();
-        assert_eq!(again, first);
-        assert_eq!(std::fs::read(&path).unwrap().len(), first);
+        // the length wgpu checks, and nothing where the last shader was
+        let mut data = std::fs::read(&path).unwrap();
+        let tail = data.len() - 4096;
+        data[tail..].fill(0);
+        std::fs::write(&path, data).unwrap();
+        let (had, again, ..) = start();
+        assert_eq!((had, again), (0, first));
+        assert_eq!(read(&path).map(|d| d.len()), Some(first));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
