@@ -19,7 +19,7 @@ const running = ok(job);
 const written = ok({ media: 'media:talk', file: 'transcripts/talk.json', lang: 'zh', duration: 6, segments: 1, words: 8 });
 const made = ok({ tracks: [{ track: 'captions', lines: 3 }], start: 0 });
 const exported = ok({ out: 'out/film-captions.srt', lines: 3, skipped: 1 });
-const started = (transcribe: unknown) =>
+const started = (transcribe: unknown, captions = made) =>
   open('./captions-menu-entry.tsx', {
     platform: 'macos',
     width: 480,
@@ -28,7 +28,7 @@ const started = (transcribe: unknown) =>
     network: {
       [`POST ${base}transcribe`]: transcribe,
       [`POST ${base}add_captions`]: (r: { body?: string }) =>
-        JSON.parse(r.body ?? '{}').subtitles?.endsWith('.ass') ? ok({ tracks: [{ track: 'captions', lines: 2 }], format: 'ass', left_out: ['styles'] }) : made,
+        JSON.parse(r.body ?? '{}').subtitles?.endsWith('.ass') ? ok({ tracks: [{ track: 'captions', lines: 2 }], format: 'ass', left_out: ['styles'] }) : captions,
       [`POST ${base}export_captions`]: exported,
     } as never,
   });
@@ -44,6 +44,13 @@ const choose = async (app: App, on: string, label: string) => {
   await app.chooseMenuItem(label);
 };
 const says = (app: App, text: string) => app.texts().some((t) => t.includes(text));
+
+test('captions made where someone speaks too quietly say words may be missing', async () => {
+  const quiet = ok({ tracks: [{ track: 'captions', lines: 3 }], start: 0, too_quiet: ['media/talk.mp4'] });
+  const app = await started(written, quiet);
+  await choose(app, 'track', '为整条轨道生成字幕');
+  await app.waitUntil(() => says(app, '已生成 3 条字幕。有些说话声太小'));
+});
 
 test('a track not transcribed yet is, and its captions follow when that is done', async () => {
   const app = await started(running);

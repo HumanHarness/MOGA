@@ -11,7 +11,7 @@ import { createContext } from '../ops/context.ts';
 import { SPEECH_FILES, SPEECH_MODEL, speechBytesMissing, speechDir, speechFile } from '../ops/speech/files.ts';
 import { RATE, fbank } from '../ops/speech/fbank.ts';
 import { segmentsOf } from '../ops/speech/vad.ts';
-import { leveled } from '../ops/speech/level.ts';
+import { faintOnly, leveled } from '../ops/speech/level.ts';
 import { wordsOf } from '../ops/speech/words.ts';
 import { EventEmitter } from 'node:events';
 import type { Worker } from 'node:worker_threads';
@@ -152,6 +152,7 @@ test('segments read several at once give the same transcript, and the same runs 
       asked: 'auto',
       duration: seconds,
       segments: spans(),
+      quiet: [{ start: 5, end: 7 }],
       read: 0,
       words: [],
       langs: [],
@@ -167,6 +168,7 @@ test('segments read several at once give the same transcript, and the same runs 
   assert.equal(inTurn.calls, 12);
   assert.deepEqual(together.said, inTurn.said);
   assert.deepEqual(together.runs, inTurn.runs);
+  assert.deepEqual(inTurn.said.quiet, [{ start: 5, end: 7 }], 'where speech is too quiet, found before it stopped, is still said');
 });
 
 /** A stand-in for a speech worker: it is ready when told, and answers when told. */
@@ -243,6 +245,7 @@ test('a run is kept whole now and then, read back as it was, and forgotten once 
       { start: 0, end: 2 },
       { start: 3, end: 5 },
     ],
+    quiet: [{ start: 6, end: 8 }],
     read,
     words: [{ text: '你', start: 0.1, end: 0.4 }],
     langs: [['zh', 2]],
@@ -450,4 +453,38 @@ test('quiet speech is raised and loud speech left as it is, the same however the
   assert.ok(peak(a, 0, 1) === 0 && peak(a, 3.1, 9) === 0, 'silence stays silent');
   // scaled, never shifted or flipped: each raised sample has its own sign and is the original times a smooth gain
   for (let i = RATE; i < 3 * RATE; i++) if (whole[i] !== 0) assert.ok(a[i]! / whole[i]! >= 1);
+});
+
+test('sound too quiet to be written down well is told of, and it alone is raised to be asked whether someone speaks (#1871)', async () => {
+  const tone = (s: number, amp: number) => Float32Array.from({ length: s * RATE }, (_, i) => amp * Math.sin(i / 7));
+  const joined = (...parts: Float32Array[]) => {
+    const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    return all;
+  };
+  async function* read(x: Float32Array) {
+    for (let at = 0; at < x.length; at += 3001) yield x.slice(at, at + 3001);
+  }
+  const all = async (sound: AsyncIterable<Float32Array>) => {
+    const out: Float32Array[] = [];
+    for await (const c of sound) out.push(c);
+    return joined(...out);
+  };
+  const told = async (x: Float32Array) => {
+    let faint = false;
+    await all(leveled(read(x), RATE, () => (faint = true)));
+    return faint;
+  };
+  const silence = new Float32Array(6 * RATE);
+  // −66 dBFS, well apart from a tone at −46 dBFS, which the gain brings to a level the models hear
+  const quiet = tone(3, 0.0005);
+  const heard = tone(3, 0.005);
+  assert.equal(await told(joined(heard, silence)), false);
+  const sound = joined(heard, silence, quiet, silence);
+  assert.equal(await told(sound), true);
+  const raised = await all(faintOnly(read(sound), RATE));
+  assert.equal(raised.length, sound.length, 'nothing moves in time');
+  const peak = (from: number, to: number) => raised.subarray(from * RATE, to * RATE).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.equal(peak(1, 8), 0, 'what is heard already is left out');
+  assert.ok(peak(9.5, 11.5) > 20 * 0.0005);
 });

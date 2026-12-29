@@ -43,6 +43,8 @@ export type TranscriptSummary = {
   segments: number;
   words: number;
   by: string;
+  /** Someone speaks in it too quietly to be written down well: [start, end] of each stretch, in seconds of the file. */
+  quiet?: [number, number][];
   /** The file changed since it was transcribed. */
   stale?: true;
 };

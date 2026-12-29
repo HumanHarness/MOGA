@@ -3,7 +3,7 @@
 // ops/registry/material.ts lists them.
 import fs from 'node:fs';
 import path from 'node:path';
-import { transcriptPath, TRANSCRIPT_VERSION, type Transcript } from '../../core/transcript.ts';
+import { transcriptPath, TRANSCRIPT_VERSION, type SpeechSegment, type Transcript } from '../../core/transcript.ts';
 import type { TranscriptSummary } from '../../core/transcript-rpc.ts';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { Context } from '../context.ts';
@@ -31,6 +31,9 @@ function mediaFile(ctx: Context, media: string) {
   return { id, rel, file, hash: mediaTable(dir)[id]?.hash ?? fingerprint(file).hash };
 }
 
+const r2 = (x: number) => Math.round(x * 100) / 100;
+const spans = (list: SpeechSegment[]) => list.map((s): [number, number] => [r2(s.start), r2(s.end)]);
+
 /** What an answer says of a transcript: where it is and how much it holds, not its words. */
 const summary = (t: Transcript, current: boolean): TranscriptSummary => ({
   media: `media:${t.media}`,
@@ -40,10 +43,9 @@ const summary = (t: Transcript, current: boolean): TranscriptSummary => ({
   segments: t.segments.length,
   words: t.words.length,
   by: t.by,
+  ...(t.quiet?.length ? { quiet: spans(t.quiet) } : {}),
   ...(current ? {} : { stale: true as const }),
 });
-
-const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** What a subtitle file beside a media file says, as a transcript answers it: each line as written, a "word" from its
  * start to its end (the file gives no finer times), each a stretch of speech; by: subtitles. Null with none beside. */
@@ -69,7 +71,7 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
   rpcOperation('transcribe', {
     fr: 'FR1',
     writes: true,
-    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time on a device the job fetches it (${Math.round(SPEECH_BYTES / 1e6)} MB, once, kept for later runs; tell the person), with download: false it says how much is missing and fetches nothing. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true; so does a file with a subtitle file beside it (same folder and name, as talk.srt or talk.zh.vtt beside talk.mp4): by: subtitles, its lines, and nothing is transcribed unless replace is true (an empty subtitle file, or one that does not read, counts as none). Several files can be asked for one after another with background: true: each is a job, and they take turns. A job says its stage: fetching (the model: done and total are bytes), queued (reason: what it waits for), transcribing (done is per cent). On the desktop a run that stopped before its end (cancelled, failed, MOGA quit) goes on from about where it stopped when the same file is transcribed again. Over MCP it is a job waited for at most 45 s, then handed back still running: call transcribe for the same file again to go on waiting for it (the same job, never a second one), or jobs { job, wait: true }; background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
+    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time on a device the job fetches it (${Math.round(SPEECH_BYTES / 1e6)} MB, once, kept for later runs; tell the person), with download: false it says how much is missing and fetches nothing. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. quiet, when the answer has it, lists stretches where someone speaks too quietly to be written down well: words are missing or wrong there, it is not silence even where no segment covers it, so tell the person and do not cut it as a pause. A file transcribed already answers its transcript at once unless the file changed since or replace is true; so does a file with a subtitle file beside it (same folder and name, as talk.srt or talk.zh.vtt beside talk.mp4): by: subtitles, its lines, and nothing is transcribed unless replace is true (an empty subtitle file, or one that does not read, counts as none). Several files can be asked for one after another with background: true: each is a job, and they take turns. A job says its stage: fetching (the model: done and total are bytes), queued (reason: what it waits for), transcribing (done is per cent). On the desktop a run that stopped before its end (cancelled, failed, MOGA quit) goes on from about where it stopped when the same file is transcribed again. Over MCP it is a job waited for at most 45 s, then handed back still running: call transcribe for the same file again to go on waiting for it (the same job, never a second one), or jobs { job, wait: true }; background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
     positional: ['media'],
     run: async (ctx, i) => {
       const m = mediaFile(ctx, i.media);
@@ -98,7 +100,7 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
   rpcOperation('transcript', {
     fr: 'FR1',
     description:
-      'What is said in a video or sound that transcribe has written down: its language, the stretches of speech (segments, the gaps between them silence) and the words, each [text, start, end] in seconds of the file. from and to keep the words and segments that overlap that stretch. stale: true when the file changed since it was transcribed (transcribe it again). With no transcript, a subtitle file beside it (same folder and name, as talk.srt beside talk.mp4) answers instead, by: subtitles, file naming it: each of its lines is one entry of words, from its start to its end, as the file gives no finer times. Answers null when there is neither.',
+      'What is said in a video or sound that transcribe has written down: its language, the stretches of speech (segments, the gaps between them silence) and the words, each [text, start, end] in seconds of the file. from and to keep the words and segments that overlap that stretch. quiet: stretches where someone speaks too quietly to be written down well (words missing or wrong, not silence), left out when there are none. stale: true when the file changed since it was transcribed (transcribe it again). With no transcript, a subtitle file beside it (same folder and name, as talk.srt beside talk.mp4) answers instead, by: subtitles, file naming it: each of its lines is one entry of words, from its start to its end, as the file gives no finer times. Answers null when there is neither.',
     positional: ['media'],
     run: (ctx, i) => {
       const m = mediaFile(ctx, i.media);
@@ -120,8 +122,8 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
         };
       }
       return {
-        ...summary(t, t.hash === m.hash),
-        segments: t.segments.filter(within).map((s): [number, number] => [r2(s.start), r2(s.end)]),
+        ...summary({ ...t, quiet: t.quiet?.filter(within) }, t.hash === m.hash),
+        segments: spans(t.segments.filter(within)),
         words: t.words
           .filter(within)
           .map((w): [string, number, number] | [string, number, number, string] =>
