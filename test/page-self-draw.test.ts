@@ -622,3 +622,54 @@ test('a hidden tab is not painted, so no page is late in it: the time it has sta
   assert.equal(await shot(false), 'the page has not shown this frame yet');
   assert.equal(await shot(true), undefined);
 });
+
+test('a page is laid out and painted alike whatever the scale of the screen, at each size asked of it', async (t) => {
+  const s = await site({
+    // hairlines and a slope: a size off by a pixel, or a paint at another scale, moves or blurs them
+    'lines.html': `<!doctype html><style>body{margin:0}div{position:absolute;inset:0;box-sizing:border-box;border:1px solid red;border-radius:9px}
+      i{position:absolute;left:33.3%;top:20%;width:1px;height:50%;background:blue;transform:rotate(20deg)}</style><div><i></i></div>`,
+  });
+  t.after(() => s.close());
+  const pictures = async (scale: number, viewport: null | undefined) => {
+    const browser = await launchChromium({ args: [`--force-device-scale-factor=${scale}`] });
+    try {
+      const page = await (await browser.newContext({ viewport })).newPage();
+      await page.goto(s.url);
+      await page.addScriptTag({ content: drawerScript() });
+      if (!(await page.evaluate(() => drawsPages()))) return null;
+      return await page.evaluate(async (shim) => {
+        const d = pageDrawer((s) => new URL('project/' + s, document.baseURI).href, shim);
+        const out: string[] = [];
+        for (const css of [
+          [641, 361],
+          [173, 97],
+          [642, 363],
+        ] as [number, number][]) {
+          const [width, height] = css;
+          const w = { key: 'a', src: 'lines.html', t: 0, frame: 0, fps: 30, css, scale: 1, width, height, owed: true };
+          const r = await d.draw([w], 15_000);
+          const b = r.drawn[0]?.bitmap;
+          if (!b) {
+            out.push(`${css}: ${r.errors[0]?.error}`);
+            continue;
+          }
+          const g = new OffscreenCanvas(width, height).getContext('2d')!;
+          g.drawImage(b, 0, 0);
+          b.close();
+          const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', g.getImageData(0, 0, width, height).data));
+          out.push(`${css}: ${[...hash].map((v) => v.toString(16).padStart(2, '0')).join('')}`);
+        }
+        d.dispose();
+        return out;
+      }, shim);
+    } finally {
+      await browser.close();
+    }
+  };
+  const plain = await pictures(1, null);
+  if (!plain) return t.skip('this browser draws no page');
+  assert.deepEqual(await pictures(1.25, null), plain, 'a screen at 125 %');
+  assert.deepEqual(await pictures(1.14, null), plain, 'a screen at 114 %');
+  // the size of the tab set from outside, as DevTools does, where no frame may know the screen's scale: drawn all the same
+  for (const [i, shown] of (await pictures(1.14, undefined))!.entries()) assert.match(shown, /: [0-9a-f]{64}$/, `size ${i + 1}`);
+});

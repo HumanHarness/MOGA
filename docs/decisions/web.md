@@ -435,6 +435,11 @@ not run browsers to draw pages for web users, because it costs too much to run.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
+- **The same on every screen (#3154).** A page is laid out and painted at one device pixel to each of its own,
+  whatever the scale of the screen and the zoom of the tab, as the desktop's renderer lays it out. The frame around the
+  page's own undoes the scale (`framed`, `runtime/page-document.ts`). On Linux, Chromium still places letters by other
+  rules on a screen above 100 %. A page that names only `sans-serif` gets the font of the browser's language and
+  settings, which need not be the desktop's: a page names its font.
 - **Frames kept.** A page frame drawn on the web is kept in OPFS as the desktop keeps it, under the same name
   ([Html frames kept](gpu-engine.md#html-frames-kept)), and read back instead of drawn the next time it is asked.
   While the preview rests, each element's frames are baked whole, nearest the playhead first, so playing reads them
