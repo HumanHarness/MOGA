@@ -1648,8 +1648,8 @@ fn an_export_goes_on_when_a_process_of_chromium_ends() {
     let _ = std::fs::remove_dir_all(outs);
 }
 
-/// The process [`cef_loads_while_other_threads_allocate`] starts: with one test thread libtest runs it on the main one,
-/// the only one there is.
+/// The process [`cef_loads_while_other_threads_allocate`] starts: libtest runs it on a thread
+/// beside the main one, which only waits, so the stand-in is placed before any thread that allocates.
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "a process of its own, started by another test"]
