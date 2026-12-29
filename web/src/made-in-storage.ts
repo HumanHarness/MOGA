@@ -58,13 +58,27 @@ export type Put = (bytes: Uint8Array, at: number) => void;
 type SyncHandle = ByteSource & { write(b: Uint8Array, at: { at: number }): number; truncate(n: number): void; flush(): void };
 /** Files made straight in browser storage and not yet seen by the mirror, which has nothing of them to write. */
 export const madeThere = new Set<string>();
-/** Files being made in browser storage now, and how to stop each. */
+/** What is being made in browser storage now, a file or a film of several (whileThere), and how to stop each. */
 const making = new Map<symbol, { abs: string; stop: () => void }>();
 /** A folder went, a project deleted: what is being made in it stops. Its handle would keep the folder from being
  * removed from storage, and the finished file would bring a deleted project's folder back. */
 export const stopIn = (dir: string) => {
   for (const m of making.values()) if (m.abs.startsWith(dir + '/')) m.stop();
 };
+/** Why something being made ends without its file. */
+const deletedUnder = (abs: string) => new Error(`${abs.slice(abs.lastIndexOf('/') + 1)}: its folder was deleted`);
+/** Runs `fn`, which makes `abs` out of several files one after another: `gone` is aborted when a folder it is in is deleted,
+ * also while none of them is being made. A file begun after that would make the folder again. */
+export async function whileThere<A>(abs: string, fn: (gone: AbortSignal) => Promise<A>): Promise<A> {
+  const gone = new AbortController();
+  const me = Symbol();
+  making.set(me, { abs, stop: () => gone.abort(deletedUnder(abs)) });
+  try {
+    return await fn(gone.signal);
+  } finally {
+    making.delete(me);
+  }
+}
 written.add((p) => {
   if (making.size && !fs.existsSync(p)) stopIn(p);
 });
@@ -83,92 +97,112 @@ type Tab = { root: string; memory: boolean; put: (abs: string, data: Uint8Array)
  * browser without them, a tab in memory) the pieces are put together in memory and mirrored, as any file written.
  */
 export async function makeInStorage(abs: string, make: (put: Put) => Promise<void>, tab: Tab, told?: (run: () => void) => void): Promise<void> {
-  const whole = (data: Uint8Array) => (told ? told(() => tab.put(abs, data)) : tab.put(abs, data));
-  if (!canBack() || tab.memory) {
-    const pieces: [Uint8Array, number][] = [];
-    await make((b, at) => pieces.push([b.slice(), at]));
-    const all = new Uint8Array(pieces.reduce((n, [b, at]) => Math.max(n, at + b.length), 0));
-    for (const [b, at] of pieces) all.set(b, at);
-    return whole(all);
-  }
-  const root = await opfs();
-  const { dir, name } = await dirFor(root, abs.slice(tab.root.length + 1), true);
-  // of its own name: another tab, or another export here, may be making the same file
-  const canMove = 'move' in FileSystemFileHandle.prototype;
-  const part = canMove ? `${name}.${crypto.randomUUID()}${TMP}` : name;
-  // written in place, storage must have no handle open on it
-  if (!canMove) forget(abs);
-  const file = await dir.getFileHandle(part, { create: true });
-  const h = (await (file as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle()) as SyncHandle;
   let stopped = false;
-  const me = Symbol();
+  let open: SyncHandle | undefined;
   const live = () => {
-    if (stopped) throw new Error(`${name}: its folder was deleted`);
+    if (stopped) throw deletedUnder(abs);
   };
+  const whole = (data: Uint8Array) => {
+    live();
+    if (told) told(() => tab.put(abs, data));
+    else tab.put(abs, data);
+  };
+  // from its first moment: a folder deleted while its file is being opened is not made again for it
+  const me = Symbol();
   making.set(me, {
     abs,
     stop: () => {
       stopped = true;
-      h.close();
+      open?.close();
     },
   });
   try {
-    h.truncate(0);
+    if (canBack() && !tab.memory) return await stored();
+    const pieces: [Uint8Array, number][] = [];
     await make((b, at) => {
       live();
-      for (let done = 0; done < b.length;) done += h.write(b.subarray(done), { at: at + done });
+      pieces.push([b.slice(), at]);
     });
-    live();
-    h.flush();
-    await moveIn();
-  } catch (e) {
-    // wherever it ended, also whole and waiting to be put in its place (#3078): nothing else looks for a part before the
-    // next start
-    h.close();
-    await dir.removeEntry(part).catch(() => {});
-    throw e;
+    const all = new Uint8Array(pieces.reduce((n, [b, at]) => Math.max(n, at + b.length), 0));
+    for (const [b, at] of pieces) all.set(b, at);
+    whole(all);
   } finally {
     making.delete(me);
   }
 
-  // alone, as the mirror writes: none of its writes of this file is under way, and no tab starting now drops the part
-  // between its handle closing and its move
-  function moveIn() {
-    return alone(async () => {
-      h.close();
+  async function stored() {
+    const name = abs.slice(abs.lastIndexOf('/') + 1);
+    // of its own name: another tab, or another export here, may be making the same file
+    const canMove = 'move' in FileSystemFileHandle.prototype;
+    const part = canMove ? `${name}.${crypto.randomUUID()}${TMP}` : name;
+    // alone, as the mirror is: a deletion it is taking to storage is over before the folder is looked up, or made
+    const { dir, file, h } = await alone(async () => {
       live();
-      if (canMove) {
-        // a file is not moved onto one a handle holds open
-        forget(abs);
-        try {
-          await onceLetGo(abs, () => (file as unknown as { move(name: string): Promise<void> }).move(name));
-        } catch {
-          // another tab reads the file there and did not let go: in memory, for the mirror to write once it does
-          const data = new Uint8Array(await (await file.getFile()).arrayBuffer());
-          await dir.removeEntry(part).catch(() => {});
-          live();
-          return whole(data);
-        }
-      }
-      const at = await dir.getFileHandle(name);
-      const stored = await at.getFile();
-      const kept = await keepInStorage(abs, stored, at, () => stopped);
-      live();
-      if (kept) {
-        if (told)
-          told(() => {
-            madeThere.add(abs);
-            note(abs);
-          });
-        return;
-      }
-      // too small to leave in storage, or no handle to read it through: in memory, and already stored
-      const data = new Uint8Array(await stored.arrayBuffer());
-      live();
-      if (told) return whole(data);
-      vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
-      vol.writeFileSync(abs, data);
-      remember(abs, data);
+      const { dir } = await dirFor(await opfs(), abs.slice(tab.root.length + 1), true);
+      // written in place, storage must have no handle open on it
+      if (!canMove) forget(abs);
+      const file = await dir.getFileHandle(part, { create: true });
+      const h = await (file as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle();
+      open = h;
+      if (stopped) h.close();
+      return { dir, file, h };
     });
+    try {
+      live();
+      h.truncate(0);
+      await make((b, at) => {
+        live();
+        for (let done = 0; done < b.length;) done += h.write(b.subarray(done), { at: at + done });
+      });
+      live();
+      h.flush();
+      await moveIn();
+    } catch (e) {
+      // wherever it ended, also whole and waiting to be put in its place (#3078): nothing else looks for a part before the
+      // next start
+      h.close();
+      await dir.removeEntry(part).catch(() => {});
+      throw e;
+    }
+
+    // alone, as the mirror writes: none of its writes of this file is under way, and no tab starting now drops the part
+    // between its handle closing and its move
+    function moveIn() {
+      return alone(async () => {
+        h.close();
+        live();
+        if (canMove) {
+          // a file is not moved onto one a handle holds open
+          forget(abs);
+          try {
+            await onceLetGo(abs, () => (file as unknown as { move(name: string): Promise<void> }).move(name));
+          } catch {
+            // another tab reads the file there and did not let go: in memory, for the mirror to write once it does
+            const data = new Uint8Array(await (await file.getFile()).arrayBuffer());
+            await dir.removeEntry(part).catch(() => {});
+            return whole(data);
+          }
+        }
+        const at = await dir.getFileHandle(name);
+        const stored = await at.getFile();
+        const kept = await keepInStorage(abs, stored, at, () => stopped);
+        live();
+        if (kept) {
+          if (told)
+            told(() => {
+              madeThere.add(abs);
+              note(abs);
+            });
+          return;
+        }
+        // too small to leave in storage, or no handle to read it through: in memory, and already stored
+        const data = new Uint8Array(await stored.arrayBuffer());
+        if (told) return whole(data);
+        live();
+        vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
+        vol.writeFileSync(abs, data);
+        remember(abs, data);
+      });
+    }
   }
 }

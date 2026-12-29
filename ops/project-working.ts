@@ -22,10 +22,11 @@ export function projectWorking(dir: string): number[][] | null {
  * copy that does not read (project_colour says why; the engine then draws files named by its spaces by their tags). */
 export type ColourBundle = { config: string; working: string; paths: string[]; lengths: number[]; data: string };
 
-export async function projectColourBundle(dir: string): Promise<ColourBundle | null> {
+/** `settings`: the folder of the moga.json that names it, the project's unless set (an export's copy, ops/export-run.ts). */
+export async function projectColourBundle(dir: string, settings = dir): Promise<ColourBundle | null> {
   let setting;
   try {
-    setting = colourSettingOf(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')));
+    setting = colourSettingOf(JSON.parse(fs.readFileSync(path.join(settings, 'moga.json'), 'utf8')));
   } catch {
     return null;
   }

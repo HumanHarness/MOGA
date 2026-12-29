@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Commit } from '../core/history.ts';
 import { ChangedOnDisk } from './disk-guard.ts';
 import { stamp } from './memo.ts';
+import { renameWhenFree, whenFree } from './write-atomic.ts';
 
 export type Write = { file: string; text: string | Buffer | null };
 type Target = { file: string; before: string | null; after: string | null };
@@ -37,7 +38,7 @@ function publish(file: string, data: unknown) {
   const next = file + '.tmp';
   fs.rmSync(next, { force: true });
   fs.writeFileSync(next, JSON.stringify(data), { flag: 'wx', flush: true });
-  fs.renameSync(next, file);
+  renameWhenFree(next, file);
 }
 
 /** Under the project lock, before live sync or a new operation sees the files. */
@@ -57,15 +58,21 @@ export function recoverPlan(dir: string, head: Head) {
     // The recorded stamp also protects an editor replacing a file with identical bytes.
     const staged = JSON.parse(fs.readFileSync(active, 'utf8')) as string[];
     for (const [i, { abs, tmp, restore, before, after }] of files.entries()) {
-      const applied = after === null ? fs.existsSync(tmp) : !fs.existsSync(tmp) && stamp(abs) === staged[i];
-      if (!applied || actual(abs) !== after) continue;
-      if (before === null) fs.rmSync(abs);
+      // looked at again before each try: who held the file open may have written it, and that stays
+      const applied = () => (after === null ? fs.existsSync(tmp) : !fs.existsSync(tmp) && stamp(abs) === staged[i]) && actual(abs) === after;
+      if (!applied()) continue;
+      if (before === null)
+        whenFree(() => {
+          if (applied()) fs.rmSync(abs);
+        });
       else {
         const bytes = fs.readFileSync(local(dir, 'history/objects/' + before));
         if (digest(bytes) !== before) throw new Error('Damaged undo object for ' + abs);
         fs.rmSync(restore, { force: true });
         fs.writeFileSync(restore, bytes, { flag: 'wx', flush: true });
-        if (stamp(abs) === staged[i] && actual(abs) === after) fs.renameSync(restore, abs);
+        whenFree(() => {
+          if (applied()) fs.renameSync(restore, abs);
+        });
       }
     }
   }
@@ -104,10 +111,13 @@ export function applyPlan(dir: string, head: Head, plan: Write[], commit: () => 
         writes.map(({ tmp }) => stamp(tmp)),
       );
     for (const { abs, tmp, before, text } of writes) {
-      if (actual(abs) !== before) throw new ChangedOnDisk(abs, dir);
-      if (text !== null) fs.renameSync(tmp, abs);
-      else if (record) fs.renameSync(abs, tmp);
-      else fs.rmSync(abs);
+      // looked at again before each try: who held the file open may have written it
+      whenFree(() => {
+        if (actual(abs) !== before) throw new ChangedOnDisk(abs, dir);
+        if (text !== null) fs.renameSync(tmp, abs);
+        else if (record) fs.renameSync(abs, tmp);
+        else fs.rmSync(abs);
+      });
     }
     return commit();
   } finally {

@@ -5,6 +5,12 @@ import { say } from './words.ts';
 
 /** Freed at once when storage is full, so that a film does not look through storage for each piece. */
 const ROOM = 64 * 2 ** 20;
+/** Storage has no room left, and nothing it could let go of. */
+export class NoRoom extends Error {
+  constructor() {
+    super(say('web.export_no_room'));
+  }
+}
 const full = (e: unknown) => (e as Error | null)?.name === 'QuotaExceededError';
 
 /** Makes the file `out` with `make`, which writes its bytes at their places through `write` and waits for each. With
@@ -24,11 +30,11 @@ export async function exportFile<A>(
           put(bytes, at);
         } catch (e) {
           if (!full(e)) throw e;
-          if (!(await roomFor(Math.max(ROOM, bytes.length)))) throw new Error(say('web.export_no_room'));
+          if (!(await roomFor(Math.max(ROOM, bytes.length)))) throw new NoRoom();
           try {
             put(bytes, at);
           } catch (again) {
-            throw full(again) ? new Error(say('web.export_no_room')) : again;
+            throw full(again) ? new NoRoom() : again;
           }
         }
       });

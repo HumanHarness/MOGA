@@ -5,8 +5,11 @@
 // film's frames come as the engine's pixels, their ground left out, and leave as VP9 with an alpha channel beside it. The frames read back wait for every clip frame and page
 // they show, as `pixels` does (runtime/engine-serve.ts `exactly`), so frame n is always frame n. The film's sound is
 // mixed by the engine (`openMix`, engine/src/mix.rs, the desktop's mixer) from the sounds this browser decoded
-// (`FilmSamples`), a stretch at a time just ahead of the picture it plays under, and encoded beside it as AAC in an MP4
-// (Opus where the browser has no AAC) and as Opus in a WebM: no more of it is held for a longer film.
+// (`FilmSamples`), a stretch at a time, and encoded as AAC in an MP4 (Opus where the browser has no AAC) and as Opus in a
+// WebM: no more of it is held for a longer film. The picture is made in parts (`encodePicture`) and the sound in a file
+// of its own (`encodeSound`), which are kept when the export is cut off (web/src/engine-draw.ts) and put together at the
+// end with nothing encoded again (`joinFilm`).
+import type { Input, Source } from 'mediabunny';
 import { load } from './engine-media.ts';
 import type { Answered, Ask, Rate } from './engine-serve.ts';
 import { ceilingAt, type Mixed, type SoundMaster } from '../core/sound-track.ts';
@@ -16,7 +19,7 @@ export type FilmCodec = 'h264' | 'h265' | 'vp9';
 /** The colour a film leaves in (ops/encode.ts `Colour`): BT.709 SDR, Display P3, or HDR (PQ or HLG on BT.2020, 10-bit). */
 export type FilmColour = 'sdr' | 'p3' | 'pq' | 'hlg';
 
-export type FilmExport = {
+export type FilmPicture = {
   /** the colour the engine was told to hand the planes over in (`deliver`), which the film is tagged with: sdr unless set */
   colour?: FilmColour;
   /** H.264 unless set; H.265 and VP9 (which writes a WebM) only where this browser encodes them */
@@ -27,9 +30,15 @@ export type FilmExport = {
   crop?: FilmPart;
   /** the film's frame rate, as `meta` answers it */
   rate: Rate;
-  /** frames [from, to) */
+  /** the film's first frame, from which its keyframes are counted */
+  start: number;
+  /** frames [from, to), `from` the film's first or one a keyframe falls on */
   from: number;
   to: number;
+  /** asked before each keyframe: true ends the file there, for the next one to go on from */
+  enough?: () => boolean;
+  /** the stream the film's other parts are (`PictureMade.stream`), which this one has to be too */
+  stream?: string;
   /** constant quality, as the desktop's `--crf` (18 for a final film): the encoder's quantizer where this browser
    * offers one, else the bitrate */
   crf?: number;
@@ -38,22 +47,17 @@ export type FilmExport = {
   bitrate?: number;
   /** seconds between keyframes, 2 unless set (the desktop's) */
   keyframe?: number;
-  /** the film's sounds (core/types.ts `Sound`, compiled meta.sounds), mixed under it; none: a silent film */
-  sounds?: FilmSound[];
-  /** what the composition does to its sounds' mix as a whole (its gain and true-peak limiter, docs/decisions/media.md#loudness) */
-  master?: SoundMaster;
-  /** the sounds' samples, which a film with sound needs */
-  samples?: FilmSamples;
-  /** takes the file's bytes as they are made, each at its place in the file: what is written last may lie before what
-   * was written first. A promise is waited for, and the encoders with it */
-  write: (bytes: Uint8Array, at: number) => void | Promise<void>;
+  write: Write;
   /** the film's size when not the composition's (a render's scale), even sides: each frame drawn at it by the engine */
   size?: { width: number; height: number };
-  /** the sound's bits a second, 192 kbps (the desktop's) unless set */
-  audioBitrate?: number;
   signal?: AbortSignal;
-  onProgress?: (done: number, total: number) => void;
+  /** told after each frame, with the frames made here */
+  onFrame?: (made: number) => void;
 };
+
+/** Takes a file's bytes as they are made, each at its place in the file: what is written last may lie before what was
+ * written first. A promise is waited for, and the encoders with it. */
+export type Write = (bytes: Uint8Array, at: number) => void | Promise<void>;
 
 export type FilmPart = { x: number; y: number; w: number; h: number };
 
@@ -78,17 +82,20 @@ export type FilmSamples = {
   read(src: string, from: number, frames: number): Float32Array;
 };
 
-/** `rate`: how the encoder was told to spend (`quantizer`, else `variable` at a bitrate), as it was configured. */
-export type FilmExported = {
+/** A picture as it was made: frames [from, `to`) of the film. */
+export type PictureMade = {
+  to: number;
   width: number;
   height: number;
-  frames: number;
   codec: string;
+  /** how the encoder was told to spend (`quantizer`, else `variable` at a bitrate), as it was configured */
   rate: string;
-  seconds: number;
-  /** the sound's loudness after the master, when it has sound */
-  sound?: Mixed;
+  /** what a decoder is set up with: pictures of one film are joined only where it is the same */
+  stream: string;
 };
+
+/** The encoder writes another stream than the film's other parts are (another browser version, or another GPU). */
+export class OtherStream extends Error {}
 
 /** What the planes hold and the film is tagged with, as the desktop tags it (engine/src/colour.rs `h273`), limited range.
  * TypeScript's DOM types do not list the HDR names yet. */
@@ -213,24 +220,14 @@ export const bitrateFor = (width: number, height: number, rate: Rate, codec: Fil
 /** The codecs as Mediabunny names them, and as a person does. */
 const TRACK = { h264: ['avc', 'H.264'], h265: ['hevc', 'H.265'], vp9: ['vp9', 'VP9'] } as const;
 
-/** Exports frames [from, to) of the loaded composition to an MP4 (H.264 or H.265) or a WebM (VP9) through `ask`: the engine's protocol, in its
- * worker or on the page (runtime/engine-client.ts). Throws where this browser cannot encode the codec at the film's size. */
-export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, o: FilmExport): Promise<FilmExported> {
-  const {
-    AudioSample,
-    AudioSampleSource,
-    Mp4OutputFormat,
-    Output,
-    Quality,
-    StreamTarget,
-    VideoSample,
-    VideoSampleSource,
-    WebMOutputFormat,
-    canEncodeVideo,
-    getFirstEncodableAudioCodec,
-  } = await load();
-  const began = performance.now();
-  const total = Math.max(0, o.to - o.from);
+const hex = (d: AllowSharedBufferSource) =>
+  Array.from(ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Encodes frames of the loaded composition to a file of the picture alone, an MP4 (H.264 or H.265) or a WebM (VP9),
+ * through `ask`: the engine's protocol, in its worker or on the page (runtime/engine-client.ts). Its times are from its
+ * own first frame on. Throws where this browser cannot encode the codec at the film's size. */
+export async function encodePicture(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, o: FilmPicture): Promise<PictureMade> {
+  const { Mp4OutputFormat, Output, Quality, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat, canEncodeVideo } = await load();
   const colour = o.colour ?? 'sdr';
   const hdr = colour === 'pq' || colour === 'hlg';
   const film = o.codec ?? 'h264';
@@ -265,18 +262,13 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   const fullCodecString = hdr ? main10(width, height, bitrate) : undefined;
   if (!(await canEncodeVideo(track, { width, height, bitrate, fullCodecString })))
     throw new Error(`this browser cannot encode ${hdr ? '10-bit H.265' : name} at ${width}×${height}: export from the desktop app`);
-  // an MP4's index comes first, so that it plays while it downloads, as the desktop's does: room is left for it, as
-  // much as this many packets could need, and it is written there last (docs/decisions/web.md#export-memory)
-  const output = new Output({
-    format: film === 'vp9' ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'reserve' }),
-    target: new StreamTarget(fileStream(o.write)),
-  });
+  const output = new Output({ format: film === 'vp9' ? new WebMOutputFormat() : new Mp4OutputFormat(), target: new StreamTarget(fileStream(o.write)) });
   let codec = '';
   let rate = '';
+  let stream: string | undefined;
   const source = new VideoSampleSource({
     codec: track,
     bitrate: o.crf === undefined ? bitrate : new Quality({ quantizer: o.crf, bitrate }),
-    keyFrameInterval: o.keyframe ?? 2,
     latencyMode: 'quality',
     ...(o.alpha && { alpha: 'keep' as const }),
     ...(fullCodecString && { fullCodecString }),
@@ -284,78 +276,167 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
       codec = c.codec;
       rate = c.bitrateMode === 'quantizer' ? `quantizer ${o.crf}` : `${c.bitrateMode ?? 'variable'} ${c.bitrate} b/s`;
     },
+    onEncodedPacket: (_, meta) => {
+      const c = meta?.decoderConfig;
+      if (c) stream ??= c.description ? `${c.codec} ${hex(c.description)}` : c.codec;
+    },
   });
-  output.addVideoTrack(source, { frameRate: o.rate.num / o.rate.den, maximumPacketCount: total });
+  output.addVideoTrack(source, { frameRate: o.rate.num / o.rate.den });
   const step = o.rate.den / o.rate.num;
-  const audioBitrate = o.audioBitrate ?? 192_000;
-  // lossy sound at a low rate peaks higher once decoded: the master's ceiling comes down a dB (ops/encode.ts ceilingAt)
-  const master = o.master?.truePeak === undefined ? o.master : { ...o.master, truePeak: ceilingAt(o.master.truePeak, audioBitrate / 1000) };
-  const mixed = o.sounds?.length ? await mixSound(o.sounds, o.samples, o.from * step, total * step, master) : null;
-  // AAC in an MP4 as the desktop writes it; Opus there where the browser has no AAC encoder, as Chromium without its
-  // proprietary codecs, and in a WebM, which carries no AAC
-  const kinds = film === 'vp9' ? (['opus'] as const) : (['aac', 'opus'] as const);
-  const audioCodec = mixed ? await getFirstEncodableAudioCodec([...kinds], { numberOfChannels: 2, sampleRate: 48_000, bitrate: audioBitrate }) : null;
-  if (mixed && !audioCodec) throw new Error(`this browser cannot encode ${film === 'vp9' ? 'Opus' : 'AAC or Opus'}: export from the desktop app`);
-  const audio = mixed && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: audioBitrate }) : null;
-  if (audio) output.addAudioTrack(audio, { maximumPacketCount: soundPackets(total * step) });
-  // the sound under the picture so far and a second more, so that neither waits long in the muxer for the other
-  let sounded = 0;
-  const sound = async (until: number) => {
-    while (audio && mixed && sounded / RATE < until) {
-      const pcm = mixed.next();
-      if (!pcm) return;
-      const sample = new AudioSample({ data: pcm, format: 'f32', numberOfChannels: 2, sampleRate: RATE, timestamp: sounded / RATE });
-      try {
-        await audio.add(sample);
-      } finally {
-        sample.close();
-      }
-      sounded += pcm.length / 2;
-    }
+  // the first frame of each stretch of `keyframe` seconds of the film, whichever file it is in
+  const stretch = (frame: number) => Math.floor(((frame - o.start) * step) / (o.keyframe ?? 2) + 1e-6);
+  const same = () => {
+    if (o.stream !== undefined && stream !== undefined && stream !== o.stream) throw new OtherStream(`${name}: ${rate} (${codec})`);
   };
-  let heard: Mixed | undefined;
+  let to = o.from;
   try {
     await output.start();
-    for (let i = 0; i < total; i++) {
-      if (o.signal?.aborted) throw o.signal.reason ?? new Error('export stopped');
-      await sound(i * step + 1);
-      const f = i === 0 ? first : await read(o.from + i);
-      if (f.width !== width || f.height !== height) throw new Error(`frame ${o.from + i} is ${f.width}×${f.height}, not ${width}×${height}`);
+    for (; to < o.to; to++) {
+      o.signal?.throwIfAborted();
+      const keyFrame = to === o.from || stretch(to) !== stretch(to - 1);
+      if (keyFrame && to > o.from && o.enough?.()) break;
+      const f = to === o.from ? first : await read(to);
+      if (f.width !== width || f.height !== height) throw new Error(`frame ${to} is ${f.width}×${f.height}, not ${width}×${height}`);
       const sample = new VideoSample(f.bytes, {
         format: o.alpha ? 'I420A' : hdr ? 'I420P10' : 'NV12',
         codedWidth: width,
         codedHeight: height,
-        timestamp: i * step,
+        timestamp: (to - o.from) * step,
         duration: step,
         colorSpace: TAGS[colour],
       });
+      try {
+        await source.add(sample, { keyFrame });
+      } finally {
+        sample.close();
+      }
+      same();
+      o.onFrame?.(to - o.from + 1);
+    }
+    await output.finalize();
+    same();
+  } catch (e) {
+    // it says itself where it was cancelled or finalized already
+    await output.cancel();
+    throw e;
+  }
+  return { to, width, height, codec, rate, stream: stream! };
+}
+
+/** What a film's sound is encoded in: AAC in an MP4, as the desktop writes it; Opus there where the browser has no AAC
+ * encoder, as Chromium without its proprietary codecs, and in a WebM, which carries no AAC. */
+const soundCodec = async (film: FilmCodec, bitrate: number) => {
+  const { getFirstEncodableAudioCodec } = await load();
+  const kinds = film === 'vp9' ? (['opus'] as const) : (['aac', 'opus'] as const);
+  const codec = await getFirstEncodableAudioCodec([...kinds], { numberOfChannels: 2, sampleRate: RATE, bitrate });
+  if (!codec) throw new Error(`this browser cannot encode ${film === 'vp9' ? 'Opus' : 'AAC or Opus'}: export from the desktop app`);
+  return codec;
+};
+
+/** Encodes a film's whole sound (`bitrate` bits a second, the desktop's 192 kbps unless set) to a file of its own of
+ * the film's kind; its loudness after the master. */
+export async function encodeSound(mix: SoundMix, o: { codec?: FilmCodec; bitrate?: number; write: Write; signal?: AbortSignal }): Promise<Mixed> {
+  const { AudioSample, AudioSampleSource, Mp4OutputFormat, Output, StreamTarget, WebMOutputFormat } = await load();
+  const film = o.codec ?? 'h264';
+  const bitrate = o.bitrate ?? SOUND_BITRATE;
+  const output = new Output({ format: film === 'vp9' ? new WebMOutputFormat() : new Mp4OutputFormat(), target: new StreamTarget(fileStream(o.write)) });
+  const source = new AudioSampleSource({ codec: await soundCodec(film, bitrate), bitrate });
+  output.addAudioTrack(source);
+  try {
+    await output.start();
+    let sounded = 0;
+    for (let pcm = mix.next(); pcm; pcm = mix.next()) {
+      o.signal?.throwIfAborted();
+      const sample = new AudioSample({ data: pcm, format: 'f32', numberOfChannels: 2, sampleRate: RATE, timestamp: sounded / RATE });
       try {
         await source.add(sample);
       } finally {
         sample.close();
       }
-      o.onProgress?.(i + 1, total);
+      sounded += pcm.length / 2;
     }
-    await sound(Infinity);
-    heard = mixed?.finish();
-    audio?.close();
+    await output.finalize();
+  } catch (e) {
+    await output.cancel();
+    throw e;
+  }
+  return mix.finish();
+}
+
+/** A picture that is a part of a film: frames [from, to) of it. */
+export type PicturePart = { from: number; to: number; file: Source };
+
+/** Puts a film together from its pictures (encodePicture), one after the other, and its sound (encodeSound): nothing is
+ * encoded again. */
+export async function joinFilm(o: { codec?: FilmCodec; rate: Rate; parts: PicturePart[]; sound?: Source; write: Write; signal?: AbortSignal }): Promise<void> {
+  const m = await load();
+  const film = o.codec ?? 'h264';
+  const [track] = TRACK[film];
+  const step = o.rate.den / o.rate.num;
+  const start = o.parts[0]!.from;
+  const total = o.parts.at(-1)!.to - start;
+  // an MP4's index comes first, so that it plays while it downloads, as the desktop's does: room is left for it, as
+  // much as this many packets could need, and it is written there last (docs/decisions/web.md#export-memory)
+  const output = new m.Output({
+    format: film === 'vp9' ? new m.WebMOutputFormat() : new m.Mp4OutputFormat({ fastStart: 'reserve' }),
+    target: new m.StreamTarget(fileStream(o.write)),
+  });
+  const inputs: Input[] = [];
+  const opened = (file: Source) => {
+    const input = new m.Input({ formats: [m.MP4, m.WEBM], source: file });
+    inputs.push(input);
+    return input;
+  };
+  try {
+    const sound = o.sound && (await opened(o.sound).getPrimaryAudioTrack());
+    const picture = new m.EncodedVideoPacketSource(track);
+    output.addVideoTrack(picture, { frameRate: 1 / step, maximumPacketCount: total });
+    const heard = sound ? new m.EncodedAudioPacketSource((await sound.getCodec())!) : undefined;
+    if (heard) output.addAudioTrack(heard, { maximumPacketCount: soundPackets(total * step) });
+    await output.start();
+
+    const packets = sound ? new m.EncodedPacketSink(sound).packets() : undefined;
+    let next = await packets?.next();
+    const soundMeta = sound ? { decoderConfig: (await sound.getDecoderConfig())! } : undefined;
+    // the sound under the picture so far and a second more, so that neither waits long in the muxer for the other
+    const under = async (until: number) => {
+      while (heard && packets && next && !next.done && next.value.timestamp < until) {
+        await heard.add(next.value, soundMeta);
+        next = await packets.next();
+      }
+    };
+    for (const part of o.parts) {
+      const input = opened(part.file);
+      const pictures = (await input.getPrimaryVideoTrack())!;
+      const meta = { decoderConfig: (await pictures.getDecoderConfig())! };
+      let n = 0;
+      for await (const p of new m.EncodedPacketSink(pictures).packets()) {
+        o.signal?.throwIfAborted();
+        // its place in the film counted in frames, so that no file's own rounding of times moves it
+        const at = (part.from - start + Math.round(p.timestamp / step)) * step;
+        await under(at + 1);
+        await picture.add(new m.EncodedPacket(p.data, p.type, at, step, undefined, undefined, p.sideData), meta);
+        n++;
+      }
+      if (n !== part.to - part.from) throw new Error(`frames ${part.from} to ${part.to - 1} of the film hold ${n} pictures`);
+      input.dispose();
+    }
+    await under(Infinity);
     await output.finalize();
   } catch (e) {
     await output.cancel();
     throw e;
   } finally {
-    mixed?.free();
+    for (const i of inputs) i.dispose();
   }
-  return {
-    width,
-    height,
-    frames: total,
-    codec,
-    rate,
-    seconds: (performance.now() - began) / 1000,
-    ...(heard && { sound: heard }),
-  };
 }
+
+/** A film's sound's bits a second unless set: the desktop's. */
+const SOUND_BITRATE = 192_000;
+/** A master for sound encoded at `bitrate`: lossy sound at a low rate peaks higher once decoded, so its ceiling comes down a
+ * dB (ops/encode.ts ceilingAt). */
+export const masterAt = (master: SoundMaster | undefined, bitrate = SOUND_BITRATE): SoundMaster | undefined =>
+  master?.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, bitrate / 1000) };
 
 /** Samples a second of every mix. */
 const RATE = 48_000;
@@ -365,7 +446,7 @@ const RATE = 48_000;
 export const soundPackets = (seconds: number) => Math.ceil(seconds * 50) + 16;
 
 /** A file being written, as Mediabunny's StreamTarget takes one. */
-export const fileStream = (write: FilmExport['write']) =>
+export const fileStream = (write: Write) =>
   new WritableStream<{ data: Uint8Array; position: number }>({ write: ({ data, position }) => write(data, position) });
 
 /** The engine's `FilmMix` (engine/src/web.rs). */

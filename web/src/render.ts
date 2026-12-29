@@ -9,6 +9,7 @@ import type { DisplayView } from '../../core/project-colour.ts';
 import type { Range } from '../../core/types.ts';
 import { stripFrames, type Crop, type Encode } from '../../ops/encode.ts';
 import type { PreviewResult, Unfinished } from '../../ops/render.ts';
+import { errorCode, type ErrorCode } from '../../core/error-code.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { JobProgress } from '../../ops/render-jobs.ts';
 import { mediaStill, probe } from './media.ts';
@@ -41,6 +42,8 @@ export type Job = {
   finished?: string;
   result?: unknown;
   error?: string;
+  code?: ErrorCode;
+  args?: Record<string, string>;
 };
 /** What a program is here: work that starts when it is given a signal to stop it by. */
 export type Write = (run: () => void) => void;
@@ -49,7 +52,7 @@ type VideoItem = {
   target: Target;
   options: {
     out: string;
-    range: { fromFrame: number; toFrame: number };
+    range: Range;
     scale?: number;
     fast?: boolean;
     encode?: Encode;
@@ -59,6 +62,8 @@ type VideoItem = {
     solo?: string;
     /** a display and view of the project's colour configuration to draw through */
     view?: DisplayView;
+    /** what render was asked for, where the export is kept as it goes (ops/render.ts VideoOptions) */
+    kept?: { input: unknown; unfinished?: 'continue' | 'restart'; seconds?: number };
   };
 };
 export class RenderError extends Error {}
@@ -130,7 +135,7 @@ export class Renderer extends EventEmitter {
       return out;
     };
   }
-  /** The project's exports that were cut off: a tab keeps none yet (#3089). The Exports panel asks. */
+  /** The project's exports that were cut off (EngineRenderer). */
   unfinished(): Promise<Unfinished[]> {
     return Promise.resolve([]);
   }
@@ -152,12 +157,12 @@ export class Renderer extends EventEmitter {
     });
     const finishedP = (async () => {
       const save = saveBackground();
-      let outcome: Pick<Job, 'status' | 'result' | 'error'>;
+      let outcome: Pick<Job, 'status' | 'result' | 'error' | 'code' | 'args'>;
       try {
         const result = await task(stop.signal, save.write);
         outcome = { status: 'done', result: o.shape ? await o.shape(result) : result };
       } catch (e) {
-        outcome = stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) };
+        outcome = stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', ...errorCode(e), error: (e as Error)?.message ?? String(e) };
       }
       // A second request for this output follows the same job while the mirror closes.
       if (!(await save.finish())) job.saved = false;

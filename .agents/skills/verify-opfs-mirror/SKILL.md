@@ -31,6 +31,7 @@ Each config should give the result listed for it in `EXPECT` in `check.mjs`. Eac
 | `GuardOnly.cfg` | refusing a deleted project alone | `NoFolderWithoutJson` broken (bug 2) |
 | `RepairOnly.cfg` | the boot repair alone | `AlwaysStarts` holds |
 | `MadeHeld.cfg` | an export goes on in a project deleted meanwhile (`made-in-storage.ts` without `stopIn`) | `StaysDeleted` or `NoFolderWithoutJson` broken |
+| `MadeBetween.cfg` | the same, deleted between two files of the export, when none of them is open (`whileThere` in `made-in-storage.ts` left out) | `StaysDeleted` or `NoFolderWithoutJson` broken |
 | `MadeAgain.cfg` | a folder deleted and made again before the mirror runs, without `web/src/went-before.ts` | `SameAsMemory` broken |
 
 `SameAsMemory`: once the mirror has caught up, storage holds the project's files memory holds and no others, so the next start brings nothing back.

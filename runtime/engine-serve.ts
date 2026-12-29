@@ -674,6 +674,11 @@ export async function serveEngine(
         await media.interpret(String(req.src), typeof req.colour === 'string' ? req.colour : null);
         return { answer: {} };
       }
+      if (req.op === 'colourConfig') {
+        const a = await ask(req, bytes);
+        media.recoloured();
+        return a;
+      }
       if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') {
         const at = req.at as At;
         shown = at.frame;

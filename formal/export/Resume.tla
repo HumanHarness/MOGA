@@ -15,7 +15,10 @@
 (* at any time, also while it is drawn. Its media (`media`) is not copied. *)
 (*                                                                         *)
 (* Code: engine/src/bin/moga-gpu.rs Segments::keep, ops/engine-draw.ts     *)
-(* engineVideoOf, makeVideo, ops/export-inputs.ts goesOn.                 *)
+(* engineVideoOf, makeVideo, ops/export-inputs.ts goesOn. In the tab       *)
+(* web/src/engine-draw.ts engineVideo keeps its parts in the same order:   *)
+(* a file is flushed and moved into its place (writeInStorage) before the  *)
+(* note that names it is written.                                          *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 

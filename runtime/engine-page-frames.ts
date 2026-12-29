@@ -19,7 +19,7 @@ type Pixels = { width: number; height: number; rgba: Uint8Array; folder?: string
 
 /** How a browser draws pages, as a number raised whenever its picture of the same page may be another: the frames it
  * keeps are named with it, so those kept before are not shown. */
-const DRAWN = 2n;
+const DRAWN = 3n;
 
 /** The hash of a page's folder now, as the host works it out; null for a page it has none for. `drawn`: for frames
  * this browser draws, which are its own and not the desktop's (`DRAWN`). */

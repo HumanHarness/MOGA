@@ -63,12 +63,24 @@ const inScript = (js: string) => js.replace(/<\/script/gi, '<\\/script').replace
 const inAttribute = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 /** `page` in a frame inside a frame: the outer one's policy holds for where the inner one may go, which a document's
- * own policy does not cover. The port sent to the outer one is passed to the inner once that has loaded. */
+ * own policy does not cover. The port sent to the outer one is passed to the inner once that has loaded. The inner one
+ * is as large as the last `css` sent to the outer one, with the marker under it, at one device pixel to each of its own
+ * whatever the scale of the screen and the zoom of the tab, so that a page is laid out and painted alike everywhere. A
+ * frame of another process, as the outer one is, is rounded to whole pixels of the screen's own scale. */
 export function framed(page: string): string {
-  const relay = `addEventListener('message', function take(e) {
+  const relay = `const f = document.createElement('iframe');
+  addEventListener('message', (e) => {
+    if (e.source !== parent || !e.data?.css) return;
+    f.style.width = e.data.css[0] + 'px';
+    f.style.height = e.data.css[1] + ${MARKER} + 'px';
+  });
+  (function fit() {
+    f.style.zoom = 1 / devicePixelRatio;
+    matchMedia('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', fit, { once: true });
+  })();
+  addEventListener('message', function take(e) {
     if (e.source !== parent || e.ports.length !== 1) return;
     removeEventListener('message', take);
-    const f = document.createElement('iframe');
     f.setAttribute('sandbox', 'allow-scripts');
     f.onload = () => { f.onload = null; f.contentWindow.postMessage(e.data, '*', e.ports); };
     f.srcdoc = document.querySelector('template').content.textContent;
@@ -76,7 +88,7 @@ export function framed(page: string): string {
   });`;
   return (
     `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}">` +
-    '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;display:block;width:100%;height:100%}</style>' +
+    '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;display:block}</style>' +
     `<body><template>${page.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</template><script>${relay}</script>`
   );
 }
@@ -603,7 +615,8 @@ function realm(k: Kit) {
       await loaded;
       const clock = w.__moga as Shim | undefined;
       if (!clock) throw new Error('the page has no clock (it did not load)');
-      while (pending) await next();
+      // its size may still be on its way from the frame around it
+      while (!gone() && (pending || w.innerWidth !== m.css[0] || w.innerHeight !== m.css[1] + k.MARKER)) await next();
       if (gone()) return;
       if (m.frame < at && typeof w.seek !== 'function') return port.postMessage({ id: m.id, again: true });
       clock.goto(m.frame, m.fps, m.state);

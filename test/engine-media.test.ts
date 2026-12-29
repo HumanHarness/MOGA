@@ -219,3 +219,29 @@ test('an interpreted clip comes in as its own planes, code for code', async () =
     readings.slice(0, 2),
   );
 });
+
+// The engine lets go of what it holds of a file when it is told what the file was recorded in, and of every file when it
+// is told of another colour configuration, then asks for each again: a picture not handed in again is waited for forever.
+test('a picture comes in again once its colour, or the project’s colour configuration, is another', async () => {
+  const handed: unknown[] = [];
+  const driver = mediaDriver(
+    async (req) => {
+      if (req.op === 'file') handed.push(req.src);
+      return { answer: null };
+    },
+    (src) => src,
+    () => {},
+    { files: { blob: async () => new Blob(), source: (src) => src as never } },
+  );
+  const drawn = async () => {
+    driver.want(['a.svg', 'b.svg'].map((src) => ({ src, frames: [], waited: true, open: true })));
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    return handed.splice(0);
+  };
+  assert.deepEqual(await drawn(), ['a.svg', 'b.svg']);
+  assert.deepEqual(await drawn(), [], 'the engine has them');
+  await driver.interpret('/a.svg', 'slog3-sgamut3cine');
+  assert.deepEqual(await drawn(), ['a.svg']);
+  driver.recoloured();
+  assert.deepEqual(await drawn(), ['a.svg', 'b.svg']);
+});

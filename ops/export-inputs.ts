@@ -2,9 +2,9 @@
 // for moga-gpu's exports (ops/engine-draw.ts) and the tab's (web/src/engine-draw.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { coded } from '../core/error-code.ts';
 import { colourSettingOf } from '../core/project-colour.ts';
+import { same } from '../core/sync-patch.ts';
 import { bundle } from './colour-config.ts';
 import { sourceFiles } from './engine-preview.ts';
 import type { Run, Sources } from './export-run.ts';
@@ -78,7 +78,7 @@ export function coloursOf(dir: string, media: string[]): Record<string, string> 
  * media was recorded in, the first file it uses that is not as it was, and the engine that would draw the rest; `asItWas`: whoever asked wants it of
  * the composition as it was. */
 export function goesOn(run: Run, now: { source: string; colours: Record<string, string>; asItWas: boolean; media: string | undefined; engine: string }): void {
-  if ((run.source !== now.source || !isDeepStrictEqual(run.colours, now.colours)) && !now.asItWas)
+  if ((run.source !== now.source || !same(run.colours, now.colours)) && !now.asItWas)
     throw coded(
       'export/changed',
       {},

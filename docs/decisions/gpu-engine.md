@@ -873,7 +873,7 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   padding that the MP4's edit list skips. Media Foundation ignores edit lists, so its readers have the sound 21 ms late,
   as in every film ffmpeg writes; a stream without that packet is in place there, but its first 21 ms lose their attack in
   every player.
-- **Exports that go on** (#3087): an encoder's file cannot be played until it is finished, so an export cut off in its
+- <a id="exports-kept"></a>**Exports that go on** (#3087; in the tab, [web.md](web.md#export-parts)): an encoder's file cannot be played until it is finished, so an export cut off in its
   fifth hour was five hours lost. The picture is written in parts (`moga-gpu --segments <dir>`): each ends at a keyframe
   once two minutes were worked on it, so a crash costs about that whatever the film is, and a film exported sooner
   is one part. A part is flushed to the disk, then named, then said to be made by a small JSON beside it; what no JSON

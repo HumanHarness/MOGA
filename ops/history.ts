@@ -32,7 +32,7 @@ import {
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { unreadable } from '../core/unsound.ts';
 import { signalWrite } from './write-signal.ts';
-import { beforeReplace, tempBeside, writeFileAtomic, type Landed } from './write-atomic.ts';
+import { beforeReplace, renameWhenFree, tempBeside, writeFileAtomic, type Landed } from './write-atomic.ts';
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { ChangedMeanwhile, dropAside, putAsideBack, readOrNull, setAside, type Before } from './history-aside.ts';
@@ -87,7 +87,7 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
   const tmp = tempBeside(f);
   try {
     writeDurable(tmp, b);
-    fs.renameSync(tmp, f);
+    renameWhenFree(tmp, f);
     return true;
   } catch (e) {
     // a full disk part way through: no half body is left in the store
