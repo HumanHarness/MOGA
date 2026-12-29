@@ -187,8 +187,10 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **D3D12's compiled shaders are kept in the MOGA home** (`engine/src/gpu/kept.rs`, `~/.moga/shaders/`). A wgpu pipeline
   cache holds what DXC made, keyed by the shader's own text; the file is read as a renderer is made, and written once its
   first pipelines are, and after a person's own shader or a blend mode adds one. One file for each engine's shaders,
-  begun anew past 64 MB; a day-old file of another version goes. Vulkan and Metal keep their own. wgpu has this for
-  Vulkan only, so `engine/vendor` carries it for D3D12 until a release does (gfx-rs/wgpu 8526).
+  begun anew past 64 MB; a day-old file of another version goes. It ends in a hash of its own and is flushed before it
+  is moved into place: wgpu checks the length only, and D3D12 refuses a pipeline of damaged bytecode at every start.
+  Vulkan and Metal keep their own. wgpu has this for Vulkan only, so `engine/vendor` carries it for D3D12 until a
+  release does (gfx-rs/wgpu 8526).
 
 - **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
   the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
