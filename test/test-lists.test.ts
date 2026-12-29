@@ -85,7 +85,12 @@ test('each list is sorted', () => {
 
 test('a list runs with its own flags, and named files alone', () => {
   assert.ok(testArgs('render').includes('--test-timeout=300000'));
-  assert.ok(!testArgs('fast').some((a) => a.startsWith('--test-timeout')));
+  // a test that hangs is named and failed, not cancelled with its job
+  for (const list of ['fast', 'render', 'web'] as const)
+    assert.ok(
+      testArgs(list).some((a) => /^--test-timeout=[1-9]/.test(a)),
+      list,
+    );
   assert.deepEqual(
     testArgs('fast', ['test/ops.test.ts']).filter((a) => a.endsWith('.test.ts')),
     ['test/ops.test.ts'],
