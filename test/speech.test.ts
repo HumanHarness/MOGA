@@ -488,3 +488,48 @@ test('sound too quiet to be written down well is told of, and it alone is raised
   assert.equal(peak(1, 8), 0, 'what is heard already is left out');
   assert.ok(peak(9.5, 11.5) > 20 * 0.0005);
 });
+
+test('whatever the sound, only its parts with nothing louder than a whisper within 2 s are raised for that, however it is read (seeded monkey, #1871)', async () => {
+  let seed = 1871;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const LEVELS = [0, 0.0001, 0.0005, 0.0009, 0.002, 0.02, 0.5];
+  const stretch = () => {
+    const amp = LEVELS[Math.floor(random() * LEVELS.length)]!;
+    return Array.from({ length: Math.ceil(random() * 6 * RATE) }, () => amp);
+  };
+  for (let round = 0; round < 40; round++) {
+    // stretches of a level each, a square wave so that every sample is at its peak
+    const amps: number[] = [];
+    while (amps.length < 20 * RATE) amps.push(...stretch());
+    const sound = Float32Array.from(amps, (a, i) => (i % 40 < 20 ? a : -a));
+    const size = 1 + Math.floor(random() * 40_000);
+    async function* read() {
+      for (let at = 0; at < sound.length; at += size) yield sound.slice(at, at + size);
+    }
+    const raised = new Float32Array(sound.length);
+    let at = 0;
+    for await (const c of faintOnly(read(), RATE)) {
+      raised.set(c, at);
+      at += c.length;
+    }
+    let told = false;
+    let given = 0;
+    for await (const c of leveled(read(), RATE, () => (told = true))) given += c.length;
+    assert.deepEqual([at, given], [sound.length, sound.length]);
+    let any = false;
+    for (let s = RATE; s < sound.length; s += 997) {
+      const near = (seconds: number) => {
+        let most = 0;
+        for (let i = Math.max(0, Math.round(s - seconds * RATE)); i < Math.min(sound.length, s + seconds * RATE); i += 100) most = Math.max(most, amps[i]!);
+        return most;
+      };
+      // a block's width either side of 2 s belongs to neither
+      if (near(1.9) > 0.001) assert.ok(raised[s] === 0, `round ${round}: ${s} is near louder sound`);
+      else if (near(2.1) < 0.001 && amps[s]! > 0) {
+        any = true;
+        assert.ok(raised[s]! / sound[s]! > 32, `round ${round}: ${s} is raised`);
+      }
+    }
+    if (any) assert.ok(told, `round ${round}: and told of`);
+  }
+});
