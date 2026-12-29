@@ -531,6 +531,60 @@ test('a file kept aside goes back though Windows refuses its rename for a moment
   assert.deepEqual(fs.readdirSync(dir), ['a.json'], 'nothing is left aside');
 });
 
+for (const files of [1, 2])
+  test(`undo and redo of ${files} file(s) go through though another program holds each open for a moment (Windows)`, async () => {
+    const dir = jsonProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const paths = ['assets/cardLabel.json', 'assets/brandNew.json'].slice(0, files).map((f) => path.join(dir, f));
+    const now = () => paths.map((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null));
+    const was = now();
+    await history.exclusive(p, () => history.around(p, who('put_asset'), () => paths.forEach((f) => writeFileAtomic(f, '{"label":"new"}\n'))));
+    const edited = now();
+    const rename = fs.renameSync;
+    const refused = new Set<string>();
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+      if (!refused.has(String(to))) {
+        refused.add(String(to));
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      }
+      return rename(from, to);
+    }) as typeof fs.renameSync;
+    try {
+      history.undo(p, who('undo').author);
+      assert.deepEqual(now(), was);
+      history.redo(p, who('redo').author);
+      assert.deepEqual(now(), edited);
+    } finally {
+      fs.renameSync = rename;
+    }
+    assert.ok(refused.has(paths[0]!), 'the rename over the file was refused');
+  });
+
+test('undo never writes over what the program that held the file open wrote to it meanwhile', async () => {
+  const dir = jsonProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const file = path.join(dir, 'assets', 'cardLabel.json');
+  await history.exclusive(p, () => history.around(p, who('put_asset'), () => writeFileAtomic(file, '{"label":"new"}\n')));
+  const rename = fs.renameSync;
+  let refused = false;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    if (to === file && !refused) {
+      refused = true;
+      fs.writeFileSync(file, '{"label":"theirs"}\n');
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    }
+    return rename(from, to);
+  }) as typeof fs.renameSync;
+  try {
+    assert.throws(() => history.undo(p, who('undo').author), /changed on disk/);
+  } finally {
+    fs.renameSync = rename;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"label":"theirs"}\n');
+});
+
 test('a settings file whose rename Windows keeps refusing, written in place and cut by a full disk, is put back as it was', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   const file = path.join(dir, 'settings.json');

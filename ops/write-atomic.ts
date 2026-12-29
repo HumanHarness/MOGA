@@ -78,10 +78,12 @@ function write(file: string, data: string | Buffer, options: WriteOptions) {
 const refused = (e: unknown) => ['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '');
 /** Renames a file over another, trying again for a moment while Windows refuses it because another process (an
  * editor, a scanner, an indexer) has the file open. A refusal that lasts is thrown. */
-export function renameWhenFree(from: string, to: string) {
+export const renameWhenFree = (from: string, to: string) => whenFree(() => fs.renameSync(from, to));
+/** What a rename or a removal of a file gives, tried again for a moment while Windows refuses it (renameWhenFree). */
+export function whenFree(change: () => void) {
   for (let k = 0; ; k++) {
     try {
-      return fs.renameSync(from, to);
+      return change();
     } catch (e) {
       if (!refused(e) || k >= 5) throw e;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (k + 1));
