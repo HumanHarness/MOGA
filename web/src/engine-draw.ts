@@ -60,6 +60,7 @@ import {
   type Run,
 } from '../../ops/export-run.ts';
 import { whileThere } from './made-in-storage.ts';
+import { keptInStorage } from './kept-in-storage.ts';
 import { roomFor } from './store.ts';
 import { usedClip } from '../../ops/footage-cache.ts';
 import { FRAME_BYTES, RATE, type Conformed } from '../../ops/sound-conform.ts';
@@ -465,20 +466,28 @@ export async function engineVideo(what: Drawn, o: VideoItem['options'], write: W
     const media = files.map((f) => stampHere(f));
     const { kept: _, ...options } = o;
     gone.throwIfAborted();
-    return run.begin(
-      {
-        project: what.project,
-        rel: what.rel,
-        ...(what.lang && { lang: what.lang }),
-        input: kept?.input,
-        options: options as Run['options'],
-        source,
-        media,
-        colours: coloursOf(what.project, files),
-        engine: ENGINE,
-      },
-      sources,
-    );
+    const begin = () =>
+      run.begin(
+        {
+          project: what.project,
+          rel: what.rel,
+          ...(what.lang && { lang: what.lang }),
+          input: kept?.input,
+          options: options as Run['options'],
+          source,
+          media,
+          colours: coloursOf(what.project, files),
+          engine: ENGINE,
+        },
+        sources,
+      );
+    if (!kept) return begin();
+    // a part goes straight to storage, and says that all it is drawn from is there (formal/export/Resume.tla, PartAfterBegin)
+    const ends = AbortSignal.any([gone, ...(signal ? [signal] : [])]);
+    const { result, kept: whole } = await keptInStorage(begin, ends);
+    ends.throwIfAborted();
+    if (!whole) throw new Error(say('web.export_not_begun'));
+    return result;
   }
 
   /** Makes what is missing of it, puts it together and the video in its place. */

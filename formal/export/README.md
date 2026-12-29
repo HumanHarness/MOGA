@@ -17,7 +17,8 @@ The negative controls:
 
 - **Whole:** the film is of one set of sources and holds nothing a power cut emptied.
 - **Ends:** once nothing cuts it off any more, it comes out.
+- **GoesOn:** an export that has parts has what they were drawn from.
 
-Its negative controls: `NoteFirst` says a part is made before it is on the disk, `RemoveFirst` removes the parts before the film is on the disk, `AnyMedia` goes on though the media changed, `LiveSettings` draws each part with the settings the project has then.
+Its negative controls: `NoteFirst` says a part is made before it is on the disk, `RemoveFirst` removes the parts before the film is on the disk, `AnyMedia` goes on though the media changed, `LiveSettings` draws each part with the settings the project has then, `PartWithout` makes a part before storage has what the export began with.
 
 `test/export-run.test.ts` cuts real exports off at random and loses parts of what they left (`EXPORT_RUN_SEED`, `EXPORT_RUN_STEPS`).

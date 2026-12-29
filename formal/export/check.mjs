@@ -33,9 +33,11 @@ const EXPECT = process.env.ONLY
       AnyMedia: 'Whole violated',
       // drawn with what the project says of its media now, not when the export began: a film of two
       LiveSettings: 'Whole violated',
+      // a part made in the tab before storage has what the export began with: the tab ends, and it cannot go on (#3158)
+      PartWithout: 'GoesOn violated',
     };
 /** The module a config is of. */
-const RESUME = ['Resume', 'NoteFirst', 'RemoveFirst', 'AnyMedia', 'LiveSettings'];
+const RESUME = ['Resume', 'NoteFirst', 'RemoveFirst', 'AnyMedia', 'LiveSettings', 'PartWithout'];
 
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;

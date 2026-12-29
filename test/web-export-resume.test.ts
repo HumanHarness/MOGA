@@ -254,7 +254,7 @@ test('an export whose composition has changed since is refused, and finished as 
   await page.close();
   const again = await tab(context);
   const refused = await rendered(again, { out: 'out/film.mp4' });
-  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], refused.error);
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], String(refused.error));
   assert.equal((await unfinished(again)).length, 1, 'refused, it is still there');
   const top = (file: string) => {
     const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:v', '-vf', 'crop=320:8:0:10,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
@@ -284,7 +284,7 @@ test('every frame is drawn with what the media was said to be recorded in when t
   const said = await op(again, 'interpret_media', { media: 'media/photo.png', colour: 'slog3-sgamut3cine' });
   assert.ok(said.ok, said.error);
   const refused = await rendered(again, { out: 'out/film.mp4' });
-  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], refused.error);
+  assert.deepEqual([refused.status, refused.code], ['failed', 'export/changed'], String(refused.error));
   const job = await rendered(again, { out: 'out/film.mp4', unfinished: 'continue' });
   assert.equal(job.status, 'done', job.error);
   const got = grey(await taken(again, 'out/film.mp4'));
@@ -359,6 +359,29 @@ test('a project deleted between two parts of its export stays deleted', need, as
   await context.close();
 });
 
+test('no part is made before storage has what the export is drawn from', need, async () => {
+  const { context, page } = await opened();
+  // storage refuses the copy of the sources, and takes everything else
+  type Refusing = { refusing?: boolean };
+  for (const worker of page.workers())
+    await worker.evaluate(() => {
+      const get = FileSystemDirectoryHandle.prototype.getDirectoryHandle;
+      (globalThis as Refusing).refusing = true;
+      FileSystemDirectoryHandle.prototype.getDirectoryHandle = async function (name, o) {
+        if (name === 'source' && o?.create && (globalThis as Refusing).refusing) throw new DOMException('refused', 'InvalidStateError');
+        return get.call(this, name, o);
+      };
+    });
+  const ended = await rendered(page, { out: 'out/film.mp4' });
+  assert.deepEqual([ended.status, ended.done], ['failed', 0], String(ended.error));
+  assert.deepEqual(await unfinished(page), []);
+  for (const worker of page.workers()) await worker.evaluate(() => void ((globalThis as Refusing).refusing = false));
+  const done = await rendered(page, { out: 'out/film.mp4' });
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(bars(await taken(page, 'out/film.mp4')).length, FRAMES);
+  await context.close();
+});
+
 test('with storage full an export stops, says so, and keeps its parts to go on from', need, async () => {
   const { context, page } = await opened();
   const cdp = await context.newCDPSession(page);
@@ -367,7 +390,7 @@ test('with storage full an export stops, says so, and keeps its parts to go on f
   const { usage } = await page.evaluate(() => navigator.storage.estimate());
   await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage! + 1000 });
   const ended = (await op(page, 'jobs', { job: id, wait: true })).result;
-  assert.deepEqual([ended.status, ended.code], ['failed', 'export/disk'], ended.error);
+  assert.deepEqual([ended.status, ended.code], ['failed', 'export/disk'], String(ended.error));
   const [cut] = await unfinished(page);
   assert.ok(cut!.done > 0);
   // no more room: said before anything is drawn

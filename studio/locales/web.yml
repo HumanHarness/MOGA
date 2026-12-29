@@ -71,6 +71,16 @@ web.export_no_colour:
   de: 'Dieser Browser kann HDR (10-Bit-H.265) nicht kodieren. Exportiere hier SDR oder Display P3, oder HDR mit der MOGA-Desktop-App.'
   fr: "Ce navigateur ne peut pas encoder en HDR (H.265 10 bits). Exportez ici en SDR ou en Display P3, ou en HDR depuis l'app de bureau MOGA."
   pt: 'Este navegador não consegue codificar HDR (H.265 de 10 bits). Exporte aqui em SDR ou Display P3, ou em HDR pelo app desktop do MOGA.'
+web.export_not_begun:
+  en: 'This browser did not store the files the export starts from, so it was not started. Check that the browser has room left, then export again, or export from the MOGA desktop app.'
+  zh: '浏览器没能存下导出要用的文件，所以没有开始导出。请确认浏览器还有存储空间后再导出一次，或用 MOGA 桌面版导出。'
+  zh-Hant: '瀏覽器沒能存下匯出要用的檔案，所以沒有開始匯出。請確認瀏覽器還有儲存空間後再匯出一次，或用 MOGA 桌面版匯出。'
+  ja: '書き出しに使うファイルをブラウザに保存できなかったため、書き出しを開始しませんでした。ブラウザの保存領域に空きがあるか確認してもう一度書き出すか、MOGA デスクトップ版で書き出してください。'
+  ko: '내보내기에 쓸 파일을 브라우저에 저장하지 못해 내보내기를 시작하지 않았습니다. 브라우저에 저장 공간이 남아 있는지 확인한 뒤 다시 내보내거나 MOGA 데스크톱 앱에서 내보내세요.'
+  es: 'Este navegador no guardó los archivos de los que parte la exportación, así que no se inició. Comprueba que quede espacio en el navegador y exporta de nuevo, o exporta desde la app de escritorio de MOGA.'
+  de: 'Dieser Browser hat die Dateien für den Export nicht gespeichert, deshalb wurde er nicht gestartet. Prüfe, ob im Browser noch Platz ist, und exportiere erneut, oder exportiere mit der MOGA-Desktop-App.'
+  fr: "Ce navigateur n'a pas enregistré les fichiers nécessaires à l'export, qui n'a donc pas commencé. Vérifiez qu'il reste de la place dans le navigateur, puis exportez à nouveau, ou exportez depuis l'app de bureau MOGA."
+  pt: 'Este navegador não salvou os arquivos de que a exportação parte, então ela não começou. Verifique se ainda há espaço no navegador e exporte de novo, ou exporte pelo app desktop do MOGA.'
 web.export_no_room:
   en: 'There is no room left in this browser’s storage for the export. Free some disk space or delete old exports, or export from the MOGA desktop app.'
   zh: '浏览器的存储空间不够，放不下导出的文件。请清理磁盘或删掉旧的导出文件，或用 MOGA 桌面版导出。'
