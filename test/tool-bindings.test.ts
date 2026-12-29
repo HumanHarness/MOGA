@@ -30,7 +30,7 @@ function fixture(source = example('parameters')) {
   const keys = (id: string, attr: string) => {
     const found = findElement(tree(), id);
     assert.ok('el' in found);
-    return stopsOf(found.el.attrs[attr]!)!;
+    return stopsOf(found.el.attrs[attr]!, 30)!;
   };
   const pick = async (element: string, control?: number) => {
     const {
@@ -81,7 +81,7 @@ test('recorded Code layer parameters drive the compiled instance on its local cl
   assert.ok('offset' in node);
   const edit = keyEdit('{[{at:0,value:128},{at:3,value:228}]}', { t: 5, to: 4 }, 30, node.offset);
   assert.ok('src' in edit);
-  assert.equal(stopsOf(edit.src)!.at(-1)!.at, 2);
+  assert.equal(stopsOf(edit.src, 30)!.at(-1)!.at, 2);
   const drawn = await tsxBoxesAt(dir, rel, [2, 3.5, 5]);
   assert.ok('frames' in drawn);
   assert.deepEqual(
@@ -589,7 +589,7 @@ test('bake disambiguates a layer named like its composition and repeated node id
   assert.ok('el' in direct && 'el' in node);
   assert.equal(direct.el.attrs.w, '{55}');
   assert.equal(controlSections(rel, tree()).groups.get('badge')?.[0]?.title, 'Size');
-  assert.deepEqual(stopsOf(node.el.attrs.w!), [{ at: 0, value: 200, ease: 'hold' }]);
+  assert.deepEqual(stopsOf(node.el.attrs.w!, 30), [{ at: 0, value: 200, ease: 'hold' }]);
 });
 
 test('fractional frame rates do not leak a threshold jump into the previous frame', async () => {
@@ -736,7 +736,7 @@ test('a hold stays a step when fitting and repeated node ids resolve within thei
   await registry.run('bake_control', { ...spec, before: plan.before }, ctx);
   const node = findElement(tree(), 'controls/badge/ring');
   assert.ok('el' in node);
-  const keys = stopsOf(node.el.attrs.w!)!;
+  const keys = stopsOf(node.el.attrs.w!, 30)!;
   assert.equal(keys[1].ease, 'hold');
   assert.equal(keys[1].at, 0.533333);
   assert.equal(tree().root[0].children.find((n) => n.id === 'ring')!.attrs.w, '{77}');

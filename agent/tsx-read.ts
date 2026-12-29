@@ -1,8 +1,8 @@
 // The same composition view for read and what a conversation carries automatically. Always address the
 // original file. A summary is for locating an edit, never text to write back.
 import { findElement } from '../core/tsx-attr.ts';
-import { hasTime, isFolder, numberOf, windowOf } from '../core/tsx-time.ts';
-import type { TsxEl, TsxLines, TsxTree } from '../core/tsx-tree.ts';
+import { hasTime, isFolder, windowOf } from '../core/tsx-time.ts';
+import { fpsOf, type TsxEl, type TsxLines, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { propertyRows } from './tsx-properties.ts';
 
@@ -47,7 +47,7 @@ const properties = (q: Selection) => q.detail === 'properties' || q.detail === '
 function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row[] {
   const root = tree.root[0];
   if (root?.tag !== 'Composition') throw new Error('Expected a TSX composition. Read the source without filters.');
-  const fps = numberOf(root, 'fps') || 30;
+  const fps = fpsOf(tree);
   const frame = (s: number) => Math.round(s * fps);
   const range = q.from !== undefined || q.to !== undefined;
   for (const t of [q.from, q.to]) if (t !== undefined && (!Number.isFinite(t) || t < 0)) throw new Error('from and to are nonnegative seconds');

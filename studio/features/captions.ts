@@ -1,9 +1,10 @@
-// 生成字幕 on a clip's and a track's menu (add_captions, docs/decisions/media.md#captions): what the clips still say
-// put on a track of its own as texts. A recording not written down yet is transcribed first, followed in the library
-// like any other, and the captions are made when the last is done. With captions on the timeline already, they are made
-// again in their place, in the look given to them, once the person agrees to lose what they typed over. A subtitle file
-// let go on the timeline becomes captions the same way, at its own times (placeSubtitles), and a captions track's menu
-// writes it out as an SRT or a VTT file to upload beside the film (trackSubtitles).
+// 生成字幕 on a clip's and a track's menu (add_captions, docs/decisions/media.md#captions): what the clips still say put
+// on a track of its own as texts. A recording not written down yet is transcribed first, followed in the library like
+// any other, and the captions are made when the last is done, also when that took a retry. With captions on the
+// timeline already, they are made again in their place, in the look given to them, once the person agrees to lose what
+// they typed over. A subtitle file let go on the timeline becomes captions the same way, at its own times
+// (placeSubtitles), and a captions track's menu writes it out as an SRT or a VTT file to upload beside the film
+// (trackSubtitles).
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -35,11 +36,11 @@ async function caption(clips: RowClip[], of: { elements: string[] } | { from: st
     const ready = await w.run(() =>
       written(filesOf(clips), () => tell(tr('captions.waiting'), isOpen('assets') ? undefined : { label: tr('common.go_see'), run: () => openSide('assets') })),
     );
-    // one that failed or was stopped says so in the library
+    // stopped, or its failure put away: the library said so
     if (!ready || !current()) return;
     const made = await rpc('add_captions', { composition, ...of, ...(old ? { into: old.id } : {}) }, w);
     if (!current()) return;
-    w.run(() => tell(tr('captions.made', { n: made.tracks.reduce((n, t) => n + t.lines, 0) })));
+    w.run(() => tell(tr(made.too_quiet ? 'captions.made_quiet' : 'captions.made', { n: made.tracks.reduce((n, t) => n + t.lines, 0) })));
     await w.run(refresh);
   } catch (e) {
     if (current()) w.run(() => tellError(errorWords(e), e));

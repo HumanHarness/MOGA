@@ -12,6 +12,7 @@ import type { Loudness } from '../../core/sound-track.ts';
 import type { SoundNormalized } from '../../core/loudness-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { refused } from '../../core/error-code.ts';
+import { fpsOf } from '../../core/tsx-tree.ts';
 import { sourceOf, valueOf } from '../../core/tsx-values.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
@@ -148,7 +149,7 @@ export const LOUDNESS_OPERATIONS: Operation[] = [
           if ('why' in found) throw refused(found);
           const at = found.path.join('/');
           const src = found.el.attrs.volume;
-          const v = src === undefined ? { kind: 'number' as const, n: 1 } : valueOf(src);
+          const v = src === undefined ? { kind: 'number' as const, n: 1 } : valueOf(src, fpsOf(tree));
           if (v.kind !== 'number' && !(v.kind === 'keys' && v.numeric))
             throw new Error(`${element}'s volume is worked out (${src}): set its volume to a number or keyframes to normalize it`);
           const levels = v.kind === 'number' ? [v.n] : v.stops.map((k) => k.value as number);

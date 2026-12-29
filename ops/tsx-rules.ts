@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import type { Lint } from '../core/chat-rpc.ts';
-import type { TsxEl } from '../core/tsx-tree.ts';
+import { fpsOf, type TsxEl } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { tsxBoxesAt, type TsxBox } from './tsx-compile.ts';
@@ -106,11 +106,13 @@ const problem = (message: string): Finding => ({ rule: 'project/config', severit
 
 function checkValues(source: string, rules: Rule[]) {
   const issues: Finding[] = [];
+  const { root } = parseTsx(source);
+  const fps = fpsOf({ root });
   const walk = (el: TsxEl) => {
     for (const rule of rules) {
       if (el.tag !== rule.tag || !rule.attr || !Object.hasOwn(el.attrs, rule.attr)) continue;
       const attr = rule.attr;
-      const v = valueOf(el.attrs[attr]!);
+      const v = valueOf(el.attrs[attr]!, fps);
       const check = (n: number, t?: number) => {
         const bound = rule.min !== undefined && n < rule.min ? rule.min : rule.max !== undefined && n > rule.max ? rule.max : undefined;
         if (bound === undefined) return;
@@ -141,7 +143,7 @@ function checkValues(source: string, rules: Rule[]) {
     }
     el.children.forEach(walk);
   };
-  parseTsx(source).root.forEach(walk);
+  root.forEach(walk);
   return issues;
 }
 function overlap(a: TsxBox, b: TsxBox) {

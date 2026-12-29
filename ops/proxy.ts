@@ -3,6 +3,7 @@
 import path from 'node:path';
 
 import { runFfmpeg, softwareH264 } from './ffmpeg.ts';
+import { vaapiNode } from './linux-gpu.ts';
 import { clipIndexAsync, clipProbe, proxyProbe, referenceFile, type FootageIndex } from './references.ts';
 import { resolved } from './proxy-settings.ts';
 import { proxyArgs, proxyVariant, readVariant, selectVariant, writeVariant, type ProxyVariant, type Encoder } from './proxy-variants.ts';
@@ -11,8 +12,8 @@ import type { ProxyControl, ProxySpec, ProxyWork } from './proxy-work.ts';
 export { proxyArgs };
 export const PROXY_HEIGHT = 720;
 const eligible = (w: number, h: number, decodable: boolean) => !decodable || Math.max(w, h) > 1280 || Math.min(w, h) > PROXY_HEIGHT;
-const encoders: Encoder[] =
-  process.platform === 'darwin' ? ['h264_videotoolbox'] : process.platform === 'win32' ? ['h264_nvenc'] : ['h264_nvenc', 'h264_vaapi'];
+/** The hardware encoders to try, in order. */
+const encoders = (vaapi?: string): Encoder[] => (process.platform === 'darwin' ? ['h264_videotoolbox'] : vaapi ? ['h264_nvenc', 'h264_vaapi'] : ['h264_nvenc']);
 const small = new Set<string>();
 const proxied = (src: string) => !/^\/?out[\\/]/.test(src);
 type Queue = (work: ProxyWork) => (() => Promise<{ status: string; error?: string }>) | undefined;
@@ -47,10 +48,11 @@ export function preferSoftwareProxy(platform: NodeJS.Platform, spec: ProxySpec, 
 async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, source: Awaited<ReturnType<typeof proxyProbe>>): Promise<Encoder> {
   const { signal, progress } = control;
   const total = source.times.length;
+  const vaapi = process.platform === 'linux' ? vaapiNode() : undefined;
   const run = async (encoder: Encoder, firstFrameMs?: number) => {
     signal.throwIfAborted();
     progress('encoding', 0, total);
-    await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size, source.fullRange), {
+    await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size, source.fullRange, encoder === 'h264_vaapi' ? vaapi : undefined), {
       signal,
       background: true,
       firstFrameMs,
@@ -70,7 +72,7 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
         return run('h264_nvenc', 10_000);
       }
     }
-    for (const encoder of encoders)
+    for (const encoder of encoders(vaapi))
       try {
         // Leave time for software even if both hardware drivers hang during initialization.
         return await run(encoder, 10_000);

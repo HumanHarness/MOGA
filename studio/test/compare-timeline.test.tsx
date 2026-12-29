@@ -11,11 +11,12 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** Whether a platform draws the app: without one its picture is empty. */
 const drawn = async (app: Studio) => (await app.screenshot()).length > 0;
-const start = async (colorScheme: 'light' | 'dark', key: 'f6' | 'f7') => {
+const start = async (colorScheme: 'light' | 'dark', key: 'f6' | 'f7', late = false) => {
   const app = await open('./compare-timeline-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1200, colorScheme, storage: { 'moga.settings': ZH } });
   await app.waitFor('id:rail-timeline', { timeout: 60000 });
   await app.waitFor('id:clock', { timeout: 30000 });
   await app.press('id:rail-timeline');
+  if (late) await app.keyboard.press('f8');
   await app.keyboard.press(key);
   await app.waitFor('id:timeline-compare', { timeout: 30000 });
   await app.wait(500);
@@ -130,3 +131,8 @@ for (const colorScheme of THEMES) {
     expect(row('badge')).toBe(false);
   }, 120000);
 }
+
+test('the rows wait for what the change did, instead of saying nothing changed', async () => {
+  const app = await start('light', 'f7', true);
+  expect(app.shows('id:timeline-compare-row-title')).toBe(true);
+}, 120000);

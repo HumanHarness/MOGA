@@ -18,10 +18,11 @@ impl Load {
         passes: 0,
         reads: 0,
     };
-    /// 256 passes take about 9 ms on an RTX 3090 (#2415: 40,000 in 1.4 s), and 2^30 reads a few tenths of a second on
-    /// an integrated GPU, so a GPU many times slower than either is still far from 2 s.
+    /// 128 passes take about 5 ms on an RTX 3090 (#2415: 40,000 in 1.4 s), and 2^30 reads a few tenths of a second on
+    /// an integrated GPU, so a GPU many times slower than either is still far from 2 s. The passes are also what each
+    /// of wgpu's command pools comes to hold ([`Flight`]).
     pub const MOST: Self = Self {
-        passes: 256,
+        passes: 128,
         reads: 1 << 30,
     };
 }
@@ -30,6 +31,74 @@ impl Load {
 pub(super) const SHAPE: u64 = 4;
 /// What a pixel of an author's shader is taken to read: it cannot be known, and a heavy one loops.
 pub(super) const SHADER: u64 = 64;
+
+/// The passes the GPU has been handed and may not have drawn yet, submission by submission.
+///
+/// wgpu records a submission in a pool of its own, each pass in two command buffers, and uses pools again but never
+/// makes one smaller. NVIDIA's driver holds about 31 KB of main memory for each buffer a pool ever had. With frames of
+/// 6,500 passes, five of them waiting, that came to 1.1 GB, and one frame may have any number (#3026). So the pools
+/// are kept few and small: drawing waits for the oldest submission when there are more than [`Flight::MOST`] passes.
+#[derive(Debug)]
+pub(super) struct Flight<I = wgpu::SubmissionIndex> {
+    waiting: std::collections::VecDeque<(I, usize)>,
+    passes: usize,
+}
+
+impl<I> Default for Flight<I> {
+    fn default() -> Self {
+        Self {
+            waiting: Default::default(),
+            passes: 0,
+        }
+    }
+}
+
+impl<I> Flight<I> {
+    /// Eight of the largest submissions ([`Load::MOST`]), about 35 ms of an RTX 3090: it does not run out of work while
+    /// the next is recorded, and what waits holds 64 MB of command buffers.
+    const MOST: usize = 1024;
+
+    /// Counts a submission of `passes`, and has `done` wait for the oldest ones until what is left is within
+    /// [`Flight::MOST`] or this one alone.
+    fn add(&mut self, index: I, passes: usize, mut done: impl FnMut(I)) {
+        self.waiting.push_back((index, passes));
+        self.passes += passes;
+        while self.passes > Self::MOST && self.waiting.len() > 1 {
+            let Some((oldest, passes)) = self.waiting.pop_front() else {
+                break;
+            };
+            done(oldest);
+            self.passes -= passes;
+        }
+    }
+}
+
+impl Flight {
+    /// Submits `enc`, on which `passes` are recorded. A device lost while this waits is found by the caller's next
+    /// question to it ([`super::taken`], [`super::wait`]).
+    pub fn submit(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: wgpu::CommandEncoder,
+        passes: usize,
+    ) -> Option<wgpu::SubmissionIndex> {
+        let index = queue.submit([enc.finish()]);
+        // a browser gives none, and cannot be waited for
+        if let Some(index) = index.clone() {
+            self.add(index, passes, |oldest| {
+                let _ = super::poll(
+                    device,
+                    wgpu::PollType::Wait {
+                        submission_index: Some(oldest),
+                        timeout: None,
+                    },
+                );
+            });
+        }
+        index
+    }
+}
 
 /// `passes` in order, in submissions of at most `most`. A pass past it is cut between two of its instances and goes on
 /// in the next submission over what it drew. One instance past it alone gets a submission to itself.
@@ -149,6 +218,41 @@ mod tests {
         assert_eq!(drawn, (0..120).collect::<Vec<_>>());
         assert_eq!(clears, 4);
         assert_eq!(split(passes(), Load::MOST, |_, _, _| 1).len(), 1);
+    }
+
+    /// Any run of submissions: what is not waited for stays within the most, unless it is the newest alone, and each
+    /// older one is waited for once, in order, and only when there is no room for it.
+    #[test]
+    fn passes_in_flight_stay_within_the_most() {
+        let mut seed = 7u64;
+        let mut below = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let most = Flight::<usize>::MOST;
+        let mut flight = Flight::default();
+        let mut sizes: Vec<usize> = vec![];
+        let mut done = 0;
+        for i in 0..20_000 {
+            let passes = match below(10) {
+                0 => 0,
+                1 => below(3 * most as u64) as usize,
+                2..5 => below(8) as usize,
+                _ => below(129) as usize,
+            };
+            sizes.push(passes);
+            flight.add(i, passes, |oldest| {
+                assert_eq!(oldest, done);
+                assert!(sizes[done..].iter().sum::<usize>() > most);
+                done += 1;
+            });
+            let left: usize = sizes[done..].iter().sum();
+            assert!(done <= i);
+            assert!(left <= most || done == i, "{left} passes after {i}");
+        }
+        assert!(done > 0);
     }
 
     /// Shapes, a path, faded groups, blurs, a backdrop blend and a filter with a step come out the same to the bit in one submission

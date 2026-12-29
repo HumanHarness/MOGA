@@ -208,7 +208,8 @@ Object.assign(window, {
 });
 
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
- * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
+ * decode (`unplayable`, drawn without it), which the Studio tells the user of until it is drawn after all
+ * (`playable`). */
 let reported = 0;
 /** A composition was drawn on this page. */
 let drew = false;
@@ -234,6 +235,7 @@ function onPlay(e: PlayEvent) {
       ...(e.failed ? { failed: true } : {}),
       ...(e.missing ? { missing: e.missing } : {}),
     });
+  if (e.moga === 'playable') return reply({ type: 'playable', src: e.src });
   if (!running || (e.playId !== undefined && e.playId !== playId)) return;
   if (e.moga === 'ended') {
     running = false;

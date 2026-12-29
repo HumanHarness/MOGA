@@ -37,6 +37,8 @@ import {
 import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
 import { exportVia, moreItems } from './export-menu';
 import { framesOf } from './export-frame';
+import { readUnfinished } from './export-kept';
+import { cutOff, isUnfinished, UnfinishedRow } from './export-unfinished';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
  * out: every open composition, the settings, the picked layer alone, files), then what was asked for in this window in
@@ -45,17 +47,18 @@ import { framesOf } from './export-frame';
  * yet, the body offers what is open: the composition on screen as a card (its size, frame rate, length and
  * languages, and 渲染视频), and the element picked, when it draws a project component. */
 export function ExportsPane() {
+  void readUnfinished();
   const active = () => queue().filter((e) => e.status === 'waiting' || e.status === 'running');
   const ended = () =>
     [
       ...queue()
-        .filter((e) => e.status !== 'waiting' && e.status !== 'running')
+        .filter((e) => e.status !== 'waiting' && e.status !== 'running' && !isUnfinished(e))
         .map((e) => ({ key: e.key, video: e, file: undefined })),
       ...files().map((f) => ({ key: f.key, file: f, video: undefined })),
     ]
       // the newest first: what just finished is what a person looks for
       .sort((a, b) => (a.key < 0 || b.key < 0 ? a.key - b.key : b.key - a.key));
-  const any = () => queue().length + files().length > 0;
+  const any = () => queue().length + files().length + cutOff().length > 0;
   const heading = 'flex-1 text-(length:--type-label-medium) leading-(--type-label-medium-line) font-semibold text-muted-foreground';
   return (
     <View class="flex-1 gap-(--space-2)">
@@ -87,6 +90,14 @@ export function ExportsPane() {
               </View>
               <Each of={active()} key={(e) => e.key}>
                 {(e) => <Row e={e()} />}
+              </Each>
+            </If>
+            <If when={cutOff().length}>
+              <View class="h-10 flex-row items-center px-(--space-3)">
+                <Text class={heading}>{tr('export.section_unfinished')}</Text>
+              </View>
+              <Each of={cutOff()} key={(u) => u.id}>
+                {(u) => <UnfinishedRow u={u()} />}
               </Each>
             </If>
             <If when={ended().length}>
@@ -237,7 +248,8 @@ function FileRow(props: { f: FileEntry }) {
       </View>
       <View class="flex-1 gap-(--space-1)">
         <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f().file}</Text>
-        <Text class={`truncate ${small}`}>{!WEB && f().out ? f().out : line()}</Text>
+        {/* a file has no details to open: what went wrong is said whole */}
+        <Text class={`${f().status === 'failed' ? '' : 'truncate '}${small}`}>{!WEB && f().out ? f().out : line()}</Text>
       </View>
       <If when={f().status === 'done' && !WEB && !!f().out}>
         <IconButton icon="folder-open" label={tr('export.show')} size="sm" onPress={() => void reveal(f().out!)} testID={`export-file-show-${props.f.key}`} />
@@ -280,6 +292,8 @@ function Row(props: { e: Entry }) {
   const details = () => {
     const x = e();
     return [
+      // the row has room for the beginning of it
+      ...(x.status === 'failed' && x.error ? [[tr('export.detail_error'), x.error]] : []),
       [tr('export.detail_what'), [x.title, x.part, x.lang ?? tr('export.source_lang')].join(' · ')],
       // a sound by itself has no picture
       ...(x.soundInput

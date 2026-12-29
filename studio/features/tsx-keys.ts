@@ -16,11 +16,11 @@ import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../co
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
-import { holdsNodes, isNode, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { fpsOf, holdsNodes, isNode, lengthOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
-import { sourceOf, textSource, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
+import { sourceOf, textSource, valueOf, type Kind, type Stop } from '../../core/tsx-values.ts';
 
 /** The layers of a file with nodes of their own, wherever they are in it: a video or an image is one once it has effects. */
 export function layersOf(els: TsxEl[]): TsxEl[] {
@@ -45,7 +45,7 @@ export function propertyControl(
   element: string,
   tag: string,
   name: string,
-  value: Value,
+  value: Kind,
   range?: Pick<Param, 'min' | 'max' | 'step'>,
 ) {
   let declared: ReturnType<typeof sliderOf> = null;
@@ -85,7 +85,7 @@ export function tsxParams(
   effects: SoundEffectKind[] | null = null,
   kept: KeptParams = new WeakMap(),
 ): Params {
-  const fps = rootNumber(tree, 'fps', 30);
+  const fps = fpsOf(tree);
   const params: Param[] = [];
   // A parameter exposed by several controls still has just one track. The row uses
   // composition time, including for parameters evaluated inside an imported instance.
@@ -135,7 +135,7 @@ export function tsxParams(
   }
   for (const [n, layer] of rows) {
     const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
-    const from = [layer, offset, includeResting, inDepth(tree, n), tree.tops, tree.definitions?.[n.tag], pageValuesOf(tree, n), tree.root[0]?.attrs.width];
+    const from = [layer, offset, includeResting, inDepth(tree, n), tree.tops, tree.definitions?.[n.tag], pageValuesOf(tree, n), tree.root[0]?.attrs.width, fps];
     let had = kept.get(n);
     if (!had || !had.from.every((v, i) => v === from[i])) kept.set(n, (had = { from, params: elementParams(tree, n, layer, offset, includeResting, named) }));
     const own = bound.get(n);
@@ -146,7 +146,7 @@ export function tsxParams(
     element: path,
     type: 'tsx',
     start: 0,
-    end: rootNumber(tree, 'duration', 1),
+    end: (tree.root[0] && lengthOf(tree.root[0])) || 1,
     fps,
     params,
     keys: keysOf(Object.fromEntries(params.filter((x) => x.stops!.length).map((x) => [x.name, x.stops!])), fps),
@@ -157,9 +157,10 @@ export function tsxParams(
 /** One element's own values. What it reads besides the element is what `tsxParams` keeps them by. */
 function elementParams(tree: TsxTree, n: TsxEl, layer: string, offset: number, includeResting: boolean, named: (tag: string, attr: string) => string): Param[] {
   const params: Param[] = [];
+  const fps = fpsOf(tree);
   for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
     if (!visibleTransform(tree, n, attr)) continue;
-    const v = valueOf(src);
+    const v = valueOf(src, fps);
     const type = trackKind(tree, n, attr, src);
     if (!type || (!includeResting && v.kind !== 'keys')) continue;
     const stopOffset = keyClockOffset(n.tag, attr, offset);
@@ -210,6 +211,7 @@ export function effectParams(
   named: (tag: string, attr: string) => string,
 ): Param[] {
   const params: Param[] = [];
+  const fps = fpsOf(tree);
   for (const clip of els) {
     if (clip.tag !== 'Audio' && clip.tag !== 'Video') continue;
     for (const e of clip.children) {
@@ -225,7 +227,7 @@ export function effectParams(
       const c = kind.choice;
       const all = c ? [...values, { attr: c.id, src: e.attrs[c.id] ?? `"${c.values[0]}"`, look: { options: c.values, keyable: false } }] : values;
       for (const { attr, src, look } of all) {
-        const v = valueOf(src);
+        const v = valueOf(src, fps);
         if (!includeResting && v.kind !== 'keys') continue;
         const stops = v.kind === 'keys' ? v.stops : [];
         const node: NodeAt = { element, node: element, attr, offset };
@@ -289,7 +291,7 @@ export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fp
   if (ask.ease && ask.ease !== 'hold' && isDiscrete(x.type)) return { refused: 'bad_ease' };
   const offset = x.node?.offset ?? 0;
   const domain = x.node?.tag ? { tag: x.node.tag, attr: x.node.attr } : undefined;
-  const v = src === undefined ? undefined : valueOf(src);
+  const v = src === undefined ? undefined : valueOf(src, fps);
   if (src !== undefined && v?.kind === 'keys') return keyEdit(src, ask, fps, offset, domain);
   if (v?.kind === 'source' || v?.kind === 'ref' || ask.t === undefined) return { refused: 'not_keyed' };
   const value = ask.value;
@@ -311,7 +313,7 @@ export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fp
  *   curve that has no exact halves (a spring) it is refused, not approximated;
  * - fit: a run of a number's keyframes replaced by fewer (fitKeys); a run that jumps is refused. */
 export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domain?: { tag?: string; attr: string }): { src: string } | { refused: KeyRefusal } {
-  const v = valueOf(src);
+  const v = valueOf(src, fps);
   if (v.kind !== 'keys') return { refused: 'not_keyed' };
   const bounded = !!domain && keyDomain(domain.tag, domain.attr).range !== null;
   const geometric = domain?.tag === 'Camera' && domain.attr === 'zoom';
@@ -323,7 +325,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domai
     if (bad) return { refused: bad.code === 'key/life_range' ? 'life_range' : 'no_key' };
     return {
       src: sourceOf({
-        kind: 'keys',
+        ...v,
         stops: localStops,
         numeric: next.every((s) => typeof s.value === 'number'),
       }),

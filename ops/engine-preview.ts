@@ -136,7 +136,7 @@ export function tsxPreview(
       if (!el) continue;
       for (const [prop, value] of Object.entries(props)) {
         if (value && typeof value === 'object' && 'key' in value) {
-          const v = valueOf(resolvedSource(tree, el.attrs[prop]) ?? '');
+          const v = valueOf(resolvedSource(tree, el.attrs[prop]) ?? '', fpsOf(tree));
           if (v.kind !== 'keys') {
             if ('still' in value) put(el, prop, attrSource(value.still));
             continue;

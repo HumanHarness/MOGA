@@ -365,8 +365,9 @@ impl FrameCosts {
     }
 
     /// The pace (a fraction of the rate `fps`, from [`MIN_PACE`] to 1) at which the frames `ahead` can each be shown
-    /// in time: `ahead` says of each whether the frame cache keeps it. Their costs together against the time they play
-    /// in, as EffectCraft paces by the frames ready ahead; a cost not yet seen counts as nothing.
+    /// in time: `ahead` says of each whether it will come from the frame cache, and leaves out one not known yet. Their
+    /// costs together against the time they play in, as EffectCraft paces by the frames ready ahead; a cost not yet seen
+    /// counts as nothing.
     pub fn aim(&self, ahead: impl IntoIterator<Item = bool>, fps: f64) -> f64 {
         let (mut frames, mut cost) = (0_u32, 0.0);
         for kept in ahead {

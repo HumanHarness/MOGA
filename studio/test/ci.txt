@@ -1,5 +1,6 @@
 studio/test/account-window.test.tsx
 studio/test/apply-look.test.tsx
+studio/test/beta-found.test.tsx
 studio/test/blend-menu.test.tsx
 studio/test/cache-extent.test.tsx
 studio/test/call-chips.test.tsx
@@ -30,6 +31,8 @@ studio/test/element-revert.test.tsx
 studio/test/error-notice.test.tsx
 studio/test/export-alone.test.tsx
 studio/test/export-destination.test.tsx
+studio/test/export-failed.test.tsx
+studio/test/export-unfinished.test.tsx
 studio/test/file-import-window.test.tsx
 studio/test/font-picker.test.tsx
 studio/test/format-new.test.tsx
@@ -90,6 +93,7 @@ studio/test/props-graph-fold.test.tsx
 studio/test/proxy.test.tsx
 studio/test/public-share.test.tsx
 studio/test/rail-scroll.test.tsx
+studio/test/rail-tips.test.tsx
 studio/test/remote-delete.test.tsx
 studio/test/resize-preview.test.tsx
 studio/test/return-key.test.tsx
@@ -133,6 +137,7 @@ studio/test/transcribe.test.tsx
 studio/test/tsx-front.test.tsx
 studio/test/turn-frames.test.tsx
 studio/test/undo-read.test.tsx
+studio/test/unplayable-gone.test.tsx
 studio/test/unplayable-notice.test.tsx
 studio/test/used-in.test.tsx
 studio/test/values-units.test.tsx

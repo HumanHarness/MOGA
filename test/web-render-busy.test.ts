@@ -168,6 +168,16 @@ test('with the tab in the background, a still says to bring it to the front and 
   // it let go of the engine: work without a page is drawn, the tab still behind
   const plain = await op('still', { composition: 'plain', t: ['0f'] });
   assert.ok(plain.ok, plain.error);
+  // so is a film as a job, which ends with what the render answers when it is waited for: the Studio's export finds the file there
+  const film = { composition: 'plain', quality: 'draft' };
+  const begun = await op('render', { ...film, background: true });
+  assert.ok(begun.ok, begun.error);
+  const ended = await op('jobs', { job: begun.result.id, wait: true });
+  assert.equal(ended.result.status, 'done', JSON.stringify(ended));
+  const waited = await op('render', film);
+  assert.ok(waited.ok, waited.error);
+  const { seconds: _took, ...made } = waited.result;
+  assert.partialDeepStrictEqual(ended.result.result, made);
   // a job waits, saying why, and can be stopped there
   const job = await op('render', { composition: 'paged', quality: 'draft', background: true });
   assert.ok(job.ok, job.error);
@@ -179,4 +189,19 @@ test('with the tab in the background, a still says to bring it to the front and 
   // and a still asked for behind it is told the same
   assert.match((await op('still', { composition: 'plain', t: ['0f'] })).error ?? '', /background/);
   assert.equal((await op('cancel', { job: id })).result.status, 'cancelled');
+});
+
+test('the tab answers the Exports panel, which asks for the exports that were cut off', { timeout: 120_000 }, async () => {
+  const chrome = await launchChromium();
+  try {
+    const page = await chrome.newPage();
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const asked = await page.evaluate(async () =>
+      (await fetch('/api/ops/unfinished_exports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json(),
+    );
+    assert.deepEqual([asked.error, asked.result], [undefined, []]);
+  } finally {
+    await chrome.close();
+  }
 });

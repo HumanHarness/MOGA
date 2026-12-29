@@ -9,7 +9,7 @@ import { size } from './sizes';
 export const errorKey = (code: ErrorCode) => `error.${code.replace('/', '_')}` as Parameters<typeof tr>[0];
 
 /** Values sent as a number of bytes, written as the Studio writes sizes. */
-const SIZES: Partial<Record<ErrorCode, string[]>> = { 'cloud/full': ['used', 'quota'] };
+const SIZES: Partial<Record<ErrorCode, string[]>> = { 'cloud/full': ['used', 'quota'], 'export/disk': ['short'] };
 
 export function errorWords(e: unknown): string {
   const c = errorCode(e);

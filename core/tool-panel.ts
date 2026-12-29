@@ -53,9 +53,9 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
   const recordMs = Math.min(MAX_RECORD_MS, Math.floor(1000 * (span.end - span.start) + 1e-6));
   const maxMs = Math.min(3000, recordMs);
   if (maxMs < 1) return null;
-  const axes = mappedAxes(found.el, mapping, format.width, format.height, 0);
+  const axes = mappedAxes(found.el, mapping, format.width, format.height, 0, format.fps);
   if (!axes) return null;
-  const orbit = mapping === 'orbit' ? orbitOf(found.el, 0) : null;
+  const orbit = mapping === 'orbit' ? orbitOf(found.el, 0, format.fps) : null;
   if (mapping === 'orbit' && !orbit) return null;
   const { attrs } = found.el;
   const cameras = camera ? tree.root[0]!.children.filter((c) => c.tag === 'Camera').map((c) => [c.id, c.attrs.start, c.attrs.duration]) : null;
@@ -167,7 +167,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
         const index = stops.findIndex((stop) => Math.abs(stop.at - +time.toFixed(4)) < 1 / 240);
         stops[index] = { ...stops[index]!, at: mappedTime(time), ...(track.hold ? { ease: 'hold' } : {}) };
       }
-      return { element: track.element, attr: track.attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) };
+      return { element: track.element, attr: track.attr, value: sourceOf({ kind: 'keys', numeric: true, stops, frames: track.frames }) };
     });
   }
   const last = g.points.at(-1);
@@ -218,7 +218,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
         for (const old of track.stops) if (old.at < start - 1e-6 || old.at > start + last.ms / 1000 + 1e-6) stops.push(old);
         stops.sort((a, b) => a.at - b.at);
       }
-      sets.push({ element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) });
+      sets.push({ element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops, frames: track?.frames }) });
       continue;
     }
     const takes: PerformanceInput['takes'] = [
@@ -232,7 +232,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
       },
     ];
     const raw = performanceKeys({ takes, channel: 'x', low, high }).value;
-    const value = start ? sourceOf({ kind: 'keys', numeric: true, stops: stopsOf(raw)!.map((k) => ({ ...k, at: k.at + start })) }) : raw;
+    const value = start ? sourceOf({ kind: 'keys', numeric: true, stops: stopsOf(raw, 30)!.map((k) => ({ ...k, at: k.at + start })) }) : raw;
     sets.push({ element, attr, value });
   }
   if (!sets.length) throw Error('The gesture did not move any mapped parameter');

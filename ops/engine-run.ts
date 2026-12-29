@@ -12,7 +12,8 @@
 // has let go of what it held.
 //
 // With MOGA_PROGRESS set, an encode says on stderr how many frames it has encoded, a few times a second. Those lines go to
-// `onFrame` and are not part of what it wrote: the last line of `err` is still what went wrong.
+// `on.frame` and are not part of what it wrote: the last line of `err` is still what went wrong. An export written in parts
+// (`--segments`) says each that is on the disk the same way, to `on.segment`.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { log } from '../core/log.ts';
@@ -22,18 +23,21 @@ import { engineMissing } from './engine-package.ts';
 export const DONE = 'moga-gpu: done';
 const ended = (said: string) => /(?:^|\n)moga-gpu: done\r?\n$/.test(said);
 const ENCODED = /(?<=^|\n)moga-gpu: encoded (\d+)\r?\n/g;
+const SEGMENT = /(?<=^|\n)moga-gpu: segment (\d+) (\d+)\r?\n/g;
 const without = (said: string) => said.replace(/moga-gpu: done\r?\n$/, '');
 
 export type Ran = { code: number | null; out: string; err: string };
+/** What an encode says as it goes: how many frames it has encoded, and that frames [from, to) are a part on the disk. */
+export type Heard = { frame?: (done: number) => void; segment?: (from: number, to: number) => void };
 
-export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal, onFrame?: (done: number) => void): Promise<Ran> {
+export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal, on: Heard = {}): Promise<Ran> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     // without a window of its own: started from an agent's shell, whose console it would share, its threads started
     // slowly enough to add 10 s to an export (#2336)
     const p = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...env, MOGA_DONE: '1', ...(onFrame && { MOGA_PROGRESS: '1' }) },
+      env: { ...env, MOGA_DONE: '1', ...(on.frame && { MOGA_PROGRESS: '1' }) },
       windowsHide: true,
     });
     const abort = () => {
@@ -67,9 +71,14 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
     });
     p.stderr.setEncoding('utf8').on('data', (s: string) => {
       err += s;
-      if (onFrame)
+      if (on.frame)
         err = err.replace(ENCODED, (_, done: string) => {
-          onFrame(Number(done));
+          on.frame!(Number(done));
+          return '';
+        });
+      if (on.segment)
+        err = err.replace(SEGMENT, (_, from: string, to: string) => {
+          on.segment!(Number(from), Number(to));
           return '';
         });
       maybe();

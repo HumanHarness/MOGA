@@ -70,7 +70,7 @@ async function drag(w: Wind, samples: InputSample[]) {
 function value(w: Wind, attr: string) {
   const hit = findElement(readTsx(w.ctx.project.dir, GUST).tree, 'gust');
   assert.ok('el' in hit);
-  return valueOf(hit.el.attrs[attr]!);
+  return valueOf(hit.el.attrs[attr]!, 30);
 }
 const three = Array.from({ length: 181 }, (_, k) => polar(Math.round((k * 1000) / 60), k, 0.3 + k / 400));
 

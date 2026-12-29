@@ -215,13 +215,13 @@ export async function ycbcr(
  * Feeds the engine: `ask` speaks to it (engine-serve.ts), `url` says where a src is read from (the stage's media
  * route, a blob in the web version), `changed` is told when frames came that a drawing waited for, so a preview draws
  * again; `opts.opfs`, the project's folder in OPFS to read from instead (the web version), and `opts.unplayable` once for each clip or picture that cannot be opened or decoded here (a codec this browser
- * has no decoder for), so the Studio can say so: it is drawn without it.
+ * has no decoder for), so the Studio can say so: it is drawn without it. `opts.playable` once one of those clips opens after all.
  */
 export function mediaDriver(
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
   url: (src: string) => string,
   changed: () => void,
-  opts: { planes?: boolean; opfs?: string; files?: ProjectFiles; unplayable?: (src: string, error: string) => void } = {},
+  opts: { planes?: boolean; opfs?: string; files?: ProjectFiles; unplayable?: (src: string, error: string) => void; playable?: (src: string) => void } = {},
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
@@ -248,11 +248,14 @@ export function mediaDriver(
   const pictures = new Set<string>();
   // what could not be opened or decoded, and why: never waited for again
   const broken = new Map<string, string>();
+  // the files `unplayable` named, until one opens
+  const lost = new Set<string>();
   const fail = (src: string, e: unknown, key = src) => {
     const error = e instanceof Error ? e.message : String(e);
     console.error(`engine media: ${src}: ${error}`);
     if (broken.has(key)) return;
     broken.set(key, error);
+    lost.add(src);
     opts.unplayable?.(src, error);
   };
 
@@ -310,6 +313,7 @@ export function mediaDriver(
       }
       await ask({ op: 'clip', src, preview, reading, times, end });
       if (preview && clips.get(key) === kept) previews.set(key, draw);
+      if (lost.delete(src)) opts.playable?.(src);
       return clip;
     };
     const kept: Promise<Clip | null> = start()

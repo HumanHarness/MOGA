@@ -343,6 +343,27 @@ struct Texture {
     used: u64,
 }
 
+/// What a frame's pictures are made with, not yet submitted.
+struct Recording {
+    enc: wgpu::CommandEncoder,
+    passes: usize,
+    /// spare textures of [`Renderer::spare`] are read and written on `enc`: pixels the queue writes go into them before
+    /// all of it, so it is submitted first
+    spares: bool,
+}
+
+impl Recording {
+    fn new(device: &wgpu::Device) -> Self {
+        Self {
+            enc: device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("moga-gpu pictures"),
+            }),
+            passes: 0,
+            spares: false,
+        }
+    }
+}
+
 /// The texture id a `<Shader>`'s job draws into: apart from every picture's (a picture's id never has the top bit).
 fn shader_id(job: &crate::ShaderJob) -> u64 {
     job.key | 1 << 63
@@ -386,6 +407,8 @@ pub struct Renderer {
     refused_frame: Option<String>,
     /// how much of a frame one submission holds ([`submissions`]); a test makes it smaller
     most: Load,
+    /// the passes the GPU may still have to draw
+    flight: submissions::Flight,
     /// keeps a picture only at the sizes it is drawn at ([`Renderer::for_export`])
     export: bool,
     pub device: wgpu::Device,
@@ -984,6 +1007,7 @@ impl Renderer {
             layer_batching: true,
             refused_frame: None,
             most: Load::MOST,
+            flight: submissions::Flight::default(),
             presents,
             #[cfg(windows)]
             opened,
@@ -2225,16 +2249,20 @@ impl Renderer {
                 })
         };
         let mut enc = encoder();
+        let mut recorded = 0;
         for (n, part) in parts.iter().enumerate() {
             if n > 0 {
                 let before = std::mem::replace(&mut enc, encoder());
-                self.queue.submit([before.finish()]);
+                let passes = std::mem::take(&mut recorded);
+                self.flight
+                    .submit(&self.device, &self.queue, before, passes);
             }
             for pass in part {
                 // a filter's steps, each into its picture, before the pass that reads them
                 if let [(Kind::Filter(i), _)] = pass.draws[..] {
                     let j = &filter_jobs[i];
                     let shaders = filters[j.filter].steps.iter().map(|s| &s.shader);
+                    recorded += j.steps.len();
                     for ((job, groups), shader) in
                         j.steps.iter().zip(&filter_groups[i].0).zip(shaders)
                     {
@@ -2261,6 +2289,7 @@ impl Renderer {
                         rp.draw(0..3, 0..1);
                     }
                 }
+                recorded += 1;
                 let target = &surface(pass.target).view;
                 let load = match pass.clear {
                     Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
@@ -2394,7 +2423,9 @@ impl Renderer {
             rp.set_bind_group(1, &surface(0).read, &[]);
             rp.draw(0..3, 0..1);
         }
-        let last = self.queue.submit([enc.finish()]);
+        let last = self
+            .flight
+            .submit(&self.device, &self.queue, enc, recorded + 1);
         drop(cache);
         // a browser gives no index
         if cfg!(not(target_arch = "wasm32"))
@@ -2420,12 +2451,8 @@ impl Renderer {
     fn upload(&mut self, prims: &Prims) -> Result<(), String> {
         let frame = self.frame;
         let mut copies = 0;
-        // every picture's copies and conversions, in one submission
-        let mut enc = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("moga-gpu pictures"),
-            });
+        // every picture's copies, conversions and mip chain
+        let mut on = Recording::new(&self.device);
         let halvings = if self.export {
             halvings(prims)
         } else {
@@ -2445,24 +2472,37 @@ impl Renderer {
             // one that let go of its pixels has them for as long as this takes
             let again = pic.whole().map_err(|e| e.to_string())?;
             let whole = again.as_ref().unwrap_or(pic);
-            if let Some(halved) = halved {
+            if let Some(halved) = halved
+                && (pic.file.is_some() || halved > 0)
+            {
+                let clip = pic.file.is_none();
                 // One size more than it needs, short of the whole: a picture that grows has its file decoded once for
                 // every fourfold, not for every size it grows through. A film of 100 photos zooming in decoded each 3.6
-                // times (#3026)
-                let halved = if halved > 1 { halved - 1 } else { halved };
-                loaded += pic.layout.bytes(pic.width, pic.height) as u64;
-                let wait = loaded >= LOADED;
-                if wait {
-                    loaded = 0;
+                // times (#3026). A clip's next frame is another picture.
+                let halved = if halved > 1 && !clip {
+                    halved - 1
+                } else {
+                    halved
+                };
+                let texture = self.reduced(&mut on, whole, halved);
+                copies += usize::from(clip);
+                if !clip {
+                    loaded += pic.layout.bytes(pic.width, pic.height) as u64;
                 }
-                let texture = self.reduced(whole, halved, wait);
+                if loaded >= LOADED {
+                    // what the pictures were made from is free before the next is uploaded
+                    loaded = 0;
+                    self.submit_pictures(&mut on);
+                    let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+                }
                 let group = self.picture_group(&texture);
                 self.textures.insert(
                     pic.id,
                     Texture {
                         texture,
-                        copied: false,
-                        _source: None,
+                        // a clip's next frame takes it; a photo is made once
+                        copied: clip,
+                        _source: clip.then(|| pic.clone()),
                         group,
                         mips: None,
                         reduced: Some(halved),
@@ -2471,14 +2511,18 @@ impl Renderer {
                 );
                 continue;
             }
-            let (texture, copied) = match self.shared_texture(&mut enc, pic) {
+            let (texture, copied) = match self.shared_texture(&mut on.enc, pic) {
                 Some(t) => t,
                 None => {
                     let taken = crate::media::staging::take(whole, &self.staging);
-                    (self.uploaded(&mut enc, whole, taken.as_ref()), true)
+                    if taken.is_none() && on.spares {
+                        self.submit_pictures(&mut on);
+                    }
+                    (self.uploaded(&mut on.enc, whole, taken.as_ref()), true)
                 }
             };
             copies += usize::from(copied);
+            on.passes += usize::from(copied);
             let group = self.picture_group(&texture);
             self.textures.insert(
                 pic.id,
@@ -2494,16 +2538,13 @@ impl Renderer {
                 },
             );
         }
-        self.queue.submit([enc.finish()]);
-        if let Some(yuv) = self.yuv.as_mut() {
-            yuv.submitted();
-        }
         for id in small_pictures(prims) {
             if (self.textures.get(&id)).is_some_and(|t| t.mips.is_none() && t.reduced.is_none()) {
-                let mips = self.mipped(id);
+                let mips = self.mipped(&mut on, id);
                 self.textures.get_mut(&id).unwrap().mips = Some(mips);
             }
         }
+        self.submit_pictures(&mut on);
         self.draw_shaders(prims);
         self.outside_got.clear();
         // a preview asks every page first, lets them draw together for its budget, then takes what each gave
@@ -2674,8 +2715,9 @@ impl Renderer {
                 && (load.passes == self.most.passes || load.reads + reads > self.most.reads)
             {
                 let next = self.device.create_command_encoder(&Default::default());
-                self.queue
-                    .submit([std::mem::replace(&mut enc, next).finish()]);
+                let full = std::mem::replace(&mut enc, next);
+                self.flight
+                    .submit(&self.device, &self.queue, full, load.passes);
                 load = Load::NONE;
             }
             load.passes += 1;
@@ -3079,10 +3121,20 @@ impl Renderer {
     }
 
     /// Picture `id`'s mip chain, drawn from its texture: a spare one of its size, or a new one.
-    fn mipped(&mut self, id: u64) -> (wgpu::Texture, wgpu::BindGroup) {
-        let mips = self.chain(&self.textures[&id].texture.clone());
+    fn mipped(&mut self, on: &mut Recording, id: u64) -> (wgpu::Texture, wgpu::BindGroup) {
+        let mips = self.chain(on, &self.textures[&id].texture.clone());
         let group = self.picture_group(&mips);
         (mips, group)
+    }
+
+    /// Submits the pictures recorded on `on`, which goes on empty.
+    fn submit_pictures(&mut self, on: &mut Recording) {
+        let full = std::mem::replace(on, Recording::new(&self.device));
+        self.flight
+            .submit(&self.device, &self.queue, full.enc, full.passes);
+        if let Some(yuv) = self.yuv.as_mut() {
+            yuv.submitted();
+        }
     }
 
     /// The group a picture's texture is drawn from.
@@ -3106,32 +3158,50 @@ impl Renderer {
     }
 
     /// `pic` without its `halved` largest sizes, which nothing drawn reads: a photo of 12 megapixels took 112 MB with its
-    /// copy and its whole chain, however small it was drawn (#3026). The levels are the whole chain's own, copied, so
-    /// what is drawn from them is the same. `wait`: until the GPU has them, so what they were made from is free before
-    /// the next picture is uploaded.
-    fn reduced(&mut self, pic: &crate::media::Picture, halved: u32, wait: bool) -> wgpu::Texture {
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        let taken = crate::media::staging::take(pic, &self.staging);
-        let whole = self.uploaded(&mut enc, pic, taken.as_ref());
-        self.queue.submit([enc.finish()]);
-        if let Some(yuv) = self.yuv.as_mut() {
-            yuv.submitted();
-        }
-        let chain = self.chain(&whole);
+    /// copy and its whole chain, however small it was drawn (#3026), and each frame of a 4K clip 77 MB (#3091). The levels
+    /// are the whole chain's own, copied, so what is drawn from them is the same.
+    fn reduced(
+        &mut self,
+        on: &mut Recording,
+        pic: &crate::media::Picture,
+        halved: u32,
+    ) -> wgpu::Texture {
+        let (whole, own) = match self.shared_texture(&mut on.enc, pic) {
+            Some(t) => t,
+            None => {
+                let taken = crate::media::staging::take(pic, &self.staging);
+                if taken.is_none() && on.spares {
+                    self.submit_pictures(on);
+                }
+                (self.uploaded(&mut on.enc, pic, taken.as_ref()), true)
+            }
+        };
+        on.passes += 1;
+        on.spares = true;
+        let chain = self.chain(on, &whole);
         let size = |level| (chain.size()).mip_level_size(level, wgpu::TextureDimension::D2);
         let levels = chain.mip_level_count() - halved;
-        let kept = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("moga-gpu picture, reduced"),
-            size: size(halved),
-            mip_level_count: levels,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: chain.format(),
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+        let spare = self.spare.iter().rposition(|t| {
+            t.format() == chain.format()
+                && t.size() == size(halved)
+                && t.usage() == usage
+                && t.mip_level_count() == levels
         });
-        let mut enc = self.device.create_command_encoder(&Default::default());
+        let kept = match spare {
+            Some(i) => self.spare.swap_remove(i),
+            None => self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("moga-gpu picture, reduced"),
+                size: size(halved),
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: chain.format(),
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        };
         for level in 0..levels {
             let from = wgpu::TexelCopyTextureInfo {
                 mip_level: halved + level,
@@ -3141,21 +3211,34 @@ impl Renderer {
                 mip_level: level,
                 ..kept.as_image_copy()
             };
-            enc.copy_texture_to_texture(from, to, size(halved + level));
+            on.enc
+                .copy_texture_to_texture(from, to, size(halved + level));
         }
-        self.queue.submit([enc.finish()]);
         // the next picture of this size is made in the same two
-        self.spare.extend([whole, chain]);
-        let over = self.spare.len().saturating_sub(SPARE);
-        self.spare.drain(..over).for_each(discard);
-        if wait {
-            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        self.spare.extend(own.then_some(whole));
+        self.spare.push(chain);
+        let over = self
+            .spare
+            .len()
+            .saturating_sub(SPARE.max(2 * self.pictures_copied()));
+        if over > 0 {
+            // one recorded on must outlive its submission
+            self.submit_pictures(on);
+            self.spare.drain(..over).for_each(discard);
+        }
+        if on.passes >= self.most.passes {
+            self.submit_pictures(on);
         }
         kept
     }
 
-    /// The mip chain of a picture's texture, drawn from it: a spare one of its size, or a new one.
-    fn chain(&mut self, base: &wgpu::Texture) -> wgpu::Texture {
+    /// The most pictures copied in one of the last frames.
+    fn pictures_copied(&self) -> usize {
+        self.copies.iter().max().copied().unwrap_or(0)
+    }
+
+    /// The mip chain of a picture's texture, drawn from it on `on`: a spare one of its size, or a new one.
+    fn chain(&mut self, on: &mut Recording, base: &wgpu::Texture) -> wgpu::Texture {
         // 8-bit pictures stay 8-bit; deeper ones keep their bits in half floats, which filter everywhere
         let format = match base.format() {
             wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => {
@@ -3204,7 +3287,6 @@ impl Renderer {
                 ..Default::default()
             })
         };
-        let mut enc = device.create_command_encoder(&Default::default());
         for l in 0..levels {
             let from = if l == 0 {
                 level(base, 0)
@@ -3232,7 +3314,7 @@ impl Renderer {
                 ],
             });
             let to = level(&mips, l);
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = on.enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("moga-gpu mips"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &to,
@@ -3252,7 +3334,7 @@ impl Renderer {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.queue.submit([enc.finish()]);
+        on.passes += levels as usize;
         mips
     }
 
@@ -3410,6 +3492,7 @@ impl Renderer {
             t.format() == format
                 && t.size() == size
                 && t.usage() == wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST
+                && t.mip_level_count() == 1
         });
         let texture = match spare {
             Some(i) => self.spare.swap_remove(i),
@@ -3673,9 +3756,6 @@ fn halvings(prims: &Prims) -> HashMap<u64, u32> {
             && b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) == 0
         {
             let pic = &prims.pictures[b.picture as usize];
-            if pic.file.is_none() {
-                continue;
-            }
             // drawn beside its original, whose size it must keep
             if let Some(log) = &b.log {
                 whole.extend([pic.id, prims.pictures[log.original as usize].id]);
@@ -4843,6 +4923,95 @@ mod tests {
                 "what one drawn at a twentieth of its size is kept at"
             );
         }
+    }
+
+    /// Clips in an export are kept only at the sizes they are drawn at (#3091): random frames of clips and photos come out
+    /// as a preview draws them, whether their decoder staged them or not, held for some frames and then drawn larger.
+    #[test]
+    fn an_export_keeps_a_clip_at_the_size_it_is_drawn_at() {
+        use crate::media::{Layout, Picture, staging};
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let mut preview = Renderer::new(device.clone(), queue.clone());
+        let mut export = Renderer::new(device, queue);
+        export.for_export();
+        let mut x = 11u32;
+        let mut below = |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        const SIDE: u32 = 64;
+        let mut clips: Vec<(std::sync::Arc<Picture>, std::sync::Arc<Picture>)> = vec![];
+        let (mut reduced, mut staged) = (0, 0);
+        for frame in 0..80 {
+            clips.retain(|_| below(3) == 0);
+            while clips.len() < 6 {
+                let (w, h) = [(256, 192), (128, 96), (64, 48), (250, 190)][below(4) as usize];
+                let layout = [Layout::Rgba8, Layout::Nv12(crate::media::YuvMatrix::Bt709)]
+                    [below(2) as usize];
+                let bytes = layout.bytes(w, h);
+                let mut pixels: Vec<u8> = (0..bytes).map(|_| below(256) as u8).collect();
+                if layout == Layout::Rgba8 {
+                    pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+                }
+                let make = |pixels| {
+                    let mut p = Picture::new(w, h, layout, pixels, 0);
+                    p.opaque = true;
+                    p
+                };
+                let (a, mut b) = (make(pixels.clone()), make(pixels));
+                if below(3) > 0 {
+                    export.staging.stage(&mut b);
+                    staged += usize::from(staging::take(&b, &export.staging).is_some());
+                }
+                clips.push((a.into(), b.into()));
+            }
+            let places: Vec<_> = (0..clips.len())
+                .map(|_| {
+                    let scale = [1.0, 0.45, 0.24, 0.12, 0.06][below(5) as usize];
+                    ((f64::from(below(SIDE)), f64::from(below(SIDE))), scale)
+                })
+                .collect();
+            let op = |i: usize| {
+                let pic = &clips[i].0;
+                let (w, h) = (f64::from(pic.width), f64::from(pic.height));
+                let (at, scale) = places[i];
+                Op::Picture(PicturePrim {
+                    log: None,
+                    cst: None,
+                    paint: None,
+                    stroke_paint: None,
+                    transform: Affine::translate(at) * Affine::scale(scale),
+                    size: [w as f32, h as f32],
+                    radius: 0.0,
+                    border: 0.0,
+                    fill: [0.0; 4],
+                    stroke: [0.0; 4],
+                    opacity: 0.7,
+                    picture: i as u32,
+                    uv: [1.0 / w as f32, 0.0, 0.0, 1.0 / h as f32, 0.0, 0.0],
+                    dest: [0.0, 0.0, w as f32, h as f32],
+                })
+            };
+            let prims = |pictures| Prims {
+                width: SIDE,
+                height: SIDE,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                ops: (0..clips.len()).map(op).collect(),
+                pictures,
+                ..Default::default()
+            };
+            let (a, b) = clips.iter().cloned().unzip();
+            let want = read_square(&mut preview, &prims(a), SIDE);
+            let got = read_square(&mut export, &prims(b), SIDE);
+            assert!(want == got, "frame {frame}");
+            reduced += (export.textures.values())
+                .filter(|t| t.reduced.is_some())
+                .count();
+            assert!(export.spare.len() <= 12, "{} spare", export.spare.len());
+        }
+        assert!(reduced > 80 && staged > 80, "{reduced} {staged}");
     }
 
     #[test]

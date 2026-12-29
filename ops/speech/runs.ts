@@ -37,6 +37,8 @@ export function readRun(file: string): TranscribeRun | undefined {
       Number.isFinite(r.duration) &&
       Array.isArray(r.segments) &&
       r.segments.every(isSpan) &&
+      Array.isArray(r.quiet) &&
+      r.quiet.every(isSpan) &&
       Number.isInteger(r.read) &&
       r.read >= 0 &&
       r.read <= r.segments.length &&

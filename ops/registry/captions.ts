@@ -4,14 +4,14 @@
 // an agent edits the file. core/captions.ts makes the lines. Part of the operation registry (DP6).
 import fs from 'node:fs';
 import path from 'node:path';
-import { captionLines, heard, lanesOf, type Line } from '../../core/captions.ts';
+import { captionLines, heard, lanesOf, plays, type Line } from '../../core/captions.ts';
 import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { refused } from '../../core/error-code.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, OWN, switchOf, unlocked } from '../../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
-import type { TranscriptWord } from '../../core/transcript.ts';
+import type { SpeechSegment, TranscriptWord } from '../../core/transcript.ts';
 import { idOf, srcFile } from '../media-ids.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { besideCues, readTranscript } from '../transcripts.ts';
@@ -129,7 +129,7 @@ export const CAPTION_OPERATIONS: Operation[] = [
   rpcOperation('add_captions', {
     fr: 'FR1',
     description:
-      "Put what is said in a composition on its timeline as text: each clip's own part of its file's transcript (transcribe the files first), at the times it is heard, however the recording was cut, moved or sped up; words cut out have no caption. elements or from (a track) name the clips to caption; without them, every sound heard. a file with no transcript but a subtitle file beside it (same folder and name, as talk.srt beside talk.mp4) is captioned from that file's lines, as written, without transcribing. subtitles (a .srt, .vtt, .ass or .ssa file: media:<id> or its path) takes the lines of that file instead, as they are written: with elements or from, its times are the times of the file those clips play, so it follows their cut; without, they count from at (seconds on the composition's clock, default 0). An ASS file's own look is not read, and the answer says what was left out. They are ordinary Text elements on a new track on top (a group in a layer composition), so restyle them with edit_elements or in the file. into: a captions track (or group) made before, whose texts are replaced and whose look is kept, after the cut has changed. People talking at once get a track each. Answers the tracks, how many lines, and the sounds left out for want of a transcript.",
+      "Put what is said in a composition on its timeline as text: each clip's own part of its file's transcript (transcribe the files first), at the times it is heard, however the recording was cut, moved or sped up; words cut out have no caption. elements or from (a track) name the clips to caption; without them, every sound heard. a file with no transcript but a subtitle file beside it (same folder and name, as talk.srt beside talk.mp4) is captioned from that file's lines, as written, without transcribing. subtitles (a .srt, .vtt, .ass or .ssa file: media:<id> or its path) takes the lines of that file instead, as they are written: with elements or from, its times are the times of the file those clips play, so it follows their cut; without, they count from at (seconds on the composition's clock, default 0). An ASS file's own look is not read, and the answer says what was left out. They are ordinary Text elements on a new track on top (a group in a layer composition), so restyle them with edit_elements or in the file. into: a captions track (or group) made before, whose texts are replaced and whose look is kept, after the cut has changed. People talking at once get a track each. Answers the tracks, how many lines, the sounds left out for want of a transcript, and in too_quiet the files where someone speaks too quietly to be written down well (captions are missing or wrong there: tell the person).",
     mutates: true,
     positional: ['composition'],
     run(ctx, i) {
@@ -177,19 +177,24 @@ export const CAPTION_OPERATIONS: Operation[] = [
           const sounds = voices(tree, c.sounds ?? [], i);
           if (!sounds.length) throw new Error(`${i.composition} plays no sound to caption`);
           // each file's words as transcribed, or else the lines of the subtitle file beside it, as written
-          const said = new Map<string, { words: TranscriptWord[] } | { cues: SubtitleCue[] } | null>();
+          const said = new Map<string, { words: TranscriptWord[]; quiet?: SpeechSegment[] } | { cues: SubtitleCue[] } | null>();
           for (const { src } of sounds) {
             if (said.has(src)) continue;
             const rel = src.replace(/^\//, '');
             const id = idOf(dir, srcFile(dir, src));
-            const words = id ? readTranscript(dir, id)?.words : undefined;
-            const beside = words ? null : besideCues(dir, rel);
-            said.set(src, words ? { words } : beside ? { cues: beside.cues } : null);
+            const written = id ? readTranscript(dir, id) : null;
+            const beside = written ? null : besideCues(dir, rel);
+            said.set(src, written ? { words: written.words, ...(written.quiet ? { quiet: written.quiet } : {}) } : beside ? { cues: beside.cues } : null);
           }
           const missing = [...said].flatMap(([src, words]) => (words ? [] : [src.replace(/^\//, '')]));
           if (missing.length && (asked || missing.length === said.size))
             throw new Error(`no transcript yet of ${missing.join(', ')}: transcribe { media } each first, then add the captions`);
           if (missing.length) extra.untranscribed = missing;
+          const quiet = sounds.filter((x) => {
+            const s = said.get(x.src);
+            return s && 'words' in s && s.quiet?.some((q) => plays(q, x));
+          });
+          if (quiet.length) extra.too_quiet = [...new Set(quiet.map((x) => x.src.replace(/^\//, '')))];
           lanesToWrite = lanesOf(sounds.filter((x) => said.get(x.src))).map((lane) => {
             const words = lane.flatMap((x) => {
               const s = said.get(x.src)!;
@@ -241,7 +246,12 @@ export const CAPTION_OPERATIONS: Operation[] = [
           }
           made.push({ track: at.split('/').at(-1)!, lines: lines.length });
         }
-        if (!made.some((m) => m.lines)) throw new Error('nothing is said in what these clips play');
+        if (!made.some((m) => m.lines))
+          throw new Error(
+            extra.too_quiet
+              ? `someone speaks in what these clips play, but too quietly to be written down: ${(extra.too_quiet as string[]).join(', ')}`
+              : 'nothing is said in what these clips play',
+          );
         writeTsxTree(dir, rel, tracks ? inOrder(tree) : tree);
         return { tracks: made, ...(first ? { start: first.start } : {}), ...extra };
       });

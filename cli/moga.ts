@@ -4,5 +4,5 @@
 import { readArgs } from './args.ts';
 
 const { flags, words } = readArgs(process.argv.slice(2));
-if (words[0] === 'mcp') (await import('../mcp/forward.ts')).forward(flags);
+if (words[0] === 'mcp' && !flags.help) (await import('../mcp/forward.ts')).forward(flags);
 else await import('./run.ts');

@@ -17,7 +17,7 @@ import { isOpen, openSide, PREVIEW } from '../panels';
 import { phone } from './phone-mode';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
-import { changes, keyOf, loadChanges } from '../changes-read';
+import { changes, keyOf, knownChanges, loadChanges } from '../changes-read';
 
 export { changes, keyOf, loadChanges };
 
@@ -180,11 +180,9 @@ export function openCompare(c: CompareTarget) {
     playing.set(false);
     playhead.set(c.at);
   }
-  const ready = changes()[keyOf(c.from, c.to)];
-  const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
   const w = here();
   // the whole step: stop where its first change has landed
-  void load.then((all) =>
+  void knownChanges(c.from, c.to).then((all) =>
     w.run(() => {
       if (c.at !== undefined || activeTab()?.compare !== view || !whole() || focused()) return;
       const landed = (all?.units ?? []).filter(

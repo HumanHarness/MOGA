@@ -63,9 +63,11 @@ test('how far an encode is goes to the caller as it is said, and is not part of 
   const seen: number[] = [];
   let left = 0;
   const body = `err('moga-gpu: note\\nmoga-gpu: enc'); setTimeout(() => { err('oded 7\\n'); setTimeout(() => { err('moga-gpu: encoded 12\\nmoga-gpu: lost\\n'); process.exitCode = 1; }, 300); }, 300);`;
-  const r = await runEngine(process.execPath, engine(body), process.env, undefined, (done) => {
-    seen.push(done);
-    left ||= Date.now();
+  const r = await runEngine(process.execPath, engine(body), process.env, undefined, {
+    frame: (done) => {
+      seen.push(done);
+      left ||= Date.now();
+    },
   });
   assert.deepEqual([seen, r.err], [[7, 12], 'moga-gpu: note\nmoga-gpu: lost\n']);
   assert.ok(Date.now() - left >= 200, 'said only at the end');

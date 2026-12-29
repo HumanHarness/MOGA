@@ -52,16 +52,16 @@ export function cameraAt(tree: TsxTree, t: number, timeline?: import('./timeline
   return null;
 }
 
-function initial(el: TsxEl, attr: string, at: number, fallback: number) {
+function initial(el: TsxEl, attr: string, at: number, fallback: number, fps: number) {
   const src = el.attrs[attr];
   if (src === undefined) return fallback;
-  const v = valueOf(src);
+  const v = valueOf(src, fps);
   if (v.kind === 'number') return v.n;
   if (v.kind === 'keys' && v.numeric && v.stops[0]!.at >= at) return Number(v.stops[0]!.value);
   return NaN;
 }
 
-export function mappedAxes(el: TsxEl, m: Mapping, width: number, height: number, start: number): Axis[] | null {
+export function mappedAxes(el: TsxEl, m: Mapping, width: number, height: number, start: number, fps: number): Axis[] | null {
   if (m === 'position')
     return [
       { attr: 'x', input: 'x', low: 0, high: width },
@@ -73,7 +73,7 @@ export function mappedAxes(el: TsxEl, m: Mapping, width: number, height: number,
       { attr: 'scale', input: 'y', low: 2, high: 0.25 },
     ];
   const camera = usesCamera(m);
-  const lens = initial(el, 'lens', start, 0);
+  const lens = initial(el, 'lens', start, 0, fps);
   if (camera && (!(lens > 0) || lens > 1e6 || valueOf(el.attrs.lens!).kind !== 'number')) return null;
   if (m === 'orbit') return [];
   const channels: Channel[] =
@@ -90,6 +90,7 @@ export function mappedAxes(el: TsxEl, m: Mapping, width: number, height: number,
       attr,
       camera ? start : 0,
       attr === 'focusDistance' || (camera && attr === 'z') ? lens : ['zoom', 'scale', 'opacity'].includes(attr) ? 1 : 0,
+      fps,
     );
     const bounds =
       attr === 'zoom'
@@ -108,7 +109,7 @@ export function mappedAxes(el: TsxEl, m: Mapping, width: number, height: number,
 }
 
 // XZ orbit about the authored target. The engine keeps looking at it. Height and focal length stay fixed.
-export function orbitOf(el: TsxEl, start: number) {
+export function orbitOf(el: TsxEl, start: number, fps: number) {
   const { target, parent, rotateX, rotateY } = el.attrs;
   if (el.attrs.y && valueOf(el.attrs.y).kind !== 'number') return null;
   if (!target || parent || rotateX || rotateY || !target.startsWith('{[')) return null;
@@ -120,11 +121,17 @@ export function orbitOf(el: TsxEl, start: number) {
   }
   if (!Array.isArray(point) || point.length !== 3 || !point.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e7)) return null;
   const [x, y, z] = point as [number, number, number];
-  const dx = initial(el, 'x', start, 0) - x,
-    dz = initial(el, 'z', start, initial(el, 'lens', start, 0)) - z;
-  const h = initial(el, 'y', start, 0) - y;
+  const dx = initial(el, 'x', start, 0, fps) - x,
+    dz = initial(el, 'z', start, initial(el, 'lens', start, 0, fps), fps) - z;
+  const h = initial(el, 'y', start, 0, fps) - y;
   const radius = Math.hypot(dx, dz);
-  if (![radius, h].every(Number.isFinite) || radius < 1 || radius > 4e6 || Math.abs(h) > 4e6 || !Number.isFinite(initial(el, 'focusDistance', start, radius)))
+  if (
+    ![radius, h].every(Number.isFinite) ||
+    radius < 1 ||
+    radius > 4e6 ||
+    Math.abs(h) > 4e6 ||
+    !Number.isFinite(initial(el, 'focusDistance', start, radius, fps))
+  )
     return null;
   return { x, y, z, h, radius, angle: Math.atan2(dx, dz) };
 }

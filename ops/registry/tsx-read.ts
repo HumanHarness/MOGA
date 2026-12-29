@@ -18,7 +18,7 @@ import { toFrames } from '../../core/core.ts';
 import { nearest, type NearBox } from '../../core/near.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
-import { importedFile, isTsxPath, isNode, printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { fpsOf, importedFile, isTsxPath, isNode, printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
 import { drawnLang } from '../tsx-target.ts';
 import { untranslated } from './tsx-words.ts';
@@ -371,7 +371,7 @@ const unitLook = (name: string) => {
 
 /** `element_params` for a TSX composition: written attributes followed by the same defaults as the preview, with its type,
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
- * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
+ * keyframes ({ t, v }, t in seconds). With t (seconds from the element's start), now: each value
  * then. */
 export async function tsxElementParams(
   ctx: Context,
@@ -407,7 +407,7 @@ export async function tsxElementParams(
     .map(([name, src]) => {
       const control = rig[name];
       const p = rest.get(name);
-      const v = valueOf(src);
+      const v = valueOf(src, fpsOf(tree));
       const type = trackKind(tree, el, name, src);
       const keys = p?.stops ?? p?.keys;
       const stops =

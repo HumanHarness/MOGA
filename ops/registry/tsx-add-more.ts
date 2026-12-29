@@ -8,7 +8,7 @@ import { parseCube } from '../../core/grade.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
-import { freeId, type TsxTree } from '../../core/tsx-tree.ts';
+import { freeId, lengthOf, type TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { MEDIA_REF, pathOf, tsxSrc } from '../media-ids.ts';
@@ -45,7 +45,7 @@ export function tsxAddSound(ctx: Context, rel: string, i: Sound & { composition:
   if (!path.isAbsolute(file) && !fs.existsSync(path.join(ctx.project.dir, file))) throw new Error(`no file at ${file}: import it with import_file first`);
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
-  const length = ((v) => (v.kind === 'number' ? v.n : 5))(valueOf(root.attrs.duration ?? '{5}'));
+  const length = lengthOf(root) ?? 5;
   const at = i.at ?? 0;
   const dur = i.dur ?? length - at;
   if (dur <= 0) throw new Error(`at ${at} s is past the end of ${i.composition} (${length} s): give dur`);

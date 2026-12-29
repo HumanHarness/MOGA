@@ -50,6 +50,16 @@ captions.made:
   de: '%{n} Untertitel erstellt'
   fr: '%{n} sous-titres créés'
   pt: '%{n} legendas criadas'
+captions.made_quiet:
+  en: '%{n} captions made. Some of the speech is too quiet: words may be missing or wrong there'
+  zh: '已生成 %{n} 条字幕。有些说话声太小，那里可能漏字或写错'
+  zh-Hant: '已產生 %{n} 條字幕。有些說話聲太小，那裡可能漏字或寫錯'
+  ja: '%{n} 件の字幕を作成しました。声が小さすぎる部分は、抜けや誤りがあるかもしれません'
+  ko: '자막 %{n}개를 만들었습니다. 말소리가 너무 작은 부분은 빠지거나 틀렸을 수 있습니다'
+  es: '%{n} subtítulos creados. Parte del habla es demasiado baja: ahí pueden faltar palabras o ser incorrectas'
+  de: '%{n} Untertitel erstellt. Teils wird zu leise gesprochen: Dort können Wörter fehlen oder falsch sein'
+  fr: '%{n} sous-titres créés. Certaines paroles sont trop faibles : des mots peuvent y manquer ou être faux'
+  pt: '%{n} legendas criadas. Parte da fala está baixa demais: ali podem faltar palavras ou haver erros'
 captions.again_title:
   en: 'Make the captions again?'
   zh: '重新生成字幕？'

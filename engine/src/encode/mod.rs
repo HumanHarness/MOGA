@@ -34,7 +34,6 @@ pub mod ffmpeg;
 pub mod light;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
-pub mod sound;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod tests;
 #[cfg(target_vendor = "apple")]
@@ -63,6 +62,15 @@ impl Codec {
             "prores" => Ok(Self::ProRes),
             "vp9" => Ok(Self::Vp9),
             _ => Err(format!("unknown codec {s} (h264, h265, prores, vp9)")),
+        }
+    }
+
+    /// The extension of the file it is written into.
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::H264 | Self::Hevc => "mp4",
+            Self::ProRes => "mov",
+            Self::Vp9 => "webm",
         }
     }
 }
@@ -178,15 +186,6 @@ pub struct Settings {
     pub rate: Rate,
     /// seconds between keyframes
     pub keyframe: f64,
-    /// The film's sound, already mixed (`ops/sound-mix.ts`): a file whose first audio track is written beside the
-    /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
-    /// film.
-    pub sound: Option<PathBuf>,
-    /// Number of pictures in a planned export. None for a stream whose end is unknown at open.
-    pub frame_count: Option<usize>,
-    /// The sound's AAC bitrate, kbps: 192 (a final render's) unless set; 128 for a draft (ops/encode.ts). Media
-    /// Foundation's AAC encoder takes 96, 128, 160 or 192 only and is given the nearest.
-    pub audio_kbps: u32,
     /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
     /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
     pub colour: Output,
@@ -206,6 +205,9 @@ pub struct Settings {
     pub alpha: bool,
     /// The part of the frame written, in its pixels (x, y, width, height), each even: one element cut to its box.
     pub crop: Option<[u32; 4]>,
+    /// The file is one part of a film, joined with the others afterwards: its light levels are left unmeasured in it
+    /// ([`light::UNMEASURED`]), as they are the whole film's to say.
+    pub part: bool,
 }
 
 impl Settings {
@@ -218,9 +220,6 @@ impl Settings {
             codec: Codec::H264,
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
-            sound: None,
-            frame_count: None,
-            audio_kbps: 192,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,
             encoded: false,
@@ -229,6 +228,7 @@ impl Settings {
             threads: None,
             alpha: false,
             crop: None,
+            part: false,
         }
     }
 
@@ -687,8 +687,9 @@ struct Pending {
 pub struct Encoder {
     backend: Box<dyn Backend>,
     convert: Convert,
-    /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
-    light: Option<(light::Meter, PathBuf)>,
+    /// a PQ film's content light levels, measured as it is drawn, and the file they are stamped into once it is
+    /// finished (none for a part of a film)
+    light: Option<(light::Meter, Option<PathBuf>)>,
     pending: Option<Pending>,
     /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
@@ -706,7 +707,8 @@ impl Encoder {
                 s.encoded,
             ),
             backend,
-            light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
+            light: (s.colour == Output::Pq)
+                .then(|| (light::Meter::new(device), (!s.part).then(|| s.path.clone()))),
             pending: None,
             times: Vec::new(),
         }
@@ -825,12 +827,12 @@ impl Encoder {
         let mut summary = self.backend.finish()?;
         if let Some((light, path)) = measured {
             #[cfg(not(target_arch = "wasm32"))]
-            {
+            if let Some(path) = path {
                 light::stamp(&path, light)?;
                 summary.bytes = std::fs::metadata(&path).map_or(summary.bytes, |m| m.len());
             }
             #[cfg(target_arch = "wasm32")]
-            let _ = (&path, &mut summary);
+            let _ = (path, &mut summary);
             return Ok((summary, Some(light)));
         }
         Ok((summary, None))

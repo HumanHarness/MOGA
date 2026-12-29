@@ -68,11 +68,11 @@ test('splitting a particle layer preserves [0, 1] life curves while splitting cl
     </Layer>
   </Composition>
 );`);
-  const parts = splitMotion(tree.root[0]!.children[0]!, 1, true);
+  const parts = splitMotion(tree.root[0]!.children[0]!, 1, true, 30);
   assert.ok(Array.isArray(parts));
   const [head, tail] = parts;
   const stopsOf = (layer: typeof head, id: string, attr: string) => {
-    const v = valueOf(layer.children.find((c) => c.id === id)!.attrs[attr]!);
+    const v = valueOf(layer.children.find((c) => c.id === id)!.attrs[attr]!, 30);
     assert.equal(v.kind, 'keys');
     return v.stops.map((s) => ({ at: s.at, value: s.value }));
   };

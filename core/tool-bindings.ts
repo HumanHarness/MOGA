@@ -4,7 +4,7 @@ import { exactFps } from './rate.ts';
 import { elementAt, findElement } from './tsx-attr.ts';
 import { metaOf } from './tsx-meta.ts';
 import { windowOf } from './tsx-time.ts';
-import { formatOf, type TsxTree } from './tsx-tree.ts';
+import { formatOf, fpsOf, type TsxTree } from './tsx-tree.ts';
 import { valueOf, valueAt, type Stop } from './tsx-values.ts';
 import type { Axis } from './tool-mapping.ts';
 import { MAX_RECORD_MS } from './tool-recording.ts';
@@ -31,7 +31,7 @@ export function rangeOf(c: Record<string, unknown>) {
   return null;
 }
 
-type Track = { element: string; attr: string; tune: string; start: number; stops: Stop[]; hold: boolean; absolute: boolean; base: number };
+type Track = { element: string; attr: string; tune: string; start: number; stops: Stop[]; frames?: number; hold: boolean; absolute: boolean; base: number };
 export type Binding = {
   /** Empty string is the composition. Absent for controls editing node attributes directly. */
   owner?: string;
@@ -148,7 +148,7 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
       return null;
     seen.add(identity);
     sources.push([signature, attr, el.attrs[attr]]);
-    const v = valueOf(el.attrs[attr]!);
+    const v = valueOf(el.attrs[attr]!, fpsOf(tree));
     if (v.kind !== 'number' && !(v.kind === 'keys' && v.numeric)) return null;
     // Project the common start onto the element's own clock.
     const local = start - span.start;
@@ -189,7 +189,17 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
     axes.push(axis);
     if (el !== owner.el) linked = true;
     const hold = map.some((op) => typeof op === 'object' && 'threshold' in op);
-    tracks.set(axisKey(axis), { element: name, attr, tune, start: local, stops, hold, absolute: to !== undefined, base });
+    tracks.set(axisKey(axis), {
+      element: name,
+      attr,
+      tune,
+      start: local,
+      stops,
+      ...(v.kind === 'keys' && v.frames ? { frames: v.frames } : {}),
+      hold,
+      absolute: to !== undefined,
+      base,
+    });
   }
   const fps = exactFps(format.fps >= 1 && format.fps <= 120 ? format.fps : 30);
   const binding: Binding = {

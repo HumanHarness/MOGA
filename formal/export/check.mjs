@@ -1,4 +1,4 @@
-// Model-checks formal/export/Export.tla with TLC, once per config, and compares each result with what the config is
+// Model-checks formal/export/Export.tla and Resume.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below). Exit 0 when every config gives its expected result, 1 when one differs, 2 when TLC
 // could not run. TLA2TOOLS=<path to tla2tools.jar> uses that jar; otherwise TLC 1.7.4 is downloaded once to
 // ~/.cache/moga-tla and its sha256 checked (the same pin as formal/opfs/check.mjs). Needs java on PATH (or JAVA).
@@ -12,25 +12,30 @@ const here = import.meta.dirname;
 const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar';
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
-/** What each config gives on the code as it is (engine/src/encode/readback.rs Readback::push and pop,
- * engine/src/encode/windows.rs write_frame, Sound::write, MediaFoundation::finish). */
+/** What each config gives on the code as it is (engine/src/encode/readback.rs Readback::push and pop, ops/run-beside.ts
+ * pipeBeside, ops/sound-mix.ts encodeFilmSound; ops/export-run.ts, ops/engine-draw.ts engineVideoOf). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }
   : {
-      // the code: the oldest copy waited for and handed over; a sound sample crossing a frame's end held for a later
-      // frame, cut only at the film's end
+      // the code: the oldest copy waited for and handed over; the film delivered once both programs ended well
       Export: 'pass',
-      // before 7ab26e99: a sample starting before the frame's end written whole (a resampled wav ran 117 ms past the film)
-      Whole: 'SoundWithin violated',
-      // before 2c0264da: the sample crossing the first frame's end cut there and the sound ended (43 ms of sound)
-      Cut: 'SoundWhole violated',
       // the newest copy handed over first: frames out of order
       Newest: 'InOrder violated',
-      // Windows at an AAC rate Media Foundation does not take: the picture alone, then the whole mix muxed by ffmpeg
-      Mux: 'pass',
-      // that route with the mix not cut at the film's end
-      MuxUncut: 'SoundWithin violated',
+      // only ffmpeg's end looked at: a mixer that dies leaves a film with half of its sound, delivered
+      OnlyFfmpeg: 'Whole violated',
+      // the code: an export cut off and gone on with
+      Resume: 'pass',
+      // a part's note written before the part is on the disk: a power cut leaves an empty part in the film
+      NoteFirst: 'Whole violated',
+      // the parts removed before the film is on the disk: a power cut takes both
+      RemoveFirst: 'Whole violated',
+      // gone on with though its media changed: a film of two
+      AnyMedia: 'Whole violated',
+      // drawn with what the project says of its media now, not when the export began: a film of two
+      LiveSettings: 'Whole violated',
     };
+/** The module a config is of. */
+const RESUME = ['Resume', 'NoteFirst', 'RemoveFirst', 'AnyMedia', 'LiveSettings'];
 
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
@@ -54,10 +59,14 @@ const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 for (const [cfg, want] of Object.entries(EXPECT)) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, 'Export.tla'], {
-    cwd: here,
-    encoding: 'utf8',
-  });
+  const r = spawnSync(
+    java,
+    ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, RESUME.includes(cfg) ? 'Resume.tla' : 'Export.tla'],
+    {
+      cwd: here,
+      encoding: 'utf8',
+    },
+  );
   fs.rmSync(meta, { recursive: true, force: true });
   const out = `${r.stdout}${r.stderr}`;
   const broken = /Invariant (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : undefined);

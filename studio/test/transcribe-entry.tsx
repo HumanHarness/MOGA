@@ -35,6 +35,8 @@ keymap.bind(
     f6: () => heardTranscription({ ...job('talk.mp4'), stage: 'queued', reason: 'memory', done: 0, total: 100 }),
     f7: () => heardTranscription({ ...job('talk.mp4'), stage: 'transcribing', done: 42, total: 100 }),
     f8: () => heardTranscription({ ...job('talk.mp4'), status: 'done' }),
+    f10: () => heardTranscription({ ...job('talk.mp4'), status: 'done', result: { quiet: [[3, 7]] } }),
+    f11: () => heardTranscription({ ...job('walk.mp4'), status: 'done', result: {} }),
     f9: () => heardTranscription({ ...job('walk.mp4'), status: 'failed', error: 'no sound in it' }),
   },
   { when: 'always' },

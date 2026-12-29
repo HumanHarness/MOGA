@@ -16,7 +16,8 @@ async function tab({ worker = false, limit } = {}) {
   const written = new Set(),
     touched = new Set(),
     memory = new Map(),
-    disk = new Map(),
+    disk = new Map(), // the files with bytes in storage
+    made = new Set(), // the files made there, still empty
     trace = [];
   const gates = [],
     errors = [];
@@ -55,20 +56,29 @@ async function tab({ worker = false, limit } = {}) {
     }
     if (errors.length) throw new DOMException('refused', errors.shift());
     disk.set('/moga/' + rel, bytes.toString());
+    made.delete('/moga/' + rel);
     trace.push('stored ' + rel);
   }
   const dir = (prefix) => ({
     getDirectoryHandle: (name) => dir(prefix + name + '/'),
-    removeEntry: (name) => {
+    removeEntry: async (name) => {
       const path = '/' + prefix + name;
-      for (const p of disk.keys()) if (p === path || p.startsWith(path + '/')) disk.delete(p);
+      for (const files of [disk, made]) for (const p of files.keys()) if (p === path || p.startsWith(path + '/')) files.delete(p);
     },
-    getFileHandle: (name) => ({
-      createWritable: async () => {
-        let buf;
-        return { write: async (b) => (buf = b), close: () => persist((prefix + name).slice(5), buf) };
-      },
-    }),
+    // as a browser's: a file that is not there is refused, and one made is there, empty, until it is written
+    getFileHandle: async (name, { create = false } = {}) => {
+      const path = '/' + prefix + name;
+      if (!disk.has(path) && !made.has(path)) {
+        if (!create) throw new DOMException('no such file', 'NotFoundError');
+        made.add(path);
+      }
+      return {
+        createWritable: async () => {
+          let buf;
+          return { write: async (b) => (buf = b), close: () => persist((prefix + name).slice(5), buf) };
+        },
+      };
+    },
   });
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { ...navigator, storage: { getDirectory: async () => dir('') } } });
   globalThis.FileSystemFileHandle = worker
@@ -149,6 +159,7 @@ async function tab({ worker = false, limit } = {}) {
     answer,
     local,
     disk,
+    made,
     errors,
     trace,
     write,
@@ -193,6 +204,7 @@ test('quota refusal parks after three attempts, resume writes latest bytes', asy
   assert.equal(await t.edit('C'), 'unconfirmed');
   await t.flush();
   assert.equal(t.touched.size, 0);
+  assert.equal(t.made.size, 0); // no empty file is left (#3096)
   assert.equal(t.local.copy(project).state, 'unsaved');
   assert.ok(t.close().warned);
   t.write(file, 'D');

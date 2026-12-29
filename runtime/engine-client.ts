@@ -130,7 +130,8 @@ export async function openEngine(
             failed();
           }, failed);
         }
-        if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable' || m.moga === 'lost') return onPlay(m as unknown as PlayEvent);
+        if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable' || m.moga === 'playable' || m.moga === 'lost')
+          return onPlay(m as unknown as PlayEvent);
         if (typeof m.id === 'number') {
           waiting.get(m.id)?.(m);
           waiting.delete(m.id);

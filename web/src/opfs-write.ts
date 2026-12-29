@@ -1,5 +1,5 @@
 // Writing a file whole to browser storage (store.ts mirrors with it).
-import { dirFor, OPFS_DIR } from './opfs-dir.ts';
+import { dirFor, OPFS_DIR, writeFile } from './opfs-dir.ts';
 import { workerWrite } from './worker-write.ts';
 
 // How this browser writes to OPFS. createWritable where it exists (Chromium, Firefox, Safari 26+); Safari before 26
@@ -14,15 +14,17 @@ const writeInWorker = workerWrite(() => new Worker(new URL('./opfs-writer.ts', i
 export async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uint8Array) {
   if (canCreateWritable) {
     const { dir, name } = await dirFor(root, rel, true);
-    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-    try {
-      await w.write(data as unknown as ArrayBuffer);
-    } catch (err) {
-      // the swap file is dropped and the file stays as it was
-      await w.abort().catch(() => {});
-      throw err;
-    }
-    await w.close();
+    await writeFile(dir, name, async (file) => {
+      const w = await file.createWritable();
+      try {
+        await w.write(data as unknown as ArrayBuffer);
+      } catch (err) {
+        // the swap file is dropped and the file stays as it was
+        await w.abort().catch(() => {});
+        throw err;
+      }
+      await w.close();
+    });
     return;
   }
   await writeInWorker(`${OPFS_DIR}/${rel}`, data);

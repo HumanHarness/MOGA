@@ -10,7 +10,11 @@
 \*            only when one batch's changes lie wholly outside the other's window (outside, insert in either order)
 \*   "cells"  the code: each batch's changed stretches compared one by one (keyframe-merge.ts windows): kept when no
 \*            stretch is changed by both
+\*   "unread" as "cells", but with the batches written in two units (mixed) the numbers are compared as they are, so
+\*            stretches that meet are taken for apart (#3118 at first: 30f read as 30 beside 1.2 seconds)
 \*   "none"   no range merge at all: the later batch replaces the whole value (a room before #1621, an old client)
+\* mixed: one writer wrote its times in frames and the other in seconds. The room has no fps to compare them by, so the
+\* code merges nothing ("cells" refuses), and the later batch replaces the whole value.
 \* Otherwise the later batch replaces the whole value. Then the earlier writer's stretches are gone from the room.
 \*
 \* Who can get them back: before #2044 the overwritten value was kept only when the later copy heard the earlier batch
@@ -27,7 +31,7 @@
 \* them is said but kept only in the told copies' memory), putting a kept version back and settling it, and a resend.
 \*
 \* Properties:
-\*   Kept         both writers done and their batches touch no common stretch: every stretch holds its writer's value
+\*   Kept         both writers done and their batches, in one unit, touch no common stretch: every stretch holds its writer's value
 \*   NoSilentLoss a done writer's stretch is in the room or in a kept version someone can still restore
 \*   Agree        a reader (3 joins from an empty folder at any time) that read the whole log has the room's value
 EXTENDS Naturals, FiniteSets, Sequences
@@ -39,8 +43,8 @@ Cells == 1..4
 Base == [i \in Cells |-> 0]
 Batches == SUBSET Cells \ {{}}
 
-VARIABLES edits, phase, known, room, kept, log, seen, local, restarts
-vars == <<edits, phase, known, room, kept, log, seen, local, restarts>>
+VARIABLES edits, mixed, phase, known, room, kept, log, seen, local, restarts
+vars == <<edits, mixed, phase, known, room, kept, log, seen, local, restarts>>
 
 Mine(w) == [i \in Cells |-> IF i \in edits[w] THEN w ELSE 0]
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -50,6 +54,7 @@ Changed(v) == {i \in Cells : v[i] # 0}
 
 Init ==
   /\ edits \in [Writers -> Batches]
+  /\ mixed \in BOOLEAN
   /\ phase = [w \in Writers |-> "away"]
   /\ known = [w \in Writers |-> Base]
   /\ room = Base
@@ -64,11 +69,12 @@ Send(w) ==
   /\ phase[w] = "away"
   /\ phase' = [phase EXCEPT ![w] = "flight"]
   /\ known' = [known EXCEPT ![w] = room]
-  /\ UNCHANGED <<edits, room, kept, log, seen, local, restarts>>
+  /\ UNCHANGED <<edits, mixed, room, kept, log, seen, local, restarts>>
 
 Mergeable(w) ==
   LET peer == Changed(room) IN
-  CASE Rule = "cells" -> peer \cap edits[w] = {}
+  CASE Rule = "cells" -> peer = {} \/ (~mixed /\ peer \cap edits[w] = {})
+    [] Rule = "unread" -> mixed \/ peer \cap edits[w] = {}
     [] Rule = "hull" -> Hull(edits[w]) \cap peer = {} \/ Hull(peer) \cap edits[w] = {}
     [] OTHER -> peer = {}
 
@@ -79,13 +85,14 @@ Land(w) ==
       v == IF ok THEN merged ELSE Mine(w)
       lost == {i \in Changed(room) : v[i] # room[i]}
       \* the sender heard what it overwrites (overlap → over), or the room keeps it itself
-      told == known[w] # Base \/ Keep
+      \* (a merge replaces nothing as far as the room knows: it says and keeps nothing)
+      told == ~ok /\ (known[w] # Base \/ Keep)
   IN /\ phase[w] = "flight"
      /\ phase' = [phase EXCEPT ![w] = "done"]
      /\ room' = v
      /\ log' = Append(log, v)
      /\ kept' = IF lost # {} /\ told THEN kept \cup {[value |-> room, holders |-> Writers]} ELSE kept
-     /\ UNCHANGED <<edits, known, seen, local, restarts>>
+     /\ UNCHANGED <<edits, mixed, known, seen, local, restarts>>
 
 \* A copy's process starts again: what only its memory held is gone (Overs)
 Restart(w) ==
@@ -93,25 +100,25 @@ Restart(w) ==
   /\ restarts' = restarts + 1
   /\ kept' = IF Durable THEN kept
              ELSE {[k EXCEPT !.holders = @ \ {w}] : k \in {x \in kept : x.holders # {w}}}
-  /\ UNCHANGED <<edits, phase, known, room, log, seen, local>>
+  /\ UNCHANGED <<edits, mixed, phase, known, room, log, seen, local>>
 
 Receive(r) ==
   /\ seen[r] < Len(log)
   /\ local' = [local EXCEPT ![r] = log[seen[r] + 1]]
   /\ seen' = [seen EXCEPT ![r] = @ + 1]
-  /\ UNCHANGED <<edits, phase, known, room, kept, log, restarts>>
+  /\ UNCHANGED <<edits, mixed, phase, known, room, kept, log, restarts>>
 
 \* The room lets a kept version go (Evict on)
 LetGo ==
   /\ Evict
   /\ \E k \in kept : kept' = kept \ {k}
-  /\ UNCHANGED <<edits, phase, known, room, log, seen, local, restarts>>
+  /\ UNCHANGED <<edits, mixed, phase, known, room, log, seen, local, restarts>>
 
 Next == (\E w \in Writers : Send(w) \/ Land(w) \/ Restart(w)) \/ (\E r \in Readers : Receive(r)) \/ LetGo
 Spec == Init /\ [][Next]_vars
 
 Done == \A w \in Writers : phase[w] = "done"
-Kept == Done /\ edits[1] \cap edits[2] = {} => \A w \in Writers : \A i \in edits[w] : room[i] = w
+Kept == Done /\ ~mixed /\ edits[1] \cap edits[2] = {} => \A w \in Writers : \A i \in edits[w] : room[i] = w
 NoSilentLoss ==
   \A w \in Writers : phase[w] = "done" =>
     \A i \in edits[w] : room[i] = w \/ \E k \in kept : k.value[i] = w

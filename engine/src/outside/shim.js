@@ -269,11 +269,21 @@
   // script was run by are not the page's: one writes the page's document (runtime/page-document.ts).
   const calls = (e) => String(e.stack).match(/^\s+at .*/gm) || [];
   const writer = calls(new Error());
-  const unloaded = (e) => {
+  // Where a mistake in a script is: its file, from the page's folder on, and the line. Nothing where the browser names no
+  // file. The preview's page runs copies of the files (`blob:`), which it names itself (runtime/page-document.ts).
+  const place = (at) => {
+    if (!at || !/^(file|https?|blob):/.test(at.filename)) return '';
+    const folder = new URL('.', document.baseURI).href;
+    const file = at.filename.startsWith(folder) ? at.filename.slice(folder.length) : at.filename;
+    // a name may hold a `%` that stands for itself, on which decodeURI throws
+    return ` (${file.replace(/(%[\da-f]{2})+/gi, (coded) => new TextDecoder().decode(Uint8Array.from(coded.slice(1).split('%'), (h) => parseInt(h, 16))))}:${at.lineno})`;
+  };
+  const unloaded = (e, at) => {
     if (broken) return;
     if (e instanceof TypeError ? !refused.test(e.message) : !(e instanceof SyntaxError) || calls(e).some((c) => !writer.includes(c))) return;
     broken = e;
-    fail('loading a script', e);
+    // the browser gives a script it cannot read no stack, which would name it
+    fail('loading a script', e instanceof SyntaxError ? `${e.name}: ${e.message}${place(at)}` : e);
   };
   // A script or a module it imports that did not come, or came as something else than JavaScript (a .ts file): only its
   // element is told, and not why. The browser's console is, which the CEF renderer adds to these words.
@@ -282,7 +292,7 @@
     broken = script;
     fail('loading a script', (script.src || 'a module it imports') + ' did not load');
   };
-  window.addEventListener('error', (e) => (e.target instanceof HTMLScriptElement ? missed(e.target) : unloaded(e.error)), true);
+  window.addEventListener('error', (e) => (e.target instanceof HTMLScriptElement ? missed(e.target) : unloaded(e.error, e)), true);
   window.addEventListener('unhandledrejection', (e) => unloaded(e.reason), true);
   const apply = (s) => {
     const root = document.documentElement;

@@ -9,13 +9,14 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { applyTake, type PerformanceInput } from '../core/performance-keys.ts';
 import { stopsOf, valueAt } from '../core/tsx-values.ts';
-import { applyAll, diff, formatFile, type Applied, type Change, type Kept } from '../core/sync-patch.ts';
+import { applyAll, diff, formatFile, independentCurves, type Applied, type Change, type Kept } from '../core/sync-patch.ts';
 import { durableStore } from '../hub/room-store.ts';
 import { fresh, KEPT_BYTES, KEPT_CHANGE_BYTES, KEPT_FOR, KEPT_PER_CHANGE, KEPT_TOTAL_BYTES, replaced } from '../hub/room-kept.ts';
 import { restoreInto } from '../ops/live-sync.ts';
 import { overlap, Overs, putBackKept } from '../ops/live-over.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { schedules } from './collaboration-seeds.ts';
 import { member, ready, until, file, type Member } from './collaboration-member.ts';
 import { memoryRoom, virtualClock } from './live-room.ts';
 
@@ -33,14 +34,14 @@ const stroke = (from: number, to: number, x: number): PerformanceInput['takes'][
 });
 const base = '{[{at: 0, value: 0}, {at: 3, value: 90}]}';
 const ranges = [stroke(200, 500, 1), stroke(800, 1100, 0.8), stroke(1400, 1700, 0.6), stroke(2000, 2300, 0.4)];
-const record = (src: string, ids: number[], from = ranges) => ids.reduce((s, i) => applyTake(s, from[i], mapping), src);
+const record = (src: string, ids: number[], from = ranges) => ids.reduce((s, i) => applyTake(s, from[i], mapping, 30), src);
 
 // Every frame at 30 fps, and each range edge a millisecond either side.
 const times = [
   ...Array.from({ length: 91 }, (_, f) => f / 30),
   ...ranges.flatMap((r) => [r.from, r.to].flatMap((ms) => [(ms - 1) / 1000, ms / 1000, (ms + 1) / 1000])),
 ].sort((a, b) => a - b);
-const curve = (src: string) => times.map((t) => valueAt(stopsOf(src)!, t));
+const curve = (src: string) => times.map((t) => valueAt(stopsOf(src, 30)!, t));
 const subsets = Array.from({ length: 16 }, (_, n) => [0, 1, 2, 3].filter((i) => n & (1 << i)));
 /** Which recorded ranges a value plays, frame by frame: 'r0+2' is ranges 1 and 3 over the base ('other' if none fits). */
 function plays(src: string): string {
@@ -113,7 +114,7 @@ async function land(room: Room, early: Member, late: Member, mode: Mode, rev: nu
   await ready(room, members, rev + 2);
 }
 
-const curveAt = (src: string, t: number) => valueAt(stopsOf(src)!, t);
+const curveAt = (src: string, t: number) => valueAt(stopsOf(src, 30)!, t);
 const ids = (s: number[]) => 'r' + ([...s].sort().join('+') || '-');
 
 for (const mode of ['heard', 'flight', 'ack'] as Mode[])
@@ -143,7 +144,7 @@ for (const mode of ['heard', 'flight', 'ack'] as Mode[])
         const props = await tsxProps(cold.dir, file, 'bar', time);
         assert.ok(Array.isArray(props));
         const got = props.find((p) => p.name === 'x')?.value as number;
-        assert.ok(Math.abs(got - valueAt(stopsOf(both)!, time)) < 1e-9, `frame ${frame}: ${got}`);
+        assert.ok(Math.abs(got - valueAt(stopsOf(both, 30)!, time)) < 1e-9, `frame ${frame}: ${got}`);
       }
       // each author's undo takes back only its own last recording, whichever landed first
       const [e, l] = aFirst
@@ -215,7 +216,7 @@ test('two plain values set at the same moment in flight: the room says which it 
 
 // A records ranges 1 and 3; B records range 2 and a stretch overlapping range 3: they clash only there.
 const clash = stroke(1500, 1800, 0.3);
-const withClash = (s: string) => applyTake(applyTake(s, ranges[1], mapping), clash, mapping);
+const withClash = (s: string) => applyTake(applyTake(s, ranges[1], mapping, 30), clash, mapping, 30);
 
 for (const mode of ['heard', 'flight', 'ack'] as Mode[])
   test(`clashing offline batches (${mode}): the later replaces the whole value, the room keeps the earlier, and putting it back brings back only the clashing stretch over the other`, async (t) => {
@@ -304,6 +305,25 @@ test('interleaved edge cases fall back to whole-value order with an overwrite to
     ['interpolated keys', K([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), K([0, 9, 2, 3, 4, 99, 6, 7, 8, 9]), K([0, 1, 2, 88, 4, 5, 6, 77, 8, 9])],
     ['an expression', '{t => t * 10}', '{t => t * 11}', '{t => t * 12}'],
     ['eased keys', K([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], smooth), K([0, 9, 2, 3, 4, 5, 6, 7, 8, 9], smooth), K([0, 1, 2, 3, 4, 5, 6, 77, 8, 9], smooth)],
+    // from the review of #3118: 30f is a second in, so these meet; compared as 30 and 1.2 they seemed apart
+    [
+      'frames beside seconds, meeting',
+      '{0}',
+      '{[{at: 0, value: 0}, {at: "30f", value: 0}, {at: "45f", value: 9}, {at: "60f", value: 0}]}',
+      '{[{at: 0, value: 0}, {at: 1.2, value: 0}, {at: 1.5, value: 5}, {at: 1.8, value: 0}]}',
+    ],
+    [
+      'frames beside seconds, apart',
+      '{0}',
+      '{[{at: 0, value: 0}, {at: "30f", value: 0}, {at: "45f", value: 9}, {at: "60f", value: 0}]}',
+      '{[{at: 0, value: 0}, {at: 4, value: 0}, {at: 5, value: 5}, {at: 6, value: 0}]}',
+    ],
+    [
+      'an end rewritten in frames',
+      '{[{at: 0, value: 0}, {at: 8, value: 9}]}',
+      '{[{at: 0, value: 0}, {at: "240f", value: 5}]}',
+      '{[{at: 0, value: 3}, {at: 8, value: 9}]}',
+    ],
     ['an old client (no range hint)', base, record(base, [0, 2]), record(base, [1, 3]), { keys: false }],
   ];
   for (const [name, src, x, y, o] of cases)
@@ -316,8 +336,69 @@ test('interleaved edge cases fall back to whole-value order with an overwrite to
       applyAll(files, change(src, second, o));
       assert.equal(files[file].attrs.x, second, name);
       assert.equal(overlap(change(src, second, o), change(src, first, o), undefined).length, 1, name);
+      assert.ok(!independentCurves(change(src, first, o)[0], change(src, second, o)[0]), name);
     }
 });
+
+/** Keys on a grid of half seconds ([step, value]), written in frames or in seconds. */
+const keyList = (keys: number[][], frames: boolean) => `{[${keys.map(([i, v]) => `{at: ${frames ? `"${i * 15}f"` : i / 2}, value: ${v}}`).join(', ')}]}`;
+
+schedules(
+  'keys written on two devices, each in frames or in seconds: both kept in one unit and apart, else the later whole and the earlier kept',
+  async (_seed, random, t) => {
+    random(); // the first number is nearly the same for every small seed
+    const pick = (n: number) => Math.floor(random() * n);
+    const { room, a, b } = await start(t);
+    const members = [a, b];
+    const set = (m: Member, value: string) => m.run('set_tsx_attrs', { path: file, sets: [{ element: 'bar', attr: 'x', value }] });
+    const units = random() < 0.4 ? Array(3).fill(random() < 0.5) : [0, 1, 2].map(() => random() < 0.5);
+    const height = (m: number) => 1000 * (m + 1) + pick(900);
+    let was: string, lists: number[][][], both: number[][], apart: boolean;
+    if (random() < 0.5) {
+      // a list both change keys of: a key's new value changes the move up to the keys beside it
+      const keys = Array.from({ length: 13 }, (_, i) => [i, i * 10]);
+      const edits = [0, 1].map((m) => new Map(Array.from({ length: 1 + pick(2) }, () => [pick(13), height(m)])));
+      was = keyList(keys, units[0]);
+      lists = edits.map((e) => keys.map(([i, v]) => [i, e.get(i) ?? v]));
+      both = keys.map(([i, v]) => [i, edits[0].get(i) ?? edits[1].get(i) ?? v]);
+      apart = [...edits[0].keys()].every((x) => [...edits[1].keys()].every((y) => Math.abs(x - y) > 2));
+    } else {
+      // a still value both animate: each its own bump, back to the value at both ends. A plain number has no unit
+      const bumps = [0, 1].map((m) => [[1 + pick(12), height(m)]].flatMap(([i, v]) => [[i, 0], [i + 1, v], [i + 2, 0]])); // prettier-ignore
+      was = '{0}';
+      units[0] = units[1];
+      lists = bumps.map((k) => [[0, 0], ...k]);
+      both = [[0, 0], ...bumps.toSorted((x, y) => x[0][0] - y[0][0]).flat()];
+      apart = Math.abs(bumps[0][0][0] - bumps[1][0][0]) > 2;
+    }
+    await set(a, was);
+    await ready(room, members, 3);
+    const wrote = lists.map((k, i) => keyList(k, units[i + 1]));
+    for (const m of members) m.hold(true);
+    for (const [i, m] of members.entries()) await set(m, wrote[i]);
+    await until(members, () => members.every((m) => m.up.length === 1));
+    const [early, late] = random() < 0.5 ? [0, 1] : [1, 0];
+    members[early].up.shift()!();
+    await until(members, () => room.saved.rev === 4);
+    members[late].up.shift()!();
+    await until(members, () => room.saved.rev === 5);
+    if (random() < 0.5) members[late].restart();
+    for (const m of members) m.hold(false);
+    await ready(room, members, 5);
+    if (apart && new Set(units).size === 1) {
+      assert.deepEqual(stopsOf(roomX(room), 30), stopsOf(keyList(both, units[1]), 30));
+      assert.deepEqual(room.saved.kept, []);
+    } else {
+      assert.equal(roomX(room), wrote[late]);
+      assert.deepEqual(
+        room.saved.kept.map((k) => k.value),
+        [wrote[early]],
+      );
+    }
+    for (const m of members) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), formatFile(file, room.saved.files[file]));
+  },
+  12,
+);
 
 test('interleaved batches keep both contributions in either order', () => {
   for (const [first, second] of [

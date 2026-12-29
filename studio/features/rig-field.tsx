@@ -10,7 +10,7 @@ import { TextField } from '../ui/field';
 import { controlTypes, rigControls, instanceAttrs, type RigControl } from '../../core/tsx-inputs.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { sourceOf, valueOf, valueAt, keyAt } from '../../core/tsx-values.ts';
-import { tsxOpen, editTsx } from './tsx-open';
+import { tsxFps, tsxOpen, editTsx } from './tsx-open';
 import { playhead, refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import { op } from '../api';
@@ -33,17 +33,18 @@ export function rigLabel(type: RigControl['type']) {
 const ids = () => tsxOpen()?.tree.root[0]?.children.map((e) => e.id) ?? [];
 export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: string; axis?: string; changeAxis?: (v: string) => void }) {
   const raw = () => instanceAttrs(p.el)[p.name]!;
-  const keys = () => {
-    const v = valueOf(raw());
-    return v.kind === 'keys' ? v.stops : [];
+  const keyed = () => {
+    const v = valueOf(raw(), tsxFps());
+    return v.kind === 'keys' ? v : null;
   };
+  const keys = () => keyed()?.stops ?? [];
   const at = () => {
-    const fps = Number(tsxOpen()?.tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
+    const fps = tsxFps();
     return Math.round(playhead() * fps) / fps;
   };
   const stop = () => keys().find((s) => Math.abs(s.at - at()) < 1e-6);
   const value = () => {
-    const v = valueOf(raw());
+    const v = valueOf(raw(), tsxFps());
     if (v.kind === 'keys') return v.numeric ? valueAt(v.stops, at()) : (v.stops.filter((s) => s.at <= at()).at(-1)?.value ?? v.stops[0]?.value);
     if (v.kind === 'number') return v.n;
     if (v.kind === 'switch') return v.on;
@@ -59,7 +60,7 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
     let next = typeof n === 'string' ? JSON.stringify(n) : '{' + JSON.stringify(n) + '}';
     if ((toggle || keys().length) && !Array.isArray(n)) {
       const stops = toggle && stop() ? keys().filter((s) => s !== stop() && Math.abs(s.at - at()) >= 1e-6) : keyAt(keys(), at(), n);
-      if (stops.length) next = sourceOf({ kind: 'keys', stops, numeric: typeof n === 'number' });
+      if (stops.length) next = sourceOf({ kind: 'keys', stops, numeric: typeof n === 'number', frames: keyed()?.frames });
     }
     return next;
   }

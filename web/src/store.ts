@@ -657,11 +657,13 @@ async function storedNow(root: FileSystemDirectoryHandle, abs: string, size: num
   }
 }
 
-/** A file's text in browser storage, or null when it is not there. */
+/** A file's text in browser storage, or null when it is not there. An empty JSON file is a write a tab never finished, as
+ * at the start (take): not there either. */
 async function readOpfs(root: FileSystemDirectoryHandle, rel: string, strict = false): Promise<string | null> {
   try {
     const { dir, name } = await dirFor(root, rel, false);
-    return await (await (await dir.getFileHandle(name)).getFile()).text();
+    const text = await (await (await dir.getFileHandle(name)).getFile()).text();
+    return text || !rel.endsWith('.json') ? text : null;
   } catch (err) {
     if (strict && (err as Error).name !== 'NotFoundError') throw err;
     return null;

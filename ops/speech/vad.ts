@@ -22,11 +22,11 @@ export type Segment = { start: number; end: number };
 
 /** Speech probability per window of WINDOW samples of a sound read as a stream (a trailing part window is not scored),
  * and how many samples the sound had. Only the scores are kept (4 bytes per 32 ms), so a long sound takes the memory a
- * short one does. */
+ * short one does. `gaps`: digital silence is a part taken out, not sound: it scores 0 without the model being asked. */
 export async function speechScores(
   sound: AsyncIterable<Float32Array>,
   model: Uint8Array,
-  o: { ort?: Ort; signal?: AbortSignal } = {},
+  o: { ort?: Ort; signal?: AbortSignal; gaps?: boolean } = {},
 ): Promise<{ scores: Float32Array; samples: number }> {
   const ort = o.ort ?? (await onnx());
   const session: InferenceSession = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
@@ -34,6 +34,14 @@ export async function speechScores(
     let out = new Float32Array(4096);
     let windows = 0;
     let samples = 0;
+    const keep = (score: number) => {
+      if (windows === out.length) {
+        const grown = new Float32Array(out.length * 2);
+        grown.set(out);
+        out = grown;
+      }
+      out[windows++] = score;
+    };
     let state: Tensor = new ort.Tensor('float32', new Float32Array(2 * 128), [2, 1, 128]);
     const sr = new ort.Tensor('int64', BigInt64Array.from([BigInt(RATE)]), []);
     // CONTEXT samples before the window (silence before the first), then the window as it fills
@@ -48,13 +56,13 @@ export async function speechScores(
         at += take;
         if (filled < WINDOW) break;
         if (windows % 500 === 0) o.signal?.throwIfAborted();
-        const r = await session.run({ input: new ort.Tensor('float32', input.slice(), [1, CONTEXT + WINDOW]), state, sr });
-        if (windows === out.length) {
-          const grown = new Float32Array(out.length * 2);
-          grown.set(out);
-          out = grown;
+        if (o.gaps && input.every((x) => x === 0)) {
+          keep(0);
+          filled = 0;
+          continue;
         }
-        out[windows++] = (r.output!.data as Float32Array)[0]!;
+        const r = await session.run({ input: new ort.Tensor('float32', input.slice(), [1, CONTEXT + WINDOW]), state, sr });
+        keep((r.output!.data as Float32Array)[0]!);
         state = r.stateN!;
         // the window's last CONTEXT samples are the next one's context
         input.copyWithin(0, WINDOW, WINDOW + CONTEXT);

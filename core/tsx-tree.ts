@@ -5,6 +5,7 @@
 // room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (the engine's own reader,
 // engine/format as Wasm, whose printer gives these same bytes).
 
+import { frameAt, framesSeconds } from './rate.ts';
 import { inPackage } from './source-package-file.ts';
 
 /** One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
@@ -222,16 +223,56 @@ export function printTree(t: TsxTree): string {
   return out.join('\n') + '\n';
 }
 
-/** A composition's format from its root's attributes as written (`width`, `height`, `fps`, `duration`); a value
- * written as an expression, or left out, counts as 0. Null for a file with no root. */
+/** A number as an attribute writes it, `{3}` or `"3"`, or null. */
+function written(src: string | undefined): number | null {
+  const text = (src ?? '')
+    .replace(/^\{(.*)\}$/s, '$1')
+    .trim()
+    .replace(/^(["'])(.*)\1$/s, '$2')
+    .trim();
+  return text !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
+}
+
+const rateOfRoot = (root: TsxEl | undefined) => written(root?.attrs.fps) || 30;
+/** The frames per second a file's times count in: its composition's `fps`, 30 where none is written. */
+export const fpsOf = (tree: Pick<TsxTree, 'root'>): number => rateOfRoot(tree.root[0]);
+
+/** Times are the same within half a frame at 120 fps. */
+export const SAME = 1 / 240;
+
+/** A time in whole frames (`"45f"`), as an attribute writes it. */
+const FRAMES = /^(?:\{\s*)?(["'])([+-]?\d+)f\1(?:\s*\})?$/;
+
+/** An element's `start` or `duration` in seconds: written in seconds, or in whole frames at `fps` (`"45f"`), as the
+ * engine reads both (engine/format/src/parse.rs `frame_seconds`). The one reader of a time an element writes. Undefined
+ * when it writes none, null when it is written another way (an expression). */
+export function timeOf(el: TsxEl, attr: 'start' | 'duration', fps: number): number | undefined | null {
+  const src = el.attrs[attr];
+  if (src === undefined) return undefined;
+  const frames = FRAMES.exec(src);
+  return frames ? framesSeconds(Number(frames[2]), fps) : written(src);
+}
+
+/** The source of `el`'s `start` or `duration` set to `seconds`, the one writer of a time an edit changes: in frames
+ * where its author wrote it so (or its other time, when it had none of this one) and the time is on a whole frame, else
+ * in seconds, to the microsecond unless `exact`. */
+export function timeSource(el: TsxEl, attr: 'start' | 'duration', seconds: number, fps: number, exact = false): string {
+  const was = el.attrs[attr] ?? el.attrs[attr === 'start' ? 'duration' : 'start'];
+  const n = was !== undefined && FRAMES.test(was) ? frameAt(seconds, fps, SAME) : null;
+  if (n !== null) return `"${n}f"`;
+  return `{${exact ? seconds : +seconds.toFixed(6)}}`;
+}
+
+/** How long a composition is, in seconds, as its root writes it (`timeOf` at its own fps). */
+export const lengthOf = (root: TsxEl): number | undefined | null => timeOf(root, 'duration', rateOfRoot(root));
+
+/** A composition's format from its root's attributes as written (`width`, `height`, `fps`, `duration` in seconds); a
+ * value written as an expression, or left out, counts as 0. Null for a file with no root. */
 export function formatOf(t: TsxTree): { width: number; height: number; fps: number; duration: number } | null {
   const root = t.root[0];
   if (!root) return null;
-  const num = (k: string) => {
-    const v = Number(root.attrs[k]?.replace(/^\{(.*)\}$/s, '$1') ?? '');
-    return Number.isFinite(v) ? v : 0;
-  };
-  return { width: num('width'), height: num('height'), fps: num('fps'), duration: num('duration') };
+  const num = (k: string) => written(root.attrs[k]) ?? 0;
+  return { width: num('width'), height: num('height'), fps: num('fps'), duration: lengthOf(root) ?? 0 };
 }
 
 /** A free id among these: the id itself, else `<id>-2`, `<id>-3`… */

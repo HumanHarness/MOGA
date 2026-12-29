@@ -23,10 +23,10 @@ function spoken() {
   }
   const id = idOf(p.dir, media)!;
   const words = WORDS.map((text, k) => ({ text, start: k / 2, end: (k + 1) / 2 }));
-  const write = () => {
+  const write = (more: object = {}) => {
     const f = path.join(p.dir, transcriptPath(id));
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, JSON.stringify({ version: 1, media: id, hash: '', duration: 8, lang: 'en', by: 'test', made: '', segments: [], words }));
+    fs.writeFileSync(f, JSON.stringify({ version: 1, media: id, hash: '', duration: 8, lang: 'en', by: 'test', made: '', segments: [], words, ...more }));
   };
   const captions = (track = 'captions') => {
     const t = parseTsx(p.read());
@@ -74,6 +74,19 @@ test('a file not written down yet is named, and the composition stays as it was'
   p.write();
   await assert.rejects(p.run('add_captions', { elements: ['t1'] }), /`t1` plays no sound/);
   assert.equal(p.read(), before);
+});
+
+test('captions say when a clip plays speech too quiet to be written down, and never that nothing is said', async () => {
+  const p = spoken();
+  p.write({ quiet: [{ start: 1, end: 1.5 }] });
+  assert.deepEqual((await p.run('add_captions', { from: 'voice' })).too_quiet, ['media/talk.mp4']);
+  // the quiet part cut out of the clip is no longer its captions' to miss
+  await p.run('cut', { clip: 'talk', ranges: [{ from: 1, to: 1.5 }] });
+  assert.equal((await p.run('add_captions', { from: 'voice', into: 'captions' })).too_quiet, undefined);
+  p.write({ words: [], quiet: [{ start: 0, end: 1 }] });
+  await assert.rejects(p.run('add_captions', { from: 'voice' }), /someone speaks .* too quietly .*media\/talk\.mp4/);
+  p.write({ words: [] });
+  await assert.rejects(p.run('add_captions', { from: 'voice' }), /nothing is said/);
 });
 
 test('two people talking at once get a track each, the second above the first', async () => {

@@ -400,6 +400,12 @@ features:
     en: { title: 'What is exporting', what: 'Follow exports, stop or retry one, show the file, clear the finished.' }
     zh: { title: '导出进度', what: '查看导出进度，停止或重试，打开文件所在位置，清除已结束的。' }
     controls: [export-list, export-stop-*, export-retry-*, export-show-*, export-clear]
+  - id: export-unfinished
+    panel: exports
+    en: { title: 'Unfinished exports', what: 'Go on with an export that was cut off, finish it as it was, start it over, or give it up.' }
+    zh: { title: '未完成的导出', what: '继续被中断的导出，按当时的内容做完，重新开始，或放弃。' }
+    controls: [export-continue-*, export-restart-*, export-drop-*]
+    keywords: [继续导出, 断点续导, resume, unfinished]
 
   - id: feedback-list
     panel: chat
@@ -411,6 +417,10 @@ features:
     en: { title: 'Panels', what: "The rail's switches open each panel; drag one out to put its panel where it lands." }
     zh: { title: '面板', what: '左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。' }
     controls: [rail-*]
+  - id: desktop-app
+    en: { title: 'Desktop app', what: 'In the web version, download MOGA for this computer.' }
+    zh: { title: '桌面版', what: '在网页版里下载适合这台电脑的 MOGA 桌面版。' }
+    controls: [rail-download, rail-tip-download]
   - id: search
     en:
       {

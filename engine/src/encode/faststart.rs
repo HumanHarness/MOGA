@@ -84,6 +84,49 @@ fn shift_offsets(data: &mut [u8], shift: u64) -> bool {
     true
 }
 
+/// The boxes of an index (its payload) with every table of 32-bit chunk offsets (`stco`) made one of 64 bits (`co64`),
+/// the boxes around them grown to match.
+fn widened(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() * 2);
+    let mut rest = data;
+    while let Some((head, _)) = rest.split_first_chunk::<8>() {
+        let [a, b, c, d, kind @ ..] = *head;
+        let len = u32::from_be_bytes([a, b, c, d]) as usize;
+        let Some(body) = rest.get(8..len) else {
+            break;
+        };
+        let (kind, new) = match &kind {
+            b"trak" | b"mdia" | b"minf" | b"stbl" => (kind, widened(body)),
+            // a full box (version, flags) and the entry count, then the offsets
+            b"stco" if body.len() >= 8 => {
+                let wide = body[8..].as_chunks::<4>().0.iter();
+                let wide = wide.flat_map(|v| u64::from(u32::from_be_bytes(*v)).to_be_bytes());
+                (*b"co64", body[..8].iter().copied().chain(wide).collect())
+            }
+            _ => (kind, body.to_vec()),
+        };
+        out.extend_from_slice(&((new.len() + 8) as u32).to_be_bytes());
+        out.extend_from_slice(&kind);
+        out.extend_from_slice(&new);
+        rest = &rest[len..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
+/// An index (its payload) with every chunk offset moved on by what `shift` says for the payload's size: in 64 bits
+/// when one no longer fits in 32, which makes the index larger.
+fn moved(index: Vec<u8>, shift: impl Fn(u64) -> u64) -> Vec<u8> {
+    let mut new = index.clone();
+    if shift_offsets(&mut new, shift(index.len() as u64)) {
+        return new;
+    }
+    let mut wide = widened(&index);
+    let by = shift(wide.len() as u64);
+    shift_offsets(&mut wide, by);
+    wide
+}
+
 /// The boxes of `data` (a box's payload) with `extra` appended to every HEVC or ProRes sample entry (`hvc1`, `hev1`,
 /// `apch` and its kin), the boxes around them grown to match.
 fn add_to_video(data: &[u8], extra: &[u8]) -> Vec<u8> {
@@ -142,8 +185,7 @@ pub fn hdr10_boxes() -> Vec<u8> {
 }
 
 /// Puts the MP4 at `path`'s index in front of its media, with `extra` boxes appended to its HEVC sample entries
-/// ([`hdr10_boxes`]). A file already so with nothing to add, or whose offsets would outgrow 32 bits once moved (past
-/// 4 GB), is left as it is.
+/// ([`hdr10_boxes`]). A file already so with nothing to add is left as it is.
 pub fn faststart(path: &Path, extra: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut f = File::open(path).map_err(fail)?;
@@ -172,9 +214,6 @@ pub fn faststart(path: &Path, extra: &[u8]) -> Result<(), String> {
     } else {
         add_to_video(&old[header..], extra)
     };
-    let mut index = ((body.len() + 8) as u32).to_be_bytes().to_vec();
-    index.extend_from_slice(b"moov");
-    index.extend_from_slice(&body);
     // the media moves by what now comes before it: the boxes that did but the old index, then the new index
     let before: u64 = boxes[..mdat]
         .iter()
@@ -182,10 +221,10 @@ pub fn faststart(path: &Path, extra: &[u8]) -> Result<(), String> {
         .filter(|(i, _)| *i != moov)
         .map(|(_, b)| b.len)
         .sum();
-    let shift = before + index.len() as u64 - boxes[mdat].at;
-    if !shift_offsets(&mut index[8..], shift) {
-        return Ok(());
-    }
+    let body = moved(body, |len| before + 8 + len - boxes[mdat].at);
+    let mut index = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    index.extend_from_slice(b"moov");
+    index.extend_from_slice(&body);
     let tmp = path.with_extension("faststart.tmp");
     {
         let mut out = BufWriter::new(File::create(&tmp).map_err(fail)?);
@@ -293,6 +332,63 @@ mod tests {
             assert_eq!(&out[stsd + len + 4..stsd + len + 8], b"stco");
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// Every chunk offset in an index, 32 and 64 bits.
+    fn offsets(data: &[u8]) -> Vec<u64> {
+        let mut out = vec![];
+        for at in 0..data.len().saturating_sub(12) {
+            let step = match &data[at..at + 4] {
+                b"stco" => 4,
+                b"co64" => 8,
+                _ => continue,
+            };
+            let n = u32::from_be_bytes(data[at + 8..at + 12].try_into().unwrap()) as usize;
+            out.extend(
+                data[at + 12..]
+                    .chunks(step)
+                    .take(n)
+                    .map(|v| v.iter().fold(0u64, |all, byte| all << 8 | u64::from(*byte))),
+            );
+        }
+        out
+    }
+
+    /// An index whose last chunks pass 4 GB once the media has moved keeps every chunk's place, and its video entry.
+    #[test]
+    fn offsets_past_4_gb_are_kept_in_64_bits() {
+        let track = |at: &[u32]| {
+            let count = (at.len() as u32).to_be_bytes();
+            let table = at.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<_>>();
+            let stco = boxed(b"stco", &[&[0; 4][..], &count, &table].concat());
+            let entry = boxed(b"hvc1", &[0; 78]);
+            let stsd = boxed(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &entry].concat());
+            let stbl = boxed(b"stbl", &[stsd, stco].concat());
+            boxed(b"trak", &boxed(b"mdia", &boxed(b"minf", &stbl)))
+        };
+        let before = [100, 7_000, u32::MAX - 400, u32::MAX - 3];
+        let index = [
+            boxed(b"mvhd", &[0; 12]),
+            track(&before),
+            track(&before[..2]),
+        ]
+        .concat();
+        let size = std::cell::Cell::new(0);
+        let new = moved(index.clone(), |len| {
+            size.set(len);
+            len + 8
+        });
+        assert_eq!(size.get(), new.len() as u64);
+        let want: Vec<u64> = before
+            .iter()
+            .chain(&before[..2])
+            .map(|v| u64::from(*v) + size.get() + 8)
+            .collect();
+        assert_eq!(offsets(&new), want);
+        // the boxes around the tables still add up: what is added goes to every video entry
+        assert_eq!(add_to_video(&new, b"12345678").len(), new.len() + 16);
+        // nothing past 4 GB, nothing grows
+        assert_eq!(moved(index.clone(), |_| 3).len(), index.len());
     }
 
     /// A random MP4's shape: a few free boxes around, `n` chunks of random sizes in the mdat, one or two tracks (one

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { dependencies, compLayers, reads } from '../core/tsx-dependencies.ts';
-import { printTree, formatOf, freeId, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { printTree, formatOf, freeId, timeOf, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { inSeconds } from '../core/tsx-retime.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { controls } from '../core/tool-bindings.ts';
 import { partsFolder } from './tsx-files.ts';
@@ -24,11 +25,10 @@ const PART = 'placement';
 
 type PickLayer = { composition: string; element: string };
 type Options = PickLayer & Partial<SourceMeta> & { to?: string; preview?: boolean; expected?: string };
-function seconds(el: TsxEl, key: string, fallback: number) {
-  if (el.attrs[key] === undefined) return fallback;
-  const v = valueOf(el.attrs[key]!);
-  if (v.kind !== 'number' || !Number.isFinite(v.n)) throw new Error(el.id + '.' + key + ' needs a literal time to export');
-  return v.n;
+function seconds(el: TsxEl, key: 'start' | 'duration', fallback: number, fps: number) {
+  const t = timeOf(el, key, fps);
+  if (t === null) throw new Error(el.id + '.' + key + ' needs a literal time to export');
+  return t ?? fallback;
 }
 function walk(nodes: TsxEl[], visit: (n: TsxEl) => void) {
   for (const n of nodes) {
@@ -64,8 +64,8 @@ function selection(tree: TsxTree, id: string) {
     const container = n.tag === 'Group' || n.tag === 'Track';
     if (!container && !selected.has(n.id)) return [];
     if (container && !compLayers({ ...tree, root: [n] }).some((l) => selected.has(l.id))) return [];
-    const at = base + seconds(n, 'start', 0);
-    const until = Math.min(end, at + seconds(n, 'duration', end - at));
+    const at = base + seconds(n, 'start', 0, format.fps);
+    const until = Math.min(end, at + seconds(n, 'duration', end - at, format.fps));
     if (n.id === id) {
       start = at;
       duration = until - at;
@@ -78,8 +78,9 @@ function selection(tree: TsxTree, id: string) {
     }
     return [n];
   };
-  // the package keeps no statements of the file but its imports: a shared value a layer names is written out in it
-  const nodes = root.children.flatMap((n) => keep(n, 0, format.duration)).map((n) => inlineShared(tree, n));
+  // the package keeps no statements of the file but its imports: a shared value a layer names is written out in it. A
+  // film of any rate may place it, so its times are in seconds
+  const nodes = root.children.flatMap((n) => keep(n, 0, format.duration)).map((n) => inSeconds(inlineShared(tree, n), format.fps));
   if (duration <= 0 || start < 0) throw new Error('The layer has no visible time span');
   const ids = new Set<string>();
   walk(nodes, (n) => ids.add(n.id));

@@ -18,7 +18,7 @@ test('every value of the fixtures is read into a kind and written back as the sa
   const kinds = new Set<string>();
   const walk = (e: TsxEl) => {
     for (const [name, src] of Object.entries(e.attrs)) {
-      const v = valueOf(src);
+      const v = valueOf(src, 30);
       kinds.add(v.kind);
       assert.equal(canonValue(sourceOf(v)), canonValue(src), `${e.id}.${name}`);
     }
@@ -42,7 +42,7 @@ test('values are read by kind', () => {
 });
 
 test('keyframes are worked out between them and set at the playhead', () => {
-  const v = valueOf("{[{ at: 0, value: 0 }, { at: 0.8, value: 1, ease: 'out' }]}");
+  const v = valueOf("{[{ at: 0, value: 0 }, { at: 0.8, value: 1, ease: 'out' }]}", 30);
   assert.equal(v.kind, 'keys');
   if (v.kind !== 'keys') return;
   assert.ok(v.numeric);

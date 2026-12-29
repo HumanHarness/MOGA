@@ -4,8 +4,7 @@
 // (ops/search-said.ts). Pure: it reads a parsed tree.
 import type { Line } from './captions.ts';
 import { clipSpan, fpsOf, isTrackTree, unreadTime } from './tsx-tracks.ts';
-import { numberOf } from './tsx-time.ts';
-import type { TsxEl, TsxTree } from './tsx-tree.ts';
+import { timeOf, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 
 /** The words of a text element, or nothing when its text is not plain words (keyed, or worked out). */
@@ -22,10 +21,10 @@ export function wordsOf(e: TsxEl): string | undefined {
  * out, as search reads every composition and one such text must not stop it. */
 export function captionsIn(tree: TsxTree, el: TsxEl, strict = false): Line[] | null {
   const texts = el.children.filter((e) => e.tag === 'Text');
+  const fps = fpsOf(tree);
   let out: Line[];
   if (isTrackTree(tree)) {
     if (el.tag !== 'Track' || !tree.root[0]!.children.includes(el)) return null;
-    const fps = fpsOf(tree);
     out = texts.flatMap((e) => {
       const span = clipSpan(tree, e);
       if (!span && strict) throw unreadTime(e);
@@ -36,8 +35,8 @@ export function captionsIn(tree: TsxTree, el: TsxEl, strict = false): Line[] | n
     if (el.tag !== 'Group') return null;
     out = texts.flatMap((e) => {
       const text = wordsOf(e);
-      const start = numberOf(e, 'start');
-      const duration = numberOf(e, 'duration');
+      const start = timeOf(e, 'start', fps);
+      const duration = timeOf(e, 'duration', fps);
       return text && typeof start === 'number' && typeof duration === 'number' ? [{ text, start, end: start + duration }] : [];
     });
   }

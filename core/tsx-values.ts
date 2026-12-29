@@ -5,6 +5,7 @@
 // value at a time itself (engine.valueAt). Pure.
 
 import { mediaPath } from './media-names.ts';
+import { frameAt, framesSeconds } from './rate.ts';
 import type { TsxEl } from './tsx-tree.ts';
 
 /** A keyframe as the file writes it: its time, its value, and the curve into it (a name such as `'out'` or a token,
@@ -18,16 +19,41 @@ export type Value =
   | { kind: 'switch'; on: boolean }
   | { kind: 'color'; color: string }
   | { kind: 'text'; text: string }
-  /** keyframes: the value is the list; `numeric` when every value is a number (worked out at the playhead) */
-  | { kind: 'keys'; stops: Stop[]; numeric: boolean }
+  /** keyframes: the value is the list, its times in seconds; `numeric` when every value is a number (worked out at the
+   * playhead); `frames`, the fps they count in, when their author wrote times in frames, so `sourceOf` does too */
+  | { kind: 'keys'; stops: Stop[]; numeric: boolean; frames?: number }
   /** a wire: the nodes it names (in, of, map), drawn as chips and changed by linking */
   | { kind: 'ref'; ids: string[]; list: boolean }
   | { kind: 'source'; src: string };
 
+/** What a value is, read with no frame rate: of keyframes only that it has them, as one may be at `"30f"`. */
+export type Kind = Exclude<Value, { kind: 'keys' }> | { kind: 'keys'; numeric: boolean };
+
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 
-/** A keyframe list written as a literal, or null when it is anything else. */
-export function literalKeys(src: string): { at: number; value: unknown }[] | null {
+/** A keyframe's time (`at`) as written, in seconds: a number of them, or whole frames at `fps` (`"30f"`), as the engine reads
+ * both. The one reader of a keyframe's time. Null for anything else. */
+export function timeAt(at: unknown, fps: number): number | null {
+  if (typeof at === 'number') return at;
+  const n = typeof at === 'string' ? /^([+-]?\d+)f$/.exec(at)?.[1] : undefined;
+  return n === undefined ? null : framesSeconds(Number(n), fps);
+}
+
+/** A keyframe's time as a list in frames of `fps` writes it: in frames where it is on one (0 is 0 either way), else in
+ * seconds. The one writer. */
+export function atWritten(at: number, frames?: number): number | string {
+  const n = frames === undefined || at === 0 ? null : frameAt(at, frames);
+  return n === null ? at : `${n}f`;
+}
+
+/** Whether a keyframe list has a time written in frames: then an edit writes its times so. */
+const inFrames = (src: string) => /["']?\bat["']?\s*:\s*(["'])[+-]?\d+f\1/.test(src);
+
+/** The fps a keyframe list's times are written in frames of, undefined when they are in seconds (`atWritten`). */
+export const framesOf = (src: string, fps: number) => (inFrames(src) ? fps : undefined);
+
+/** A keyframe list written as a literal, its times in seconds (frames count in `fps`), or null when it is anything else. */
+export function literalKeys(src: string, fps: number): { at: number; value: unknown }[] | null {
   const inner = src.replace(/^\{\s*/, '').replace(/\s*\}$/, '');
   if (!inner.startsWith('[')) return null;
   const json = inner.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_]\w*(?=\s*:)/g, (m) =>
@@ -40,15 +66,16 @@ export function literalKeys(src: string): { at: number; value: unknown }[] | nul
   try {
     const v = JSON.parse(json) as unknown;
     if (!Array.isArray(v) || !v.length) return null;
-    return v.every((k) => k && typeof k === 'object' && typeof k.at === 'number' && 'value' in k) ? v : null;
+    const keys = v.map((k) => (k && typeof k === 'object' && 'value' in k ? { ...k, at: timeAt(k.at, fps) } : null));
+    return keys.every((k) => k !== null && k.at !== null) ? keys : null;
   } catch {
     return null;
   }
 }
 
 /** The keyframes the value editor can write without dropping handles, spring parameters or vector coordinates. */
-export function stopsOf(src: string): Stop[] | null {
-  const keys = literalKeys(src);
+export function stopsOf(src: string, fps: number): Stop[] | null {
+  const keys = literalKeys(src, fps);
   if (!keys) return null;
   return keys.every(
     (s): s is Stop =>
@@ -62,7 +89,11 @@ export function stopsOf(src: string): Stop[] | null {
 
 const textValue = (text: string): Value => (COLOR.test(text) ? { kind: 'color', color: text } : { kind: 'text', text });
 
-export function valueOf(src: string): Value {
+/** The value a source writes. The times of its keyframes need the composition's `fps` (core/tsx-tree.ts fpsOf); without
+ * it the answer only says that it has some. */
+export function valueOf(src: string, fps: number): Value;
+export function valueOf(src: string): Kind;
+export function valueOf(src: string, fps?: number): Value | Kind {
   // a JSX string is read as written, without escapes (the engine's parser and every JSX compiler do the same)
   if (src.startsWith('"')) return textValue(src.slice(1, -1));
   const inner = src.replace(/^\{/, '').replace(/\}$/, '').trim();
@@ -72,8 +103,11 @@ export function valueOf(src: string): Value {
   if (inner === 'true' || inner === 'false') return { kind: 'switch', on: inner === 'true' };
   const refs = [...inner.matchAll(/ref\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]!);
   if (refs.length && /^(\[\s*)?(ref\(\s*['"][^'"]+['"]\s*\)\s*,?\s*)+\]?$/.test(inner)) return { kind: 'ref', ids: refs, list: inner.startsWith('[') };
-  const stops = stopsOf(src);
-  if (stops) return { kind: 'keys', stops, numeric: stops.every((s) => typeof s.value === 'number') };
+  const stops = stopsOf(src, fps ?? 30);
+  if (stops) {
+    const numeric = stops.every((s) => typeof s.value === 'number');
+    return fps === undefined ? { kind: 'keys', numeric } : { kind: 'keys', stops, numeric, ...(inFrames(src) ? { frames: fps } : {}) };
+  }
   return { kind: 'source', src };
 }
 
@@ -109,7 +143,7 @@ export function sourceOf(v: Value, exact = false): string {
       return `{[${v.stops
         .map(
           (s) =>
-            `{ at: ${s.at}, value: ${typeof s.value === 'number' ? number(s.value) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease, number)} }`,
+            `{ at: ${JSON.stringify(atWritten(s.at, v.frames))}, value: ${typeof s.value === 'number' ? number(s.value) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease, number)} }`,
         )
         .join(', ')}]}`;
     case 'ref':

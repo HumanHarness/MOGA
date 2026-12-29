@@ -6,6 +6,7 @@
 import { Canvas, Text, token, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Who } from '../api';
+import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { PTS, SEQUENCE } from '../ui/indicator';
 import { LABELS, LOOK, type Label } from '../ui/labels';
@@ -96,7 +97,11 @@ export function StackedAvatars(props: { people: { side: 'person' | 'agent'; by?:
   return (
     <View class="flex-row items-center" testID={props.testID}>
       {props.people.slice(0, max()).map((p, i) => (
-        <View class="rounded-(--radius-full) bg-surface-container-highest p-(--space-1)" style={{ marginLeft: i ? -6 : 0 }} tooltip={nameOf(p.side, p.by)}>
+        <View
+          class="rounded-(--radius-full) bg-surface-container-highest p-(--space-1)"
+          style={{ marginLeft: i ? -6 : 0 }}
+          tooltip={<Hint>{nameOf(p.side, p.by)}</Hint>}
+        >
           <WhoAvatar side={p.side} by={p.by} size={20} />
         </View>
       ))}

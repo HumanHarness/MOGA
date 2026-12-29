@@ -4,6 +4,7 @@
 // in the line, as the chat draws its replies (reply-mentions.tsx), whether it answered from MOGA's own chat or over MCP.
 import { computed, Scroll, Text, View, type JSX } from 'nsh';
 import { fileUrl, type Note, type Who } from '../api';
+import { Hint } from '../ui/button';
 import { Picture } from '../ui/surface';
 import { ago } from './home-cards';
 import { NoteMentions, pictureFiles } from './note-mentions';
@@ -20,7 +21,7 @@ export function Pictures(props: { keys?: readonly string[]; testID?: string }) {
       <Scroll horizontal contentClass="flex-row gap-(--space-2)" testID={props.testID ?? 'thread-pictures'}>
         <Each of={paths()} key={(p) => p}>
           {(p) => (
-            <View class="w-32 overflow-hidden rounded-(--radius) bg-surface-container-high" style={{ aspectRatio: 16 / 9 }} tooltip={p()}>
+            <View class="w-32 overflow-hidden rounded-(--radius) bg-surface-container-high" style={{ aspectRatio: 16 / 9 }} tooltip={<Hint>{p()}</Hint>}>
               <Picture src={fileUrl(p())} class="absolute inset-0 h-full w-full object-cover" testID="thread-picture" />
             </View>
           )}

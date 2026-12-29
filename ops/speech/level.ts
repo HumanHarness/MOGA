@@ -17,9 +17,28 @@ const SPAN = 2;
 const TARGET = 0.125;
 /** The most it is raised (+30 dB): speech peaking at −48 dBFS reaches TARGET, quieter speech gets closer. */
 const MOST = 32;
+/** Speech whose loudest peak within SPAN stays under this (−60 dBFS) is too quiet to be written down well: on FLEURS
+ * sentences scaled to peak there the error rate is within 3 points of a working level's, and 6 dB lower Chinese goes from
+ * 20 % to 55 % CER, with whole sentences the VAD does not find. */
+const FAINT = 0.001;
+/** The most such speech is raised to be found (+54 dB). It is not read at that gain: over quiet noises (250 ESC-50 clips
+ * peaking at −54 dBFS) it wrote words nobody said in 18, where MOST wrote them in 7. */
+const FAINT_MOST = 512;
 
-/** The sound, read as a stream of 16 kHz samples, with its quiet stretches raised. It holds 2 × SPAN of sound. */
-export async function* leveled(sound: AsyncIterable<Float32Array>, rate = 16_000): AsyncGenerator<Float32Array> {
+/** The sound, read as a stream of 16 kHz samples, with its quiet stretches raised. It holds 2 × SPAN of sound. `faint`
+ * is told when part of it is under FAINT without being digital silence, so speech there may go unheard. */
+export const leveled = (sound: AsyncIterable<Float32Array>, rate = 16_000, faint?: () => void) =>
+  gained(sound, rate, (loudest) => {
+    if (loudest > 0 && loudest < FAINT) faint?.();
+    return loudest > 0 ? Math.min(MOST, Math.max(1, TARGET / loudest)) : 1;
+  });
+
+/** Only the parts of the sound under FAINT, raised far enough to find speech in them; the rest is digital silence. */
+export const faintOnly = (sound: AsyncIterable<Float32Array>, rate = 16_000) =>
+  gained(sound, rate, (loudest) => (loudest > 0 && loudest < FAINT ? Math.min(FAINT_MOST, TARGET / loudest) : 0));
+
+/** The sound times a gain worked out for each block from the loudest peak within SPAN either side of it. */
+async function* gained(sound: AsyncIterable<Float32Array>, rate: number, gainAt: (loudest: number) => number): AsyncGenerator<Float32Array> {
   const reach = Math.max(1, Math.round((SPAN * rate) / BLOCK));
   /** blocks read, with their peaks, from the one whose gain is decided next */
   const blocks: Float32Array[] = [];
@@ -35,7 +54,7 @@ export async function* leveled(sound: AsyncIterable<Float32Array>, rate = 16_000
       let loudest = 0;
       for (const p of before) loudest = Math.max(loudest, p);
       for (let i = 0; i <= reach && i < peaks.length; i++) loudest = Math.max(loudest, peaks[i]!);
-      const gain = loudest > 0 ? Math.min(MOST, Math.max(1, TARGET / loudest)) : 1;
+      const gain = gainAt(loudest);
       const block = blocks.shift()!;
       const peak = peaks.shift()!;
       if (gain !== 1 || last !== 1) for (let s = 0; s < block.length; s++) block[s]! *= last + ((gain - last) * (s + 1)) / block.length;

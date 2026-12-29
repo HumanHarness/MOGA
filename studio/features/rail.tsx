@@ -20,6 +20,7 @@
 import { colorScheme, computed, keymap, Scroll, signal, Text, View, type ViewRef } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Popover, Tooltip } from 'nsh/base';
+import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { CircularProgress } from '../ui/progress';
 import { RightMenu, type MenuEntries } from '../ui/menu';
@@ -34,7 +35,6 @@ import { draggingPanel, dropAt, isOpen, onRail, open, panels, pressSwitch, railC
 import { keysOf, railAction, shown } from '../shortcuts';
 import { bind } from '../scope';
 import { t as tr } from 'nsh/i18n';
-import { carrying } from '../ui/carrying';
 
 const keyLabel = (k: string) => {
   try {
@@ -73,15 +73,9 @@ function Switch(props: { p: PanelDef }) {
         selected={on()}
         accessibilityLabel={props.p.note?.() ? `${props.p.title} · ${props.p.note()}` : props.p.title}
         tooltip={
-          <Tooltip
-            placement="right"
-            delay={600}
-            disabled={carrying()}
-            class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
-            testID={`rail-tip-${props.p.id}`}
-          >
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{hint(props.p)}</Text>
-          </Tooltip>
+          <Hint rail testID={`rail-tip-${props.p.id}`}>
+            {hint(props.p)}
+          </Hint>
         }
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID={`rail-${props.p.id}`}
@@ -173,14 +167,12 @@ function More(props: { held: () => PanelDef[] }) {
           accessibilityLabel={tr('rail.more')}
           tooltip={
             list() ? undefined : (
-              <Tooltip placement="right" delay={600} disabled={carrying()} class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
-                  {props
-                    .held()
-                    .map((p) => p.title)
-                    .join(' · ')}
-                </Text>
-              </Tooltip>
+              <Hint rail>
+                {props
+                  .held()
+                  .map((p) => p.title)
+                  .join(' · ')}
+              </Hint>
             )
           }
           class="group items-center gap-(--space-1) py-(--space-2)"
@@ -344,7 +336,11 @@ export function Rail() {
           onPress={() => paletteOpen.set(true)}
           selected={paletteOpen()}
           accessibilityLabel={tr('rail.search')}
-          tooltip={`${tr('rail.search')} · ${keyLabel('mod+k')}`}
+          tooltip={
+            <Hint rail testID="rail-tip-search">
+              {`${tr('rail.search')} · ${keyLabel('mod+k')}`}
+            </Hint>
+          }
           class="group items-center gap-(--space-1) py-(--space-2)"
           testID="rail-search"
         >
@@ -361,7 +357,11 @@ export function Rail() {
           selected={settingsOpen()}
           // in Settings it says how to leave: the same place closes it (as does any switch above, or Esc)
           accessibilityLabel={settingsOpen() ? tr('rail.close_settings') : tr('rail.settings')}
-          tooltip={settingsOpen() ? tr('rail.close_settings_hint') : tr('rail.settings')}
+          tooltip={
+            <Hint rail testID="rail-tip-settings">
+              {settingsOpen() ? tr('rail.close_settings_hint') : tr('rail.settings')}
+            </Hint>
+          }
           class="group items-center gap-(--space-1) py-(--space-2)"
           testID="rail-settings"
         >

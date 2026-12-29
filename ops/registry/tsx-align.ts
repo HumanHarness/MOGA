@@ -106,12 +106,15 @@ export async function arranged(ctx: Context, rel: string, tree: TsxTree, i: Arra
     if ('why' in f) throw refused(f);
     for (const [attr, by] of [['x', d.x] as const, ['y', d.y] as const]) {
       if (!Math.round(by)) continue;
-      const v = valueOf(f.el.attrs[attr] ?? '{0}');
+      const v = valueOf(f.el.attrs[attr] ?? '{0}', fpsOf(tree));
       const src =
         v.kind === 'number'
           ? attrSource(Math.round(v.n + by))
           : v.kind === 'keys' && v.numeric
-            ? attrSource(v.stops.map((s) => ({ ...s, value: Math.round((s.value as number) + by) })))
+            ? attrSource(
+                v.stops.map((s) => ({ ...s, value: Math.round((s.value as number) + by) })),
+                v.frames,
+              )
             : null;
       if (src === null) throw new Error(`${id}'s ${attr} is not a number: move it in the file`);
       tree = ok(editTree(tree, { edit: 'attr', element: f.path.join('/'), attr, value: src }));

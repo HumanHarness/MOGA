@@ -103,6 +103,8 @@ pub struct Prims {
     /// Of those, the videos whose file is there and no decoder draws (`src: why`). A preview shows the frame without
     /// them; what is written to a file is not written ([`Prims::whole`]).
     pub undecoded: Vec<String>,
+    /// Why files it shows were not opened, when there was no memory left for them (`media::short`).
+    pub short: Option<String>,
     /// the colour configuration's inputs its pictures are read through, each once (a [`colour::Source::input`]'s
     /// program names one), for the renderer to keep their programs
     pub inputs: Vec<Arc<moga_format::ocio::Input>>,
@@ -125,8 +127,12 @@ pub struct Prims {
 }
 
 impl Prims {
-    /// Err, naming the videos, when a frame to keep (an export's, a still) would go without one no decoder draws.
+    /// Err when a frame to keep (an export's, a still) would go without what it shows: naming the videos no decoder
+    /// draws, or the file there was no memory for.
     pub fn whole(&self) -> Result<(), String> {
+        if let Some(why) = &self.short {
+            return Err(why.clone());
+        }
         if self.undecoded.is_empty() {
             return Ok(());
         }
@@ -2073,6 +2079,7 @@ impl Painter {
         }
         tally.segments = out.segments.len();
         self.room = (out.ops.len(), out.segments.len());
+        out.short = (self.media.as_ref()).and_then(|m| m.short().map(str::to_owned));
         (out, tally)
     }
 

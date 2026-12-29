@@ -3,7 +3,7 @@
 import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type Signal, type ViewRef } from 'nsh';
 import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
@@ -713,7 +713,7 @@ function Previews(props: { drafts: Draft[] }) {
               <View
                 class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
                 style={{ aspectRatio: 16 / 9 }}
-                tooltip={lookOf(d(), examples(), shownNotes()).label}
+                tooltip={<Hint>{lookOf(d(), examples(), shownNotes()).label}</Hint>}
                 testID="draft-preview"
               >
                 <Image src={viewable(previewOf(d()))} class="absolute inset-0 h-full w-full object-cover" />

@@ -7,7 +7,7 @@ import { t as tr } from 'nsh/i18n';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { percentOf, scaleEdit, SCALE_ATTRS, type Axis, type Scales } from '../../core/scale-lock.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
+import { valueAt, valueOf, type Kind, type Value } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
 import { playhead } from '../store';
 import { IconButton } from '../ui/button';
@@ -18,13 +18,13 @@ import { attrLabel } from './attr-labels';
 import { byName, focusParam, params, shown } from './params';
 import { Branch } from './preview-branch';
 import { numberAt } from './tsx-field';
-import { tsxState } from './tsx-open';
+import { tsxFps, tsxState } from './tsx-open';
 import { inDepth } from './tsx-transform-3d';
 
 /** Elements whose proportion lock is open (unlocked); every other element's is locked. */
 const unlocked = scoped<ReadonlySet<string>>(new Set());
 
-const numeric = (v: Value) => v.kind === 'number' || (v.kind === 'keys' && v.numeric);
+const numeric = (v: Kind) => v.kind === 'number' || (v.kind === 'keys' && v.numeric);
 
 /** Whether `sources` (an element's attributes as written) can be shown as one scale row: each of scale, scaleX, scaleY
  * and scaleZ it writes is a number or numeric keyframes, not worked out in the file. */
@@ -36,7 +36,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
   const tree = untracked(tsxState).tree;
   const offset = tree ? attributeOffset(tree, props.node.id) : 0;
   const at = (attr: string) => ({ layer: '', node: props.node.id, attr });
-  const written = (attr: string): Value => (props.sources[attr] === undefined ? { kind: 'number', n: 1 } : valueOf(props.sources[attr]!));
+  const written = (attr: string): Value => (props.sources[attr] === undefined ? { kind: 'number', n: 1 } : valueOf(props.sources[attr]!, tsxFps()));
   /** attr's value at the playhead: as held, as the engine samples it, or as written */
   const now = (attr: string): number => {
     const draft = tsxDraft(at(attr)) as number | undefined;

@@ -6,7 +6,7 @@
 // back by as much, so what is on screen stays at its time. A layer's node has no time of its own: its layer's. Each
 // edit is taken or refused with why, and a refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the
 // file.
-import { canonValue, freeId, isNode, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, fpsOf, freeId, isNode, SAME, timeOf, timeSource, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { checkKeyStops, keyDomain, shiftKeyStops } from './keyframe-domain.ts';
 import { elementAt, findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
@@ -14,6 +14,8 @@ import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.
 import { shiftSource, splitMotion } from './tsx-split.ts';
 import { inlineShared, resolvedSource } from './tsx-shared.ts';
 import type { Refusal } from './error-code.ts';
+
+export { SAME };
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
 export type TimeEdit =
@@ -26,8 +28,6 @@ export type TimeEdit =
 export type Window = { start: number; end: number; parentStart: number };
 
 const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r === 'string' ? { why: r } : r) });
-/** Times are the same within half a frame at 120 fps. */
-export const SAME = 1 / 240;
 export const round = (t: number) => +t.toFixed(6);
 
 /** A number written as one (`{1.5}`), undefined when not written, null when written another way. */
@@ -38,19 +38,18 @@ export function numberOf(el: TsxEl, attr: string): number | undefined | null {
   return v.kind === 'number' ? v.n : null;
 }
 
-const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
-
 /** The window of the element at `path` (its ids from the root), or why it has none that can be worked out here.
- * endless: a file with no length of its own (a component) is as long as it is let be. */
-export function windowOf(tree: TsxTree, path: string[], endless = false): Window | Refusal {
+ * endless: a file with no length of its own (a component) is as long as it is let be. `fps`: what its frames count in,
+ * for a component that of the composition that places it. */
+export function windowOf(tree: TsxTree, path: string[], endless = false, fps = fpsOf(tree)): Window | Refusal {
   let start = 0;
   let end = Infinity;
   let parentStart = 0;
   let el = tree.root[0]!;
   for (const [k, id] of path.entries()) {
     el = elementAt(tree, path.slice(0, k + 1))!;
-    const s = numberOf(el, 'start');
-    const d = numberOf(el, 'duration');
+    const s = timeOf(el, 'start', fps);
+    const d = timeOf(el, 'duration', fps);
     if (s === null) return { code: 'timeline/time_written', args: { id }, why: `\`${id}\`'s start is not a number: change it in the file` };
     if (d === null) return { code: 'timeline/time_written', args: { id }, why: `\`${id}\`'s duration is not a number: change it in the file` };
     // the root is the composition: its duration is its length, it has no start
@@ -63,7 +62,7 @@ export function windowOf(tree: TsxTree, path: string[], endless = false): Window
   }
   if (end === Infinity && !endless) return { code: 'timeline/time_written', args: { id: tree.root[0]!.id }, why: 'the composition has no duration' };
   // a folder spans what it holds, from the first to start to the last to end
-  const folder = path.length > 1 && isFolder(el) ? spanOf(el.children, start, end) : null;
+  const folder = path.length > 1 && isFolder(el) ? spanOf(el.children, start, end, fps) : null;
   return folder ? { start: folder[0], end: folder[1], parentStart } : { start, end, parentStart };
 }
 
@@ -74,24 +73,24 @@ const UNSPANNED = new Set(['Note', 'Section', 'Marker', 'Trim']);
 export const isFolder = (el: TsxEl) => el.tag === 'Track' || el.tag === 'Group';
 
 /** The span of these elements on a clock whose time 0 is `at` and that runs at `rate`, inside one that ends at `end`:
- * each from its own start for its duration, a folder for what it holds; no time at all where they all come after that
- * end. Null when they are none or one's time is not a number. */
-export function spanOf(els: TsxEl[], at: number, end: number, rate = 1): [number, number] | null {
-  const span = reachOf(els, at, end, rate);
+ * each from its own start for its duration (their frames count in `fps`), a folder for what it holds; no time at all
+ * where they all come after that end. Null when they are none or one's time is not a number. */
+export function spanOf(els: TsxEl[], at: number, end: number, fps: number, rate = 1): [number, number] | null {
+  const span = reachOf(els, at, end, fps, rate);
   return span && [span[0], Math.max(span[0], Math.min(end, span[1]))];
 }
 
 /** Their span with what lies past `end`, which only what has no duration ends at. */
-function reachOf(els: TsxEl[], at: number, end: number, rate: number): [number, number] | null {
+function reachOf(els: TsxEl[], at: number, end: number, fps: number, rate: number): [number, number] | null {
   let lo = Infinity,
     hi = -Infinity;
   for (const el of els) {
     if (UNSPANNED.has(el.tag)) continue;
     let span: [number, number] | null;
-    if (isFolder(el) && el.children.length) span = reachOf(el.children, at, end, rate);
+    if (isFolder(el) && el.children.length) span = reachOf(el.children, at, end, fps, rate);
     else {
-      const s = numberOf(el, 'start');
-      const d = numberOf(el, 'duration');
+      const s = timeOf(el, 'start', fps);
+      const d = timeOf(el, 'duration', fps);
       if (s === null || d === null) return null;
       const from = at + (s ?? 0) / rate;
       span = [from, d !== undefined ? from + d / rate : Math.max(from, end)];
@@ -105,13 +104,13 @@ function reachOf(els: TsxEl[], at: number, end: number, rate: number): [number, 
 
 const num = (n: number) => `{${round(n)}}`;
 // Keep cut times exact. Rounding a frame boundary up to six decimals can delay the cut by one frame.
-const clipTime = (el: TsxEl, n: number) => (el.tag === 'Camera' ? `{${n}}` : num(n));
+const clipTime = (el: TsxEl, attr: 'start' | 'duration', n: number, fps: number) => timeSource(el, attr, n, fps, el.tag === 'Camera');
 
 /** The element's keyframe lists, each shifted by `by` seconds (a head trim keeps them at their times). */
-export function shiftKeys(el: TsxEl, by: number): Record<string, string> {
+export function shiftKeys(el: TsxEl, by: number, fps: number): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const [k, src] of Object.entries(el.attrs)) {
-    const v = valueOf(src);
+    const v = valueOf(src, fps);
     attrs[k] =
       v.kind === 'keys' && keyDomain(el.tag, k).shiftsWithClock ? canonValue(sourceOf({ ...v, stops: shiftKeyStops(el.tag, k, v.stops, by, round) })) : src;
   }
@@ -134,9 +133,9 @@ const BUILT_IN = new Set(
 /** The source seconds a clip plays in the first `by` seconds of its own time: its speed integrated (as engine/format
  * `Node::own_time` does), exactly where it is constant or ramps straight or holds. Null when it ramps on a curve there,
  * or its speed is written another way. */
-function ran(el: TsxEl, by: number): number | null {
+function ran(el: TsxEl, by: number, fps: number): number | null {
   if (el.tag === 'Html' || el.attrs.speed === undefined) return by;
-  const v = valueOf(el.attrs.speed);
+  const v = valueOf(el.attrs.speed, fps);
   if (v.kind === 'number') return by * v.n;
   if (v.kind !== 'keys' || !v.stops.every((s) => typeof s.value === 'number')) return null;
   const stops = [...v.stops].sort((a, b) => a.at - b.at);
@@ -161,10 +160,10 @@ function ran(el: TsxEl, by: number): number | null {
 
 /** `el` shown `by` seconds further into what it plays, where it plays something in: its `offset` on by what it plays in
  * that time (a time remap keeps it: its keys move with it). Why not, when its speed ramps on a curve there. */
-export function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): Record<string, string> | Refusal {
+export function playedIn(el: TsxEl, attrs: Record<string, string>, by: number, fps: number): Record<string, string> | Refusal {
   if (!playsIn(el) || el.attrs.time !== undefined || by === 0) return attrs;
   const o = numberOf(el, 'offset') ?? 0;
-  const r = ran(el, by);
+  const r = ran(el, by, fps);
   if (typeof o !== 'number') return attrs;
   if (r === null)
     return {
@@ -175,28 +174,31 @@ export function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): 
   return { ...attrs, offset: num(o + r) };
 }
 
+/** Whether a child has no time of its own but its container's: a layer's node, and what writes neither time. */
+const onClockOf = (el: TsxEl, c: TsxEl) => isNode(el.tag, c) || (c.attrs.start === undefined && c.attrs.duration === undefined && !playsIn(c));
+
 /** The element's children each started `by` seconds later on its clock: when its own start moves by -`by`, what it
  * holds stays at its time. A layer's nodes, and what has no start written, have their keyframes moved instead. */
-function shiftChildren(el: TsxEl, by: number, onSharedClock?: (child: TsxEl, attrs: Record<string, string>) => void): TsxEl[] {
+function shiftChildren(el: TsxEl, by: number, fps: number, onSharedClock?: (child: TsxEl, attrs: Record<string, string>) => void): TsxEl[] {
   if (playsIn(el) && el.tag !== 'Video' && el.tag !== 'Audio' && el.tag !== 'Html') return el.children;
   // a remapped time says the second its children play at, and its keys move with it: they stay where they are on it
   if (el.attrs.time !== undefined) return el.children;
   return el.children.map((c) => {
-    const s = numberOf(c, 'start');
-    if (isNode(el.tag, c) || (s === undefined && c.attrs.duration === undefined && !playsIn(c))) {
-      const attrs = shiftKeys(c, by);
+    const s = timeOf(c, 'start', fps);
+    if (onClockOf(el, c)) {
+      const attrs = shiftKeys(c, by, fps);
       onSharedClock?.(c, attrs);
-      return { ...c, attrs, children: shiftChildren(c, by, onSharedClock) };
+      return { ...c, attrs, children: shiftChildren(c, by, fps, onSharedClock) };
     }
     if (typeof s !== 'number' && s !== undefined) return c;
     // a clip or a sound that would start before its parent does is shown from further in
     // a clip or a sound that would start before its parent does is shown from further in; one whose speed ramps on a
     // curve there keeps its start before its parent's, which clips it, and the engine integrates its speed from there
     if (playsIn(c) && (s ?? 0) + by < -SAME) {
-      const attrs = playedIn(c, { ...c.attrs, start: num(0) }, -((s ?? 0) + by));
+      const attrs = playedIn(c, { ...c.attrs, start: timeSource(c, 'start', 0, fps) }, -((s ?? 0) + by), fps);
       if (!('why' in attrs)) return { ...c, attrs };
     }
-    return { ...c, attrs: { ...c.attrs, start: num((s ?? 0) + by) } };
+    return { ...c, attrs: { ...c.attrs, start: timeSource(c, 'start', (s ?? 0) + by, fps) } };
   });
 }
 
@@ -219,6 +221,7 @@ function found(tree: TsxTree, names: string[]): { path: string[]; el: TsxEl }[] 
 function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritten {
   const els = found(tree, e.elements);
   if ('why' in els) return refuse(els);
+  const fps = fpsOf(tree);
   let root = tree.root;
   for (const { path, el } of els) {
     const w = windowOf(tree, path);
@@ -226,31 +229,31 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
     if (w.start + e.by < -SAME) return refuse({ code: 'timeline/before_zero', args: { id: el.id }, why: `\`${el.id}\` would start before the composition` });
     // a folder's window is what it holds, not a clock of its own: what it holds moves
     if (path.length > 1 && isFolder(el)) {
-      const held = movedIn(el.children, e.by);
+      const held = movedIn(el.children, e.by, fps);
       if ('why' in held) return refuse(held);
       root = swapAt(root, path, (x) => ({ ...x, children: held }));
       continue;
     }
     const start = w.start - w.parentStart + e.by;
-    root = swapAt(root, path, (x) => ({ ...x, attrs: { ...x.attrs, start: clipTime(el, start) } }));
+    root = swapAt(root, path, (x) => ({ ...x, attrs: { ...x.attrs, start: clipTime(el, 'start', start, fps) } }));
   }
   return { ok: true, tree: { ...tree, root } };
 }
 
 /** What a folder holds, each `by` seconds later on its clock, and what a folder in it holds; what plays at no time of
  * its own stays. Why not, when one's start is not a number. */
-function movedIn(els: TsxEl[], by: number): TsxEl[] | Refusal {
+function movedIn(els: TsxEl[], by: number, fps: number): TsxEl[] | Refusal {
   const out: TsxEl[] = [];
   for (const c of els) {
     if (UNSPANNED.has(c.tag)) out.push(c);
     else if (isFolder(c)) {
-      const held = movedIn(c.children, by);
+      const held = movedIn(c.children, by, fps);
       if ('why' in held) return held;
       out.push({ ...c, children: held });
     } else {
-      const s = numberOf(c, 'start');
+      const s = timeOf(c, 'start', fps);
       if (s === null) return { code: 'timeline/time_written', args: { id: c.id }, why: `\`${c.id}\`'s start is not a number: change it in the file` };
-      out.push({ ...c, attrs: { ...c.attrs, start: clipTime(c, (s ?? 0) + by) } });
+      out.push({ ...c, attrs: { ...c.attrs, start: clipTime(c, 'start', (s ?? 0) + by, fps) } });
     }
   }
   return out;
@@ -258,8 +261,8 @@ function movedIn(els: TsxEl[], by: number): TsxEl[] | Refusal {
 
 /** Where an element ends by its own duration, not its window's: a clip that runs past its composition's (or group's) end
  * keeps what it runs past when it is trimmed or cut, rather than losing it. */
-function ownEnd(el: TsxEl, w: Window): number {
-  const d = numberOf(el, 'duration');
+function ownEnd(el: TsxEl, w: Window, fps: number): number {
+  const d = timeOf(el, 'duration', fps);
   return d === null || d === undefined ? w.end : w.start + d;
 }
 
@@ -287,8 +290,9 @@ function heldIn(tree: TsxTree, path: string[], el: TsxEl): { path: string[]; el:
 function trimFolder(tree: TsxTree, path: string[], el: TsxEl, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritten {
   const held = heldIn(tree, path, el);
   if ('why' in held) return refuse(held);
+  const fps = fpsOf(tree);
   const head = e.edge === 'head';
-  const edgeOf = (c: { el: TsxEl; w: Window }) => (head ? c.w.start : ownEnd(c.el, c.w));
+  const edgeOf = (c: { el: TsxEl; w: Window }) => (head ? c.w.start : ownEnd(c.el, c.w, fps));
   const edge = head ? Math.min(...held.map(edgeOf)) : Math.max(...held.map(edgeOf));
   const inward = head === e.by > 0;
   let now = tree;
@@ -314,10 +318,11 @@ export function folderAt(tree: TsxTree, path: string[], start: number, end: numb
   if ('why' in held) return refuse(held);
   if (Math.abs(start - w.start) < SAME && Math.abs(end - w.end) < SAME) return { ok: true, tree };
   const by = start - w.start;
+  const fps = fpsOf(tree);
   type Edge = Extract<TimeEdit, { edit: 'move' | 'trim' }>;
   const moves = Math.abs(by - (end - w.end)) < SAME;
   // from where its last layer ends, which may be past the end of the composition, where its window stops
-  const last = Math.max(...held.map((c) => ownEnd(c.el, c.w)));
+  const last = Math.max(...held.map((c) => ownEnd(c.el, c.w, fps)));
   const steps: Edge[] = moves ? [{ edit: 'move', elements: [at], by }] : [{ edit: 'trim', elements: [at], edge: 'head', by }];
   const tail: Edge = { edit: 'trim', elements: [at], edge: 'tail', by: end - last - (moves ? by : 0) };
   // out before in, so no layer is left with nothing between the two
@@ -336,7 +341,8 @@ export function folderAt(tree: TsxTree, path: string[], start: number, end: numb
 function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritten {
   const els = found(tree, e.elements);
   if ('why' in els) return refuse(els);
-  const frame = 1 / fpsOf(tree);
+  const fps = fpsOf(tree);
+  const frame = 1 / fps;
   let root = tree.root;
   for (const { path, el } of els) {
     if (isFolder(el)) {
@@ -347,19 +353,19 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
     }
     const w = windowOf(tree, path);
     if ('why' in w) return refuse(w);
-    const [start, end] = e.edge === 'head' ? [w.start + e.by, ownEnd(el, w)] : [w.start, ownEnd(el, w) + e.by];
+    const [start, end] = e.edge === 'head' ? [w.start + e.by, ownEnd(el, w, fps)] : [w.start, ownEnd(el, w, fps) + e.by];
     if (end - start < frame - SAME) return refuse({ code: 'timeline/too_short', args: { id: el.id }, why: `\`${el.id}\` would last less than a frame` });
     if (start < -SAME) return refuse({ code: 'timeline/before_zero', args: { id: el.id }, why: `\`${el.id}\` would start before the composition` });
     // a head trim: what was on screen stays at its time; a clip shows from further in. Keys it shares from a file's
     // const are its own from now on, moved with the rest
     const own = e.edge === 'head' ? inlineShared(tree, el) : el;
-    const attrs = e.edge === 'head' ? playedIn(own, shiftKeys(own, -e.by), e.by) : null;
+    const attrs = e.edge === 'head' ? playedIn(own, shiftKeys(own, -e.by, fps), e.by, fps) : null;
     if (attrs && 'why' in attrs) return refuse(attrs as Refusal);
     root = swapAt(root, path, (x) => {
-      if (!attrs) return { ...x, attrs: { ...x.attrs, duration: clipTime(el, end - start) } };
-      attrs.start = clipTime(el, start - w.parentStart);
-      if (x.attrs.duration !== undefined) attrs.duration = clipTime(el, end - start);
-      return { ...x, attrs, children: shiftChildren(inlineShared(tree, x), -e.by) };
+      if (!attrs) return { ...x, attrs: { ...x.attrs, duration: clipTime(el, 'duration', end - start, fps) } };
+      attrs.start = clipTime(el, 'start', start - w.parentStart, fps);
+      if (x.attrs.duration !== undefined) attrs.duration = clipTime(el, 'duration', end - start, fps);
+      return { ...x, attrs, children: shiftChildren(inlineShared(tree, x), -e.by, fps) };
     });
   }
   return { ok: true, tree: { ...tree, root } };
@@ -374,13 +380,14 @@ export const isTrackTree = (tree: TsxTree): boolean => {
 
 /** What a folder holds before and from `at` on, a layer that is on both sides cut there. */
 function splitHeld(tree: TsxTree, path: string[], el: TsxEl, at: number): { head: TsxEl[]; tail: TsxEl[] } | Refusal {
-  const frame = 1 / fpsOf(tree);
+  const fps = fpsOf(tree);
+  const frame = 1 / fps;
   const head: TsxEl[] = [];
   const tail: TsxEl[] = [];
   for (const c of el.children) {
     const here = [...path, c.id];
     if (UNSPANNED.has(c.tag)) {
-      const start = numberOf(c, 'start');
+      const start = timeOf(c, 'start', fps);
       (typeof start === 'number' && start >= at ? tail : head).push(c);
       continue;
     }
@@ -393,7 +400,7 @@ function splitHeld(tree: TsxTree, path: string[], el: TsxEl, at: number): { head
     }
     const w = windowOf(tree, here);
     if ('why' in w) return w;
-    if (ownEnd(c, w) - at < frame - SAME) head.push(c);
+    if (ownEnd(c, w, fps) - at < frame - SAME) head.push(c);
     else if (at - w.start < frame - SAME) tail.push(c);
     else {
       const id = freeId(c.id, new Set(el.children.map((x) => x.id)));
@@ -415,8 +422,9 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const { path, el } = f[0]!;
   const w = windowOf(tree, path);
   if ('why' in w) return refuse(w);
-  const frame = 1 / fpsOf(tree);
-  const end = ownEnd(el, w);
+  const fps = fpsOf(tree);
+  const frame = 1 / fps;
+  const end = ownEnd(el, w, fps);
   if (e.at - w.start < frame - SAME || end - e.at < frame - SAME)
     return refuse({ code: 'timeline/cut_outside', args: { id: el.id }, why: `a cut is inside \`${el.id}\`, at least a frame from either end` });
   const parent = path.slice(0, -1);
@@ -435,30 +443,30 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const cut = e.at - w.start;
   // Track edits retain the handles beyond each edge for later trims. A layer splits its own animation and its nodes'.
   const layer = !isTrackTree(tree);
-  const time = (n: number) => (layer ? `{${n}}` : clipTime(el, n));
+  const time = (attr: 'start' | 'duration', n: number) => timeSource(el, attr, n, fps, layer || el.tag === 'Camera');
   const nodes = layer && el.attrs.time === undefined;
   // The second part plays from the cut, so it owns its keys: a file's shared value it names is written out in it first
   // (the first part starts where the element did and keeps the name).
   const own = inlineShared(tree, el);
-  const cutOf = (x: TsxEl) => (layer ? splitMotion(x, cut, nodes) : ([x, { ...x, attrs: shiftKeys(x, -cut) }] as const));
+  const cutOf = (x: TsxEl) => (layer ? splitMotion(x, cut, nodes, fps) : ([x, { ...x, attrs: shiftKeys(x, -cut, fps) }] as const));
   const parts = cutOf(el);
   if ('why' in parts) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: parts.why });
   const tailParts = own === el ? parts : cutOf(own);
   if ('why' in tailParts) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: tailParts.why });
   const [first] = parts;
   const [, second] = tailParts;
-  const head: TsxEl = { ...first, attrs: { ...first.attrs, duration: time(cut) } };
-  const tailAttrs = playedIn(own, second.attrs, cut);
+  const head: TsxEl = { ...first, attrs: { ...first.attrs, duration: time('duration', cut) } };
+  const tailAttrs = playedIn(own, second.attrs, cut, fps);
   if ('why' in tailAttrs) return refuse(tailAttrs as Refusal);
-  tailAttrs.start = time(e.at - w.parentStart);
-  if (el.attrs.duration !== undefined) tailAttrs.duration = time(end - e.at);
+  tailAttrs.start = time('start', e.at - w.parentStart);
+  if (el.attrs.duration !== undefined) tailAttrs.duration = time('duration', end - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
   // Untimed children of a remapped layer also read its clock. A timed child's start already moved instead.
   let failure: { why: string } | undefined;
   const retime = (child: TsxEl, attrs: Record<string, string>) => {
-    for (const [name, src] of Object.entries(child.attrs)) if (valueOf(src).kind === 'source') failure ??= shiftSource(attrs, child.id, name, src, cut);
+    for (const [name, src] of Object.entries(child.attrs)) if (valueOf(src).kind === 'source') failure ??= shiftSource(attrs, child.id, name, src, cut, fps);
   };
-  const children = nodes ? second.children : shiftChildren(own, -cut, layer ? retime : undefined);
+  const children = nodes ? second.children : shiftChildren(own, -cut, fps, layer ? retime : undefined);
   if (failure) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: failure.why });
   return place(head, { ...own, id, attrs: tailAttrs, children });
 }
@@ -467,11 +475,11 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
   const f = findElement(tree, e.element);
   if ('why' in f) return refuse(f);
   const src = resolvedSource(tree, f.el.attrs[e.attr]);
-  const v = src === undefined ? null : valueOf(src);
+  const fps = fpsOf(tree);
+  const v = src === undefined ? null : valueOf(src, fps);
   if (!v || v.kind !== 'keys') return refuse({ code: 'key/missing', args: { attr: e.attr }, why: `\`${f.path.join('/')}\`'s ${e.attr} has no keyframes` });
   const discrete = isDiscrete(trackKind(tree, f.el, e.attr, src!) ?? '');
   if (discrete && e.ease !== undefined && e.ease !== 'hold') return refuse({ code: 'key/discrete_ease', args: {}, why: 'a discrete track holds its value' });
-  const fps = fpsOf(tree);
   const matches = (s: Stop, t: number) => (e.remove ? Math.round(s.at * fps) === Math.round(t * fps) : Math.abs(s.at - t) < SAME);
   const picked = (s: Stop) => e.at.some((t) => matches(s, t));
   const missing = e.at.find((t) => !v.stops.some((s) => matches(s, t)));

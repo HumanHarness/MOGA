@@ -1,13 +1,14 @@
 // A test-only entry: a cut track's and a clip's menu over rows read already. F5 ends the recording's transcription, F6
 // fails it, F7 puts captions on the timeline, F8 lets a subtitle file go on clip a (1.5 s), F9 lets it go past the last
-// clip heard (5 s) (captions.test.tsx).
+// clip heard (5 s), F10 says another transcription of the recording is done (captions.test.tsx).
 import { keymap, mount, Text, View } from 'nsh';
 import { setLocale } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { clipCaptions, heardAt, placeSubtitles, trackCaptions, trackSubtitles } from '../features/captions';
 import { exportSuccess } from '../features/export-delivery';
 import { rows } from '../features/timeline-rows';
-import { heardTranscription } from '../features/transcribe';
+import { heardTranscription, transcriptions } from '../features/transcribe';
+import { TranscribeJobs } from '../features/transcribe-jobs';
 import { notice, openTab, selection } from '../store';
 import { AskFirst } from '../ui/ask';
 import { RightMenu } from '../ui/menu';
@@ -34,11 +35,14 @@ const job = {
   total: 0,
   started: '2026-12-20',
 } as const;
+/** The job on the recording now: a retry is a new one. */
+const going = () => transcriptions()[0]?.id ?? job.id;
 const put = (r: TimelineRow[]) => rows.set({ version: null, layout: 'tracks', fps: 30, duration: 6, rows: r });
 keymap.bind(
   {
-    f5: () => heardTranscription({ ...job, status: 'done' }),
-    f6: () => heardTranscription({ ...job, status: 'failed', error: 'no sound in it' }),
+    f5: () => heardTranscription({ ...job, id: going(), status: 'done' }),
+    f6: () => heardTranscription({ ...job, id: going(), status: 'failed', error: 'no sound in it' }),
+    f10: () => heardTranscription({ ...job, id: 'transcribe-later', status: 'done' }),
     f7: () => put([captions, main, pictures]),
     f8: () => void placeSubtitles(['media/talk.srt'], 1.5, heardAt('main', 1.5)),
     f9: () => void placeSubtitles(['media/talk.ass'], 5, heardAt('main', 5)),
@@ -66,6 +70,7 @@ mount(() => {
       </RightMenu>
       <Text testID="notice">{notice()?.text ?? ''}</Text>
       <Text testID="saved">{exportSuccess()?.path ?? ''}</Text>
+      <TranscribeJobs />
       <AskFirst />
     </View>
   );

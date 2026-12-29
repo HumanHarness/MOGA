@@ -117,6 +117,10 @@ not take the other's stamp (`web/src/tabs.ts` `ownOnly`); `TabNewsStamp` does an
 `TabReceipt.tla`: an edit made while another tab's files come in is confirmed. Those are in storage already, so they are not
 what the edit waits for (`web/src/mirror-progress.ts` `taken`); `TabReceiptTaken` counts them and must fail `Confirmed`.
 
+`RefusedWrite.tla`: a write storage refuses, or a tab ending in it, leaves nothing the next try takes for another tab's
+(`web/src/opfs-dir.ts` `writeFile`, `web/src/store.ts` `readOpfs`). `RefusedLeft` leaves the empty file made before the
+write, and `RefusedEnds` still reads an empty JSON file; both must fail `Whole`.
+
 ## A full disk and an account change
 
 `TabRecovery.cfg` models one open copy, two edits of a file, a second tab changing sign-in and the room changing edit access. Pending writes must be retriable, a session must belong to one account, and only the editor may send. `DropFull`, `MergeAccount`, `ReuseSocket` and `IgnoreReader` must each find a counterexample. Check the actual browser paths with `test/web-tabs.test.ts` and replay role changes with `test/live-read.test.ts`. The model starts enforcing the new identity at session delivery. Closing a tab can still lose bytes OPFS refused.

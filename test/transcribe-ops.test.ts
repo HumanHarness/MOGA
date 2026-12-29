@@ -118,6 +118,29 @@ test('the library marks a file once what it says is written down', async (t) => 
   });
 });
 
+test('speech too quiet to write down is said with the transcript, for the part of the file asked about', async (t) => {
+  const dir = project(t);
+  const ctx = createContext(dir);
+  const id = idOf(dir, 'media/talk.wav')!;
+  const { hash } = fingerprint(path.join(dir, 'media', 'talk.wav'));
+  fs.mkdirSync(path.join(dir, 'transcripts'));
+  const quiet = [
+    { start: 1, end: 3 },
+    { start: 8, end: 9 },
+  ];
+  const written = { version: 1, media: id, hash, duration: 10, lang: 'en', by: 'test', made: '', segments: [], words: [], quiet };
+  fs.writeFileSync(path.join(dir, transcriptPath(id)), JSON.stringify(written));
+  const said = (await ask(ctx)) as unknown as { quiet?: unknown };
+  assert.deepEqual(said.quiet, [
+    [1, 3],
+    [8, 9],
+  ]);
+  const part = (await registry.run('transcript', { media: 'media/talk.wav', from: 5 }, ctx)) as { quiet?: unknown };
+  assert.deepEqual(part.quiet, [[8, 9]]);
+  const none = (await registry.run('transcript', { media: 'media/talk.wav', from: 4, to: 6 }, ctx)) as { quiet?: unknown };
+  assert.equal('quiet' in none, false);
+});
+
 test('a transcript is written out with spaces between words, not between Chinese or Japanese characters', () => {
   assert.equal(transcriptText(['Hello,', 'world.']), 'Hello, world.');
   assert.equal(transcriptText(['你', '好，', '世', '界。']), '你好，世界。');

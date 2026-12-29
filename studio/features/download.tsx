@@ -7,6 +7,7 @@ import mac from '../os/mac.svg';
 import windows from '../os/windows.svg';
 import linux from '../os/linux.svg';
 import { t as tr } from 'nsh/i18n';
+import { Hint } from '../ui/button';
 
 export const RELEASES = 'https://github.com/HumanHarness/MOGA/releases/latest';
 type Os = 'mac' | 'windows' | 'linux';
@@ -31,7 +32,11 @@ export function DownloadApp() {
     <Press
       onPress={() => void openUrl(RELEASES).catch(() => {})}
       accessibilityLabel={tr('download.label', { os: os.name })}
-      tooltip={tr('download.tooltip', { os: os.name })}
+      tooltip={
+        <Hint rail testID="rail-tip-download">
+          {tr('download.tooltip', { os: os.name })}
+        </Hint>
+      }
       class="group mb-(--space-1) items-center gap-(--space-1) py-(--space-2)"
       testID="rail-download"
     >

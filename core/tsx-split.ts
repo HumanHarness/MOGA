@@ -4,7 +4,7 @@ import { earlier } from './tsx-retime.ts';
 import { splitBezier } from './params.ts';
 import { keyDomain } from './keyframe-domain.ts';
 import { canonValue, type TsxEl } from './tsx-tree.ts';
-import { literalKeys, sourceOf, valueOf, type Stop } from './tsx-values.ts';
+import { atWritten, framesOf, literalKeys, sourceOf, valueOf, type Stop } from './tsx-values.ts';
 
 type Halves = [Stop[], Stop[]];
 const curveOf = (ease: Stop['ease']): Parameters<typeof splitBezier>[0] | undefined => {
@@ -48,26 +48,27 @@ export function divide(stops: Stop[], cut: number, geometric: boolean): Halves {
   ];
 }
 
-export function shiftSource(attrs: Record<string, string>, id: string, name: string, src: string, cut: number) {
+export function shiftSource(attrs: Record<string, string>, id: string, name: string, src: string, cut: number, fps: number) {
   // Vector paths, custom handles and springs must keep their control points. Only translate their clock.
-  const keys = literalKeys(src);
-  if (keys) attrs[name] = '{' + JSON.stringify(keys.map((k) => ({ ...k, at: +(k.at - cut).toFixed(12) }))) + '}';
+  const keys = literalKeys(src, fps);
+  const frames = framesOf(src, fps);
+  if (keys) attrs[name] = '{' + JSON.stringify(keys.map((k) => ({ ...k, at: atWritten(+(k.at - cut).toFixed(12), frames) }))) + '}';
   else if (src.includes('=>') || /\bkeys\s*:/.test(src)) {
     // Move reads of the layer's clock, leaving arrow parameters, repeat indices and strings alone.
-    const next = earlier(src, cut, true);
+    const next = earlier(src, cut, true, fps);
     if ('why' in next) return { why: `cannot split ${id}.${name}: ${next.why}` };
     attrs[name] = next.src;
   }
 }
 
-export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, TsxEl] | { why: string } {
+export function splitMotion(el: TsxEl, cut: number, nodes: boolean, fps: number): [TsxEl, TsxEl] | { why: string } {
   const first = { ...el, attrs: { ...el.attrs } },
     second = { ...el, attrs: { ...el.attrs } };
   for (const [name, src] of Object.entries(el.attrs)) {
-    const v = valueOf(src);
+    const v = valueOf(src, fps);
     if (v.kind !== 'keys') {
       if (v.kind === 'source') {
-        const error = shiftSource(second.attrs, el.id, name, src, cut);
+        const error = shiftSource(second.attrs, el.id, name, src, cut, fps);
         if (error) return error;
       }
       continue;
@@ -82,7 +83,7 @@ export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, Tsx
     first.children = [];
     second.children = [];
     for (const child of el.children) {
-      const parts = splitMotion(child, cut, true);
+      const parts = splitMotion(child, cut, true, fps);
       if ('why' in parts) return parts;
       first.children.push(parts[0]);
       second.children.push(parts[1]);

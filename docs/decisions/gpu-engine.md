@@ -152,13 +152,19 @@ A frame can be any number of passes: particles that each need a layer cost about
 are tens of thousands of passes (40,000 took 1.4 s on an RTX 3090). All of them used to be one submission, and Windows
 resets the graphics driver when one keeps the GPU for about 2 s, which ends the preview or the export.
 
-- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 256 passes and 2^30 reads, where a draw's reads
+- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 128 passes and 2^30 reads, where a draw's reads
   are the pixels it covers times what its shader reads for each (a path's segments, a blur's taps, a motion blur's
   travel). Passes alone would miss the other way there: many large shapes, one over another, in a single pass. An author's
   shader cannot be known and counts as 64 a pixel. An ordinary frame is well within it and stays one submission.
 - **Where it is cut**: between passes, or between two instances of one pass, whose rest goes on over what was drawn. The
   order is the same and the working texture keeps its half floats, so the pixels are the same to the bit (tested with a
   submission for nearly every instance).
+- **How much waits** (`Flight`, #3026): drawing waits for the oldest submission when more than 1,024 passes are with the
+  GPU. wgpu records each submission in a command pool of its own, two command buffers a pass, and never makes a pool
+  smaller, while NVIDIA's driver holds about 31 KB of main memory for each buffer a pool ever had. A film that went
+  through scenes of 6,500 passes a frame grew by 1.1 GB that way. Freeing the buffers, or giving the pool's memory back,
+  at each reset did not help: only few and small pools do. For the same reason all pictures' mip chains are drawn in one
+  submission.
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s.
@@ -604,6 +610,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
     while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
     A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
+    One that failed before the last load and draws in it is told too (`playable`), which takes the Studio's notice away;
+    so does showing another composition.
     The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
@@ -847,17 +855,35 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- **Sound and size, one encode** (#2238): `render` mixes the film's sound first (`moga-gpu --mix … mix.wav`, 32-bit
-  float) and hands it to the encoder with the picture (`--sound`, `--audio-bitrate`): AAC by AVAssetWriter, Media
-  Foundation's sink writer (which takes 16-bit PCM only, at 96/128/160/192 kbps) or ffmpeg, cut at the last frame
-  (`encode/sound.rs`, formal/export). A scale below 1 draws each frame at the film's size (`--size`,
+- **Sound beside the picture** (#3086): the encoders write the picture alone. While it is drawn, `moga-gpu --mix … -`
+  mixes the film's sound to its standard output and ffmpeg reads it from there and encodes it into a file of its own
+  (`ops/sound-mix.ts` encodeFilmSound, formal/export); in the end it is put beside the picture, both copied (`joinFilm`). One route for every system, codec and bitrate. The
+  mix is never in a file: as a WAVE, whose sizes are 32-bit, it could be 3 h 6 min long at most, and AVAssetWriter and
+  Media Foundation read their sound from one. The copy keeps the colour tags, HDR10's light levels, the timecode track and
+  VP9's alpha. It costs, while the film is joined, a second copy of the picture on disk. AAC begins with a packet of
+  padding that the MP4's edit list skips. Media Foundation ignores edit lists, so its readers have the sound 21 ms late,
+  as in every film ffmpeg writes; a stream without that packet is in place there, but its first 21 ms lose their attack in
+  every player.
+- **Exports that go on** (#3087): an encoder's file cannot be played until it is finished, so an export cut off in its
+  fifth hour was five hours lost. The picture is written in parts (`moga-gpu --segments <dir>`): each ends at a keyframe
+  once two minutes were worked on it, so a crash costs about that whatever the film is, and a film exported sooner
+  is one part. A part is flushed to the disk, then named, then said to be made by a small JSON beside it; what no JSON
+  vouches for does not count (`formal/export/Resume.tla`). `ops/export-run.ts` keeps them in a hidden folder beside the
+  video, with a copy of the composition's files and the sound, encoded once for the whole film since one encoded in parts
+  would click where they meet. The same `render` again draws only the frames no part has; then ffmpeg copies the parts one
+  after another into the film. It goes on only with what the parts were made of: the same media (size and time), the same
+  build of the engine, the same encoder on the same GPU. Every frame is drawn with the settings the project had when the
+  export began, what its media was recorded in and its colour configuration too: `moga-gpu --settings` reads the copy. A
+  changed composition, or other colours for its media, is a person's choice (`unfinished:
+  "continue"` finishes it as it was, `"restart"` begins again). HDR's light levels are of the whole film: the brightest of
+  its parts, stamped after the join. After each part the film's size is foreseen, and an export the disk has no room for
+  stops then, not hours later. Left alone for 14 days, an unfinished export is removed.
+- **Size, one encode** (#2238): a scale below 1 draws each frame at the film's size (`--size`,
   `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
-  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. Nothing runs after
-  the encoder: no ffmpeg mux, no libx264 resize, no second generation of loss.
+  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. The picture is encoded
+  once: no libx264 resize, no second generation of loss.
 - **Which sound** (`encode.audioCodec`, `export_sound`): an MP4 from the engine carries AAC or no sound
-  (`audioCodec: "none"` skips the mix). On Windows an AAC rate Media Foundation does not take (above 192 kbps, or
-  between its steps) is not snapped to one: the picture is encoded without sound and ffmpeg muxes the mix as AAC at that
-  rate beside it, the video copied (`ops/engine-draw.ts` MF_AAC_KBPS). The sound alone (`export_sound`) is the same mix
+  (`audioCodec: "none"` skips the mix), at any bitrate. The sound alone (`export_sound`) is the same mix
   written by ffmpeg as WAV, FLAC, M4A, MP3 or Opus (`ops/sound-export.ts`), and in the browser by Mediabunny as WAV,
   M4A or Opus (`web/src/sound-export.ts`). The hardware backends' other codecs (ALAC and HE-AAC on Apple, MP3 and
   AC-3 in Media Foundation) are not offered yet.

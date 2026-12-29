@@ -4,7 +4,7 @@
 // frame is; what the clip showed after that moment comes on that much later. At the clip's last frame nothing comes
 // after it, and at its first the whole clip comes later. Only the clip itself moves: a composition of layers has no
 // ripple. Pure: ops/registry/tsx-speed.ts reads and writes the file.
-import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { fpsOf, freeId, timeSource, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt } from './tsx-attr.ts';
 import { numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
 import type { Refusal } from './error-code.ts';
@@ -13,15 +13,13 @@ import { inlineShared } from './tsx-shared.ts';
 /** The longest hold, in seconds. */
 export const MAX_HOLD = 3600;
 
-const num = (n: number) => `{${round(n)}}`;
-
 /** Where a hold went: the held clip, and the clip that came on later (none at its end). */
 export type Frozen = { tree: TsxTree; element: string; later: string | null };
 
 /** The tree with the frame the video `element` shows at `at` (seconds on the composition's clock) held for `duration`
  * seconds, or why it cannot be. A clip has a time of its own (format 2.0): the held one is a copy of it beside it. */
 export function freezeFrame(tree: TsxTree, element: string, at: number, duration: number): Frozen | Refusal {
-  const fps = numberOf(tree.root[0]!, 'fps') ?? 30;
+  const fps = fpsOf(tree);
   const frame = 1 / fps;
   if (!Number.isFinite(duration) || duration < frame - SAME || duration > MAX_HOLD)
     return { code: 'param/invalid_value', args: { name: 'duration' }, why: `a hold lasts from a frame to ${MAX_HOLD} s` };
@@ -69,8 +67,12 @@ export function freezeFrame(tree: TsxTree, element: string, at: number, duration
   const id = freeId(f.el.id, new Set(siblings(tree.root).map((s) => s.id)));
   // the held copy plays from the cut: keys shared from a file's const are its own, moved with the rest
   const own = inlineShared(tree, f.el);
-  const shown = playedIn(own, shiftKeys(own, -cut), cut) as Record<string, string>;
-  const held: TsxEl = { ...f.el, id, attrs: { ...shown, start: num(from - w.parentStart), duration: num(duration), speed: '{0}' } };
+  const shown = playedIn(own, shiftKeys(own, -cut, fps), cut, fps) as Record<string, string>;
+  const held: TsxEl = {
+    ...f.el,
+    id,
+    attrs: { ...shown, start: timeSource(own, 'start', from - w.parentStart, fps), duration: timeSource(own, 'duration', duration, fps), speed: '{0}' },
+  };
   // in after the clip it is cut from, before what comes on later
   const before = where === 'first' ? null : f.el.id;
   const place = (list: TsxEl[]) =>

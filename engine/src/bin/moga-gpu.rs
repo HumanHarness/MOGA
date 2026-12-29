@@ -35,7 +35,13 @@
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265|prores|vp9]
 //!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--size 960x540]
-//!            [--sound mix.wav] [--audio-bitrate 192]
+//!
+//!            or --segments <dir> [--segment-seconds 120] [--segments-by <what made the first>] in place of --encode
+//!
+//! `--segments` writes the video in parts into `dir`, a new one at the first keyframe after `--segment-seconds` of work,
+//! each on the disk before the next is begun ([`Segments`]). `--segments-by` refuses an encoder or GPU other than the one
+//! named, which made the parts already there. A PQ film's light levels are left for `--stamp-light <file> <MaxCLL>
+//! <MaxFALL>`, once the parts are joined.
 //!
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
@@ -63,9 +69,8 @@
 //! cICP chunk.
 //! `--fps` is for a display list; a source has its own. `--size` draws the film at that size (even sides) in place of
 //! the composition's, the frame scaled to fill it (`Painter::paint_at`): one draw at the size encoded, not a draw at
-//! full size resized after. `--sound` is the film's mixed sound (any file with an audio track; `--mix … out.wav`
-//! writes one), written beside the picture as AAC at `--audio-bitrate` kbps (192 unless set) by the same encoder and
-//! muxer, cut at the film's end.
+//! full size resized after. The file holds the picture alone: the film's sound is put beside it once it is whole, from
+//! `--mix … -` (ops/sound-mix.ts muxFilmSound).
 //!
 //! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
 //! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
@@ -76,13 +81,13 @@
 //!
 //!   moga-gpu --serve [--device-fonts] [--media <dir>]
 //!
-//!   moga-gpu --mix <spec.json> <out.f32> [--memory-budget <pool bytes> <window bytes>]
+//!   moga-gpu --mix <spec.json> <out.f32 | -> [--memory-budget <pool bytes> <window bytes>]
 //!
 //! `--mix` mixes a film's sound with the engine's mixer (engine/src/mix.rs), the one the web export mixes with:
 //! `spec.json` is `{"sounds": [...], "from": seconds, "len": seconds}`, each sound as core/types.ts `Sound` says it but
 //! with `src` the path of its samples (48 kHz stereo 32-bit floats, interleaved: ops/sound-conform.ts). It writes the
-//! mix's samples the same way to `out.f32`, or as a 32-bit float WAVE to `out.wav` (an export's `--sound`), and prints
-//! `{"frames": n}`; 0 and no file when no sound plays then. It reads, mixes and writes a stretch at a time, so its
+//! mix's samples the same way to `out.f32` and prints `{"frames": n}`; 0 and no file when no sound plays then. To `-` the
+//! samples go to standard output, for a program that reads them as they come, and what it prints to standard error. It reads, mixes and writes a stretch at a time, so its
 //! memory does not grow with the film or its sounds.
 //!
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
@@ -95,6 +100,10 @@
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
+//!
+//! `--settings <dir>` reads the project's settings from another folder than `--media`: its moga.json (the colour
+//! configuration, the domains its pages may read) and its library/media.json (what each file was recorded in). An export
+//! names its own copy of them, so all of its frames are drawn with those it began with.
 
 use std::time::{Duration, Instant};
 
@@ -318,75 +327,38 @@ impl moga_gpu::mix::Samples for SoundFiles {
     }
 }
 
-/// A mix's samples (interleaved stereo at the mixer's rate) written to a file as they come: as they are, or, for a
-/// `.wav`, as a 32-bit float WAVE, which the encoders read as an export's `--sound` (AVAssetReader, Media Foundation's
-/// source reader, ffmpeg) with nothing lost before their AAC.
+/// A mix's samples (interleaved stereo at the mixer's rate) written as they come, to a file or, for `-`, to standard
+/// output.
 struct SoundOut {
     path: String,
-    file: std::io::BufWriter<std::fs::File>,
+    out: std::io::BufWriter<Box<dyn std::io::Write>>,
 }
 
 impl SoundOut {
-    fn new(path: &str, frames: usize) -> Result<Self, String> {
-        let header = if path.to_ascii_lowercase().ends_with(".wav") {
-            wave_header(frames).ok_or_else(|| format!("{path}: too long for a WAVE"))?
-        } else {
-            Vec::new()
+    fn new(path: &str) -> Result<Self, String> {
+        let out: Box<dyn std::io::Write> = match path {
+            "-" => Box::new(std::io::stdout()),
+            _ => Box::new(std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?),
         };
-        let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
-        let mut out = Self {
+        Ok(Self {
             path: path.to_owned(),
-            file: std::io::BufWriter::new(file),
-        };
-        out.bytes(&header)?;
-        Ok(out)
-    }
-
-    fn bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
-        use std::io::Write;
-        let path = &self.path;
-        self.file
-            .write_all(bytes)
-            .map_err(|e| format!("{path}: {e}"))
+            out: std::io::BufWriter::new(out),
+        })
     }
 
     fn write(&mut self, pcm: &[f32]) -> Result<(), String> {
-        pcm.iter().try_for_each(|v| self.bytes(&v.to_le_bytes()))
+        use std::io::Write;
+        let Self { path, out } = self;
+        pcm.iter()
+            .try_for_each(|v| out.write_all(&v.to_le_bytes()))
+            .map_err(|e| format!("{path}: {e}"))
     }
 
     fn finish(mut self) -> Result<(), String> {
         use std::io::Write;
         let path = &self.path;
-        self.file.flush().map_err(|e| format!("{path}: {e}"))
+        self.out.flush().map_err(|e| format!("{path}: {e}"))
     }
-}
-
-/// What a 32-bit float WAVE of `frames` begins with; none where its sizes do not fit the header's 32 bits.
-fn wave_header(frames: usize) -> Option<Vec<u8>> {
-    let channels = moga_gpu::mix::CHANNELS as u16;
-    let rate = moga_gpu::mix::RATE;
-    let data = frames * SoundFiles::FRAME;
-    let riff = u32::try_from(data + 50).ok()?;
-    let mut bytes = Vec::with_capacity(58);
-    bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&riff.to_le_bytes());
-    bytes.extend_from_slice(b"WAVEfmt ");
-    // WAVE_FORMAT_IEEE_FLOAT, with the cbSize a non-PCM format carries
-    bytes.extend_from_slice(&18u32.to_le_bytes());
-    bytes.extend_from_slice(&3u16.to_le_bytes());
-    bytes.extend_from_slice(&channels.to_le_bytes());
-    bytes.extend_from_slice(&rate.to_le_bytes());
-    bytes.extend_from_slice(&(rate * 4 * u32::from(channels)).to_le_bytes());
-    bytes.extend_from_slice(&(4 * channels).to_le_bytes());
-    bytes.extend_from_slice(&32u16.to_le_bytes());
-    bytes.extend_from_slice(&0u16.to_le_bytes());
-    // a fact chunk, as non-PCM WAVE asks: the frames it holds
-    bytes.extend_from_slice(b"fact");
-    bytes.extend_from_slice(&4u32.to_le_bytes());
-    bytes.extend_from_slice(&(frames as u32).to_le_bytes());
-    bytes.extend_from_slice(b"data");
-    bytes.extend_from_slice(&(data as u32).to_le_bytes());
-    Some(bytes)
 }
 
 /// A mix written to a file as raw samples, read again for each pass of a normalize.
@@ -419,6 +391,11 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
     let spec: MixSpec =
         serde_json::from_slice(&std::fs::read(spec).map_err(|e| format!("{spec}: {e}"))?)
             .map_err(|e| format!("{spec}: {e}"))?;
+    // standard output holds the samples when they go there
+    let say = |said: serde_json::Value| match out {
+        "-" => eprintln!("{said}"),
+        _ => println!("{said}"),
+    };
     let mut files = SoundFiles::default();
     // brought to a target, the mix is measured without the composition's master
     let master = match spec.normalize {
@@ -427,12 +404,12 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
     };
     let film = FilmSound::new(&spec.sounds, &mut files, spec.from, spec.len, &master)?;
     let Some(mut film) = film else {
-        println!("{{\"frames\":0}}");
+        say(serde_json::json!({ "frames": 0 }));
         return Ok(());
     };
     let frames = film.frames();
     let mut write = |path: &str| {
-        let mut written = SoundOut::new(path, frames)?;
+        let mut written = SoundOut::new(path)?;
         let mut pcm = Vec::new();
         while film.next(&mut files, &mut pcm)? {
             written.write(&pcm)?;
@@ -440,30 +417,28 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
         written.finish()
     };
     if let Some(target) = &spec.normalize {
+        // each pass writes it again from its start
+        if out == "-" {
+            return Err("--mix: a normalized mix is written to a file, not to -".into());
+        }
         let mut spool = Spool(format!("{out}.raw"));
         write(&spool.0)?;
-        let mut written = SoundOut::new(out, frames)?;
+        let mut written = SoundOut::new(out)?;
         let before = film.finish().0;
         let n = moga_gpu::loudness::normalize(&mut spool, before, target, &mut |again, pcm| {
             if again {
-                written = SoundOut::new(out, frames)?;
+                written = SoundOut::new(out)?;
             }
             written.write(pcm)
         })?;
         written.finish()?;
-        println!(
-            "{}",
-            serde_json::json!({ "frames": frames, "normalized": n })
-        );
+        say(serde_json::json!({ "frames": frames, "normalized": n }));
         return Ok(());
     }
     // the mix's loudness, after its master, is told with every mix written (docs/decisions/media.md#loudness)
     write(out)?;
     let (loudness, limited) = film.finish();
-    println!(
-        "{}",
-        serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited })
-    );
+    say(serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited }));
     Ok(())
 }
 
@@ -549,8 +524,20 @@ fn run() -> Result<(), String> {
         };
         return pages(&project, cache.as_deref(), budget, memory);
     }
+    if mode.as_deref() == Some("--stamp-light") {
+        let usage = "--stamp-light <file> <MaxCLL> <MaxFALL>";
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        let [file, cll, fall] = args.as_slice() else {
+            return Err(usage.into());
+        };
+        let (Ok(max_cll), Ok(max_fall)) = (cll.parse(), fall.parse()) else {
+            return Err(usage.into());
+        };
+        let light = encode::light::Light { max_cll, max_fall };
+        return encode::light::stamp(file.as_ref(), light);
+    }
     if mode.as_deref() == Some("--mix") {
-        let usage = "--mix <spec.json> <out.f32> [--memory-budget <pool bytes> <window bytes>]";
+        let usage = "--mix <spec.json> <out.f32 | -> [--memory-budget <pool bytes> <window bytes>]";
         let mut args = std::env::args().skip(2);
         let (spec, out) = (args.next().ok_or(usage)?, args.next().ok_or(usage)?);
         if args.next().as_deref() == Some("--memory-budget") {
@@ -581,6 +568,7 @@ fn run() -> Result<(), String> {
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
+    let mut settings = None::<String>;
     // colour interpretations (`--interpret <src>=<id>`), by src
     let mut interpretations = Vec::new();
     let mut working = moga_gpu::colour::Working::BT709;
@@ -640,6 +628,7 @@ fn run() -> Result<(), String> {
             }
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
+            "--settings" => settings = args.next(),
             "--media-backend" => media_backend = args.next(),
             "--interpret" => {
                 let v = args.next().ok_or("--interpret <src>=<id>")?;
@@ -701,6 +690,7 @@ fn run() -> Result<(), String> {
             })
         })
         .unwrap_or_else(|| ".".into());
+    let settings = settings.unwrap_or_else(|| project.clone());
     // a source file is compiled here, in process, and sampled here: nothing in between
     let mut compile_ms = None;
     let mut chars = None::<String>;
@@ -825,7 +815,8 @@ fn run() -> Result<(), String> {
             .unwrap_or_else(|| ".".into()),
     )
     // every frame, in order: the next few decode while one is drawn and encoded
-    .pace(moga_gpu::media::Pace::Every);
+    .pace(moga_gpu::media::Pace::Every)
+    .settings(&settings);
     for (src, colour) in interpretations {
         media.interpret(&src, Some(colour));
     }
@@ -905,19 +896,22 @@ fn run() -> Result<(), String> {
                 // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
                 match page_cache.as_deref().filter(|_| !unexact) {
                     Some(dir) => {
-                        let base = project.clone();
+                        let (base, said) = (project.clone(), settings.clone());
                         let cached = moga_gpu::outside::cache::Cached::new(
-                            move || Ok(Box::new(Cef::new(base, &shipped)?)),
+                            move || Ok(Box::new(Cef::new(base, &shipped)?.settings(said))),
                             &project,
                             dir,
                             page_budget,
-                        )?;
+                        )?
+                        .settings(&settings);
                         let counts = cached.counts();
                         gpu.outside = Some(Box::new(cached));
                         Some(counts)
                     }
                     None => {
-                        gpu.outside = Some(Box::new(Cef::new(project.clone(), &shipped)?));
+                        gpu.outside = Some(Box::new(
+                            Cef::new(project.clone(), &shipped)?.settings(&settings),
+                        ));
                         None
                     }
                 }
@@ -940,8 +934,8 @@ fn run() -> Result<(), String> {
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (w, h) = film.size();
-    if let Some(path) = &export.path {
-        let done = export.run(path, &mut painter, &mut gpu, &adapter, &film, w, h, json);
+    if let Some(path) = export.path.clone() {
+        let done = export.run(&path, &mut painter, &mut gpu, &adapter, &film, w, h, json);
         say_pages();
         return done.and_then(|()| outside_done(&mut gpu));
     }
@@ -1202,17 +1196,88 @@ fn write_png(
         .map_err(|e| format!("{path}: {e}"))
 }
 
+/// `--segments`: a film written in parts, each whole on the disk before the next is begun, so an export that is cut off
+/// keeps all but the last few minutes of its work (ops/export-run.ts joins them). Each is `<from>-<to>.<ext>`, `to` the
+/// frame after its last, with what is known of it in `<from>-<to>.json`, written after it: where that is, the part is.
+struct Segments {
+    dir: std::path::PathBuf,
+    /// how long a part is worked on before the next keyframe ends it
+    each: Duration,
+    /// what drew and encoded the first part ([`Self::made`]): every part's, or their pictures would differ
+    made: Option<String>,
+}
+
+/// How long a part is worked on unless `--segment-seconds` says: what an export that is cut off has to do again.
+const SEGMENT: Duration = Duration::from_secs(120);
+
+impl Segments {
+    /// The part being written. Its name is this process's own: one that was killed may still hold its own open.
+    fn writing(&self, ext: &str) -> std::path::PathBuf {
+        self.dir
+            .join(format!("writing-{}.{ext}", std::process::id()))
+    }
+
+    /// Refuses an encoder or GPU that is not the one the parts before were made by.
+    fn check(&mut self, made: String) -> Result<(), String> {
+        match &self.made {
+            Some(before) if *before != made => Err(format!(
+                "segments made by another encoder: they are by {before}, and this one is {made}"
+            )),
+            _ => {
+                self.made = Some(made);
+                Ok(())
+            }
+        }
+    }
+
+    /// Puts the finished part of frames [from, to) in its place, on the disk with what is known of it before this returns.
+    fn keep(
+        &self,
+        ext: &str,
+        from: u64,
+        to: u64,
+        summary: &encode::Summary,
+        light: Option<encode::light::Light>,
+    ) -> Result<(), String> {
+        let name = format!("{from:08}-{to:08}");
+        let failed = |e: std::io::Error| format!("{}: {e}", self.dir.join(&name).display());
+        let flushed = |f: &std::path::Path| {
+            // open for writing: Windows flushes no other
+            let file = std::fs::OpenOptions::new().write(true).open(f)?;
+            file.sync_all()
+        };
+        let part = self.writing(ext);
+        flushed(&part).map_err(failed)?;
+        std::fs::rename(&part, self.dir.join(format!("{name}.{ext}"))).map_err(failed)?;
+        let said = self.writing("json");
+        let json = serde_json::json!({
+            "from": from, "to": to, "bytes": summary.bytes, "made": self.made, "light": light,
+        });
+        std::fs::write(&said, json.to_string()).map_err(failed)?;
+        flushed(&said).map_err(failed)?;
+        std::fs::rename(&said, self.dir.join(format!("{name}.json"))).map_err(failed)?;
+        // the names too, where a folder can be flushed
+        #[cfg(unix)]
+        std::fs::File::open(&self.dir)
+            .and_then(|d| d.sync_all())
+            .map_err(failed)?;
+        eprintln!("moga-gpu: segment {from} {to}");
+        Ok(())
+    }
+}
+
 /// `--encode` and its settings: the frames drawn and handed to an encoder (moga_gpu::encode), timed.
 #[derive(Default)]
 struct Export {
     path: Option<String>,
+    segments: Option<Segments>,
+    segment_seconds: Option<f64>,
+    segments_by: Option<String>,
     prefer: Option<String>,
     codec: Option<String>,
     rate: Option<encode::Rate>,
     keyframe: Option<f64>,
     fps: Option<f64>,
-    sound: Option<String>,
-    audio_kbps: Option<u32>,
     size: Option<(u32, u32)>,
     ten_bit: bool,
     prioritize_speed: bool,
@@ -1231,6 +1296,17 @@ impl Export {
         };
         match a {
             "--encode" => self.path = Some(value(a)?),
+            "--segments" => {
+                let dir = value(a)?;
+                self.path = Some(dir.clone());
+                self.segments = Some(Segments {
+                    dir: dir.into(),
+                    each: SEGMENT,
+                    made: None,
+                });
+            }
+            "--segment-seconds" => self.segment_seconds = Some(num(value(a)?, a)?),
+            "--segments-by" => self.segments_by = Some(value(a)?),
             "--encoder" => self.prefer = Some(value(a)?),
             "--codec" => self.codec = Some(value(a)?),
             "--crf" => self.rate = Some(encode::Rate::Crf(num(value(a)?, a)? as f32)),
@@ -1238,8 +1314,6 @@ impl Export {
             "--bitrate" => self.rate = Some(encode::Rate::Bitrate(num(value(a)?, a)? as u32)),
             "--keyframe" => self.keyframe = Some(num(value(a)?, a)?),
             "--fps" => self.fps = Some(num(value(a)?, a)?),
-            "--sound" => self.sound = Some(value(a)?),
-            "--audio-bitrate" => self.audio_kbps = Some(num(value(a)?, a)? as u32),
             "--size" => {
                 let v = value(a)?;
                 let size = v
@@ -1269,7 +1343,7 @@ impl Export {
 
     #[allow(clippy::too_many_arguments)]
     fn run(
-        &self,
+        &mut self,
         path: &str,
         painter: &mut Painter,
         gpu: &mut Renderer,
@@ -1298,15 +1372,31 @@ impl Export {
         s.threads = self.threads;
         s.alpha = self.alpha;
         s.crop = self.crop;
-        s.frame_count = Some(film.len());
-        s.sound = self.sound.as_ref().map(Into::into);
-        if let Some(k) = self.audio_kbps {
-            s.audio_kbps = k;
-        }
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();
-        let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
-        let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
+        let ext = s.codec.ext();
+        let gpu_name = adapter.get_info().name;
+        let mut segments = self.segments.take();
+        if let Some(parts) = &mut segments {
+            if let Some(each) = self.segment_seconds {
+                parts.each = Duration::try_from_secs_f64(each)
+                    .map_err(|e| format!("--segment-seconds: {e}"))?;
+            }
+            parts.made = self.segments_by.take();
+            s.path = parts.writing(ext);
+            s.part = true;
+        }
+        let open = |gpu: &Renderer, segments: &mut Option<Segments>| {
+            let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
+            let encoder = encode::Encoder::new(&gpu.device, backend, &s);
+            if let Some(parts) = segments {
+                parts.check(format!("{} on {gpu_name}", encoder.name()))?;
+            }
+            Ok::<_, String>(encoder)
+        };
+        let mut encoder = open(gpu, &mut segments)?;
+        // every encoder's distance between keyframes: a part ends where the next keyframe would be
+        let gop = ((s.fps * s.keyframe).round() as u64).max(1);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
         let count = film.len();
         // the clips a frame half a second on shows, read ahead while these are drawn and encoded, so a cut to one
@@ -1314,6 +1404,11 @@ impl Export {
         let lead = (s.fps * 0.5).round().max(1.0) as usize;
         let t1 = Instant::now();
         let mut first = None;
+        let mut begun = Instant::now();
+        // what the parts before this one came to
+        let mut kept = Vec::<encode::Summary>::new();
+        let mut brightest = None::<encode::light::Light>;
+        let mut encoded = Vec::new();
         // asked for by ops/engine-run.ts: how far it is, on stderr, at most every PROGRESS
         let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
         // per frame, milliseconds: sampling and painting (with the wait for its clips' frames), then drawing
@@ -1338,11 +1433,28 @@ impl Export {
                 eprintln!("moga-gpu: encoded {}", i + 1);
                 *at = Instant::now();
             }
+            if let Some(parts) = &mut segments
+                && i + 1 < count
+                && begun.elapsed() >= parts.each
+                && (n + 1 - base).is_multiple_of(gop)
+            {
+                encoded.append(&mut encoder.times);
+                let (summary, light) = encoder
+                    .finish(&gpu.device, &gpu.queue)
+                    .map_err(|e| lost_at(n, e))?;
+                parts.keep(ext, base, n + 1, &summary, light)?;
+                kept.push(summary);
+                brightest = encode::light::Light::brighter(brightest, light);
+                encoder = open(gpu, &mut segments)?;
+                first = None;
+                begun = Instant::now();
+            }
         }
         let last = film.number(count - 1);
         encoder
             .drain(&gpu.device, &gpu.queue)
             .map_err(|e| lost_at(last, e))?;
+        encoded.append(&mut encoder.times);
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
@@ -1358,12 +1470,19 @@ impl Export {
         let stages = serde_json::json!({
             "paint": stage(times.iter().map(|t| t.0).collect()),
             "draw": stage(times.iter().map(|t| t.1).collect()),
-            "convert": stage(encoder.times.iter().map(|t| t.0).collect()),
-            "submit": stage(encoder.times.iter().map(|t| t.1).collect()),
+            "convert": stage(encoded.iter().map(|t| t.0).collect()),
+            "submit": stage(encoded.iter().map(|t| t.1).collect()),
         });
-        let (summary, light) = encoder
+        let (mut summary, light) = encoder
             .finish(&gpu.device, &gpu.queue)
             .map_err(|e| lost_at(last, e))?;
+        if let Some(parts) = &segments {
+            let base = first.unwrap_or(last);
+            parts.keep(ext, base, last + 1, &summary, light)?;
+        }
+        summary.frames += kept.iter().map(|s| s.frames).sum::<u64>();
+        summary.bytes += kept.iter().map(|s| s.bytes).sum::<u64>();
+        let light = encode::light::Light::brighter(brightest, light);
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
