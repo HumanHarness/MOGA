@@ -585,6 +585,50 @@ test('undo never writes over what the program that held the file open wrote to i
   assert.equal(fs.readFileSync(file, 'utf8'), '{"label":"theirs"}\n');
 });
 
+for (const removed of [false, true])
+  test(`an undo that fails part way never ${removed ? 'removes' : 'writes over'} what the program that held the file open wrote meanwhile`, async () => {
+    const dir = jsonProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const [first, second] = ['assets/cardLabel.json', 'assets/ctaButton.json'].map((f) => path.join(dir, f)) as [string, string];
+    await history.exclusive(p, () =>
+      history.around(p, who('put_asset'), () => {
+        if (removed) fs.rmSync(first);
+        else writeFileAtomic(first, '{"label":"new"}\n');
+        writeFileAtomic(second, '{"label":"new"}\n');
+      }),
+    );
+    const { renameSync: rename, rmSync: rm } = fs;
+    let failed = false;
+    let refused = 0;
+    // another program has the first file open as the undo puts it back, and writes it
+    const refuseOnce = (file: fs.PathLike) => {
+      if (!failed || file !== first || refused++ > 0) return;
+      fs.writeFileSync(first, '{"label":"theirs"}\n');
+      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    };
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+      if (to === second) {
+        failed = true;
+        throw Object.assign(new Error('EIO: i/o error, rename'), { code: 'EIO' });
+      }
+      refuseOnce(to);
+      return rename(from, to);
+    }) as typeof fs.renameSync;
+    fs.rmSync = ((file: fs.PathLike, o?: fs.RmOptions) => {
+      refuseOnce(file);
+      return rm(file, o);
+    }) as typeof fs.rmSync;
+    try {
+      assert.throws(() => history.undo(p, who('undo').author), /EIO/);
+    } finally {
+      fs.renameSync = rename;
+      fs.rmSync = rm;
+    }
+    assert.equal(refused, 1, 'refused once, and left alone after');
+    assert.equal(fs.readFileSync(first, 'utf8'), '{"label":"theirs"}\n');
+  });
+
 test('a settings file whose rename Windows keeps refusing, written in place and cut by a full disk, is put back as it was', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   const file = path.join(dir, 'settings.json');

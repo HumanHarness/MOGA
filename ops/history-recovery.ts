@@ -58,15 +58,21 @@ export function recoverPlan(dir: string, head: Head) {
     // The recorded stamp also protects an editor replacing a file with identical bytes.
     const staged = JSON.parse(fs.readFileSync(active, 'utf8')) as string[];
     for (const [i, { abs, tmp, restore, before, after }] of files.entries()) {
-      const applied = after === null ? fs.existsSync(tmp) : !fs.existsSync(tmp) && stamp(abs) === staged[i];
-      if (!applied || actual(abs) !== after) continue;
-      if (before === null) whenFree(() => fs.rmSync(abs));
+      // looked at again before each try: who held the file open may have written it, and that stays
+      const applied = () => (after === null ? fs.existsSync(tmp) : !fs.existsSync(tmp) && stamp(abs) === staged[i]) && actual(abs) === after;
+      if (!applied()) continue;
+      if (before === null)
+        whenFree(() => {
+          if (applied()) fs.rmSync(abs);
+        });
       else {
         const bytes = fs.readFileSync(local(dir, 'history/objects/' + before));
         if (digest(bytes) !== before) throw new Error('Damaged undo object for ' + abs);
         fs.rmSync(restore, { force: true });
         fs.writeFileSync(restore, bytes, { flag: 'wx', flush: true });
-        if (stamp(abs) === staged[i] && actual(abs) === after) renameWhenFree(restore, abs);
+        whenFree(() => {
+          if (applied()) fs.renameSync(restore, abs);
+        });
       }
     }
   }
