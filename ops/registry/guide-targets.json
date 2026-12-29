@@ -843,6 +843,19 @@
       "controls": ["rail-*"]
     },
     {
+      "id": "desktop-app",
+      "panel": null,
+      "en": {
+        "title": "Desktop app",
+        "what": "In the web version, download MOGA for this computer."
+      },
+      "zh": {
+        "title": "桌面版",
+        "what": "在网页版里下载适合这台电脑的 MOGA 桌面版。"
+      },
+      "controls": ["rail-download", "rail-tip-download"]
+    },
+    {
       "id": "search",
       "panel": null,
       "en": {
@@ -9878,7 +9891,7 @@
     {
       "id": "rail-*",
       "panel": null,
-      "kind": "Text",
+      "kind": "Hint",
       "file": "studio/features/rail.tsx",
       "features": ["rail"]
     },
@@ -9934,8 +9947,13 @@
       "id": "rail-download",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
-      "kind": "Press",
-      "file": "studio/features/download.tsx"
+      "kind": "Hint",
+      "label": {
+        "en": "Download MOGA for desktop (%{os}): use your Claude Code and Codex subscriptions and render on your computer",
+        "zh": "下载 MOGA 桌面版（%{os}）：用你的 Claude Code、Codex 订阅，在电脑上渲染出片"
+      },
+      "file": "studio/features/download.tsx",
+      "features": ["desktop-app"]
     },
     {
       "id": "rail-home",
@@ -9964,7 +9982,7 @@
     {
       "id": "rail-more",
       "panel": null,
-      "kind": "Text",
+      "kind": "Hint",
       "file": "studio/features/rail.tsx"
     },
     {
@@ -10000,19 +10018,43 @@
     {
       "id": "rail-search",
       "panel": null,
-      "kind": "Press",
+      "kind": "Hint",
       "file": "studio/features/rail.tsx"
     },
     {
       "id": "rail-settings",
       "panel": null,
-      "kind": "Press",
+      "kind": "Hint",
       "file": "studio/features/rail.tsx"
     },
     {
       "id": "rail-tip-*",
       "panel": null,
-      "kind": "Tooltip",
+      "kind": "Hint",
+      "file": "studio/features/rail.tsx"
+    },
+    {
+      "id": "rail-tip-download",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Hint",
+      "label": {
+        "en": "Download MOGA for desktop (%{os}): use your Claude Code and Codex subscriptions and render on your computer",
+        "zh": "下载 MOGA 桌面版（%{os}）：用你的 Claude Code、Codex 订阅，在电脑上渲染出片"
+      },
+      "file": "studio/features/download.tsx",
+      "features": ["desktop-app"]
+    },
+    {
+      "id": "rail-tip-search",
+      "panel": null,
+      "kind": "Hint",
+      "file": "studio/features/rail.tsx"
+    },
+    {
+      "id": "rail-tip-settings",
+      "panel": null,
+      "kind": "Hint",
       "file": "studio/features/rail.tsx"
     },
     {
@@ -12999,7 +13041,7 @@
     {
       "id": "draft-preview",
       "panel": "chat",
-      "kind": "View",
+      "kind": "Hint",
       "file": "studio/features/chat.tsx"
     },
     {

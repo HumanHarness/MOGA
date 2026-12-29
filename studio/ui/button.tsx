@@ -158,12 +158,15 @@ function ProgressFill(props: { value: Accessor<number | null>; testID?: string }
 
 /** `danger`: a press that destroys, asked once more (filled in the bad colour). */
 type IconVariant = 'standard' | 'tonal' | 'filled' | 'danger';
-/** The bubble an icon button names itself in; `off` keeps it away (a menu is open over it). */
-export function Hint(props: { children: string; off?: boolean }) {
+/** The bubble an icon button names itself in: what a `tooltip` is given wherever it is only words, which NSH shows in an
+ * element alone. `off` keeps it away (a menu is open over it); `rail`: beside a switch of the Control Rail, not over it. */
+export function Hint(props: { children: string; off?: boolean; rail?: boolean; testID?: string }) {
   return (
     <Tooltip
       class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
-      delay={400}
+      placement={props.rail ? 'right' : undefined}
+      delay={props.rail ? 600 : 400}
+      testID={props.testID}
       disabled={props.off || menuShowing() || carrying()}
     >
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{props.children}</Text>
