@@ -779,11 +779,16 @@ Forced Aligner 3.4.5's alignment of the reference text (an aligner's boundaries,
 aligner's words 788 of 874 English, 777 of 829 Chinese and 722 of 761 Japanese were found. A word starts late by
 50 to 54 ms on average in all three, 56 to 60 ms in median absolute error, with 90 % within 122 to 138 ms and 96 to 99 %
 within 200 ms; it ends late by 66 to 76 ms, 89 to 93 % within 200 ms. The lateness is CTC's: a piece is emitted a row or
-so after it begins. The whole pipeline (VAD, segments, margins) costs about a point against reading each sentence
-alone: en 11.8 % against 10.5 % WER, zh 12.7 % against 11.7 % CER, ja 8.8 % against 7.7 % (NFKC, punctuation removed,
-numbers as written, so not comparable with #1860's figures). The sentences were first brought to one peak level: 29 of
-the 40 English recordings peak under −30 dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong
-before quiet speech was raised (#2444, below). `scripts/bench-speech.ts` measures speed on a machine, the desktop's
+so after it begins. Against word times marked by hand (the 160 recordings of the TIMIT sample NLTK distributes, 16
+speakers, 1,351 of 1,394 words found, 3.4 % WER; not kept in the repository, as its licence is non-commercial) English
+gives the same picture: a word starts late by 40 ms on average, 58 ms in median absolute error, 90 % within 127 ms and
+99.6 % within 200 ms, and ends late by 76 ms, 93.7 % within 200 ms. No Chinese or Japanese speech with words marked by
+hand was found under a licence that allows using it: those two rest on the aligner alone. The whole pipeline (VAD,
+segments, margins) costs about a point against reading each sentence alone: en 11.8 % against 10.5 % WER, zh 12.7 %
+against 11.7 % CER, ja 8.8 % against 7.7 % (NFKC, punctuation removed, numbers as written, so not comparable with
+#1860's figures). The sentences were first brought to one peak level: 29 of the 40 English recordings peak under −30
+dBFS, the VAD scores them 0, and as recorded 75.9 % of the English was wrong before quiet speech was raised
+(#2444, below). `scripts/bench-speech.ts` measures speed on a machine, the desktop's
 operation or the web version in a Playwright browser. On a 506.8 s reading the desktop took 0.062 of real time on the
 Mac mini (M2 Pro) and 0.033 on the Dell G15 (i7-11800H), and Chromium, with the model cached, 0.20 and 0.15: the tab is
 not cross-origin isolated, so the runtime has one thread. The MacBook Air was not measured. Playwright's own Firefox 162
@@ -796,11 +801,27 @@ near −45 dBFS (a lavalier set low, gain turned down) scored 0 throughout and w
 read the sound through `leveled` (`ops/speech/level.ts`): a gain that brings the loudest peak within 2 s either side up
 to −18 dBFS, never lowers anything, raises by at most 30 dB, and moves smoothly from one 32 ms block to the next, so
 nothing moves in time and a recording made at a working level is read as it is. It is a function of the samples read
-in order, so both passes, and a run resumed, hear the same sound (`RUN_VERSION` 2: runs kept before are read again).
+in order, so both passes, and a run resumed, hear the same sound (`RUN_VERSION`: runs of another version are read again).
 On the 40 FLEURS sentences as recorded, English went from 75.8 % WER with 29 sentences empty to 12.6 % with none, and
 Japanese from 25.8 % CER with 7 empty to 9.6 % with none; Chinese, recorded at −25 to −5 dBFS, stayed at 12.8 %. Pink
 noise and hum alone at −40 to −60 dBFS still give no segment. A target of −26 dBFS heard the Japanese at 11.8 % and one
 of −12 dBFS changed the Chinese.
+
+<a id="speech-quiet"></a>
+**Speech still too quiet after that is said, never written down as silence (#1871).** 30 dB brings speech peaking at
+−60 dBFS near enough: on 12 English and 8 Chinese and Japanese FLEURS sentences scaled to peak there, 14.9 % WER, 19.8 %
+and 6.2 % CER, against 12.8 %, 17.6 % and 7.6 % at −30 dBFS. At −66 dBFS Chinese is 55 % wrong, and at −72 dBFS half of
+the Chinese sentences are not found at all. So where the loudest peak within 2 s stays under −60 dBFS and is not digital
+silence, the file is decoded once more and those parts alone, raised by up to 54 dB, are given to the VAD: a second or more
+of speech in all becomes the transcript's `quiet`, stretches in seconds of the file where words are missing or wrong. A
+recording with no such part is read as before, at no cost. `transcribe` and `transcript` answer `quiet`, `add_captions`
+names the files in `too_quiet` when its clips play such a stretch, and the Studio says it with the file's or the
+captions' done notice, and in place of "Nobody speaks in it".
+
+The words are not read at that gain. It would find more of them (Chinese at −66 dBFS 31 % wrong instead of 55 %), but
+over 250 noises of ESC-50 peaking at −54 dBFS it wrote words nobody said in 18, against 7. Of those noises at −62 dBFS 6
+have a second or more taken for quiet speech (insects, coughing, a siren). Quiet speech within 2 s of loud sound is not
+raised and not told of: the gain follows the louder one.
 
 <a id="captions"></a>
 **Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled

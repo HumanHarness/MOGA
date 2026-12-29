@@ -56,6 +56,22 @@ test("a transcription is asked for from the file's menu and followed to its end"
   says('talk.mp4 转写完成');
 });
 
+test('speech too quiet to be written down is said when the file is done, among others too, and never called silence', async () => {
+  const network = { ...desktop.network, [post('transcript')]: ok({ words: [], segments: [], quiet: [[3, 7]] }) };
+  const app = await open('./transcribe-entry.tsx', { ...desktop, network });
+  const says = (text: string) => app.texts().some((t) => t.includes(text));
+  await app.keyboard.press('f10');
+  await app.waitUntil(() => says('talk.mp4 转写完成。有些说话声太小'));
+  await app.rightClick('id:written');
+  await app.waitUntil(() => app.menu() !== null);
+  await app.chooseMenuItem('复制文字稿');
+  await app.waitUntil(() => says('里面有人说话，但声音太小'));
+  // the next one, with nothing quiet in it, is just done
+  await app.keyboard.press('f11');
+  await app.waitUntil(() => says('walk.mp4 转写完成'));
+  expect(says('声音太小') || says('说话声太小')).toBe(false);
+});
+
 test('stopping one asks the server, and it goes', async () => {
   const app = await open('./transcribe-entry.tsx', desktop);
   await app.keyboard.press('f7');

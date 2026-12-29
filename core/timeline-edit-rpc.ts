@@ -738,6 +738,8 @@ export type TimelineEditResults = {
     tracks: { track: string; lines: number }[];
     start?: number;
     untranscribed?: string[];
+    /** files that say something these clips play too quietly to be written down well: captions are missing or wrong there */
+    too_quiet?: string[];
     /** with subtitles: the format read (srt, vtt, ass) */
     format?: string;
     /** with subtitles: what of the file was not carried over (an ASS file's look, inline italic or bold, lines skipped) */

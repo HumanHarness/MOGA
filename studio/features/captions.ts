@@ -40,7 +40,7 @@ async function caption(clips: RowClip[], of: { elements: string[] } | { from: st
     if (!ready || !current()) return;
     const made = await rpc('add_captions', { composition, ...of, ...(old ? { into: old.id } : {}) }, w);
     if (!current()) return;
-    w.run(() => tell(tr('captions.made', { n: made.tracks.reduce((n, t) => n + t.lines, 0) })));
+    w.run(() => tell(tr(made.too_quiet ? 'captions.made_quiet' : 'captions.made', { n: made.tracks.reduce((n, t) => n + t.lines, 0) })));
     await w.run(refresh);
   } catch (e) {
     if (current()) w.run(() => tellError(errorWords(e), e));

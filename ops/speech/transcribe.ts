@@ -8,6 +8,10 @@
 // stretch that segment needs. The second decode costs a few percent of the run and leaves every word as one pass
 // over the whole sound made it.
 //
+// Speech too quiet to be written down well is told apart from silence (#1871): where the first pass met sound under what
+// level.ts raises to a level the models hear, those parts alone are read once more, raised further, and only asked
+// whether someone speaks in them (quiet). A recording at a working level has none, and is read as before.
+//
 // A run says how far it got after each segment (kept), as a TranscribeRun; given one back (resume), a later run of the
 // same file starts after its last segment instead of from the start (#2084), and ends with the same words. Where it is
 // kept is the caller's: on the desktop, ops/speech/runs.ts.
@@ -15,7 +19,7 @@ import type { SpeechSegment, Transcript, TranscriptWord } from '../../core/trans
 import { sampleChunks } from '../media-read.ts';
 import { RATE } from './fbank.ts';
 import { SPEECH_FILES, SPEECH_MODEL, speechFile } from './files.ts';
-import { leveled } from './level.ts';
+import { faintOnly, leveled } from './level.ts';
 import { loadSenseVoice, type Recognised, type Recogniser, type SpeechLanguage } from './sense-voice.ts';
 import { segmentsOf, speechScores } from './vad.ts';
 import { wordsOf } from './words.ts';
@@ -26,13 +30,18 @@ import { wordsOf } from './words.ts';
  * instead of 0.18 s, and the Japanese sentence gets its comma and number as sherpa-onnx writes them). */
 const MARGIN = 0.2;
 
+/** Seconds of quiet speech in all worth telling of: less is as often a knock, a laugh or a cow (of 250 ESC-50 noises
+ * peaking at −62 dBFS, 16 have some and 6 a second or more; a sentence has several). */
+const QUIET_LEAST = 1;
+
 export type TranscribeStep = 'fetch' | 'read' | 'find' | 'transcribe';
 export type TranscribeProgress = (step: TranscribeStep, done: number, total: number) => void;
 
-export type Transcribed = Pick<Transcript, 'duration' | 'lang' | 'by' | 'segments' | 'words'>;
+export type Transcribed = Pick<Transcript, 'duration' | 'lang' | 'by' | 'segments' | 'words' | 'quiet'>;
 
-/** 2: the sound is leveled (#2444), so a run kept before found its segments in other samples. */
-export const RUN_VERSION = 2;
+/** 2: the sound is leveled (#2444), so a run kept before found its segments in other samples. 3: it says where
+ * speech is too quiet (quiet). */
+export const RUN_VERSION = 3;
 
 /** How far a run got: the segments it found (those read so far with the ends their words gave them), how many it has
  * read, their words, and how long each language was heard. */
@@ -43,6 +52,8 @@ export type TranscribeRun = {
   asked: SpeechLanguage;
   duration: number;
   segments: SpeechSegment[];
+  /** stretches of speech too quiet to be written down well (core/transcript.ts) */
+  quiet: SpeechSegment[];
   read: number;
   words: TranscriptWord[];
   langs: [string, number][];
@@ -79,16 +90,25 @@ export async function transcribeFile(
   );
   o.signal?.throwIfAborted();
   // quiet speech is raised before either pass hears it (level.ts)
-  const sound = () => leveled(floats(sampleChunks(file, { rate: RATE, channels: 1, ...(o.signal ? { signal: o.signal } : {}) })), RATE);
+  const decoded = () => floats(sampleChunks(file, { rate: RATE, channels: 1, ...(o.signal ? { signal: o.signal } : {}) }));
+  const sound = (faint?: () => void) => leveled(decoded(), RATE, faint);
   // reading and finding are one pass over the sound; a run that resumes has its segments already
   say('read', 0, 1);
   say('find', 0, 1);
-  let duration: number, segments: SpeechSegment[];
-  if (earlier) ({ duration, segments } = earlier);
+  let duration: number, segments: SpeechSegment[], quiet: SpeechSegment[];
+  if (earlier) ({ duration, segments, quiet } = earlier);
   else {
-    const found = await speechScores(sound(), vad!, o.signal ? { signal: o.signal } : {});
+    const within = o.signal ? { signal: o.signal } : {};
+    let faint = false;
+    const found = await speechScores(
+      sound(() => (faint = true)),
+      vad!,
+      within,
+    );
     duration = found.samples / RATE;
     segments = segmentsOf(found.scores, duration);
+    quiet = faint ? segmentsOf((await speechScores(faintOnly(decoded(), RATE), vad!, { ...within, gaps: true })).scores, duration) : [];
+    if (quiet.reduce((n, s) => n + s.end - s.start, 0) < QUIET_LEAST) quiet = [];
   }
   const first = earlier?.read ?? 0;
   const sv = o.recogniser ?? (await loadSenseVoice(model!, new TextDecoder().decode(tokens!)));
@@ -135,7 +155,7 @@ export async function transcribeFile(
       if (said.length) s.start = Math.min(s.start, said[0]!.start);
       if (last) s.end = last.end = Math.max(last.start, s.end);
       words.push(...said);
-      o.kept?.({ version: RUN_VERSION, by: SPEECH_MODEL, asked, duration, segments, read: i + 1, words, langs: [...langs] });
+      o.kept?.({ version: RUN_VERSION, by: SPEECH_MODEL, asked, duration, segments, quiet, read: i + 1, words, langs: [...langs] });
     }
   } finally {
     await stretches.close();
@@ -143,7 +163,7 @@ export async function transcribeFile(
   }
   say('transcribe', segments.length, segments.length);
   const lang = o.lang && o.lang !== 'auto' ? o.lang : ([...langs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '');
-  return { duration, lang, by: SPEECH_MODEL, segments, words };
+  return { duration, lang, by: SPEECH_MODEL, segments, words, ...(quiet.length ? { quiet } : {}) };
 }
 
 /** A segment being read: the seconds it was given, the sample they start at, the sound, and what was heard in it. */

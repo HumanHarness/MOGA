@@ -43,6 +43,15 @@ export function heard(words: TranscriptWord[], p: Played): Heard[] {
   return out;
 }
 
+/** Whether a sound plays any of a stretch of its file, forwards. */
+export function plays(span: { start: number; end: number }, p: Played): boolean {
+  const map = p.map ?? [
+    [0, p.in ?? 0],
+    [p.dur, (p.in ?? 0) + p.dur],
+  ];
+  return map.slice(1).some(([, to], k) => span.start < to! && span.end > map[k]![1]!);
+}
+
 /** The sounds in as few lanes as hold them without two at once: a conversation cut together is one lane, two people
  * speaking over each other are two, so their words never mix in a line. */
 export function lanesOf<T extends Played>(sounds: T[]): T[][] {

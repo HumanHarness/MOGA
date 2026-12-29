@@ -7,6 +7,7 @@ import { signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Job } from '../../core/render-rpc.ts';
 import { transcriptText } from '../../core/transcript.ts';
+import type { TranscriptSummary } from '../../core/transcript-rpc.ts';
 import { base, rpc, stillInProject } from '../api';
 import { isOpen, openSide } from '../panels';
 import { here, scopedComputed } from '../scope';
@@ -20,13 +21,15 @@ import { fileWaits } from './file-waits';
 export type TranscribeJob = Job & { input: { media: string; src: string; lang?: string; replace?: boolean } };
 const isTranscription = (j: Job): j is TranscribeJob => j.kind === 'transcribe' && typeof (j.input as { src?: unknown } | null)?.src === 'string';
 
-/** Each project's own jobs, the latest for each file. `batch` counts what was finished since nothing was going on. */
+/** Each project's own jobs, the latest for each file. `batch` counts what was finished since nothing was going on,
+ * `quiet` those of them where someone speaks too quietly to be written down well. */
 const project = scopedComputed(() => ({
   base: base(),
   jobs: signal<TranscribeJob[]>([]),
   gone: new Set<string>(),
   snapshot: 0,
   batch: 0,
+  quiet: 0,
   waits: fileWaits(),
 }));
 export const nameOf = (j: TranscribeJob) => j.input.src.split('/').pop()!;
@@ -53,11 +56,13 @@ export function heardTranscription(job: Job) {
   p.waits.hear(job.input.src, job);
   if (job.status !== 'done' || (was && ended(was))) return;
   p.batch++;
+  if ((job.result as Partial<TranscriptSummary> | undefined)?.quiet?.length) p.quiet++;
   // its file is marked in the library, and once the last one is in the person is told, wherever they are by then
   void browse().catch(() => {});
   if (p.jobs().some((j) => !ended(j))) return;
-  tell(p.batch > 1 ? tr('transcribe.done_n', { n: p.batch }) : tr('transcribe.done', { name: nameOf(job) }));
-  p.batch = 0;
+  if (p.batch > 1) tell(p.quiet ? tr('transcribe.done_n_quiet', { n: p.batch, k: p.quiet }) : tr('transcribe.done_n', { n: p.batch }));
+  else tell(tr(p.quiet ? 'transcribe.done_quiet' : 'transcribe.done', { name: nameOf(job) }));
+  p.batch = p.quiet = 0;
 }
 
 /** The jobs as the server has them, on every connection. One heard of while they were read is newer. */
@@ -176,7 +181,7 @@ async function copyTranscript(media: string, title: string) {
   try {
     const t = await rpc('transcript', { media }, w);
     const text = transcriptText((t?.words ?? []).map(([word]) => word));
-    await w.run(() => (text ? copy(text, title) : tell(tr('transcribe.silent'))));
+    await w.run(() => (text ? copy(text, title) : tell(tr(t?.quiet ? 'transcribe.too_quiet' : 'transcribe.silent'))));
   } catch (e) {
     w.run(() => tellError(errorWords(e), e));
   }

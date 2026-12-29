@@ -35,6 +35,9 @@ export type Transcript = {
   made: string;
   segments: SpeechSegment[];
   words: TranscriptWord[];
+  /** Stretches where someone speaks too quietly to be written down well: words are missing or wrong there, and a stretch
+   * may be in none of `segments`. Left out when there are none, or when what wrote it does not say. */
+  quiet?: SpeechSegment[];
 };
 
 /** Where a media file's transcript lives in its project, relative to the project. */
@@ -60,6 +63,7 @@ export function parseTranscript(v: unknown): Transcript {
   };
   spans(t.segments, 'segments');
   spans(t.words, 'words');
+  if (t.quiet !== undefined) spans(t.quiet, 'quiet');
   if (t.words.some((w) => typeof w.text !== 'string' || (w.speaker !== undefined && typeof w.speaker !== 'string')))
     throw new Error("each of a transcript's words has its text");
   return t;
