@@ -13,23 +13,30 @@ export async function deletedWaiting() {
   await ensureProject(PROJECT);
   const out = PROJECT + '/out';
   fs.mkdirSync(out, { recursive: true });
-  let ended: Promise<string> | undefined;
+  const begun = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  const ended = writeInStorage(
+    out + '/film.mp4',
+    async (put) => {
+      begun.resolve();
+      await held.promise;
+      put(new Uint8Array(2 * MIB), 0);
+    },
+    (run) => run(),
+  ).then(
+    () => 'made',
+    (e: Error) => e.message,
+  );
+  await begun.promise;
   await navigator.locks.request('moga-opfs', async () => {
-    ended = writeInStorage(
-      out + '/film.mp4',
-      async (put) => put(new Uint8Array(2 * MIB), 0),
-      (run) => run(),
-    ).then(
-      () => 'made',
-      (e: Error) => e.message,
-    );
+    held.resolve();
     // in line for the lock: every byte is written
     while (!(await navigator.locks.query()).pending?.length) await new Promise((resolve) => setTimeout(resolve, 5));
     fs.rmSync(out, { recursive: true });
     fs.mkdirSync(out);
     fs.writeFileSync(out + '/new.txt', 'new');
   });
-  const how = await ended!;
+  const how = await ended;
   await flush();
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga');
   const dir = await (await root.getDirectoryHandle('project')).getDirectoryHandle('out');

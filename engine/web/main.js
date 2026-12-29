@@ -19,7 +19,8 @@
 //   &opfs=media/a.png,media/b.svg  those files copied into OPFS, and clips, pictures and files read from there
 //   &pages=canvas <Html> pages drawn by this browser with HTML-in-Canvas (engine/web/pages-check.ts), their src under /source/
 import { openEngine } from '/runtime/engine-client.ts';
-import { exportFilm, mixSound } from '/runtime/engine-export.ts';
+import { encodePicture, encodeSound, joinFilm, mixSound } from '/runtime/engine-export.ts';
+import { load } from '/runtime/engine-media.ts';
 
 const status = document.getElementById('status');
 const say = (s) => (status.textContent = s);
@@ -141,18 +142,35 @@ try {
         m.free();
         return base64(new Uint8Array(await new Blob(parts).arrayBuffer()));
       };
-      window.mogaExport = async (o) => {
-        const parts = [];
-        const done = await exportFilm(engine.ask, {
-          rate: meta.rate,
-          ...o,
-          write: (bytes, at) => void parts.push([bytes.slice(), at]),
-          samples: await samplesOf(o.sounds ?? []),
-          onProgress: (n, total) => say(`${n} of ${total} frames`),
-        });
-        const file = new Uint8Array(Math.max(...parts.map(([b, at]) => at + b.length)));
-        for (const [b, at] of parts) file.set(b, at);
-        return { ...done, bytes: base64(file) };
+      // its picture in one part, its sound beside it, put together as the tab's export does (web/src/engine-draw.ts)
+      window.mogaExport = async ({ sounds, audioBitrate, ...o }) => {
+        const file = async (make) => {
+          const parts = [];
+          const made = await make((bytes, at) => void parts.push([bytes.slice(), at]));
+          const bytes = new Uint8Array(Math.max(...parts.map(([b, at]) => at + b.length)));
+          for (const [b, at] of parts) bytes.set(b, at);
+          return { made, bytes };
+        };
+        const { BufferSource } = await load();
+        const { codec, from, to } = o;
+        const seconds = (n) => (n * meta.rate.den) / meta.rate.num;
+        const picture = await file((write) =>
+          encodePicture(engine.ask, { ...o, rate: meta.rate, start: from, write, onFrame: (n) => say(`${n} of ${to - from} frames`) }),
+        );
+        const mix = sounds?.length && (await mixSound(sounds, await samplesOf(sounds), seconds(from), seconds(to - from)));
+        const sound = mix && (await file((write) => encodeSound(mix, { codec, bitrate: audioBitrate, write })));
+        mix?.free();
+        const film = await file((write) =>
+          joinFilm({
+            codec,
+            rate: meta.rate,
+            parts: [{ from, to, file: new BufferSource(picture.bytes) }],
+            sound: sound && new BufferSource(sound.bytes),
+            write,
+          }),
+        );
+        const { to: _, stream: _s, ...said } = picture.made;
+        return { ...said, frames: to - from, ...(sound && { sound: sound.made }), bytes: base64(film.bytes) };
       };
       window.moga = {
         ready: true,

@@ -558,19 +558,15 @@ export function mediaDriver(
       });
     }
   }
-  /**
-   * Says what `src` was recorded in when its tags do not say: a colour interpretation's id (such as
-   * `slog3-sgamut3cine`), or null to go by its tags again. Its frames then come in as their own planes (`ycbcr`). The
-   * engine lets go of the clip and asks for it again, so it is opened again here too.
-   */
-  async function interpret(src: string, colour: string | null) {
-    const f = fileOf(src);
-    if ((interpretations.get(f) ?? null) === colour) return;
-    if (colour) interpretations.set(f, colour);
-    else interpretations.delete(f);
-    await ask({ op: 'interpret', src, colour });
+  /** Lets go of the pictures and clips of these files, as the engine has: it asks for each again when it next draws it. */
+  function forget(hit: (src: string) => boolean) {
+    for (const src of pictures) {
+      if (!hit(src)) continue;
+      pictures.delete(src);
+      broken.delete(src);
+    }
     for (const [key, clip] of clips) {
-      if (fileOf((JSON.parse(key) as [string, string?])[0]) !== f) continue;
+      if (!hit((JSON.parse(key) as [string, string?])[0])) continue;
       clips.delete(key);
       opening.delete(key);
       previews.delete(key);
@@ -582,5 +578,19 @@ export function mediaDriver(
     }
     changed();
   }
-  return { want, exact, refreshProxy, interpret };
+  /**
+   * Says what `src` was recorded in when its tags do not say: a colour interpretation's id (such as
+   * `slog3-sgamut3cine`), or null to go by its tags again. A clip's frames then come in as their own planes (`ycbcr`).
+   */
+  async function interpret(src: string, colour: string | null) {
+    const f = fileOf(src);
+    if ((interpretations.get(f) ?? null) === colour) return;
+    if (colour) interpretations.set(f, colour);
+    else interpretations.delete(f);
+    await ask({ op: 'interpret', src, colour });
+    forget((name) => fileOf(name) === f);
+  }
+  /** The project's colour configuration was told to the engine, which lets go of every picture and clip to read it again. */
+  const recoloured = () => forget(() => true);
+  return { want, exact, refreshProxy, interpret, recoloured };
 }
