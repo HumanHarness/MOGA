@@ -1211,8 +1211,9 @@ impl Renderer {
         }
         self.draw_into(prims, None);
         if self.refused_frame.is_some() {
-            // nothing may have been drawn into the stack yet; the caller asks why before it reads this
-            return self.texture(prims.width, prims.height, WORK);
+            // nothing may have been drawn into the stack yet; the caller asks why before it reads this, which is small as
+            // it may have been memory
+            return self.texture(1, 1, WORK);
         }
         self.stack[&Target::frame(prims.width, prims.height).slot]
             .view
@@ -1232,11 +1233,7 @@ impl Renderer {
             let device = self.device.clone();
             let drawn = refused_while(&device, || self.draw_frame(prims, view));
             if let Err(e) = pollster::block_on(drawn) {
-                self.refused_frame = Some(if alive(&self.queue) {
-                    format!("{REFUSED}: {e}")
-                } else {
-                    LOST.into()
-                });
+                self.refused_frame = Some(refusal(&self.queue, &e));
                 if e.memory {
                     // before the layers go: they are part of what was too much
                     self.layer_cache.refused();
@@ -2516,6 +2513,13 @@ impl Renderer {
         } else {
             HashMap::new()
         };
+        if self.export {
+            // Its next frame's pictures are made in the textures of this one's. Kept as long as a preview keeps them, 40
+            // clips of 4K, a quarter as large on screen, held 120 of them and 1.3 GB (#3177).
+            let drawn: std::collections::HashSet<u64> =
+                prims.pictures.iter().map(|p| p.id).collect();
+            self.let_go(|id, t| t._source.is_none() || drawn.contains(id));
+        }
         let mut loaded = 0;
         for pic in &prims.pictures {
             let halved = halvings.get(&pic.id).copied();
@@ -2629,9 +2633,23 @@ impl Renderer {
             }
             keep
         });
+        self.let_go(|_, t| t.used + 2 > frame);
+        // Twice the pictures copied in a frame lately (a copy and its mip chain each; at least SPARE), so a video's next
+        // frames are copied into the textures its last ones let go rather than into new ones: with four clips, eight a
+        // frame. A picture that stays on screen is copied once and needs none: counted too, 20 photos on screen kept 40
+        // textures of their size for no one, 2 GB (#3026). The rest, the oldest, are destroyed at once (`discard`).
+        self.copies[frame as usize % COPIES] = copies;
+        let copied = self.copies.iter().max().copied().unwrap_or(0);
+        let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
+        self.spare.drain(..over).for_each(discard);
+        Ok(())
+    }
+
+    /// Lets go of the pictures' textures but those to `keep`: copies go to the spare ones.
+    fn let_go(&mut self, keep: impl Fn(&u64, &Texture) -> bool) {
         let spare = &mut self.spare;
-        self.textures.retain(|_, t| {
-            let keep = t.used + 2 > frame;
+        self.textures.retain(|id, t| {
+            let keep = keep(id, t);
             if !keep {
                 if let Some((m, _)) = &t.mips {
                     spare.push(m.clone());
@@ -2645,15 +2663,6 @@ impl Renderer {
             }
             keep
         });
-        // Twice the pictures copied in a frame lately (a copy and its mip chain each; at least SPARE), so a video's next
-        // frames are copied into the textures its last ones let go rather than into new ones: with four clips, eight a
-        // frame. A picture that stays on screen is copied once and needs none: counted too, 20 photos on screen kept 40
-        // textures of their size for no one, 2 GB (#3026). The rest, the oldest, are destroyed at once (`discard`).
-        self.copies[frame as usize % COPIES] = copies;
-        let copied = self.copies.iter().max().copied().unwrap_or(0);
-        let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
-        self.spare.drain(..over).for_each(discard);
-        Ok(())
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
@@ -5068,6 +5077,7 @@ mod tests {
                 .filter(|t| t.reduced.is_some())
                 .count();
             assert!(export.spare.len() <= 12, "{} spare", export.spare.len());
+            assert_eq!(export.textures.len(), clips.len(), "only this frame's");
         }
         assert!(reduced > 80 && staged > 80, "{reduced} {staged}");
     }
@@ -5597,6 +5607,39 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
 
 /// How a frame the device refused, though it was not lost, starts to say why: out of memory, or a bug here.
 pub const REFUSED: &str = "the GPU refused the frame";
+
+/// What [`REFUSED`] goes on with when there was no video memory for what the frame needs.
+pub const NO_MEMORY: &str = "not enough video memory";
+
+/// What is said of work `queue`'s device refused.
+#[cfg(not(target_arch = "wasm32"))]
+fn refusal(queue: &wgpu::Queue, e: &Refused) -> String {
+    if !alive(queue) {
+        return LOST.into();
+    }
+    if e.memory {
+        return format!("{REFUSED}: {NO_MEMORY}");
+    }
+    format!("{REFUSED}: {e}")
+}
+
+/// What `work` answers, or an error for what the device refused in it, which would panic otherwise. A browser answers
+/// only later: there its handler has it.
+pub(crate) fn or_refused<T>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    #[cfg(target_arch = "wasm32")]
+    let done = {
+        let _ = (device, queue);
+        work()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let done =
+        pollster::block_on(refused_while(device, work)).unwrap_or_else(|e| Err(refusal(queue, &e)));
+    done
+}
 
 /// What a frame asked of a lost device fails with.
 pub const LOST: &str = "the GPU stopped drawing: its driver was reset, as Windows does when one piece of work takes too long, or it ran out of memory";
