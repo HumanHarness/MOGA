@@ -947,6 +947,7 @@ impl Renderer {
     }
 
     fn of(device: wgpu::Device, queue: wgpu::Queue, kit: Kit, decoders: Decoders) -> Self {
+        let known = stopped(&queue);
         let Kit {
             group0,
             group1,
@@ -1008,7 +1009,7 @@ impl Renderer {
             layout_budget_percent: 100,
             layer_batching: true,
             refused_frame: None,
-            stopped: 0,
+            stopped: known,
             most: Load::MOST,
             flight: submissions::Flight::default(),
             presents,
@@ -1246,7 +1247,7 @@ impl Renderer {
     }
 
     /// The command buffers the system had stopped when [`Renderer::recover`] was last asked.
-    pub(crate) fn known_stopped(&self) -> u64 {
+    pub fn known_stopped(&self) -> u64 {
         self.stopped
     }
 
@@ -1270,6 +1271,18 @@ impl Renderer {
         self.forget();
         self.stopped = stopped(&self.queue);
         Ok(self.stopped)
+    }
+
+    /// [`Renderer::recover`] for a preview, which never waits for the GPU: whether the system stopped some of its work
+    /// since asked last, and then lets go of what frames keep. More of what was submitted before may be stopped yet: a
+    /// later call says so again.
+    pub fn recover_unwaited(&mut self) -> bool {
+        let now = stopped(&self.queue);
+        let any = now != std::mem::replace(&mut self.stopped, now);
+        if any {
+            self.forget();
+        }
+        any
     }
 
     /// What `draw` draws and reads back, asked again when the system stopped some of the GPU's work meanwhile. `draw`
@@ -5604,9 +5617,9 @@ pub const PATIENCE: std::time::Duration =
 /// is good and draws on, and wgpu says nothing, so whoever hands a picture on asks this once it has waited for it.
 /// Other systems lose the device instead ([`LOST`]).
 pub fn stopped(queue: &wgpu::Queue) -> u64 {
-    #[cfg(test)]
-    let pretended = PRETENDED.get();
-    #[cfg(not(test))]
+    #[cfg(any(test, feature = "pretend-stopped"))]
+    let pretended = pretended(queue, 0);
+    #[cfg(not(any(test, feature = "pretend-stopped")))]
     let pretended = 0;
     #[cfg(target_vendor = "apple")]
     // SAFETY: only a counter of the queue is read
@@ -5617,10 +5630,55 @@ pub fn stopped(queue: &wgpu::Queue) -> u64 {
     pretended
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Stopped command buffers a test on this thread pretends, where no system stops any.
-    pub(crate) static PRETENDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+/// Whether a system here stops the GPU's work and keeps the device ([`stopped`]): elsewhere nobody needs to look.
+pub const STOPS: bool = cfg!(any(
+    target_vendor = "apple",
+    test,
+    feature = "pretend-stopped"
+));
+
+/// Has [`stopped`] count one more command buffer of `queue`, for a test where no system stops any.
+#[cfg(any(test, feature = "pretend-stopped"))]
+pub fn pretend_stopped(queue: &wgpu::Queue) {
+    pretended(queue, 1);
+}
+
+/// Submits work that waits for what never comes, which macOS itself stops after some seconds.
+#[cfg(all(target_os = "macos", any(test, feature = "pretend-stopped")))]
+pub fn hang(device: &wgpu::Device, queue: &wgpu::Queue) {
+    use objc2_metal::{MTLCommandBuffer, MTLDevice, MTLEvent};
+    use wgpu::hal::api::Metal;
+    let mut enc = device.create_command_encoder(&Default::default());
+    // SAFETY: the event is of the encoder's own device, which the command buffer keeps
+    unsafe {
+        let event = (device.as_hal::<Metal>().unwrap())
+            .raw_device()
+            .newSharedEvent()
+            .unwrap();
+        enc.as_hal_mut::<Metal, _, _>(|hal| {
+            let raw = hal.unwrap().raw_command_buffer().unwrap();
+            let event: &objc2::runtime::ProtocolObject<dyn MTLEvent> = event.as_ref();
+            raw.encodeWaitForEvent_value(event, 1);
+        });
+        // unretained references: kept past the end of the work
+        std::mem::forget(event);
+    }
+    queue.submit([enc.finish()]);
+}
+
+/// The stopped command buffers pretended of `queue`, `more` added.
+#[cfg(any(test, feature = "pretend-stopped"))]
+fn pretended(queue: &wgpu::Queue, more: u64) -> u64 {
+    static OF: std::sync::Mutex<Vec<(wgpu::Queue, u64)>> = std::sync::Mutex::new(Vec::new());
+    let mut of = OF.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, n)) = of.iter_mut().find(|(q, _)| q == queue) {
+        *n += more;
+        return *n;
+    }
+    if more > 0 {
+        of.push((queue.clone(), more));
+    }
+    more
 }
 
 /// A uniform buffer holding `bytes`, filled through the queue: one made mapped panics when the device cannot make it.

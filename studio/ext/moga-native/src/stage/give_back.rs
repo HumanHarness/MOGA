@@ -12,6 +12,8 @@ pub(super) struct Rig {
     pub(super) stage: Stage,
     size: u32,
     woken: Arc<AtomicBool>,
+    /// the errors it told the Studio
+    pub(super) errors: usize,
 }
 
 impl Rig {
@@ -55,16 +57,22 @@ impl Rig {
             stage,
             size,
             woken,
+            errors: 0,
         }
     }
 
     /// Draws once if the view was woken, as the host does; whether it was.
     pub(super) fn draw_if_woken(&mut self) -> bool {
-        let woken = self.woken.swap(false, Ordering::SeqCst);
+        let woken = self.take_wake();
         if woken {
             self.draw();
         }
         woken
+    }
+
+    /// Whether the view was woken since asked last.
+    pub(super) fn take_wake(&self) -> bool {
+        self.woken.swap(false, Ordering::SeqCst)
     }
 
     /// Lets the host draw what it is woken for until `done`.
@@ -128,7 +136,9 @@ impl Rig {
         }
         let mut frame = GpuFrame::new(parts);
         self.stage.render(&mut frame);
-        if frame.kept() {
+        let kept = frame.kept();
+        self.errors += events.iter().filter(|e| &*e.name == "error").count();
+        if kept {
             return None;
         }
         self.queue.submit([encoder.finish()]);

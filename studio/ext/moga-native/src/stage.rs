@@ -951,8 +951,43 @@ struct Due {
     at: Option<Instant>,
     /// a fill found no room: the view is woken once a frame more fits
     full: Option<moga_gpu::memory::Full>,
+    /// what was drawn last, until the GPU is done with it ([`Ticker::watch`])
+    drawn: Option<Watched>,
     /// the stage is gone
     gone: bool,
+}
+
+/// Work the system may yet stop: it says so to nobody ([`moga_gpu::gpu::stopped`]).
+struct Watched {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// how many command buffers it had stopped when the frame was drawn
+    known: u64,
+    /// when to look next
+    at: Instant,
+    /// ends once all submitted before the first look has: the host's own copy to the screen is among it
+    end: Option<wgpu::SubmissionIndex>,
+}
+
+/// How often [`Watched`] work is looked at: most frames are done by the first.
+const LOOK: Duration = Duration::from_millis(100);
+
+impl Watched {
+    /// Whether the system stopped some of the work, once all of it has ended; None before.
+    fn ended(&mut self) -> Option<bool> {
+        let submission_index = match self.end.take() {
+            Some(end) => Some(end),
+            None => self.queue.submit([]),
+        };
+        self.end = submission_index.clone();
+        let look = wgpu::PollType::Wait {
+            submission_index,
+            timeout: Some(Duration::ZERO),
+        };
+        let done = moga_gpu::gpu::poll(&self.device, look).is_ok();
+        // a lost device takes no more work: the next draw says so
+        (done || self.end.is_none()).then(|| moga_gpu::gpu::stopped(&self.queue) != self.known)
+    }
 }
 
 /// How often a full cache looks whether its budget grew.
@@ -979,9 +1014,21 @@ impl Ticker {
                         state.full = None;
                         waker.wake();
                     }
+                    if let Some(drawn) = &mut state.drawn
+                        && drawn.at <= now
+                    {
+                        drawn.at = now + LOOK;
+                        if let Some(stopped) = drawn.ended() {
+                            state.drawn = None;
+                            if stopped {
+                                waker.wake();
+                            }
+                        }
+                    }
                     let next = state.at.map(|at| at - now);
                     let look = state.full.map(|_| GROWN);
-                    state = match next.into_iter().chain(look).min() {
+                    let drawn = (state.drawn.as_ref()).map(|d| d.at.saturating_duration_since(now));
+                    state = match next.into_iter().chain(look).chain(drawn).min() {
                         None => changed.wait(state).unwrap_or_else(|e| e.into_inner()),
                         Some(wait) => {
                             changed
@@ -1015,6 +1062,28 @@ impl Ticker {
         let (lock, changed) = &*self.due;
         lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(full);
         changed.notify_one();
+    }
+
+    /// Wakes the view if the system stops the GPU's work submitted so far, once all of it has ended.
+    fn watch(&self, gpu: &Renderer) {
+        let (lock, changed) = &*self.due;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).drawn = Some(Watched {
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            known: gpu.known_stopped(),
+            at: Instant::now() + LOOK,
+            end: None,
+        });
+        changed.notify_one();
+    }
+
+    /// Whether work given to [`Ticker::watch`] has yet to end.
+    fn watching(&self) -> bool {
+        let (lock, _) = &*self.due;
+        lock.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drawn
+            .is_some()
     }
 
     /// Whether [`Ticker::grown`] still waits.
@@ -1087,6 +1156,18 @@ impl Ahead {
     }
 }
 
+/// See [`Stage::stops`].
+#[derive(Default)]
+struct Stops {
+    /// the key of the picture rested on; None while playing
+    on: Option<u128>,
+    /// some was: it may have been a fill's, so nothing is filled until the picture is another or is asked for again
+    any: bool,
+    /// how often all the work of a draw ended with some of it stopped: at [`moga_gpu::gpu::TRIES`] the picture is drawn
+    /// no more
+    times: u32,
+}
+
 /// The `moga/stage` renderer.
 #[derive(Default)]
 pub struct Stage {
@@ -1149,6 +1230,8 @@ pub struct Stage {
     last: Option<Last>,
     /// the picture the last draw left on the screen, when the cache keeps it: paused, it stands until another is due
     on_screen: Option<Picture>,
+    /// what the system stopped of the GPU's work while the view rests on one picture
+    stops: Stops,
     /// where the whole frame is in the view (`view`), or None to fit it whole
     placed: Option<Placed>,
     /// the resolution the preview is drawn at, as a share of the composition's (`resolution`), or None for
@@ -2198,7 +2281,10 @@ impl GpuRenderer for Stage {
                 self.last = None;
                 self.stopped = None;
             }
-            "request" => self.request = value.and_then(JsonValue::as_i64),
+            "request" => {
+                self.request = value.and_then(JsonValue::as_i64);
+                self.stops = Stops::default();
+            }
             "view" => {
                 self.cancel_pages();
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
@@ -2305,7 +2391,7 @@ impl GpuRenderer for Stage {
         let begun = Instant::now();
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
         // whatever this draw does instead of showing a picture leaves none
-        let on_screen = self.on_screen.take();
+        let mut on_screen = self.on_screen.take();
         self.take_loaded(&mut events);
         if std::mem::take(&mut self.tuned_here) {
             events.push(("tuned", json!({})));
@@ -2496,6 +2582,46 @@ impl GpuRenderer for Stage {
             rate: *rate,
         };
         let (placed, seen) = (self.placed, self.seen_from);
+        // macOS stopped some of the GPU's work (#3172): any frame, picture or layer kept may be what was not drawn, so
+        // all go, and this frame is drawn anew. Nothing here waits for the GPU: a paused view is woken by the ticker
+        let resting_on = (!self.playback.playing())
+            .then(|| {
+                (shelf.frames.as_ref()).map(|c| c.place_key(place_of(film, sizes, placed, seen)))
+            })
+            .flatten();
+        if resting_on.is_none() || self.stops.on != resting_on {
+            self.stops = Stops {
+                on: resting_on,
+                ..Default::default()
+            };
+        }
+        if gpu.recover_unwaited() {
+            log::warn!(
+                "moga-stage: macOS stopped the GPU's work: what is kept is let go of, and drawn again"
+            );
+            if let Some(cache) = &mut shelf.frames {
+                cache.clear();
+            }
+            (self.last, on_screen) = (None, None);
+            self.filled.clear();
+            self.paused_read = PausedRead::default();
+            self.stops.any = true;
+            // several stopped together are one stop, though a draw came between
+            if !self.ticker.as_ref().is_some_and(Ticker::watching) {
+                self.stops.times += 1;
+                if resting_on.is_some() && self.stops.times == moga_gpu::gpu::TRIES {
+                    log::error!("moga-stage: {}", moga_gpu::gpu::STOPPED);
+                    events.push(("error", json!({ "message": moga_gpu::gpu::STOPPED })));
+                }
+            }
+        }
+        if resting_on.is_some() && self.stops.times >= moga_gpu::gpu::TRIES {
+            clear(frame);
+            for (name, data) in events {
+                frame.emit(name, data);
+            }
+            return;
+        }
         if let Some(pages) = &mut self.pages {
             let more = pages.follow(film, self.playback.playing());
             // a frame shown from the cache is whole: nothing takes a late picture there, and it would be drawn again
@@ -2828,6 +2954,8 @@ impl GpuRenderer for Stage {
             }
         } else if resting
             && self.fill_failures < FILL_TRIES
+            // what was stopped may have been a fill: only the frame on the screen is drawn until something is asked
+            && !self.stops.any
             && let Some(cache) = &mut shelf.frames
             && session.comp.is_some()
         {
@@ -2985,6 +3113,13 @@ impl GpuRenderer for Stage {
             if let Some(waker) = &self.waker {
                 waker.wake();
             }
+        }
+        // playing, the next frame looks; nothing draws after this one
+        if moga_gpu::gpu::STOPS
+            && !self.playback.playing()
+            && let Some(ticker) = &self.ticker
+        {
+            ticker.watch(gpu);
         }
         // A complete replacement around the playhead. Never walk the place map or touch the
         // store here. Only place keys are discoverable by playback after reopening.
@@ -4995,6 +5130,9 @@ mod read_from;
 
 #[cfg(test)]
 mod page_shown;
+
+#[cfg(test)]
+mod stopped;
 
 #[cfg(test)]
 mod stands;
