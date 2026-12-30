@@ -209,7 +209,12 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   as a picture or layer kept for later frames may be what was not drawn. So an export goes back to the first frame its
   encoder has not taken, lets go of what is kept on the GPU, and draws on (`Encoder::stretch`, `Renderer::recover`);
   a still or a cover is drawn again (`Renderer::whole`), and a page's picture is not kept on disk. A frame
-  stopped three times in a row is an error that names it. The Studio's preview does not look yet.
+  stopped three times in a row is an error that names it. The Studio's preview (#3172) keeps a frame before its GPU work
+  has ended, so it looks before each draw instead of waiting: when any was stopped, every frame, picture and layer kept
+  goes, and the frame is drawn anew. The disk tier's writer looks once it has a frame's pixels, and writes none that may
+  be what was not drawn: its file would have shown the bad picture each time the project was opened. A paused view draws
+  nothing by itself, so its ticker's thread watches the last draw's work and wakes it. From then on only the frame on
+  the screen is drawn, no fills, until something is asked; stopped three times, the preview says so and stops drawing it.
 - **A process has one GPU instance** (`gpu::instance` in `engine/src/gpu.rs`, #2580, #2842). The first look for GPUs on
   an instance makes Vulkan's loader free the drivers that found none, while opening a device, and naming anything on an
   open one, makes it walk the drivers of every instance in the process. Loaders before 1.4.345 (Ubuntu 26.04 has

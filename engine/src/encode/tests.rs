@@ -361,18 +361,17 @@ fn frames_the_system_stopped_are_drawn_again() {
         assert!(whole.windows(2).all(|w| w[0].1 != w[1].1));
         // the first of a part, two in a row, the last of a part, the film's last, each stopped twice
         let mut left = [0, 3, 4, 5, 11].map(|i| (i, 2)).to_vec();
-        let (done, again, drawn) = encoded_with(late, 12, |_, i| {
+        let (done, again, drawn) = encoded_with(late, 12, |gpu, i| {
             let hit = left.iter_mut().find(|(at, times)| *at == i && *times > 0);
             hit.is_some_and(|(_, times)| {
                 *times -= 1;
-                gpu::PRETENDED.set(gpu::PRETENDED.get() + 1);
+                gpu::pretend_stopped(&gpu.queue);
                 true
             })
         });
         done.unwrap();
         assert!(drawn > 12);
         assert!(again == whole, "late: {late}");
-        gpu::PRETENDED.set(0);
     }
 }
 
@@ -380,14 +379,15 @@ fn frames_the_system_stopped_are_drawn_again() {
 #[test]
 fn a_frame_always_stopped_ends_the_export() {
     for late in [false, true] {
-        let (done, taken, _) = encoded_with(late, 8, |_, i| {
+        let (done, taken, _) = encoded_with(late, 8, |gpu, i| {
             let stop = i == 2;
-            gpu::PRETENDED.set(gpu::PRETENDED.get() + u64::from(stop));
+            if stop {
+                gpu::pretend_stopped(&gpu.queue);
+            }
             stop
         });
         assert_eq!(done.unwrap_err(), gpu::STOPPED);
         assert!(taken.iter().map(|f| f.0).eq(0..2), "late: {late}");
-        gpu::PRETENDED.set(0);
     }
 }
 
@@ -395,26 +395,6 @@ fn a_frame_always_stopped_ends_the_export() {
 #[cfg(target_os = "macos")]
 #[test]
 fn work_macos_stops_is_drawn_again() {
-    use objc2_metal::{MTLCommandBuffer, MTLDevice, MTLEvent};
-    use wgpu::hal::api::Metal;
-    let hang = |gpu: &gpu::Renderer| {
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        // SAFETY: the event is of the encoder's own device, which the command buffer keeps
-        unsafe {
-            let event = (gpu.device.as_hal::<Metal>().unwrap())
-                .raw_device()
-                .newSharedEvent()
-                .unwrap();
-            enc.as_hal_mut::<Metal, _, _>(|hal| {
-                let raw = hal.unwrap().raw_command_buffer().unwrap();
-                let event: &objc2::runtime::ProtocolObject<dyn MTLEvent> = event.as_ref();
-                raw.encodeWaitForEvent_value(event, 1);
-            });
-            // unretained references: kept past the end of the test's work
-            std::mem::forget(event);
-        }
-        gpu.queue.submit([enc.finish()]);
-    };
     for late in [false, true] {
         let (done, whole, _) = encoded_with(late, 12, |_, _| false);
         done.unwrap();
@@ -422,7 +402,7 @@ fn work_macos_stops_is_drawn_again() {
         let (done, again, drawn) = encoded_with(late, 12, |gpu, i| {
             stopped = gpu::stopped(&gpu.queue);
             if i == 7 && !std::mem::replace(&mut hung, true) {
-                hang(gpu);
+                gpu::hang(&gpu.device, &gpu.queue);
             }
             false
         });

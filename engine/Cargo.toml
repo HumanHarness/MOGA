@@ -27,6 +27,9 @@ libav = ["dep:ffmpeg-sys-next", "dep:libloading"]
 # the same with FFmpeg linked in, as the Linux app carries it: PKG_CONFIG_PATH names the static libraries
 # scripts/linux-ffmpeg.sh builds
 libav-static = ["libav", "ffmpeg-sys-next/static"]
+# `gpu::pretend_stopped`, for the tests of the crates that draw with this one: what macOS stopping the GPU's work looks
+# like, where no system does it
+pretend-stopped = []
 
 [build-dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

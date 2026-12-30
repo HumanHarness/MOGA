@@ -155,6 +155,9 @@ struct Write {
     reservation: Option<Charge>,
     generation: usize,
     device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// the command buffers the system had stopped when all that is kept was last let go of ([`crate::gpu::stopped`])
+    stopped: u64,
     buffer: wgpu::Buffer,
     done: Receiver<bool>,
     submitted: Option<wgpu::SubmissionIndex>,
@@ -709,6 +712,8 @@ impl Disk {
             reservation: Some(reservation),
             generation: self.generation.load(Ordering::Acquire),
             device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            stopped: gpu.known_stopped(),
             buffer,
             done,
             submitted,
@@ -1193,7 +1198,9 @@ impl Disk {
     }
 }
 
-/// The frame `w` copied back, as MOG2: None when its copy failed.
+/// The frame `w` copied back, as MOG2: None when its copy failed, or the system stopped some of the GPU's work since
+/// what is kept was last known good: the frame, what it was drawn from, or the copy may be what is missing, and its file
+/// would show that each time the project is opened.
 fn encode(w: &mut Write, timeout: Duration) -> Option<Vec<u8>> {
     // Share the export readback limit across the submission and its callback. Drop joins this worker.
     let start = Instant::now();
@@ -1211,6 +1218,9 @@ fn encode(w: &mut Write, timeout: Duration) -> Option<Vec<u8>> {
         .recv_timeout(timeout.saturating_sub(start.elapsed()))
         .ok()?
     {
+        return None;
+    }
+    if crate::gpu::stopped(&w.queue) != w.stopped {
         return None;
     }
     let row = (w.width * 4) as usize;
@@ -1261,6 +1271,26 @@ fn submission_done_before_the_map_callback() {
     });
 }
 
+/// A frame whose GPU work the system may have stopped never becomes a file, whichever part of it was stopped.
+#[test]
+fn a_frame_of_stopped_work_is_not_written() {
+    let mut gpu = super::tests::renderer();
+    let target = gpu.target(16, 8);
+    let store = Arc::new(super::tests::TestStore::default());
+    let mut disk = Disk::new(store.clone(), "stamp");
+    let file = name(1, "stamp", 16, 8, target.format());
+    // since what is kept was last let go of, before the copy was even asked for
+    crate::gpu::pretend_stopped(&gpu.queue);
+    disk.keep(&gpu, 1, &target);
+    assert!(!disk.wait_for_write());
+    assert!(store.get(&file).is_none());
+    // drawn again since, it is
+    assert!(gpu.recover_unwaited() && !gpu.recover_unwaited());
+    disk.keep(&gpu, 1, &target);
+    assert!(disk.wait_for_write());
+    assert!(store.get(&file).is_some());
+}
+
 #[cfg(test)]
 fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
     let (tell, done) = channel();
@@ -1268,6 +1298,8 @@ fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
         reservation: None,
         generation: 0,
         device: gpu.device.clone(),
+        queue: gpu.queue.clone(),
+        stopped: gpu.known_stopped(),
         buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),

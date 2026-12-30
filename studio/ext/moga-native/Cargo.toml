@@ -83,6 +83,9 @@ windows = { version = "0.101", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dev-dependencies]
+moga-gpu = { path = "../../../engine", features = ["pretend-stopped"] }
+
 [dev-dependencies]
 # the camera view's WGSL parsed and validated as wgpu 31 does (src/camera/mod.rs tests)
 naga = { version = "31", features = ["wgsl-in"] }
