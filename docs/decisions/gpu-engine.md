@@ -168,11 +168,13 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s (15 s on a Mac, `gpu::PATIENCE`).
-- **On Windows everything goes to D3D12, in steps** (decided 2026-12-27, #1459; the preview has drawn there since
-  2026-12-24, #2401). The preview draws on the device NSH opens for the Studio, D3D12, which hands frames to the window
-  without a copy; on Vulkan every frame would be read back. `moga-gpu` and `moga-play` still draw on what wgpu picks
-  there, Vulkan, and move once an export on D3D12 is no slower and its pictures are within 1/255. The same packaged app
-  with the preview on each, medians of five starts on an i5-12600KF with an RTX 3090, launch animation off:
+- **On Windows the preview draws on D3D12 and exports on Vulkan** (decided 2026-12-30, #1459, in place of moving exports
+  to D3D12 as well; the preview has drawn there since 2026-12-24, #2401). The preview draws on the device NSH opens for
+  the Studio, D3D12, which hands frames to the window without a copy; on Vulkan every frame would be read back.
+  `moga-gpu` and `moga-play` draw on what wgpu picks there, Vulkan: the first 7,680 frames of a mixed film took 302 s
+  against 365 s on D3D12 and memory grew less, one run each (#1459). The price is that what draws or decodes on Windows
+  is tested on both. The same packaged app with the preview on each, medians of five starts on an i5-12600KF with an RTX
+  3090, launch animation off:
 
   |                                             | D3D12   | Vulkan  |
   | ------------------------------------------- | ------- | ------- |
@@ -182,7 +184,8 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   | app memory at rest                          | 500 MB  | 457 MB  |
 
   They draw the same film to within 1/255 in every channel. D3D12's price there was about 1.3 s of CPU on shaders at
-  every start, as nothing kept what its compiler made.
+  every start, as nothing kept what its compiler made. Keeping it (next) took the CPU until the whole picture from
+  2.2 s to 1.5 s, medians of five starts with the file and five without.
 
 - **D3D12's compiled shaders are kept in the MOGA home** (`engine/src/gpu/kept.rs`, `~/.moga/shaders/`). A wgpu pipeline
   cache holds what DXC made, keyed by the shader's own text; the file is read as a renderer is made, and written once its
