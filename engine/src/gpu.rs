@@ -332,7 +332,7 @@ struct Texture {
     copied: bool,
     /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
     /// decoder while the GPU may read it (none: a picture file's, or a `<Shader>`'s, drawn on the GPU)
-    _source: Option<std::sync::Arc<crate::media::Picture>>,
+    source: Option<std::sync::Arc<crate::media::Picture>>,
     group: wgpu::BindGroup,
     /// its mip chain, for a picture drawn at under half its size ([`Renderer::mipped`]), bound in `group`'s place
     mips: Option<(wgpu::Texture, wgpu::BindGroup)>,
@@ -2518,7 +2518,7 @@ impl Renderer {
             // clips of 4K, a quarter as large on screen, held 120 of them and 1.3 GB (#3177).
             let drawn: std::collections::HashSet<u64> =
                 prims.pictures.iter().map(|p| p.id).collect();
-            self.let_go(|id, t| t._source.is_none() || drawn.contains(id));
+            self.let_go(|id, t| t.source.is_none() || drawn.contains(id));
         }
         let mut loaded = 0;
         for pic in &prims.pictures {
@@ -2564,7 +2564,7 @@ impl Renderer {
                         texture,
                         // a clip's next frame takes it; a photo is made once
                         copied: clip,
-                        _source: clip.then(|| pic.clone()),
+                        source: clip.then(|| pic.clone()),
                         group,
                         mips: None,
                         reduced: Some(halved),
@@ -2592,7 +2592,7 @@ impl Renderer {
                     texture,
                     copied,
                     // a picture file's pixels are copied by now, and it is kept by `Media`
-                    _source: pic.file.is_none().then(|| pic.clone()),
+                    source: pic.file.is_none().then(|| pic.clone()),
                     group,
                     mips: None,
                     reduced: None,
@@ -2645,9 +2645,12 @@ impl Renderer {
         Ok(())
     }
 
-    /// Lets go of the pictures' textures but those to `keep`: copies go to the spare ones.
+    /// Lets go of the pictures' textures but those to `keep`: copies go to the spare ones, whose next pixels the queue
+    /// writes after the work that reads these. What a texture was made from goes once the GPU is done with the work
+    /// submitted so far: its decoder writes the next frame into that buffer beside the queue, as soon as nothing holds it.
     fn let_go(&mut self, keep: impl Fn(&u64, &Texture) -> bool) {
         let spare = &mut self.spare;
+        let mut sources = vec![];
         self.textures.retain(|id, t| {
             let keep = keep(id, t);
             if !keep {
@@ -2656,13 +2659,17 @@ impl Renderer {
                 }
                 if t.copied {
                     spare.push(t.texture.clone());
-                } else if t._source.is_none() {
+                } else if t.source.is_none() {
                     // a shader's or a page's own texture (not one on a decoder's buffer, which the decoder owns)
                     t.texture.destroy();
                 }
+                sources.extend(t.source.take());
             }
             keep
         });
+        if !sources.is_empty() {
+            self.queue.on_submitted_work_done(move || drop(sources));
+        }
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
@@ -2716,7 +2723,7 @@ impl Renderer {
                     Texture {
                         texture,
                         copied: false,
-                        _source: None,
+                        source: None,
                         group,
                         mips: None,
                         reduced: None,
@@ -2842,7 +2849,7 @@ impl Renderer {
                     Texture {
                         texture,
                         copied: false,
-                        _source: None,
+                        source: None,
                         group,
                         mips: None,
                         reduced: None,
@@ -5080,6 +5087,28 @@ mod tests {
             assert_eq!(export.textures.len(), clips.len(), "only this frame's");
         }
         assert!(reduced > 80 && staged > 80, "{reduced} {staged}");
+    }
+
+    #[test]
+    fn a_decoders_buffer_goes_back_to_it_only_once_the_gpu_is_done_with_the_frame() {
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        r.for_export();
+        let pic = std::sync::Arc::new(stripes(64));
+        let held = std::sync::Arc::downgrade(&pic);
+        drawn_by(&mut r, pic, 0.24, 64, [0.0, 0.0, 0.0, 1.0]);
+        // as the next frame's upload lets it go: the GPU has not said since that it is done with what it was handed
+        r.let_go(|_, _| false);
+        assert!(
+            r.textures.is_empty(),
+            "its texture is free for the next at once"
+        );
+        assert!(
+            held.upgrade().is_some(),
+            "its decoder has the buffer while it is read"
+        );
+        r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(held.upgrade().is_none(), "kept after the GPU is done");
     }
 
     #[test]
