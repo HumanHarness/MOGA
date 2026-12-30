@@ -16,6 +16,8 @@ pub mod cache;
 ))]
 pub mod cef;
 pub(crate) mod domains;
+#[cfg(all(target_os = "macos", feature = "cef"))]
+mod early_zone;
 pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;

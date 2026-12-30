@@ -25,7 +25,7 @@
 //! 4 ms after the last paint is often dropped, so the renderer waits [`GAP`] after a paint and sends again when no
 //! paint came within [`RESEND`].
 //!
-//! CEF runs in this process: [`subprocess`] must be the first thing `main` does, since CEF starts its GPU and renderer
+//! CEF runs in this process: [`prepare`] and then [`subprocess`] must be the first things `main` does, since CEF starts its GPU and renderer
 //! processes as this executable again. On macOS the framework is found at `$MOGA_CEF_PATH`, `$CEF_PATH`, or the
 //! CEF_PATH the engine was built with. On Linux libcef.so is linked, found next to the executable (cef-rs copies CEF's
 //! runtime files to the target folder; the engine's build.rs adds that folder to the rpath), and so are its resources.
@@ -68,6 +68,50 @@ const SAID_LIMIT: Duration = Duration::from_secs(2);
 pub use super::PROMISE_LIMIT;
 
 pub use super::SHIM;
+
+/// Makes this process ready to load CEF later, when it has threads, if its arguments say that it may (`--outside cef`,
+/// `--pages`). The very first thing `main` does, before anything starts a thread. Only macOS needs it (`early_zone.rs`).
+pub fn prepare() {
+    #[cfg(target_os = "macos")]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        if args.get(1).is_some_and(|a| a == "--pages")
+            || args
+                .windows(2)
+                .any(|a| a[0] == "--outside" && a[1] == "cef")
+        {
+            super::early_zone::reserve();
+        }
+    }
+}
+
+/// Loads CEF while other threads allocate and free all the time, prepared for it as [`prepare`] does or not: what
+/// engine/tests/outside_cef.rs runs in a process of its own.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub fn load_among_threads(prepared: bool) -> Result<(), String> {
+    if prepared {
+        super::early_zone::reserve();
+    }
+    let done = std::sync::atomic::AtomicBool::new(false);
+    // sched: exempt a test's four threads, which keep half a thousand small blocks each
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            // sched: exempt as above
+            s.spawn(|| {
+                let mut held: Vec<Vec<u8>> = (0..512).map(|n| vec![1; 16 + n]).collect();
+                let mut at = 0;
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    held[at % 512] = std::hint::black_box(vec![1; 16 + at % 4096]);
+                    at += 1;
+                }
+            });
+        }
+        let loaded = load().map(|_| ());
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        loaded
+    })
+}
 
 /// Runs this process as one of CEF's own (GPU, renderer, utility) when it was started as one, and returns its exit
 /// code: `main` exits with it. `None` in the engine's own process.

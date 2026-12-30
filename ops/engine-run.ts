@@ -16,6 +16,7 @@
 // (`--segments`) says each that is on the disk the same way, to `on.segment`.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import { log } from '../core/log.ts';
 import { engineMissing } from './engine-package.ts';
 
@@ -26,7 +27,10 @@ const ENCODED = /(?<=^|\n)moga-gpu: encoded (\d+)\r?\n/g;
 const SEGMENT = /(?<=^|\n)moga-gpu: segment (\d+) (\d+)\r?\n/g;
 const without = (said: string) => said.replace(/moga-gpu: done\r?\n$/, '');
 
-export type Ran = { code: number | null; out: string; err: string };
+/** `code`: 0 when it did what it was asked. Ended by a signal (it crashed, or the system stopped it) there is no exit
+ * code: it is then 128 and the signal's number, as a shell gives it, and `err` ends with a line naming the signal. */
+export type Ran = { code: number; out: string; err: string };
+const exitOf = (code: number | null, by: NodeJS.Signals | null) => code ?? 128 + ((by && os.constants.signals[by]) || 0);
 /** What an encode says as it goes: how many frames it has encoded, and that frames [from, to) are a part on the disk. */
 export type Heard = { frame?: (done: number) => void; segment?: (from: number, to: number) => void };
 
@@ -46,8 +50,8 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
     signal?.addEventListener('abort', abort, { once: true });
     let out = '',
       err = '',
-      exit: number | null | undefined;
-    const over = (code: number | null) => {
+      exit: number | undefined;
+    const over = (code: number) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) reject(signal.reason);
       else resolve({ code, out: without(out), err: without(err) });
@@ -83,8 +87,8 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
         });
       maybe();
     });
-    p.on('exit', (code) => {
-      exit = code;
+    p.on('exit', (coded, by) => {
+      const code = (exit = exitOf(coded, by));
       if (left && code) log('warn', 'engine.exit', { msg: 'moga-gpu failed as it left, its work done', data: { code } });
       maybe();
     });
@@ -92,6 +96,9 @@ export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, s
       signal?.removeEventListener('abort', abort);
       reject(new Error(fs.existsSync(bin) ? `moga-gpu (${bin}): ${x.message}` : engineMissing()));
     });
-    p.on('close', over);
+    p.on('close', (code, by) => {
+      if (by) err += `${err && !err.endsWith('\n') ? '\n' : ''}moga-gpu was ended by ${by}`;
+      over(exitOf(code, by));
+    });
   });
 }

@@ -48,6 +48,13 @@ test('the done line may come in pieces', async () => {
   assert.ok(r.ms < HELD_MS, `${r.ms} ms`);
 });
 
+// it has no exit code then: taken for one that went well, the caller only finds its files missing (#2379)
+test('an engine that crashes failed, and is said to have', { skip: process.platform === 'win32' }, async () => {
+  const r = await run(`err('moga-gpu: drawing'); process.kill(process.pid, 'SIGSEGV');`);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /^moga-gpu: drawing\n.*SIGSEGV$/);
+});
+
 for (const [what, body, code] of [
   ['an engine without the line', `out('film\\n');`, 0],
   ['the line on one output only', `out('film\\n'); err('moga-gpu: done\\n');`, 0],
