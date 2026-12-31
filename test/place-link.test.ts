@@ -10,6 +10,7 @@ import { parsePlace, placeHref, placeLinks, opensProject } from '../core/place-l
 import { newProject, listProjects } from '../ops/projects.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
+import { servedAt } from '../ops/studio-page.ts';
 
 const CLOUD = 'pjabcdefghijklmnopqrst';
 test('node paths and pinned comparisons have unambiguous links', () => {
@@ -61,4 +62,26 @@ test('the link operation names this project, remembered as opened, and the chang
   assert.equal(out.web, undefined);
   assert.deepEqual(parsePlace(out.desktop), { local: e.id, tab: { kind: 'composition', name: 'main' }, diff: { to: 'abc123' } });
   assert.ok(listProjects().some((x) => x.id === e.id));
+});
+
+test('an agent outside MOGA gets the address of the page served here, marked as its own; the desktop app gets none', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-link-browser-'));
+  const was = process.env.MOGA_DESKTOP;
+  try {
+    const project = newProject('served', path.join(home, 'p'));
+    const link = (o: object) => registry.run('link', { composition: 'main', t: 1 }, { ...createContext(project.dir), surface: 'mcp', ...o });
+    servedAt('http://127.0.0.1:8790/k/abc/');
+    delete process.env.MOGA_DESKTOP;
+    const { browser } = (await link({})) as { browser: string };
+    assert.ok(browser.startsWith('http://127.0.0.1:8790/k/abc/?'), browser);
+    assert.deepEqual(parsePlace(browser), { local: project.id, tab: { kind: 'composition', name: 'main' }, t: 1, outside: true });
+    const own = (await link({ by: { chat: 'c1', message: 'm1' } })) as { browser: string };
+    assert.equal(parsePlace(own.browser).outside, undefined);
+    process.env.MOGA_DESKTOP = '1';
+    assert.equal(((await link({})) as { browser?: string }).browser, undefined);
+  } finally {
+    if (was === undefined) delete process.env.MOGA_DESKTOP;
+    else process.env.MOGA_DESKTOP = was;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

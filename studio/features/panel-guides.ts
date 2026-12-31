@@ -11,6 +11,7 @@ import { duration, playhead, selection, sessionsOpen, shownComposition, type Sel
 import { frameRate } from './frame-rate';
 import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
+import type { GuideId, TaskId } from '../../core/guide-tasks.ts';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';
 import { seek } from './feedback';
 import { hideDemoExports, showDemoExports, exportDialog } from './export';
@@ -35,7 +36,9 @@ const demoRows = () => [
 ];
 const row = (n: string) => `item-composition-${DEMO}-${n}`;
 
-const LIBRARY: Guide = {
+type PanelGuide<G extends GuideId> = Guide & { id: G; tasks: { id: TaskId<G> }[] };
+
+const LIBRARY: PanelGuide<'library'> = {
   id: 'library',
   panel: true,
   get title() {
@@ -120,7 +123,7 @@ function hideDemoRowsFilters() {
 }
 
 // ---- the preview: the frame at the playhead, a canvas to point at
-const PREVIEW: Guide = {
+const PREVIEW: PanelGuide<'preview'> = {
   id: 'preview',
   panel: true,
   get title() {
@@ -239,7 +242,7 @@ const PREVIEW: Guide = {
 // ---- the conversation: nothing is sent; what the demo typed goes, and a draft the person had comes back
 let draft = '';
 const composer = () => spots().get('composer');
-const CHAT: Guide = {
+const CHAT: PanelGuide<'chat'> = {
   id: 'chat',
   panel: true,
   get title() {
@@ -302,7 +305,7 @@ const CHAT: Guide = {
 };
 
 // ---- exports: two rows to show (one exporting, one done), never rendered
-const EXPORTS: Guide = {
+const EXPORTS: PanelGuide<'exports'> = {
   id: 'exports',
   panel: true,
   get title() {

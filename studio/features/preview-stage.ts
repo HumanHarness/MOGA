@@ -2,7 +2,7 @@
 import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import { base, inAppStage, WEB, type Region } from '../api';
+import { base, inAppStage, SERVED, WEB, type Region } from '../api';
 import { answerAsk, answerClock } from './stage-asks';
 import { keepFrameFor, keepsFrames, type FrameHost } from './stage-frames';
 import type { LoadStep, LoadTrace } from './stage-trace';
@@ -260,10 +260,12 @@ export function fail(seq: number, step: 'document' | 'stage', message: string) {
     seq,
     ms: Date.now() - st().loadAt,
   });
-  trace.set({ ...t, error: { step, message, ref } });
+  // the engine's own words where a browser gives it nothing to draw with (engine/src/gpu.rs)
+  const noGpu = (WEB || SERVED) && message.startsWith('no GPU adapter');
+  trace.set({ ...t, error: { step, message, ref, noGpu } });
   stageLoads().finish(seq);
   tellError(
-    tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }),
+    noGpu ? tr('web.boot.no_webgpu') : tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }),
     Object.assign(new Error(message || 'the stage could not load'), { ref }),
     diagnosis,
   );

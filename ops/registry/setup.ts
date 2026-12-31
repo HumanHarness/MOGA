@@ -19,7 +19,7 @@ function nodeNeeded(): [number, number] {
     const m = /(\d+)\.(\d+)/.exec(range);
     if (m) return [+m[1], +m[2]];
   } catch {}
-  return [26, 0];
+  return [24, 22];
 }
 
 /** Whether this Node.js is one MOGA runs on (a browser tab, the web version, runs MOGA without one). An older one

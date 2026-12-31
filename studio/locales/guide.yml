@@ -161,6 +161,16 @@ guide.chat.blocked:
   de: 'Auf diesem Computer ist kein Agent bereit: melde dich bei Claude Code oder Codex an und komm dann zu diesem Schritt zurück.'
   fr: "Aucun agent n'est prêt sur cet ordinateur : connectez-vous à Claude Code ou Codex, puis revenez à cette étape."
   pt: 'Nenhum agente pronto neste computador: entre no Claude Code ou no Codex e volte a este passo.'
+guide.chat.outside:
+  en: 'You work with an agent outside MOGA, such as DeepSeek Harness or Claude Code. Say what to change over there: it edits this project, and the preview here follows. To use the AI in MOGA instead, switch here.'
+  zh: '你用的是 MOGA 外面的 Agent，比如 DeepSeek Harness 或 Claude Code。想怎么改，回到那边对它说：它改这个工程，这里的预览跟着变。想换成 MOGA 里的 AI，在这里切换。'
+  zh-Hant: '你用的是 MOGA 外面的 Agent，例如 DeepSeek Harness 或 Claude Code。想怎麼改，回到那邊對它說：它改這個專案，這裡的預覽跟著變。想換成 MOGA 裡的 AI，在這裡切換。'
+  ja: 'DeepSeek Harness や Claude Code など、MOGA の外のエージェントを使っています。直したいことはそちらで伝えてください。このプロジェクトが編集され、ここのプレビューに反映されます。MOGA の AI に替えるときは、ここで切り替えます。'
+  ko: 'DeepSeek Harness나 Claude Code 같은 MOGA 밖의 에이전트를 쓰고 있습니다. 바꾸고 싶은 것은 그쪽에 말하세요. 이 프로젝트를 고치면 여기 미리보기가 따라 바뀝니다. MOGA의 AI로 바꾸려면 여기서 전환하세요.'
+  es: 'Trabajas con un agente externo a MOGA, como DeepSeek Harness o Claude Code. Dile allí qué cambiar: edita este proyecto y la vista previa de aquí lo sigue. Para usar la IA de MOGA, cámbialo aquí.'
+  de: 'Du arbeitest mit einem Agenten außerhalb von MOGA, etwa DeepSeek Harness oder Claude Code. Sag dort, was sich ändern soll: Er bearbeitet dieses Projekt, und die Vorschau hier zieht nach. Zur KI in MOGA wechselst du hier.'
+  fr: "Vous travaillez avec un agent extérieur à MOGA, comme DeepSeek Harness ou Claude Code. Dites-lui là-bas quoi changer : il modifie ce projet et l'aperçu suit ici. Pour utiliser l'IA de MOGA, changez ici."
+  pt: 'Você trabalha com um agente fora do MOGA, como o DeepSeek Harness ou o Claude Code. Diga lá o que mudar: ele edita este projeto e a prévia daqui acompanha. Para usar a IA do MOGA, troque aqui.'
 guide.chat.say1:
   en: 'Choose here which AI does the work.'
   zh: '在这里选由哪个 AI 来做。'

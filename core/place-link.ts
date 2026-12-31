@@ -55,6 +55,8 @@ export type Place = {
   compare?: ComparisonSource[];
   diff?: { from?: string; to: string };
   t?: number;
+  /** Handed over by an agent that works with MOGA from outside it, so the Studio opens for such an agent. */
+  outside?: boolean;
 };
 
 /** The desktop app's scheme (studio/nsh.json "schemes"): moga://open?<place>. */
@@ -66,7 +68,7 @@ const CLOUD = /^pj[a-z2-7]{20}$/;
 const LOCAL = /^p[0-9a-f]{10}$/;
 const VERSION = /^[A-Za-z0-9_-]{1,64}$/;
 const TAB_KEYS = { c: 'composition', r: 'reference' } as const;
-const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't', 'element', 'attr', 'compare'];
+const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't', 'element', 'attr', 'compare', 'by'];
 /** A name a tab shows: a composition's name, a reference's path. Never empty, never a line break. */
 const fine = (s: string | null): s is string => !!s && s.length <= 512 && ![...s].some((ch) => ch.charCodeAt(0) < 32);
 
@@ -137,6 +139,7 @@ export function parsePlace(href: string | null | undefined): Place {
   }
   const t = Number(q.get('t'));
   if (q.has('t') && Number.isFinite(t) && t >= 0) out.t = +t.toFixed(3);
+  if (q.get('by') === 'agent') out.outside = true;
   return out;
 }
 
@@ -157,11 +160,16 @@ export function placeHref(base: string, p: Place): string {
   }
   if (p.diff) u.searchParams.set('diff', p.diff.from ? `${p.diff.from}..${p.diff.to}` : p.diff.to);
   if (p.t !== undefined) u.searchParams.set('t', String(+p.t.toFixed(3)));
+  if (p.outside) u.searchParams.set('by', 'agent');
   return u.href;
 }
 
-/** The links that open a place for a person: on the web (a cloud project only: another computer knows no local id) and
- * in the desktop app on this computer. */
-export function placeLinks(p: Place, web = WEB_APP): { web?: string; desktop: string } {
-  return { ...(p.project ? { web: placeHref(web, { ...p, local: undefined }) } : {}), desktop: placeHref(DESKTOP_LINK, p) };
+/** The links that open a place for a person: on the web (a cloud project only: another computer knows no local id), in
+ * the browser on this computer (`studio`: the page the running `moga serve` serves) and in the desktop app here. */
+export function placeLinks(p: Place, web = WEB_APP, studio?: string): { web?: string; browser?: string; desktop: string } {
+  return {
+    ...(p.project ? { web: placeHref(web, { ...p, local: undefined }) } : {}),
+    ...(studio ? { browser: placeHref(studio, { ...p, project: undefined }) } : {}),
+    desktop: placeHref(DESKTOP_LINK, p),
+  };
 }

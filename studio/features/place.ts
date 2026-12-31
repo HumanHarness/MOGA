@@ -21,9 +21,6 @@ import { RELEASES } from './download';
 import { errorWords } from './error-words';
 import { homeHref, readHome } from '../../core/home-link.ts';
 
-/** The address this page was opened at: what it names is opened as the app starts (App.tsx start). */
-export const incoming: Place = WEB ? parsePlace(UrlScheme.url() ?? (globalThis as unknown as { top?: { location: { href: string } } }).top?.location.href) : {};
-
 /** The project this window is in, as an address names it: `projectId` is empty for the one the server (or the web's tab)
  * started with, which has an id all the same. */
 export const localProject = () => projectId() || info()?.id;

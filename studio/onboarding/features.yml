@@ -103,7 +103,7 @@ features:
         what: 'Start from an example request, ask the agent what MOGA can do (it answers and shows you round with a guided tour), or watch the tutorial.',
       }
     zh: { title: '试试案例', what: '从一个案例开始，问 Agent MOGA 能做什么（它会介绍并在界面上带你走一遍），或看演示教程。' }
-    controls: [starters-try, starters-learn, starters-tutorial]
+    controls: [starters-try, starters-learn, starters-tutorial, feedback-tutorial]
     keywords: [新手, 引导, tour, 教程, help]
   - id: chat-orchestration
     panel: chat

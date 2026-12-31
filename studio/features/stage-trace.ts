@@ -9,5 +9,5 @@ export type LoadTrace = {
   what: string;
   started: number;
   steps: { step: LoadStep; ms: number }[];
-  error?: { step: 'document' | 'stage'; message: string; ref: string };
+  error?: { step: 'document' | 'stage'; message: string; ref: string; noGpu: boolean };
 };

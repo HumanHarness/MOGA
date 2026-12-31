@@ -461,15 +461,17 @@ agent waiting in `wait_feedback`). The first run asks, and the header's menu cha
 own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
 each keep theirs, and every piece of feedback still says who handed it and to which agent. The first time an agent outside MOGA
 waits in `wait_feedback` while the person works with the built-in agent, the panel asks once on this device whether to
-show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking.
+show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking. Until the person chooses, the agent that sent
+them here is theirs: `link` marks the address an agent outside MOGA hands over (`by=agent`, `core/place-link.ts`), and a page
+opened from it starts with 批注 alone, not with a built-in agent they never signed in to. Any other page starts with the built-in one.
 
 The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
 (1.0 keeps compatibility only in the project and user-data migration).
 
 Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
-last turned to; quoting into the composer brings the conversation forward), `agentMode`, `hubShown` and `switchAsked` in
-`studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
+last turned to; quoting into the composer brings the conversation forward), `agentMode` in `studio/features/agent-mode.ts`,
+`hubShown` and `switchAsked` in `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
 
 <a id="note-skill"></a>

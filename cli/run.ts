@@ -18,7 +18,8 @@ import { shareServe, useServe } from './serve.ts';
 import { keyed, serveKey } from '../server/serve-key.ts';
 import { withoutKey } from '../core/serve-info.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
-import { keepLog, takeOrFind, type Held } from '../ops/shared-serve.ts';
+import { findServe, keepLog, takeOrFind, type Held } from '../ops/shared-serve.ts';
+import { servedAt } from '../ops/studio-page.ts';
 import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http, { type RequestListener } from 'node:http';
@@ -239,6 +240,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     // every project's caches keep to one total on their disk
     keepSwept();
     shared.up(srv, base);
+    servedAt(`${base}/`);
     // one that keeps what it prints in a file (keepLog) writes no key there: serve.json, which only its user can read, has it
     console.log(`MOGA → ${flags['leave-when-idle'] ? withoutKey(base) : base}/${main ? `  (${main.project.dir})` : ''}`);
     return;
@@ -249,6 +251,12 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     process.exitCode = 2;
     return;
   }
+  // the page a person can open, when one is served now
+  if (cmd === 'link')
+    await findServe(null).then(
+      (s) => s && servedAt(`${s.url}/`),
+      () => {},
+    );
   const input: Record<string, unknown> = typeof flags.input === 'string' ? JSON.parse(flags.input) : {};
   const props = op.input.properties as Record<string, Schema>;
   (op.positional || []).forEach((k, j) => pos[j] !== undefined && (input[k] = coerce(pos[j], props[k])));

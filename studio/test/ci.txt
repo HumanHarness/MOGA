@@ -37,6 +37,7 @@ studio/test/file-import-window.test.tsx
 studio/test/font-picker.test.tsx
 studio/test/format-new.test.tsx
 studio/test/format.test.tsx
+studio/test/guide-outside.test.tsx
 studio/test/guide-visible.test.tsx
 studio/test/hand-feedback.test.tsx
 studio/test/held-values.test.tsx
