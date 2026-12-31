@@ -341,7 +341,7 @@ A person reviewing a film leaves many notes and wants them read together, as a c
 - 内置 Agent (the chat's icon), to the built-in agent, only for a person who works with it ([agent mode](feedback.md#agent-mode)) and keeps 反馈 on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
 - 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does): each names its recipient directly and describes delivery on hover. 内置 Agent uses the chat icon with a paper plane, 外部 Agent a bot with a note (`Button` `iconBadge`).
 
-What happens to a note is said where the person looks (2026-12-31, #3188): three people new to MOGA each took a kept note for a sent one, and did not know that DeepSeek Harness is an outside agent.
+What happens to a note is said where the person looks (2026-12-31, #3188): three agents, set to use the Studio as newcomers would, each took a kept note for a sent one, and did not know that DeepSeek Harness is an outside agent.
 
 - The first note of a batch says, over 交给 Agent, that it was kept and not sent (the snack bar would lie over that button).
 - One line over the two buttons says who each agent is, by the names of programs people use. This replaces the rule that the buttons go without words.
