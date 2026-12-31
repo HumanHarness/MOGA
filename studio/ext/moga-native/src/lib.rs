@@ -24,6 +24,14 @@ mod taskbar;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod unpacking;
 
+/// The graphics API the Studio's pictures are drawn with. On Windows, Vulkan: exports are (wgpu's first choice), so a
+/// preview is the picture its export has, by the same driver (#3186). NSH alone would open D3D12 there.
+pub(crate) const PREVIEW_BACKEND: Option<nsh_gpu::wgpu::Backend> = if cfg!(target_os = "windows") {
+    Some(nsh_gpu::wgpu::Backend::Vulkan)
+} else {
+    None
+};
+
 #[native_module("moga-native")]
 fn native(registry: &mut Registry) {
     // before the app's first thread has work: a window opened under others may not wait for a core (#2770)

@@ -1,11 +1,10 @@
 //! How the renderer's pipelines are made. Compiling their shaders is most of what a renderer costs to start (on D3D12
-//! nothing is kept from one start to the next: #2401), so those every film may need are made at once there, on a
+//! nothing is kept from one start to the next, elsewhere the driver keeps it: #2401), so those every film may need are made at once there, on a
 //! thread each, and the slowest, which few films draw with, are made apart ([`Apart`]) and only for a film that needs
 //! them: the blend modes that read their backdrop, and the colour configuration's.
 
 use std::sync::{Arc, OnceLock};
 
-use super::kept::Kept;
 use super::{Refused, WORK, render_pipeline};
 
 /// Which of pictures.wgsl's shaders draws a picture.
@@ -88,14 +87,11 @@ impl Apart {
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
-        kept: &Kept,
     ) -> Self {
         let (on, shader, layout) = (device.clone(), shader.clone(), layout.clone());
-        let kept = kept.clone();
         let make = move || {
             let (vs, fs) = ("layer_vs", "blend_fs");
-            let made = render_pipeline(&on, &shader, &layout, vs, fs, WORK, None, &kept);
-            kept.save_soon();
+            let made = render_pipeline(&on, &shader, &layout, vs, fs, WORK, None);
             made
         };
         Self::new(device, "moga-gpu-blend", Arc::new(make))
@@ -106,13 +102,10 @@ impl Apart {
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
-        kept: &Kept,
     ) -> Self {
         let (on, shader, layout) = (device.clone(), shader.clone(), layout.clone());
-        let kept = kept.clone();
         let make = move || {
-            let made = picture(&on, &shader, &layout, PictureShader::Config, &kept);
-            kept.save_soon();
+            let made = picture(&on, &shader, &layout, PictureShader::Config);
             made
         };
         Self::new(device, "moga-gpu-config", Arc::new(make))
@@ -226,7 +219,6 @@ pub(super) fn picture(
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     with: PictureShader,
-    kept: &Kept,
 ) -> wgpu::RenderPipeline {
     let fs = match with {
         PictureShader::Srgb => "srgb_picture_fs",
@@ -234,7 +226,7 @@ pub(super) fn picture(
         PictureShader::Config => "config_picture_fs",
     };
     let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-    render_pipeline(device, shader, layout, "picture_vs", fs, WORK, over, kept)
+    render_pipeline(device, shader, layout, "picture_vs", fs, WORK, over)
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -320,10 +312,8 @@ mod tests {
                 apart.is_made()
             };
             for film_first in [true, false] {
-                let (awaited, apart) = (
-                    Awaited::default(),
-                    Apart::blend(&device, &shader, &layout, &Kept::default()),
-                );
+                let (awaited, apart) =
+                    (Awaited::default(), Apart::blend(&device, &shader, &layout));
                 if film_first {
                     awaited.expect();
                     awaited.ready(&apart);
@@ -335,7 +325,7 @@ mod tests {
                 assert!(made(&apart), "{backends:?}: film first {film_first}");
             }
             // one a film only may need: made on another thread, or left to the frame that needs it, never made here
-            let offered = Apart::blend(&device, &shader, &layout, &Kept::default());
+            let offered = Apart::blend(&device, &shader, &layout);
             if offered.make() {
                 assert!(made(&offered), "{backends:?}");
             } else {
@@ -367,15 +357,7 @@ mod tests {
             let layout = device.create_pipeline_layout(&Default::default());
             let jobs: Vec<Job> = vec![
                 Box::new(Vec::new),
-                Box::new(|| {
-                    vec![picture(
-                        &device,
-                        &shader,
-                        &layout,
-                        PictureShader::Tagged,
-                        &Kept::default(),
-                    )]
-                }),
+                Box::new(|| vec![picture(&device, &shader, &layout, PictureShader::Tagged)]),
             ];
             let made =
                 pollster::block_on(crate::gpu::refused_while(&device, || made(&device, jobs)));
@@ -387,14 +369,11 @@ mod tests {
             for ahead in [true, false] {
                 for (apart, entry) in [
                     (
-                        Apart::config(&device, &shader, &layout, &Kept::default()),
+                        Apart::config(&device, &shader, &layout),
                         "config_picture_fs",
                     ),
                     // no such vertex entry in this shader either
-                    (
-                        Apart::blend(&device, &shader, &layout, &Kept::default()),
-                        "layer_vs",
-                    ),
+                    (Apart::blend(&device, &shader, &layout), "layer_vs"),
                 ] {
                     if ahead {
                         apart.make_on_a_thread();

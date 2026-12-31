@@ -1,6 +1,6 @@
-# wgpu 31.0.1 with three changes (engine/vendor/README.md), for every Rust build in this repository: the engine's, the
+# wgpu 31.0.1 with two changes (engine/vendor/README.md), for every Rust build in this repository: the engine's, the
 # Studio's native code, and the workspace the nsh CLI makes for the Studio's hosts, whose manifest is not ours to write.
-# Goes once wgpu has all three.
+# Goes once wgpu has both.
 [patch.crates-io]
 wgpu-core = { path = "engine/vendor/wgpu-core" }
 wgpu-hal = { path = "engine/vendor/wgpu-hal" }

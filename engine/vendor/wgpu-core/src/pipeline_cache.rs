@@ -157,7 +157,6 @@ struct PipelineCacheHeader {
     /// This is used to validate that this pipeline cache (probably) was produced for
     /// the expected device.
     /// On Vulkan: it is a combination of vendor ID and device ID
-    /// On DX12: the same for every adapter, as the cache holds bytecode only
     adapter_key: [u8; 15],
     /// A key used to validate that this device is still compatible with the cache
     ///
@@ -234,8 +233,6 @@ fn adapter_key(adapter: &AdapterInfo) -> Result<[u8; 15], PipelineCacheValidatio
             ];
             Ok(adapter)
         }
-        // Bytecode, which every adapter takes: the validation key says which compiler made it
-        wgt::Backend::Dx12 => Ok([255; 15]),
         _ => Err(PipelineCacheValidationError::Unsupported),
     }
 }

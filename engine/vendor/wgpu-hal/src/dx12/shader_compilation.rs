@@ -105,54 +105,6 @@ impl CompilerContainer {
         }
     }
 
-    /// Tells bytecode this compiler makes for `device` from bytecode it would make otherwise:
-    /// the compiler, its version and the flags [`compile_fxc`] and [`compile_dxc`] choose.
-    pub(super) fn validation_key(&self, device: &super::Device) -> [u8; 16] {
-        let debug = device
-            .shared
-            .private_caps
-            .instance_flags
-            .contains(wgt::InstanceFlags::DEBUG);
-        let debug_info = debug
-            && !device
-                .shared
-                .private_caps
-                .workarounds
-                .avoid_shader_debug_info;
-        let small_types = device
-            .features
-            .intersects(wgt::Features::SHADER_F16 | wgt::Features::SHADER_I16);
-
-        // FXC has one version, that of the `d3dcompiler_47.dll` in Windows.
-        let (kind, dxc) = match self {
-            Self::Fxc(..) => (0, None),
-            Self::DynamicDxc(dxc) => (1, Some(&dxc.compiler)),
-            Self::StaticDxc(dxc) => (2, Some(&dxc.compiler)),
-        };
-        let (mut major, mut minor, mut commits) = (0, 0, 0);
-        if let Some(dxc) = dxc {
-            if let Ok(info) = dxc.cast::<Dxc::IDxcVersionInfo>() {
-                // A version that cannot be read stays 0.
-                let _ = unsafe { info.GetVersion(&mut major, &mut minor) };
-            }
-            if let Ok(info) = dxc.cast::<Dxc::IDxcVersionInfo2>() {
-                let mut hash = core::ptr::null_mut();
-                if unsafe { info.GetCommitInfo(&mut commits, &mut hash) }.is_ok() {
-                    unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(hash.cast())) };
-                }
-            }
-        }
-
-        let mut key = [0; 16];
-        key[0] = super::pipeline_cache::FORMAT;
-        key[1] = kind;
-        key[2] = u8::from(debug) | u8::from(debug_info) << 1 | u8::from(small_types) << 2;
-        key[4..8].copy_from_slice(&major.to_le_bytes());
-        key[8..12].copy_from_slice(&minor.to_le_bytes());
-        key[12..].copy_from_slice(&commits.to_le_bytes());
-        key
-    }
-
     pub(super) fn compile(
         &self,
         device: &super::Device,

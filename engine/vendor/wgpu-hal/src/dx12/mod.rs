@@ -83,7 +83,6 @@ mod conv;
 mod descriptor;
 mod device;
 mod instance;
-mod pipeline_cache;
 mod pipeline_desc;
 mod sampler;
 mod shader_compilation;
@@ -1102,12 +1101,8 @@ pub struct RayTracingPipeline {}
 
 impl crate::DynRayTracingPipeline for RayTracingPipeline {}
 
-/// The bytecode of the shaders its pipelines were made with. Unlike [`ShaderCache`], the
-/// application can keep it for its next run.
 #[derive(Debug)]
-pub struct PipelineCache {
-    shaders: Mutex<HashMap<pipeline_cache::Key, Arc<[u8]>>>,
-}
+pub struct PipelineCache;
 
 impl crate::DynPipelineCache for PipelineCache {}
 
