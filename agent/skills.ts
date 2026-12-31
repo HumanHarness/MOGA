@@ -33,8 +33,9 @@ function readSkills(dir: string, source: Skill['source']): Skill[] {
   return source === 'moga' ? builtInSkills(dir, files, read).map((skill) => ({ ...skill })) : read();
 }
 
-export function skillsFor(project: string, repo: string): Skill[] {
-  const own = readSkills(path.join(project, 'skills'), 'project');
+/** project: its folder; undefined before one is opened (MOGA's own alone). */
+export function skillsFor(project: string | undefined, repo: string): Skill[] {
+  const own = project === undefined ? [] : readSkills(path.join(project, 'skills'), 'project');
   return [...own, ...readSkills(path.join(repo, 'skills'), 'moga').filter((s) => !own.some((o) => o.name === s.name))].sort((a, b) =>
     a.name.localeCompare(b.name),
   );

@@ -6,6 +6,8 @@
 /** Longest string, and longest list of plain values, an edit's answer still carries. */
 const SHORT = 200;
 const FEW = 20;
+/** The files of an imported folder an answer names. */
+const FOLDER = 40;
 
 type Lint = { errors?: number; warnings?: number; reviews?: number; issues?: { severity?: string }[] };
 
@@ -42,7 +44,11 @@ export function compactEdit(result: unknown, composition: string | undefined, ma
     else if (k === 'review' && Array.isArray(v)) out.review = v;
     // fields an element's take-back left as a later edit set them (review_change rollback): the agent decides on force
     else if (k === 'conflicts' && Array.isArray(v)) out.conflicts = v.slice(0, FEW).map(slimConflict);
-    else if (small(v) && !(k in out)) out[k] = v;
+    // a folder of footage: each file it brought in, by what a composition names it with
+    else if (k === 'items' && 'folder' in result && Array.isArray(v)) {
+      out.items = v.slice(0, FOLDER).map(({ kind, id, src }) => ({ kind, id, src }));
+      if (v.length > FOLDER) out.more = `${v.length - FOLDER} more: search { folder: ${JSON.stringify((result as { folder: unknown }).folder)} }`;
+    } else if (small(v) && !(k in out)) out[k] = v;
   }
   return out;
 }

@@ -366,7 +366,7 @@ export const timelineEditInputs = {
           type: 'object',
           properties: {
             kind: { enum: ['text', 'shape', 'adjustment', 'composition'], description: 'A new element of a kind (composition: an empty one, nested)' },
-            media: { type: 'string', description: 'A media id of the project: a video, picture or sound' },
+            media: { type: 'string', description: 'A video, picture or sound of the project: media:<id>, or its path as search lists it' },
             composition: { type: 'string', description: 'A composition of the project to nest' },
             package: {
               type: 'string',

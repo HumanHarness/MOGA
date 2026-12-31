@@ -48,7 +48,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     if (AFTER) {
       await app.wait(1000);
       await app.press('id:import-more');
-      await app.press('label:添加文件夹引用（代码仓库）…');
+      await app.press('label:引用代码文件夹…');
       await app.wait(600);
       await app.screenshot(out(`library-code-${colorScheme}`));
     }

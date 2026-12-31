@@ -8,6 +8,14 @@ export type FileSource = { path: string } | { name: string; data: string } | { n
 export type ImportedFile = { name: string; path: string } & (
   | { kind: MediaKind; id: string; src: string; colour?: string; detected?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
+  | {
+      /** a folder of footage: each file in it, and the library folder they are filed in */
+      kind: 'folder';
+      folder: string;
+      items: { kind: MediaKind; name: string; path: string; id: string; src: string }[];
+      /** videos in it that could not be read, and were left out */
+      unread?: string[];
+    }
   | { kind: 'composition' | 'codebase' | 'skill' | 'component' | 'layer' | 'preset' }
 );
 
@@ -60,9 +68,9 @@ export const fileImportInputs = {
       upload: { type: 'string', description: 'Or the id of a file sent in parts with upload_part (give its name too)' },
       path: {
         type: 'string',
-        description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
+        description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied; or a folder',
       },
-      copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
+      copy: { type: 'boolean', default: false, description: 'Copy a video given by path (or the videos of a folder) into media/ instead of linking it' },
       replace: { type: 'boolean', default: false },
       description: {
         type: 'string',

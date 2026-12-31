@@ -4,8 +4,9 @@ import { lookOf, type Look } from '../input-look.ts';
 import crypto from 'node:crypto';
 import { stillView } from '../colour-views.ts';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { stillOf } from '../media-read.ts';
+import { probeMedia, readAhead, stillOf } from '../media-read.ts';
 import { componentFields } from '../../core/frame-rpc.ts';
 import { componentKey, componentStills } from './component-frames.ts';
 import { rpcOperation, type In, type Operation } from '../operation.ts';
@@ -92,6 +93,78 @@ export const REFERENCE_FRAME = rpcOperation('reference_frame', {
     return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
   },
 });
+
+/** The files of this computer look shows in one image. */
+const FILES_MAX = 16;
+/** Where this process keeps them before a project is open. */
+let looked: string | undefined;
+/** Pictures and videos on this computer, before any of them is in the project (import_file brings one in): several as one
+ * numbered sheet, a video by the frame a third of the way in (a first frame is often black), or one video at the times
+ * asked for. Nothing is brought into the project, and none need be open: the picture is then kept in the system's
+ * temporary folder. */
+async function lookAtFiles(ctx: Context, i: In) {
+  const paths = [i.file].flat().map(String);
+  if (['composition', 'reference', 'media', 'component', 'example', 'element', 'lang', 'against', 'theme'].some((k) => i[k] !== undefined))
+    throw new Error('give file alone (with t, from/to and grid for one video)');
+  if (paths.length > 1 && [i.t, i.from, i.to].some((v) => v !== undefined)) throw new Error('t and from/to go with one video: give one file');
+  for (const p of paths) {
+    if (!path.isAbsolute(p)) throw new Error(`file takes absolute paths (search kind computer_file lists them), not "${p}"`);
+    if (!fs.statSync(p, { throwIfNoEntry: false })?.isFile()) throw new Error(`no file "${p}"`);
+    if (!['image', 'video'].includes(mediaKind(p) ?? '')) throw new Error(`look shows pictures and videos; "${p}" is ${mediaKind(p) ?? 'neither'}`);
+  }
+  await readAhead(paths);
+  const about = paths.map((p) => {
+    const { duration, video } = probeMedia(p);
+    if (!video) throw new Error(`"${p}" holds no picture`);
+    return { path: p, kind: mediaKind(p)!, width: video.width, height: video.height, fps: video.fps ?? 30, duration };
+  });
+  const sizes = (a: (typeof about)[number]) => ({
+    width: a.width,
+    height: a.height,
+    ...(a.kind === 'video' ? { duration: +(a.duration ?? 0).toFixed(2) } : {}),
+  });
+  const dir = ctx.project ? path.join(ctx.outDir, 'tmp', 'look') : (looked ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-look-')));
+  fs.mkdirSync(dir, { recursive: true });
+  const key = (x: unknown) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+  const still = async (p: string, t: number | undefined) => {
+    const out = path.join(dir, `file-${key([p, fs.statSync(p).mtimeMs, t])}.png`);
+    if (!fs.existsSync(out)) fs.writeFileSync(out, await stillOf({ file: p }, { format: 'png', box: 1920, ...(t ? { at: t } : {}) }));
+    return out;
+  };
+  const sheet = async (files: Still[], cols: number, rows: number, fit: boolean) => {
+    const out = path.join(dir, `files-${key([files, cols, rows, i.max_edge])}.jpg`);
+    const file = await lookSheet(files, out, { cols, rows, fit, maxEdge: i.max_edge ?? 1280, signal: ctx.signal });
+    return ctx.project ? rel(ctx, file) : file;
+  };
+  const [only] = about;
+  if (about.length === 1 && only!.kind === 'video') {
+    const { fps, duration = 0 } = only!;
+    const last = Math.max(0, duration - 1 / fps);
+    const sec = (v: number | string) => Math.min(MG.toFrames(v, fps) / fps, last);
+    const [c, r] = Array.isArray(i.t)
+      ? gridFor(i.t.length)
+      : i.t !== undefined
+        ? [1, 1]
+        : (String(i.grid ?? GRID.default)
+            .split('x')
+            .map(Number) as [number, number]);
+    const at =
+      i.t !== undefined ? [i.t].flat().map(sec) : spread(sec(i.from ?? 0) * fps, (i.to !== undefined ? sec(i.to) : last) * fps, c * r).map((f) => f / fps);
+    const files = await Promise.all(at.map(async (t) => ({ frame: Math.round(t * fps), t, file: await still(only!.path, t) })));
+    return {
+      file: await sheet(files, c, r, false),
+      files: [{ path: only!.path, ...sizes(only!) }],
+      frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })),
+    };
+  }
+  const files = await Promise.all(
+    about.map(async (a, k) => {
+      const t = a.kind === 'video' ? (a.duration ?? 0) / 3 : 0;
+      return { frame: Math.round(t * a.fps), t, file: await still(a.path, a.kind === 'video' ? t : undefined), caption: String(k + 1) };
+    }),
+  );
+  return { file: await sheet(files, ...gridFor(files.length), true), files: about.map((a, k) => ({ n: k + 1, path: a.path, ...sizes(a) })) };
+}
 
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
 export async function look(
@@ -218,13 +291,17 @@ export const LOOK: Operation = {
   idempotent: true,
   fr: 'FR4',
   description:
-    'See a composition, reference video, picture or video under media/, component, or a judged example or note (example: its id; with no time given, the frame it kept as the person saw it when writing it) as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
+    'See a composition, reference video, picture or video under media/, files on this computer before importing them (file), component, or a judged example or note (example: its id; with no time given, the frame it kept as the person saw it when writing it) as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
   input: {
     type: 'object',
     properties: {
       composition: S.composition,
       reference: S.reference,
       media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
+      file: {
+        anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: FILES_MAX }],
+        description: `Pictures and videos on this computer that are not in the project yet, by absolute path (search kind computer_file): up to ${FILES_MAX} in one numbered sheet, or one video at t or from/to`,
+      },
       ...componentFields,
       example: { type: 'string', description: 'A judged example or note id: with no t, from/to or element, the frame it kept when written' },
       t: {
@@ -246,6 +323,7 @@ export const LOOK: Operation = {
   positional: ['composition', 't'],
   image: true,
   run: async (ctx, i) => {
+    if (i.file !== undefined) return lookAtFiles(ctx, i);
     const seen = await look(ctx, i);
     if (i.against !== undefined) return seen;
     // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking

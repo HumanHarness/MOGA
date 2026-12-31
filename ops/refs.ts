@@ -18,8 +18,9 @@ import type { PlacedSound } from '../core/sound-track.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Project } from './project.ts';
+import { REPO, type Project } from './project.ts';
 import type { Chats } from '../agent/chat.ts';
+import { skillsFor } from '../agent/skills.ts';
 /** What finding a ref needs: the project, and its conversations for a skill (an operation's context is one). */
 export type RefScope = { project: Project; chats: Chats };
 import * as history from './history.ts';
@@ -37,6 +38,9 @@ import { CAPTION_MOMENT, captionMoment, clock, moment, MOMENT, usesOf } from './
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
+
+/** The skills there are to read: the project's and MOGA's own, or before a project is opened MOGA's own alone. */
+export const skillsOf = (ctx: { chats?: Chats }) => ctx.chats?.skills() ?? skillsFor(undefined, REPO);
 
 /** A summary is one line: long text is cut at about this many characters. */
 export const SUMMARY = 140;
@@ -170,7 +174,7 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       return one({ title: m.name, summary: m.kind });
     }
     case 'skill': {
-      const s = ctx.chats.skills().find((x) => x.name === id);
+      const s = skillsOf(ctx).find((x) => x.name === id);
       if (!s) throw new Error(`no skill "${id}"`);
       return one({ title: `/${s.name}`, summary: brief(s.description) });
     }
@@ -341,7 +345,7 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
         return { ...m, file: path.join(p.dir, m.path) };
       }
       case 'skill': {
-        const s = ctx.chats.skills().find((x) => x.name === b.id)!;
+        const s = skillsOf(ctx).find((x) => x.name === b.id)!;
         // a skill is instructions to follow: read whole (a guide runs to a few thousand words)
         return { source: s.source, body: cap(s.body, Math.max(max, 16000)) };
       }

@@ -23,6 +23,7 @@ import { tell } from '../store';
 import { watchDownload } from './watch-download';
 import { coded, errorCode } from '../../core/error-code.ts';
 import { moveJob, type JobState } from './import-job';
+import { IMPORTABLE } from './import-types';
 import { errorWords } from './error-words';
 import { presetsChanged } from './presets';
 import { size } from './sizes';
@@ -47,6 +48,9 @@ export function refOfImport(x: Imported): Ref | null {
     case 'lut':
     case 'file':
       return { kind: 'media', id, label: x.name };
+    // its files are named one by one
+    case 'folder':
+      return null;
     default:
       return { kind: x.kind, id: x.name, label: x.name };
   }
@@ -223,7 +227,7 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
           current() &&
           tellImported(
             w,
-            [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
+            [got as ImportedFile | ImportedFile[]].flat().flatMap((x) => (x && 'path' in x ? each(x) : [])),
           ),
       ),
     );
@@ -235,6 +239,8 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
     } else settle(w);
   }
 }
+/** What one import brought in: a folder of footage is the files in it. */
+const each = (x: ImportedFile): ImportedFile[] => (x.kind === 'folder' ? x.items : [x]);
 async function tellImported(w: Win, got: Imported[]) {
   if (!got.length || w.closed) return;
   const current = stillInProject(w);
@@ -298,7 +304,13 @@ export async function importFiles(files: FileToImport[], to: ImportTo = {}): Pro
       },
       (x) => x.kind,
     )
-      .then((x) => got.push(x))
+      .then((x) => {
+        got.push(...each(x));
+        if (x.kind === 'folder' && x.unread) {
+          const why = tr('imports.folder_unread', { name: x.name, n: x.unread.length, files: x.unread.slice(0, 3).join(', ') });
+          w.run(() => tell(why));
+        }
+      })
       .catch(() => {});
   }
   if (!current()) {
@@ -359,8 +371,7 @@ export function chooseFiles() {
     filters: [
       {
         name: tr('library.files_filter'),
-        // video, pictures, sound, subtitles, then assets, skills, exported items and component packages
-        extensions: 'mp4 mov webm m4v mkv mxf png jpg jpeg gif webp svg avif mp3 wav m4a aac ogg flac srt vtt ass json md zip mogapkg'.split(' '),
+        extensions: IMPORTABLE,
       },
     ],
   });
@@ -623,6 +634,7 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   skill: 'slash',
   document: 'file-text',
   codebase: 'folder-code',
+  folder: 'folder',
   layer: 'layers',
   preset: 'bookmark',
 };
