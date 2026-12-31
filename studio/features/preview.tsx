@@ -82,6 +82,7 @@ import { frameEffectDrop } from './preview-effect-drop';
 import { SLOW_MS, copyDiagnosis, drawn, failed, hit, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
+import { SaidOnStage } from './notes-on-stage';
 import { Outlines, regionNow } from './preview-outlines';
 import { frameOwner, inThisWindow } from './frame-owner';
 import type { Ending } from './frame-gesture';
@@ -659,6 +660,8 @@ export function PreviewPane() {
                         <ViewpointOverlay width={shown().image.width} area={canvasArea()} />
                         <TransformBox width={shown().image.width} area={canvasArea()} />
                         <AxisMarks width={shown().image.width} picked={pickedBoxes} />
+                        {/* what was said about this moment, over the handles so its icons take presses */}
+                        <SaidOnStage width={shown().image.width} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
                         <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry

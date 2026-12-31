@@ -67,6 +67,7 @@ studio/test/menus.test.tsx
 studio/test/missing-media-window.test.tsx
 studio/test/nested-effect.test.tsx
 studio/test/nested-ends.test.tsx
+studio/test/note-on-frame.test.tsx
 studio/test/notify.test.tsx
 studio/test/operation-rpc.test.tsx
 studio/test/orchestration-settings-shots.test.tsx

@@ -532,6 +532,7 @@ test/tokens.test.ts
 test/tool-bindings.test.ts
 test/tool-console.test.ts
 test/tool-panel.test.ts
+test/toolbar-place.test.ts
 test/toolset.test.ts
 test/track-clip-keys.test.ts
 test/trail.test.ts

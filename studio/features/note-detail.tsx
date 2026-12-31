@@ -16,9 +16,6 @@ import { NoteField } from './note-field';
 import { ThreadMessage } from './thread-message';
 import { NoteFrames } from './note-frames';
 
-/** A note still waiting for an answer. */
-export const waiting = (n: Note) => n.status === 'open';
-
 /** The note open now (反馈's thread, or its card over the frame). */
 export const focusedNote = scopedComputed(() => shownNotes().find((n) => n.id === noteFocused()) ?? null);
 
