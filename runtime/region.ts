@@ -67,6 +67,26 @@ export function picks(b: Box, r: Box, o?: Outline | null): boolean {
   return touches(b, r, o) && (!under || within(b, r, o));
 }
 
+/** An element as a stage draws it: its id, the group it is in and its box. */
+export type Drawn = { element: string; scene: string; box: Box };
+
+/** What a region holds over the frames asked: the elements it picks (with their boxes, on a single frame), or, when it
+ * picks none, the code layers (`codeLayers`) it lies on. A page is one element however much it draws, and a drag on a page
+ * that fills the frame begins on it, so it is left alone as a background is; it is still what the person circled. It is
+ * said apart from `layers`, so the next drag there circles again instead of moving it. */
+export function regionOf(frames: Drawn[][], r: Box, o: Outline | null, on: { codeLayers: readonly string[]; locked: readonly string[] }) {
+  const free = frames.flat().filter((d) => !on.locked.includes(d.element));
+  const got = free.filter((d) => picks(d.box, r, o));
+  const under = got.length ? [] : free.filter((d) => on.codeLayers.includes(d.element) && touches(d.box, r, o));
+  const ids = (ds: Drawn[]) => [...new Set(ds.map((d) => d.element))];
+  return {
+    scene: (got[0] ?? under[0])?.scene ?? '',
+    layers: ids(got),
+    boxes: frames.length === 1 ? Object.fromEntries(got.map((d) => [d.element, d.box])) : {},
+    ...(under.length ? { codeLayers: ids(under) } : {}),
+  };
+}
+
 const corners = (b: Box): [number, number][] => [
   [b.x, b.y],
   [b.x + b.w, b.y],

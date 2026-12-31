@@ -29,6 +29,8 @@ export type Selection = {
   /** The region as drawn from where the drag began (a box's corners, or the lasso), in composition pixels; `region`: its box. */
   path?: [number, number][];
   layers?: string[];
+  /** The code layers a region that picks nothing lies on: said with it, and not picked, so a drag there circles again. */
+  codeLayers?: string[];
   /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
   box?: Region;
   /** Several components picked together (shift-click): where each is drawn. */

@@ -160,7 +160,7 @@ export function tsxPointed(
   };
   const above = (e: TsxPlace) => !e.in && e.to <= shown;
   const block = (e: TsxPlace, isPicked: boolean) =>
-    `<element id="${e.name}" tag="${e.tag}"${isPicked ? nodesIn(e) : ''}${e.src ? ` from="${e.src}"` : ''}${e.in ? ` file="${e.in.file}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && above(e) ? ' source="above"' : ''}>` +
+    `<element id="${e.name}" tag="${e.tag}"${isPicked ? nodesIn(e) : ''}${e.src ? ` from="${e.src}"` : ''}${e.page ? ` page="${e.page}"` : ''}${e.in ? ` file="${e.in.file}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && above(e) ? ' source="above"' : ''}>` +
     (isPicked ? now(e) + nodeKeys(e) : '') +
     (wanted(isPicked) && !above(e) ? `\n${sourceOf(w, e, style)}\n  </element>` : isPicked && (style.values || nodeKeys(e)) ? '\n  </element>' : '</element>');
   let body = picked.map((e) => '\n  ' + block(e, true)).join('');
@@ -169,7 +169,7 @@ export function tsxPointed(
     const one = (e: TsxPlace) =>
       folded
         ? `${e.name}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}`
-        : `${e.name} ${e.tag}${e.src ? ` from=${e.src}` : ''}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}${e.in ? ` file=${e.in.file}` : ''} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
+        : `${e.name} ${e.tag}${e.src ? ` from=${e.src}` : ''}${e.page ? ` page=${e.page}` : ''}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}${e.in ? ` file=${e.in.file}` : ''} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
     body +=
       style.source === 'all'
         ? live.map((e) => '\n  ' + block(e, false)).join('')
@@ -193,7 +193,7 @@ export function tsxElementRef(
   if (!e) return null;
   const q = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const named = `${part.node ? ` node="${q(part.node)}"` : ''}${part.node && part.param ? ` param="${q(part.param)}"` : ''}`;
-  return `<${tag} kind="element" composition="${composition}" file="${(e.in ?? w).file}" id="${e.name}"${named} tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
+  return `<${tag} kind="element" composition="${composition}" file="${(e.in ?? w).file}" id="${e.name}"${named} tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''}${e.page ? ` page="${e.page}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
 }
 
 /** What the pictures and clips among these elements show, as described. */

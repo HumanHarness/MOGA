@@ -1,12 +1,17 @@
 ---
 name: html-page
 kind: guide
-description: How a web page (HTML, CSS, JS, canvas, three.js, GSAP) is written so an Html element draws it as one layer of a film, with values the timeline can key. Read it before you write a page.
+description: How a web page (HTML, CSS, JS, canvas, three.js, GSAP) is written so an Html element draws it as one layer of a film, with values the timeline can key. A page is only for a picture elements cannot make (a 3D model, a shader, a simulation). Read it before you write one.
 ---
 
 A page for an `<Html>` element is an ordinary web page. MOGA draws it in an offscreen Chromium at the frame being
 drawn and puts the picture in the film as a layer, so it moves, fades and grades like a video. The contract is
 [docs/decisions/html-pages.md](../../docs/decisions/html-pages.md). Start from `{skill_dir}/template.html`.
+
+A page is one element: the person can point at it, never at what it draws. So use one only for what elements cannot
+make (a 3D model, a shader, a fluid or physics simulation, a library the brief names), draw that one object in it, and
+give the element the object's own size (the frame's only when a 3D set or a simulation is the whole shot). The
+background, the words, charts, arrows and cards around it are elements (skill:elements).
 
 ## 1. Write a normal page
 

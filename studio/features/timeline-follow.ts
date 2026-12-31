@@ -26,12 +26,15 @@ onRows((before, after) => {
   if (!moved.size) return;
   const s = untracked(selection);
   const to = (id: string) => moved.get(id) ?? id;
-  const picked = [s?.layer, ...(s?.layers ?? []), ...(s?.picks ?? []).map((p) => p.layer)].filter((id): id is string => !!id && moved.has(id));
+  const picked = [s?.layer, ...(s?.layers ?? []), ...(s?.codeLayers ?? []), ...(s?.picks ?? []).map((p) => p.layer)].filter(
+    (id): id is string => !!id && moved.has(id),
+  );
   if (!s || !picked.length) return;
   const next = {
     ...s,
     ...(s.layer ? { layer: to(s.layer) } : {}),
     ...(s.layers ? { layers: s.layers.map(to) } : {}),
+    ...(s.codeLayers ? { codeLayers: s.codeLayers.map(to) } : {}),
     ...(s.picks ? { picks: s.picks.map((p) => ({ ...p, layer: to(p.layer) })) } : {}),
   };
   selection.set(next);

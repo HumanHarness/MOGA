@@ -14,6 +14,16 @@ the page may assume, what it may declare, and what MOGA sets in it each frame.
 The rule throughout: **a page that knows nothing about MOGA works**, and everything MOGA offers is optional and
 plain web (a JSON block, CSS custom properties, one global object). No library and no build step are required.
 
+<a id="when-a-page"></a>
+
+**When a page is used** (_added 2026-12-31_, Vain, #3221). A person can point at an element and at nothing inside a page, so
+agents build 2D pictures from elements, however long or continuous, and use a page only for what elements cannot make: a
+3D model, a shader, a fluid or physics simulation, a library the brief names. The page draws that one object in a box its
+own size; the background, the words and the rest are elements. The outside agent's guide (`mcp/server.ts`), the built-in
+agent's prompt (`agent/design-system.ts`) and the elements and html-page guides say the same. Before, they offered one
+page for a whole timeline as the quickest way: over 22 films on three 2D briefs, 7 came out as one full-frame page, and
+none of 22 with the new wording, at a cost per film from 12% less to 54% more by model.
+
 ## 1. A plain page needs nothing
 
 The outside renderer takes the page to frame `t` before each picture. A shim runs before the page's own scripts:

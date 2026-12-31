@@ -30,6 +30,8 @@ export type TsxPlace = {
   end: number;
   /** a composition or component it places, imported from another file: that file, from the project */
   src?: string;
+  /** a code layer's page: the file that draws it, from the project */
+  page?: string;
   /** the file it is written in, when that is one the composition places: its name, `path` and lines are of that file */
   in?: TsxWhere;
 };
@@ -97,6 +99,7 @@ function whereIn(p: Project, rel: string, placed = 30): TsxWhere {
     if ('why' in w || !l) return [];
     const r = ref.join('/');
     const src = importedFile(tree, rel, el.tag);
+    const page = el.tag === 'Html' && el.attrs.src ? valueOf(el.attrs.src) : undefined;
     return [
       {
         name: ids.get(el.id) === 1 ? el.id : r,
@@ -108,6 +111,7 @@ function whereIn(p: Project, rel: string, placed = 30): TsxWhere {
         start: r3(w.start),
         end: r3(w.end),
         ...(src ? { src } : {}),
+        ...(page?.kind === 'text' ? { page: page.text } : {}),
       },
     ];
   });

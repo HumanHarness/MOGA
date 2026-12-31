@@ -2,6 +2,8 @@
 // (MCP and the CLI), as the Studio's agent gets it in its prompt. A note keeps the region drawn for it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { filmProject, jsonProject } from './helpers.ts';
@@ -98,4 +100,32 @@ test('in a composition written in TSX, a note points at its elements by file, li
   assert.deepEqual(ids.slice(0, 3), ['action', 'action-look', 'action-frame'], 'the scene on then, and none of the others');
   assert.ok(ids.includes('cta') && ids.includes('ask'), ids.join());
   assert.ok(!ids.some((id: string) => /-(draw|out)$/.test(id)), ids.join());
+});
+
+test('feedback on a code layer names the page that draws it, in the inbox, the notes and the prompt', async () => {
+  const dir = filmProject();
+  const src = `export default (
+  <Composition id="page" width={1920} height={1080} fps={30} duration={4}>
+    <Html id="scene" src="pages/scene.html" x={960} y={540} w={1920} h={1080} />
+    <Text id="title" text="Hello" x={960} y={200} />
+  </Composition>
+);
+`;
+  fs.writeFileSync(path.join(dir, 'compositions/page.tsx'), src);
+  const own = createContext(dir);
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, own);
+  const region = { x: 300, y: 300, w: 200, h: 200 };
+  const n = await go('add_note', { composition: 'page', t: 1, element: 'scene', region, text: '这个太小' });
+  const { where } = (await go('inbox', { composition: 'page', all: true, peek: true })).notes.find((x: any) => x.id === n.id);
+  assert.deepEqual([where.elements[0].id, where.elements[0].page, where.region], ['scene', 'pages/scene.html', region]);
+  const { quotes } = await go('prompt_preview', {
+    composition: 'page',
+    quotes: [
+      { kind: 'note', composition: 'page', id: n.id },
+      { kind: 'moment', composition: 'page', t: 1, layers: ['title'] },
+    ],
+  });
+  assert.match(quotes[0], /<element id="scene" tag="Html" page="pages\/scene\.html"/);
+  // on screen with what was picked: named with its page too
+  assert.match(quotes[1], /<also-here>\n {4}scene Html page=pages\/scene\.html /);
 });

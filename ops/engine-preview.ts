@@ -97,7 +97,8 @@ function inToday(files: Record<string, string>, config: string, root: string, be
  * file it imports, with no conversion. Values tuned and not yet written are set in the file's tree and printed
  * (core/tsx-tree.ts), so any attribute can be tuned, not only the placing numbers the page sets in place. Each element
  * is pickable, under the composition's id; `locked` names those that are locked, or stand in a locked group or on a
- * locked track, which a click on the frame passes (core/pick-under.ts). `lang` in the answer: the language to compile it in, when the project has (at
+ * locked track, which a click on the frame passes (core/pick-under.ts); `codeLayers` names its `Html` elements, which a region
+ * circled on them is about (runtime/region.ts regionOf). `lang` in the answer: the language to compile it in, when the project has (at
  * the version read) translations into it. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
  * owns). */
 export function tsxPreview(
@@ -107,7 +108,7 @@ export function tsxPreview(
   tune?: Tune | null,
   read?: (rel: string) => string,
   lang?: string,
-): EngineFiles & { pickable?: Record<string, string>; locked?: string[]; lang?: string } {
+): EngineFiles & { pickable?: Record<string, string>; locked?: string[]; codeLayers?: string[]; lang?: string } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
@@ -163,11 +164,13 @@ export function tsxPreview(
   const root = tree.root[0];
   const pickable: Record<string, string> = {};
   const locked: string[] = [];
+  const codeLayers: string[] = [];
   const walk = (els: TsxEl[], held: boolean) => {
     for (const e of els) {
       const lock = held || switchOf(e, 'locked') === true;
       if (e !== root) pickable[e.id] = root!.id;
       if (lock) locked.push(e.id);
+      if (e.tag === 'Html') codeLayers.push(e.id);
       walk(e.children, lock);
     }
   };
@@ -176,6 +179,7 @@ export function tsxPreview(
     ...got,
     pickable,
     ...(locked.length ? { locked } : {}),
+    ...(codeLayers.length ? { codeLayers } : {}),
     ...(lang && Object.keys(got.files).some((f) => f.endsWith(`locales/${lang}.json`)) ? { lang } : {}),
   };
 }

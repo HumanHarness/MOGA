@@ -34,7 +34,7 @@ function momentOf(s: Selection | null, picked: ReturnType<typeof pickedKeyInput>
     g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
     keys.set(`${k.element}\u0000${k.value}`, g);
   }
-  const layers = s?.layer ? [s.layer] : (s?.layers ?? [...new Set(picked.map((k) => k.element))]);
+  const layers = s?.layer ? [s.layer] : (s?.codeLayers ?? s?.layers ?? [...new Set(picked.map((k) => k.element))]);
   return {
     kind: 'moment',
     composition: noteComposition(),

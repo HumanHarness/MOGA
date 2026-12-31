@@ -2,7 +2,7 @@
 // background filling the frame), unless the region holds that whole too.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onFrame, outlineBox, picks, within, type Outline } from '../runtime/region.ts';
+import { onFrame, outlineBox, picks, regionOf, within, type Outline } from '../runtime/region.ts';
 
 const frame = { x: 0, y: 0, w: 1920, h: 1080 };
 
@@ -84,4 +84,23 @@ test('within: wholly inside a lasso drawn over itself', () => {
   const r = outlineBox(bow);
   assert.equal(within({ x: 5, y: 80, w: 20, h: 40 }, r, bow), true);
   assert.equal(within({ x: 90, y: 20, w: 20, h: 20 }, r, bow), false);
+});
+
+test('a region that picks nothing is about the code layer it lies on, said apart from what is picked', () => {
+  const page = { element: 'scene', scene: 'film', box: frame };
+  const title = { element: 'title', scene: 'film', box: { x: 100, y: 100, w: 300, h: 80 } };
+  const on = { codeLayers: ['scene'], locked: [] };
+  const free = { x: 900, y: 500, w: 200, h: 200 };
+  const got = regionOf([[page, title]], free, null, on);
+  assert.deepEqual([got.layers, got.codeLayers, got.scene], [[], ['scene'], 'film']);
+  // an element in the region is what it is about, not the page under it
+  const over = regionOf([[page, title]], { x: 90, y: 90, w: 400, h: 200 }, null, on);
+  assert.deepEqual([over.layers, over.codeLayers], [['title'], undefined]);
+  // a background that is no code layer, a page beside the region and a locked page are not named
+  assert.equal(regionOf([[page]], free, null, { codeLayers: [], locked: [] }).codeLayers, undefined);
+  assert.equal(regionOf([[{ ...page, box: { x: 0, y: 0, w: 300, h: 300 } }]], free, null, on).codeLayers, undefined);
+  assert.equal(regionOf([[page]], free, null, { ...on, locked: ['scene'] }).codeLayers, undefined);
+  // over a stretch, an element that passes through on any frame of it is what it is about
+  const passing = regionOf([[page], [page, { ...title, box: free }]], free, null, on);
+  assert.deepEqual([passing.layers, passing.codeLayers], [['title'], undefined]);
 });

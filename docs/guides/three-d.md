@@ -2,7 +2,7 @@
 
 For an object, product, logo or set in 3D, a camera move, an exploded view or a data scene.
 
-3D in MOGA is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`) whose page draws with three.js. `three` and its addons are already there: import them by name. Words, buttons and UI stay ordinary MOGA layers above the code layer so they stay easy to change.
+3D in MOGA is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`) whose page draws with three.js. The page draws only the 3D: a single object goes in a box its own size, and the frame's size is for a set that fills the shot. `three` and its addons are already there: import them by name. Words, buttons and UI stay ordinary MOGA layers above the code layer so they stay easy to change.
 
 A 3D shot is judged on three things before materials: the object reads by its silhouette, the camera does what was asked (direction, extent, start and end framing), and nothing pops, slides or clips. Build in that order.
 
