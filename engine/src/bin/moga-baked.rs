@@ -445,7 +445,11 @@ impl App {
                 r.surface.configure(&r.device, &r.config);
                 return Ok(true);
             }
-            _ => return Ok(true),
+            _ => {
+                // a lost device never gives a picture again
+                moga_gpu::gpu::wait(&r.device, &r.queue, wgpu::PollType::Poll)?;
+                return Ok(true);
+            }
         };
         let t1 = Instant::now();
         let view = texture

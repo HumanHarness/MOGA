@@ -1,6 +1,6 @@
 # Patched crates
 
-`wgpu-hal` and `wgpu-core` are the crates.io releases 31.0.1 (MIT OR Apache-2.0, their licences beside them) with two
+`wgpu-hal` and `wgpu-core` are the crates.io releases 31.0.1 (MIT OR Apache-2.0, their licences beside them) with three
 changes, each a patch of its own here. `wgpu-hal`'s examples and both lockfiles are left out.
 
 - `metal-stopped-command-buffers.patch`: on Metal a queue counts the command buffers the system ended with an error
@@ -10,6 +10,9 @@ changes, each a patch of its own here. `wgpu-hal`'s examples and both lockfiles 
 - `vulkan-upload-memory.patch`: on Vulkan a buffer that is written by the CPU and only copied from is made in main memory.
   wgpu asks for memory on the GPU first, which with a resizable BAR is all of the card's, so the frames waiting for upload
   took about 80 MB of video memory for each 4K clip (#3177). D3D12 keeps such buffers in main memory already.
+- `vulkan-late-present.patch`: on Vulkan a window whose last present takes over a second gives no picture for that frame
+  (`Timeout`), and the image it was given is waited on by the next. wgpu takes this one wait's timeout for a lost device,
+  so the window shows nothing from then on (#3205). Only a FIFO window on Windows waits so.
 
-`.cargo/config.toml` puts them in every build. When wgpu moves: apply both patches to the new release. Once a release has
-one of the changes, drop that patch; once it has both, delete this folder and the `[patch]` there.
+`.cargo/config.toml` puts them in every build. When wgpu moves: apply the patches to the new release. Once a release has
+one of the changes, drop that patch; once it has them all, delete this folder and the `[patch]` there.
