@@ -5,6 +5,10 @@
 //!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
 //!   moga-play --source engine/fixture/outside/pages.tsx --outside cef --vsync [--window-scale 1]
 //!
+//! Its pictures, clips and pages are looked for beside the source, or in `--media <folder>`: a project's own folder for
+//! one of its compositions. A frame that cannot be drawn whole (a picture not found) ends the play with an error, as it
+//! is neither kept nor what the film costs.
+//!
 //! `--real-time` plays as a track composition's preview does: a clip coming into view whose frame is not decoded yet
 //! is not waited on, its track holding the picture it showed (media::Media::set_real_time). Without it the drawing
 //! thread waits for it, as a layer composition's preview does.
@@ -349,6 +353,9 @@ impl App {
             Some(frame) if !cached => self.painter.paint(frame).0,
             _ => moga_gpu::Prims::default(),
         };
+        if let Some(what) = prims.missing.first() {
+            return Err(format!("not drawn as it is: {what}"));
+        }
         // shown from the cache in real time: the clips still follow the clock (Painter::follow_clips)
         if cached && self.clips && self.painter.media.as_ref().is_some_and(|m| m.real_time()) {
             let sampled = match frame {
@@ -624,6 +631,7 @@ fn run() -> Result<(), String> {
         (None::<String>, 10.0, false, true);
     let (mut hdr, mut real_time, mut frame_cache) = (false, false, false);
     let mut outside = None::<String>;
+    let mut media_root = None::<String>;
     let mut window_scale = 0.5;
     let (mut baked, mut width, mut height, mut fps, mut report) =
         (None::<String>, 1920u32, 1080u32, 30.0f64, None::<String>);
@@ -634,6 +642,7 @@ fn run() -> Result<(), String> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--source" => source = args.next(),
+            "--media" => media_root = args.next(),
             "--baked" => baked = args.next(),
             "--width" => width = num(args.next(), &a)? as u32,
             "--height" => height = num(args.next(), &a)? as u32,
@@ -696,20 +705,23 @@ fn run() -> Result<(), String> {
         std::process::exit(2);
     }
     let comp = compiled.comp.ok_or("nothing compiled")?;
+    // a bare file name's folder is the working folder
+    let media_root = media_root
+        .or_else(|| {
+            std::path::Path::new(&source)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| p.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| ".".into());
     // its frames are memory like any other MOGA process's: the others are told of them
     let _memory = moga_gpu::memory::device::Device::alone();
     let mut painter = Painter::new(device_fonts);
     // pictures and clips beside the source
     painter.media = Some(
-        moga_gpu::media::Media::new(
-            moga_gpu::media::native(),
-            std::path::Path::new(&source)
-                .parent()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| ".".into()),
-        )
-        // against the clock: a frame not decoded in time is skipped, the one before held
-        .pace(moga_gpu::media::Pace::Live),
+        moga_gpu::media::Media::new(moga_gpu::media::native(), &media_root)
+            // against the clock: a frame not decoded in time is skipped, the one before held
+            .pace(moga_gpu::media::Pace::Live),
     );
     if let Some(m) = painter.media.as_mut() {
         m.set_real_time(real_time);
@@ -749,9 +761,7 @@ fn run() -> Result<(), String> {
             any(target_os = "macos", target_os = "linux", windows)
         ))]
         Some("cef") => Some(Box::new(moga_gpu::outside::cef::Cef::new(
-            std::path::Path::new(&source)
-                .parent()
-                .unwrap_or(std::path::Path::new(".")),
+            std::path::Path::new(&media_root),
             &shipped,
         )?)),
         Some(other) => {
