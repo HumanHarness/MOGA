@@ -6,7 +6,7 @@ A cap on MOGA's memory (Settings) says nothing about the memory a computer needs
 
 ## Projects
 
-20 s at 30 fps, each at 1920×1080 and 3840×2160.
+20 s at 30 fps, each at 1920×1080 and 3840×2160. The H.264 and HEVC clips hold 20 and 60 Mbps throughout, as a camera does: the encoder is given the rate as a limit too, over a buffer of one second.
 
 | Project | Kind           | What it holds                                                                          |
 | ------- | -------------- | -------------------------------------------------------------------------------------- |
