@@ -134,7 +134,8 @@ function packageJson(imports: Set<string>, needs: ReturnType<typeof carry>) {
   return {
     name: NAME,
     version,
-    description: 'Agent-first motion graphics: an MCP server and CLI that let DeepSeek Harness, Claude Code, Codex and other agents write, lint and render animated videos.',
+    description:
+      'Agent-first motion graphics: an MCP server and CLI that let DeepSeek Harness, Claude Code, Codex and other agents write, lint and render animated videos.',
     keywords: ['mcp', 'mcp-server', 'motion-graphics', 'animation', 'video', 'agent', 'claude-code', 'codex', 'deepseek-harness', 'dsh-plugin', 'material-3'],
     homepage: 'https://github.com/HumanHarness/MOGA#readme',
     repository: { type: 'git', url: 'git+https://github.com/HumanHarness/MOGA.git' },
