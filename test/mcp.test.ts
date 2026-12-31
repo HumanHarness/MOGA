@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import * as history from '../ops/history.ts';
@@ -174,6 +174,24 @@ test('one MCP server, set up anywhere, picks a project, makes one and imports in
   try {
     // no project anywhere yet: it says how to pick one
     assert.match((await call('search', { kind: 'composition' })).error!, /use_project/);
+    // what is no project's is found before one is picked: the projects, the files on this computer, the guides
+    assert.deepEqual((await call('search', { kind: 'project' })).value, []);
+    const desk = path.join(nowhere, 'desk');
+    fs.mkdirSync(desk);
+    fs.writeFileSync(path.join(desk, 'latte.mov'), 'x');
+    const files = (await call('search', { kind: 'computer_file', q: 'latte', filter: { dir: desk } })).value;
+    assert.deepEqual(
+      files.map((f: any) => f.path),
+      [path.join(desk, 'latte.mov')],
+    );
+    for (const ref of ['skill:elements', ['skill:elements'], '["skill:elements"]'])
+      assert.match(JSON.stringify((await call('search', { ref })).value), /skill:elements/, JSON.stringify(ref));
+    const still = path.join(desk, 'sign.png');
+    assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=64x36', '-frames:v', '1', still]).status, 0);
+    const seen = (await client.callTool({ name: 'look', arguments: { file: still } })).content as { type: string }[];
+    assert.ok(seen.some((c) => c.type === 'image'));
+    assert.match((await call('search', { kind: ['project', 'media'] })).error!, /use_project/);
+    assert.match(client.getInstructions()!, /computer_file[\s\S]*look \{ file[\s\S]*import_file/);
     // a project it is pointed at by folder
     const demo = filmProject();
     const used = (await call('use_project', { project: demo })).value;

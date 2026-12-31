@@ -18,6 +18,8 @@ export type Still = {
   missing?: string[];
   /** a part circled on it (its own pixels), drawn as an edge in the annotation red */
   region?: { x: number; y: number; w: number; h: number };
+  /** the words in its band, in place of its time and frame */
+  caption?: string;
 };
 
 /** Whether to make a sheet again with no words on it (false for `labels`): an ffmpeg built without freetype has no
@@ -83,11 +85,16 @@ export function pictureSize(file: string): { w: number; h: number } {
 /** What `look` returns: frames tiled cols × rows into one JPEG whose longer side is maxEdge, each with a band under it
  * that names its time and frame (as a video call names each person under their picture: nothing drawn over the frame).
  * One frame alone is that frame, scaled, without a band (its time is in the answer). */
-export async function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number; signal?: AbortSignal }): Promise<string> {
+export async function lookSheet(
+  files: Still[],
+  out: string,
+  o: { cols: number; rows: number; maxEdge: number; fit?: boolean; signal?: AbortSignal },
+): Promise<string> {
   const one = files.length === 1;
   const cols = one ? 1 : o.cols,
     rows = one ? 1 : o.rows;
-  const { w, h } = pictureSize(files[0].file);
+  // pictures of different shapes each keep theirs, within tiles of 16:9
+  const { w, h } = o.fit && !one ? { w: 16, h: 9 } : pictureSize(files[0].file);
   const band = one ? 0 : 0.14;
   const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
   // tiles a few pixels apart, so two frames of the same background do not run into one
@@ -101,13 +108,13 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
   const inputs = files.flatMap((f) => ['-i', f.file]);
   const filter = (labels: boolean) => {
     const tiles = files.map((f, k) => {
-      const caption = `${f.label ? f.label + '  ' : ''}${f.t.toFixed(2)}s  f${f.frame}`;
+      const caption = f.caption ?? `${f.label ? f.label + '  ' : ''}${f.t.toFixed(2)}s  f${f.frame}`;
       // the edge is drawn before the frame is scaled, thick enough to stay about 3 px in the tile
       const r = f.region;
       const box = r
         ? `drawbox=x=${Math.round(r.x)}:y=${Math.round(r.y)}:w=${Math.round(r.w)}:h=${Math.round(r.h)}:color=0x${ANNOTATION.slice(1)}:t=${Math.max(2, Math.round((3 * w) / cw))},`
         : '';
-      return `[${k}:v]${box}scale=${cw}:${ch}${bh ? `,pad=${cw}:${ch + bh}:0:0:color=0x1c1b1f` : ''}${
+      return `[${k}:v]${box}scale=${cw}:${ch}${o.fit && !one ? `:force_original_aspect_ratio=decrease,pad=${cw}:${ch}:-1:-1:color=0x1c1b1f` : ''}${bh ? `,pad=${cw}:${ch + bh}:0:0:color=0x1c1b1f` : ''}${
         bh && labels ? `,drawtext=text='${caption}':x=(w-text_w)/2:y=${ch}+(${bh}-text_h)/2:fontsize=${font}:fontcolor=0xe6e1e5` : ''
       }[v${k}]`;
     });

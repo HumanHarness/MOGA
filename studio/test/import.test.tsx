@@ -34,3 +34,21 @@ test('import a picture and a skill from the library', async () => {
   await app.waitFor('text:poster.png');
   expect(app.shows('id:browser >> text:botCard')).toBe(false);
 }, 60000);
+
+/** A folder of footage: two videos, with pictures and music. */
+const SHOOT = new URL('../../examples/sample/media', import.meta.url).href.replace(/^asset:/, 'file://');
+
+test('a folder of footage dropped on the library comes in as a folder of what is in it', async () => {
+  const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, storage: { 'moga.settings': ZH } });
+  await app.waitFor('id:rail-library', { timeout: 20000 });
+  await app.press('id:rail-library');
+  await app.waitFor('id:browser');
+  await app.settled();
+  await app.dropFiles('id:library-drop', [SHOOT]);
+  const folder = 'id:folder-media';
+  await app.waitFor(folder, { timeout: 30000 });
+  await app.press(folder);
+  await app.waitFor('id:folder-up', { timeout: 5000 });
+  await app.waitFor('text:studio-take', { timeout: 5000 });
+  await app.waitFor('text:coffee.webp', { timeout: 5000 });
+}, 60000);

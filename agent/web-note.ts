@@ -17,6 +17,7 @@ export const DESKTOP_ONLY: Record<string, string> = {
 /** Inputs of an operation that work everywhere else that a tab cannot run: a field, or some of its values. */
 export const DESKTOP_ONLY_INPUTS: Record<string, Record<string, { why: string; values?: string[] }>> = {
   search: { kind: { values: ['computer_file'], why: "the computer's folders are not reachable from a tab" } },
+  look: { file: { why: "the computer's folders are not reachable from a tab" } },
 };
 
 /** Operations the web version's agent is not given though a tab runs them: they are the person's to do in the Studio. */

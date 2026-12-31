@@ -5,6 +5,7 @@ import { ORCH } from '../../core/chat-turn-rpc.ts';
 import { S, UIStream, background } from './inputs.ts';
 import { liveAbandon, liveAsk, liveShow, liveStop, liveUnknown } from '../live-sync.ts';
 import type { Context } from '../context.ts';
+import { skillsOf } from '../refs.ts';
 import { ENGINES } from '../../agent/engines.ts';
 import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
 import { operations, rpcOperation, type Operation } from '../operation.ts';
@@ -24,7 +25,7 @@ export const CHAT_OPERATIONS: Operation[] = [
     fr: 'FR8',
     description:
       'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/), each with its name and description. A message names one as /name at its start.',
-    run: (ctx) => ctx.chats.skills().map(({ body: _b, ...s }) => s),
+    run: (ctx) => skillsOf(ctx).map(({ body: _b, ...s }) => s),
   }),
   rpcOperation('list_chats', {
     fr: 'FR8',

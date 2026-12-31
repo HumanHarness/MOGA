@@ -570,7 +570,10 @@ function framesOf(s: Stream, packets: Packet[], fps: number): number[] {
 }
 
 export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };
-const SKIP = new Set(['node_modules', '.git', 'Library', '.Trash', 'out', '.cache']);
+/** Folders of programs, not of footage: a build's, and where macOS and Windows keep what apps store. */
+const SKIP = new Set(['node_modules', 'Library', 'out', 'AppData', 'Application Data', '$RECYCLE.BIN', 'System Volume Information']);
+/** The most files and folders one search looks at. */
+const LOOKED_AT = 200_000;
 /**
  * Media files under a folder on this computer: newest first, filtered by kind and by words in the name or folder
  * (every word must appear, any case). Videos and sounds carry their length, videos and images their size, read
@@ -584,30 +587,32 @@ export async function findMedia(
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`${root} is not a folder`);
   const words = (o.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const found: FoundMedia[] = [];
+  // a level at a time, so one deep folder never uses up what is looked at before the Desktop beside it is reached; and
+  // read beside this thread, which keeps serving while a home folder is gone through
   let seen = 0;
-  const walk = (d: string, depth: number) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      if (e.name.startsWith('.') || ++seen > 200_000) continue;
-      const f = path.join(d, e.name);
-      if (e.isDirectory()) {
-        if (depth < (o.depth ?? 6) && !SKIP.has(e.name)) walk(f, depth + 1);
-        continue;
+  let level = [root];
+  for (let depth = 0; level.length && depth <= (o.depth ?? 6) && seen < LOOKED_AT; depth++) {
+    const next: string[] = [];
+    for (const d of level) {
+      for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) {
+        if (e.name.startsWith('.')) continue;
+        if (++seen > LOOKED_AT) break;
+        const f = path.join(d, e.name);
+        if (e.isDirectory()) {
+          if (!SKIP.has(e.name)) next.push(f);
+          continue;
+        }
+        const kind = mediaKind(e.name);
+        if (!kind || (o.kind && kind !== o.kind)) continue;
+        const hay = path.relative(root, f).toLowerCase();
+        if (!words.every((w) => hay.includes(w))) continue;
+        const st = await fs.promises.stat(f).catch(() => undefined);
+        if (st) found.push({ path: f, name: e.name, kind, bytes: st.size, modified: st.mtime.toISOString() });
       }
-      const kind = mediaKind(e.name);
-      if (!kind || (o.kind && kind !== o.kind)) continue;
-      const hay = path.relative(root, f).toLowerCase();
-      if (!words.every((w) => hay.includes(w))) continue;
-      const st = fs.statSync(f);
-      found.push({ path: f, name: e.name, kind, bytes: st.size, modified: st.mtime.toISOString() });
+      if (seen > LOOKED_AT) break;
     }
-  };
-  walk(root, 0);
+    level = next;
+  }
   found.sort((a, b) => b.modified.localeCompare(a.modified));
   const out = found.slice(0, o.limit ?? 50);
   for (const m of out.slice(0, o.probe ?? 20)) {

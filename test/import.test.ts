@@ -2,6 +2,7 @@
 // skills/; the library lists each where a person looks for it.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -152,6 +153,96 @@ test('find_media lists media on this computer by kind and words, newest first, r
     ['voice.mp3'],
   );
   await assert.rejects(run('find_media', { dir: 'relative/dir' }), /absolute/);
+});
+
+test('find_media reaches the folders beside a deep one, and leaves out what Windows keeps for apps', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-find-'));
+  const put = (f: string) => (fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }), fs.writeFileSync(path.join(dir, f), 'x'));
+  put('AppData/Local/cache.mp4');
+  put('a/b/c/deep.mp4');
+  put('Desktop/near.mp4');
+  const read = fs.promises.readdir;
+  const order: string[] = [];
+  fs.promises.readdir = ((d: string, o: never) => (order.push(path.relative(dir, d)), read(d, o))) as typeof read;
+  try {
+    const all = await run('find_media', { dir });
+    assert.deepEqual(all.map((m: any) => m.name).sort(), ['deep.mp4', 'near.mp4']);
+  } finally {
+    fs.promises.readdir = read;
+  }
+  assert.ok(order.indexOf('Desktop') < order.indexOf(path.join('a', 'b')), order.join(' '));
+});
+
+const clip = (file: string, size = '64x36') => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const r = spawnSync('ffmpeg', [
+    '-y',
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    `testsrc=s=${size}:r=10:d=1`,
+    '-frames:v',
+    file.endsWith('.png') ? '1' : '10',
+    file,
+  ]);
+  assert.equal(r.status, 0, String(r.stderr));
+};
+
+test('a folder of footage: its videos are linked where they are, the rest is copied, and all of it is filed under its name', async () => {
+  const from = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shoot-')), '探店');
+  clip(path.join(from, 'A机', 'one.mp4'));
+  clip(path.join(from, 'two.mp4'));
+  clip(path.join(from, 'logo.png'));
+  fs.writeFileSync(path.join(from, 'broken.mp4'), 'x');
+  fs.writeFileSync(path.join(from, 'two.lrf'), 'x');
+  const got = await run('import_file', { path: from });
+  assert.deepEqual(got.items.map((x: any) => [x.kind, x.name]).sort(), [
+    ['image', 'logo.png'],
+    ['video', 'one.mp4'],
+    ['video', 'two.mp4'],
+  ]);
+  assert.deepEqual(got.unread, ['broken.mp4']);
+  const at = (name: string) => got.items.find((x: any) => x.name === name);
+  assert.equal(at('two.mp4').path, path.join(from, 'two.mp4'), 'a video is not copied');
+  assert.deepEqual(fs.readdirSync(path.join(ctx.project.dir, 'media', '探店')), ['logo.png']);
+  const inside = async (folder: string) => (await run('browse', { folder })).items.map((r: any) => r.name);
+  assert.deepEqual((await inside('探店')).sort(), [path.join(from, 'two.mp4'), 'media/探店/logo.png'].sort());
+  assert.deepEqual(await inside('探店/A机'), [path.join(from, 'A机', 'one.mp4')]);
+  // what the answer names a video by is what look takes too
+  assert.equal((await run('look', { reference: at('two.mp4').src, t: 0 })).frames.length, 1);
+  // the same folder again adds nothing, and leaves a file where the person moved it
+  await run('move_to_folder', { items: [{ kind: 'reference', name: at('two.mp4').path }], folder: '选用' });
+  assert.deepEqual((await run('import_file', { path: from })).items, got.items);
+  assert.deepEqual(await inside('选用'), [at('two.mp4').path]);
+  // an agent is answered with what a composition writes for each
+  const { compactEdit } = await import('../mcp/compact.ts');
+  assert.ok((compactEdit(got, undefined) as any).items.every((x: any) => x.src && x.id));
+});
+
+test('look shows files on this computer before they are imported, and brings nothing in', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-look-'));
+  const [wide, tall, pic] = ['wide.mp4', 'tall.mp4', "it's.png"].map((n) => path.join(dir, n));
+  clip(wide!);
+  clip(tall!, '36x64');
+  clip(pic!);
+  const before = await run('browse', { deep: true });
+  const seen = await run('look', { file: [wide, tall, pic] });
+  assert.deepEqual(
+    seen.files.map((f: any) => [f.n, f.path]),
+    [wide, tall, pic].map((p, k) => [k + 1, p]),
+  );
+  assert.ok(fs.statSync(path.resolve(ctx.project.dir, seen.file)).size > 0);
+  const moments = await run('look', { file: wide, t: [0, 0.5] });
+  assert.deepEqual(
+    moments.frames.map((f: any) => f.t),
+    [0, 0.5],
+  );
+  await assert.rejects(run('look', { file: 'media/logo.png' }), /absolute/);
+  await assert.rejects(run('look', { file: path.join(dir, 'none.png') }), /no file/);
+  await assert.rejects(run('look', { file: [wide, pic], t: 1 }), /one video/);
+  assert.deepEqual((await run('browse', { deep: true })).items.length, before.items.length);
 });
 
 test('a picture or video in the library carries a blurred placeholder, worked out once and kept', async () => {
