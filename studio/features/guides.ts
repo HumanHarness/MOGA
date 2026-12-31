@@ -119,7 +119,7 @@ export type Guide = {
 const GUIDES = new Map<string, Guide>();
 /** Adds a guide (a panel's, from features/panel-guides.ts). */
 export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);
-/** The guide by name: a panel's id, or the onboarding (onboarding, studio, or anything else). */
+/** The guide by name: a panel's id, or the onboarding (onboarding, or anything else). */
 export const guideNamed = (name: string): Guide => GUIDES.get(name) ?? ONBOARDING_GUIDE;
 export const hasGuide = (name: string) => GUIDES.has(name);
 
