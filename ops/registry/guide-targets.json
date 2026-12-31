@@ -224,7 +224,7 @@
         "title": "试试案例",
         "what": "从一个案例开始，问 Agent MOGA 能做什么（它会介绍并在界面上带你走一遍），或看演示教程。"
       },
-      "controls": ["starters-try", "starters-learn", "starters-tutorial", "feedback-tutorial"],
+      "controls": ["starters-try", "starters-learn", "starters-tutorial", "feedback-tutorial", "first-time-start", "first-time-no"],
       "keywords": ["新手", "引导", "tour", "教程", "help"]
     },
     {
@@ -5038,6 +5038,34 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/feedback-tags.tsx"
+    },
+    {
+      "id": "first-time",
+      "panel": null,
+      "kind": "View",
+      "file": "studio/features/first-time.tsx"
+    },
+    {
+      "id": "first-time-no",
+      "panel": null,
+      "kind": "Button",
+      "label": {
+        "en": "No thanks",
+        "zh": "不用了"
+      },
+      "file": "studio/features/first-time.tsx",
+      "features": ["chat-starters"]
+    },
+    {
+      "id": "first-time-start",
+      "panel": null,
+      "kind": "Button",
+      "label": {
+        "en": "Show me round",
+        "zh": "带我走一遍"
+      },
+      "file": "studio/features/first-time.tsx",
+      "features": ["chat-starters"]
     },
     {
       "id": "flash-*",

@@ -13,7 +13,7 @@
 // longer way, as Fitts's law says (≈ 300 ms + 110 ms per doubling of distance, at most 1.1 s). A drag goes straight and
 // a little slower, since the hand is holding something. Positions are set every frame, so a drag hands every point to
 // the view's own move handler.
-import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View } from 'nsh';
+import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Text, token, untracked, View } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
 import { open, panelGuide, placeOf } from '../panels';
@@ -22,6 +22,7 @@ import { Icon } from '../ui/icon';
 import { Enter } from '../ui/motion';
 import { refs, windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
+import { setOnboarded } from './onboarded';
 import { isOfficialSample, openSample, sampling } from './sample';
 import { info } from '../store';
 import { here, scoped, type Win } from '../scope';
@@ -58,7 +59,6 @@ let cx = -60;
 let cy = -60;
 /** Bumped to stop whatever is playing (skip, end, replay). */
 let token_ = 0;
-const DONE_KEY = 'moga.onboarded';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The window the guide plays in: it shows there, and works that window's project whichever window has the focus. */
@@ -121,7 +121,7 @@ export function endGuide() {
     fingers.set(null);
     wheeling.set(false);
   });
-  if (g && !g.panel && !g.tour) void Storage.setItem(DONE_KEY, '1');
+  if (g && !g.panel && !g.tour) setOnboarded();
   playsIn.set(null);
 }
 

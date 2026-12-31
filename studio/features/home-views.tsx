@@ -13,6 +13,7 @@ import type { ProjectEntry } from '../api';
 import { account, requireSignIn } from './account';
 import { bytes, mine, minePending, ProjectShelves } from './cloud';
 import { cloudRenders, loadRenders, RenderList } from './cloud-renders';
+import { FirstTime } from './first-time';
 import { HomeCard } from './home';
 import { CardGrid } from './home-cards';
 import { enter } from './home-data';
@@ -177,6 +178,7 @@ export function HomeMain(props: { d: HomeData }) {
         <CloudView rows={d.rows()} org={viewOrg(v())} />
       ) : (
         <Page head={<Head title={tr('home.nav.home')} />} testID="home-dashboard">
+          <FirstTime start={d.sample} />
           <HomeCard />
           <Part title={tr('launcher.recent')} more={() => chooseHome('recent')} testID="home-recent-part">
             <>
