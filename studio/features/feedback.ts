@@ -316,6 +316,18 @@ export const levels = scopedComputed((): Level[] => {
   // a part circled on a picture: the picture, whole (it has no frame or elements around the part)
   const on = noteOn();
   if (s && !tl && on) return [{ key: 'item', ...itemNamed(on), active: true, go: () => {}, on }];
+  // a region circled on a code layer: the layer its words will name
+  if (s?.codeLayers?.length)
+    return [
+      {
+        key: s.codeLayers.length > 1 ? 'layers' : 'layer',
+        label: s.codeLayers.map(layerName).join(tr('common.list_sep')),
+        detail: tr('pick.component'),
+        active: true,
+        go: () => {},
+        element: s.codeLayers[0],
+      },
+    ];
   if (!s || !tl) return [];
   const out: Level[] = [];
   // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level

@@ -234,7 +234,7 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
 - **A region circled on a code layer is about that code layer** (#3221). A page is one element however much it draws,
   and a drag on a page that fills the frame begins on it, so the marquee leaves it alone as it does a background, and the
   words went out with four numbers and no element. When a region picks nothing, the code layers it lies on are said with
-  it (`Selection.codeLayers`): the note, the quote and the mark name them as they name a picked element. They are not
+  it (`Selection.codeLayers`): the note, the quote and the mark name them as they name a picked element, and the words' card shows each. They are not
   picked, so no transform box takes the next drag and a second circle on the same page works. Picking parts inside a
   page was left out: a canvas draws many things from one line and WebGL answers nothing, so instead agents build
   2D pictures from elements ([html-pages](html-pages.md#when-a-page)).
