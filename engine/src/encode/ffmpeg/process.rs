@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::thread::JoinHandle;
 
-use super::super::NOT_OPENED;
+/// Said by a GPU's encoder that ended before it had encoded anything: it could not open.
+pub const NOT_OPENED: &str = "the GPU's encoder could not open";
 
 /// An abandoned export must not keep encoding.
 pub struct Process {
-    child: Child,
+    pub child: Child,
     /// the file a GPU's encoder writes
     on_gpu: Option<PathBuf>,
     /// reads what it says on stderr, where that is piped: the first line, once it has ended

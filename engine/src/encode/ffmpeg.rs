@@ -9,6 +9,8 @@
 
 mod process;
 
+pub use process::NOT_OPENED;
+
 use std::io::Write;
 use std::process::{ChildStdin, Command, Stdio};
 
@@ -551,7 +553,8 @@ impl Backend for Ffmpeg {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::super::{Codec, Encoder, NOT_OPENED, Prefer, Settings, open};
+    use super::super::{Codec, Encoder, Prefer, Settings, open};
+    use super::NOT_OPENED;
 
     /// 10 frames of one colour (linear, premultiplied) through `prefer`'s encoder: its name, or why it was refused.
     fn encoded(

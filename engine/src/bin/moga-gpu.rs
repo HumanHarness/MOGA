@@ -1491,7 +1491,7 @@ impl Export {
                 // The GPU's encoder opens with its first frames, not when it is tried: other programs, or the film's own
                 // pictures, may have its memory by then. The film is software's from its start, as when the trial fails.
                 Err(e)
-                    if e.contains(encode::NOT_OPENED)
+                    if e.contains(encode::ffmpeg::NOT_OPENED)
                         && prefer == encode::Prefer::Auto
                         && kept.is_empty()
                         && !resumed =>

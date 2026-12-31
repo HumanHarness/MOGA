@@ -1,6 +1,8 @@
 //! An export dropped before its end leaves no encoder running. CPU only: rustc --edition 2024 --test
 //! engine/tests/ffmpeg_process.rs.
 #[path = "../src/encode/ffmpeg/process.rs"]
+#[allow(dead_code)]
+// what an export asks of one that ended, tested where it is written (encode/ffmpeg.rs)
 mod process;
 
 use std::io::Write;
@@ -8,17 +10,18 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn cancellation_reaps_the_encoder_with_the_pipe_still_open() {
-    let mut child = process::Process(
+    let mut child = process::Process::new(
         Command::new("ffmpeg")
             .args(["-v", "error", "-i", "-", "-f", "null", "-"])
             .stdin(Stdio::piped())
             .spawn()
             .unwrap(),
+        None,
     );
-    let mut pipe = child.0.stdin.take().unwrap();
-    assert!(child.0.try_wait().unwrap().is_none());
+    let mut pipe = child.child.stdin.take().unwrap();
+    assert!(child.child.try_wait().unwrap().is_none());
     #[cfg(target_os = "linux")]
-    let pid = child.0.id();
+    let pid = child.child.id();
     drop(child);
     #[cfg(target_os = "linux")]
     {

@@ -273,9 +273,6 @@ impl Settings {
     }
 }
 
-/// Said by a GPU's encoder that ended before it had encoded anything: it could not open.
-pub const NOT_OPENED: &str = "the GPU's encoder could not open";
-
 /// In the name of an encoder that runs on the CPU ([`Backend::name`]).
 pub const SOFTWARE: &str = "(software)";
 
