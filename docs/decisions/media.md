@@ -59,11 +59,12 @@ bit for bit, and every fixture still shows the right frame forward and shuffled.
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
 On Windows a jump forward used to decode on whenever its frame was at most 48 ahead, past key frames too. It starts at the
-key frame before its frame when that leaves out 8 frames or more (#3203). On BEAR-PC, 40 shuffled stills of a 4K HEVC 10-bit
-clip took 173 to 195 ms at the 90th percentile, against 250 to 269 (median 102 to 114 against 84 to 100), and of a 4K
-H.264 one 149 to 170 against 177 to 211 (median unchanged), the pictures the same. Its decoders do not offer
+key frame before its frame when that leaves out 8 frames or more (#3203). On BEAR-PC, the first 40 frames of a 4K HEVC 10-bit
+clip shuffled took 187 to 232 ms at the 90th percentile, against 225 to 271, and of a 4K H.264 one 151 to 167 against 177
+to 207 (medians within 11 ms, the pictures the same). Over all 300 frames, where most jumps go back or further and always
+sought, nothing changed: about 245 ms for the HEVC clip. Its decoders do not offer
 `IMFQualityAdvise`, so frames nothing refers to cannot be left out. The rest of a jump is mostly the wait for the frames
-before it, and for 10 bits a copy back into memory: only 8-bit frames stay on the GPU.
+before it, and in `moga-media`, which compares bytes, a copy back into memory.
 
 On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
 compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
@@ -74,6 +75,10 @@ shifted blocks with a green bottom third, a 4K frame came out blank, and multi-c
 The textures belong to no clip: one no picture holds is used again by the next clip of its size (`media/reuse.rs`). Made
 anew for each clip opened, they left video memory behind that neither device gave back: an export that opened 4K clips
 over and over held 1.4 GB more for every minute of film, 16.6 GB after five (BEAR-PC, #3026).
+10-bit frames (P010: HEVC Main 10, AV1) stay on the GPU the same way, as R16 and R16G16 textures, where the renderer's
+device has them (`TEXTURE_FORMAT_16BIT_NORM`). On BEAR-PC one 4K HEVC 10-bit clip then played with 0.35 GB of memory
+instead of 0.83 and 1 % of the processor instead of 2.5 %, for about 0.4 GB more video memory; the export of a film with
+one among other clips came out byte for byte the same (#3217).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
 

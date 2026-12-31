@@ -1,5 +1,5 @@
 //! A video frame Media Foundation decoded on the GPU, opened by the renderer where it lies (`media::windows::Shared`):
-//! the frame's two planes, split on the decoders' D3D11 device into a Y′ texture (R8) and a CbCr one (R8G8), are each
+//! the frame's two planes, split on the decoders' D3D11 device into a Y′ texture (R8, or R16 for 10 bits) and a CbCr one (R8G8 or R16G16), are each
 //! opened once by wgpu's device, Vulkan (`VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`), and turned
 //! into RGB on the GPU by the same pass as Apple's surfaces (`crate::yuv`). Nothing is copied to the CPU and back,
 //! which a 4K frame cost about 12 MB each way, and 45 to 53 ms of waiting a frame on BEAR-PC (#1587).
@@ -12,13 +12,19 @@
 
 use crate::media::windows::{Plane, Shared, allow_sharing, decoder_luid};
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8_UNORM;
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM,
+};
 
 /// Whether `device` can open the decoders' shared frames; if so, clips start handing them over.
 pub fn enable(device: &wgpu::Device) -> bool {
     let can = on_decoders_gpu(device);
     if can {
-        allow_sharing();
+        allow_sharing(
+            device
+                .features()
+                .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
+        );
     }
     can
 }
@@ -56,7 +62,7 @@ fn dx12_luid(device: &wgpu::Device) -> Option<i64> {
     }
 }
 
-/// `shared`'s planes opened as textures of `device` (one whose [`enable`] said yes): Y′ as R8, CbCr as RG8. None when
+/// `shared`'s planes opened as textures of `device` (one whose [`enable`] said yes): Y′ as R8 or R16, CbCr as RG8 or RG16. None when
 /// the driver refuses either.
 pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<[wgpu::Texture; 2]> {
     let [y, uv] = &shared.planes;
@@ -64,10 +70,12 @@ pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<[wgpu::Texture; 
 }
 
 fn plane(device: &wgpu::Device, plane: &Plane) -> Option<wgpu::Texture> {
-    let format = if plane.format == DXGI_FORMAT_R8_UNORM {
-        wgpu::TextureFormat::R8Unorm
-    } else {
-        wgpu::TextureFormat::Rg8Unorm
+    let format = match plane.format {
+        DXGI_FORMAT_R8_UNORM => wgpu::TextureFormat::R8Unorm,
+        DXGI_FORMAT_R8G8_UNORM => wgpu::TextureFormat::Rg8Unorm,
+        DXGI_FORMAT_R16_UNORM => wgpu::TextureFormat::R16Unorm,
+        DXGI_FORMAT_R16G16_UNORM => wgpu::TextureFormat::Rg16Unorm,
+        _ => return None,
     };
     // SAFETY: the handle is the texture's own, kept open by `shared`; the texture opened is described exactly as the
     // decoders' device made it (its format and size, one level, sampled only)
