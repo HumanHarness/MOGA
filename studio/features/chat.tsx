@@ -61,7 +61,7 @@ import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
 import { PromptPeek } from './prompt-peek';
-import { AlsoChip, DraftMoments } from './quote-group';
+import { AlsoChip, DraftMoments, DraftUnsent } from './quote-group';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -566,15 +566,7 @@ function Composer() {
       >
         <Previews drafts={drafts()} />
         <DraftMoments chat={chat()?.id} />
-        {/* 交给内置 Agent puts the batch here, which reads as sent until this says it is not */}
-        <If when={draftQuotes().some((q) => q.kind === 'note')}>
-          <Text
-            class="px-(--space-2) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
-            testID="draft-unsent"
-          >
-            {tr('feedback.in_composer')}
-          </Text>
-        </If>
+        <DraftUnsent />
         <View class="flex-row flex-wrap gap-(--space-2) px-(--space-2) pt-(--space-2)" testID="draft-chips">
           <If when={focusRef()}>
             <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>

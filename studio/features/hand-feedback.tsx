@@ -4,7 +4,7 @@
 // Two buttons send it, each to its own: the built-in agent (with the chat on the rail; its notes go into the chat's
 // composer as quotes, and no agent outside MOGA sees them), and agents outside MOGA (MCP, the CLI): one waiting in
 // wait_feedback gets them at once, a green dot on the button saying one waits; with none waiting they wait in the inbox.
-import { cleanup, effect, Scroll, signal, Text, View } from 'nsh';
+import { cleanup, Scroll, signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -260,19 +260,11 @@ export function Batch(props: {
   );
 }
 
-/** How long the first note's words stay by the button. */
-const KEPT_SAID = 10_000;
 /** 交给 Agent · n by 批注 (a green dot: an agent waits for it), or 批注记录 with nothing kept; the list opens under it. */
 export function HandFeedback() {
   const open = signal(false);
   const start = signal<'kept' | 'handed'>('kept');
   watchListeners();
-  // said by the button it names, not on the snack bar, which lies over this row; gone once read or the list is opened
-  effect(() => {
-    if (!keptFirst()) return;
-    const timer = setTimeout(() => keptFirst.set(false), KEPT_SAID);
-    cleanup(() => clearTimeout(timer));
-  });
   const toggle = () => {
     const o = !open();
     keptFirst.set(false);
@@ -296,6 +288,7 @@ export function HandFeedback() {
           >
             <Button label={tr('feedback.hand', { n: held() })} icon="list" variant="filled" onPress={toggle} testID="hand-feedback" />
           </If>
+          {/* said by the button it names, not on the snack bar, which lies over this row */}
           <If when={keptFirst() && held() && !open()}>
             <View
               class="absolute bottom-full left-0 mb-(--space-2) rounded-(--radius) bg-inverse-surface px-(--space-4) py-(--space-3) shadow-lg"

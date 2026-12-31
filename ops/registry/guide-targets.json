@@ -13091,7 +13091,7 @@
         "en": "Your notes are in the chat box, not sent yet. Press send and the built-in agent starts.",
         "zh": "批注已放进对话框，还没发。点发送，内置 Agent 才会开始改。"
       },
-      "file": "studio/features/chat.tsx",
+      "file": "studio/features/quote-group.tsx",
       "features": ["preview-comment"]
     },
     {
