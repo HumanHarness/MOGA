@@ -471,8 +471,7 @@ fn a_frame_whose_configuration_the_device_refuses_says_why() {
                 "@vertex fn picture_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
             ),
         });
-    gpu.config_pictures =
-        pipelines::Apart::config(&gpu.device, &broken, &gpu.with_picture, &gpu.kept);
+    gpu.config_pictures = pipelines::Apart::config(&gpu.device, &broken, &gpu.with_picture);
     gpu.draw_target(&configured, &target);
     let why = gpu.refused_frame().expect("the frame is refused");
     assert!(why.contains("config_picture_fs"), "{why}");
@@ -549,7 +548,7 @@ fn a_frame_whose_blend_mode_the_device_refuses_says_why() {
                 "@vertex fn layer_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
             ),
         });
-    gpu.blend = pipelines::Apart::blend(&gpu.device, &broken, &gpu.with_layer, &gpu.kept);
+    gpu.blend = pipelines::Apart::blend(&gpu.device, &broken, &gpu.with_layer);
     gpu.draw_target(&frame(crate::scene::LayerBlend::Difference), &target);
     let why = gpu.refused_frame().expect("the frame is refused");
     assert!(

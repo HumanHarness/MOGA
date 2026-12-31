@@ -285,7 +285,6 @@ impl super::Device {
         naga_stage: naga::ShaderStage,
         fragment_stage: Option<&crate::ProgrammableStage<super::ShaderModule>>,
         multisampled: bool,
-        cache: Option<&super::PipelineCache>,
     ) -> Result<super::CompiledShader, crate::PipelineError> {
         let stage_bit = auxil::map_naga_stage(naga_stage);
 
@@ -407,41 +406,22 @@ impl super::Device {
             }
         };
 
-        let full_stage = format!(
-            "{}_{}",
-            naga::back::hlsl::shader_stage_to_hlsl_str(naga_stage),
-            key.shader_model.to_str()
-        );
-        let kept = cache.map(|cache| {
-            let key = super::pipeline_cache::Key {
-                source: key.source.clone(),
-                entry_point: key.entry_point.clone(),
-                target: full_stage.clone(),
-            };
-            (cache, key)
-        });
-        if let Some((cache, key)) = &kept {
-            if let Some(shader) = cache.shaders.lock().get(key) {
-                return Ok(super::CompiledShader(shader.clone()));
-            }
-        }
-        let keep = |shader: &super::CompiledShader| {
-            if let Some((cache, key)) = kept {
-                cache.shaders.lock().insert(key, shader.0.clone());
-            }
-        };
-
         {
             let mut shader_cache = self.shader_cache.lock();
             let nr_of_shaders_compiled = shader_cache.nr_of_shaders_compiled;
             if let Some(value) = shader_cache.entries.get_mut(&key) {
                 value.last_used = nr_of_shaders_compiled;
-                keep(&value.shader);
                 return Ok(value.shader.clone());
             }
         }
 
         let source_name = stage.module.raw_name.as_deref();
+
+        let full_stage = format!(
+            "{}_{}",
+            naga::back::hlsl::shader_stage_to_hlsl_str(naga_stage),
+            key.shader_model.to_str()
+        );
 
         let compiled_shader = self.compiler_container.compile(
             self,
@@ -470,7 +450,6 @@ impl super::Device {
             }
         }
 
-        keep(&compiled_shader);
         Ok(compiled_shader)
     }
 
@@ -2072,7 +2051,6 @@ impl crate::Device for super::Device {
                     naga::ShaderStage::Fragment,
                     None,
                     1 < desc.multisample.count,
-                    desc.cache,
                 )?)
             }
             None => None,
@@ -2187,7 +2165,6 @@ impl crate::Device for super::Device {
                     naga::ShaderStage::Vertex,
                     desc.fragment_stage.as_ref(),
                     1 < desc.multisample.count,
-                    desc.cache,
                 )?);
 
                 for (i, (stride, vbuf)) in vertex_strides.iter_mut().zip(vertex_buffers).enumerate()
@@ -2262,7 +2239,6 @@ impl crate::Device for super::Device {
                         naga::ShaderStage::Task,
                         desc.fragment_stage.as_ref(),
                         1 < desc.multisample.count,
-                        desc.cache,
                     )?)
                 } else {
                     None
@@ -2279,7 +2255,6 @@ impl crate::Device for super::Device {
                     naga::ShaderStage::Mesh,
                     desc.fragment_stage.as_ref(),
                     1 < desc.multisample.count,
-                    desc.cache,
                 )?);
                 stream_desc.task_shader = task_shader;
                 stream_desc.mesh_shader = blob_ms.as_ref().unwrap().create_native_shader();
@@ -2338,7 +2313,6 @@ impl crate::Device for super::Device {
             naga::ShaderStage::Compute,
             None,
             false,
-            desc.cache,
         )?;
 
         let pair = {
@@ -2403,26 +2377,11 @@ impl crate::Device for super::Device {
 
     unsafe fn create_pipeline_cache(
         &self,
-        desc: &crate::PipelineCacheDescriptor<'_>,
+        _desc: &crate::PipelineCacheDescriptor<'_>,
     ) -> Result<super::PipelineCache, crate::PipelineCacheError> {
-        let shaders = desc.data.map(|data| {
-            super::pipeline_cache::read(data).unwrap_or_else(|| {
-                log::warn!("The pipeline cache data is not whole, so nothing of it is used");
-                Default::default()
-            })
-        });
-        Ok(super::PipelineCache {
-            shaders: Mutex::new(shaders.unwrap_or_default()),
-        })
-    }
-    fn pipeline_cache_validation_key(&self) -> Option<[u8; 16]> {
-        Some(self.compiler_container.validation_key(self))
+        Ok(super::PipelineCache)
     }
     unsafe fn destroy_pipeline_cache(&self, _: super::PipelineCache) {}
-
-    unsafe fn pipeline_cache_get_data(&self, cache: &super::PipelineCache) -> Option<Vec<u8>> {
-        Some(super::pipeline_cache::write(&cache.shaders.lock()))
-    }
 
     unsafe fn create_query_set(
         &self,

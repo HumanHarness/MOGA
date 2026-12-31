@@ -168,32 +168,27 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
   can still lose the device. It does not make the frame faster either, and an
   export still gives up on a frame whose GPU work passes 5 s (15 s on a Mac, `gpu::PATIENCE`).
-- **On Windows the preview draws on D3D12 and exports on Vulkan** (decided 2026-12-30, #1459, in place of moving exports
-  to D3D12 as well; the preview has drawn there since 2026-12-24, #2401). The preview draws on the device NSH opens for
-  the Studio, D3D12, which hands frames to the window without a copy; on Vulkan every frame would be read back.
-  `moga-gpu` and `moga-play` draw on what wgpu picks there, Vulkan: the first 7,680 frames of a mixed film took 302 s
-  against 365 s on D3D12 and memory grew less, one run each (#1459). The price is that what draws or decodes on Windows
-  is tested on both. The same packaged app with the preview on each, medians of five starts on an i5-12600KF with an RTX
-  3090, launch animation off:
+- **On Windows the preview draws on Vulkan, as exports do** (decided 2026-12-31, #3186; from 2026-12-24 it drew on D3D12,
+  #2401, #1459). One API draws what is seen and what is exported, and one is looked after. NSH opens D3D12 first; the
+  Studio's views name Vulkan (`GpuRenderer::preferred_backend`), and NSH hands their frames to the window without a
+  copy on either. `moga-gpu` and `moga-play` draw on what wgpu picks there, also Vulkan. Where Vulkan cannot hand
+  frames to the window (no driver for it on the window's GPU), NSH opens D3D12 and the preview draws there. The same
+  packaged app on each, medians of ten starts and three plays of 60 s, with an RTX 3090:
 
-  |                                             | D3D12   | Vulkan  |
-  | ------------------------------------------- | ------- | ------- |
-  | whole picture, an ordinary start            | 1627 ms | 1708 ms |
-  | whole picture, first start after installing | 1801 ms | 2886 ms |
-  | app CPU until then, an ordinary start       | 3.1 s   | 1.8 s   |
-  | app memory at rest                          | 500 MB  | 457 MB  |
+  |                                             | Vulkan        | D3D12         |
+  | ------------------------------------------- | ------------- | ------------- |
+  | whole picture, an ordinary start            | 831 ms        | 862 ms        |
+  | whole picture, the driver's own cache empty | 1639 ms       | 1106 ms       |
+  | app CPU until then, an ordinary start       | 1.27 s        | 1.36 s        |
+  | playing 1080p30 / 1080p60: frames skipped   | 0 / 0         | 0 / 0         |
+  | app CPU over the play                       | 24.4 / 58.3 s | 24.5 / 56.6 s |
+  | the process's video memory at its end       | 2.7 / 5.2 GB  | 2.4 / 4.7 GB  |
 
-  They draw the same film to within 1/255 in every channel. D3D12's price there was about 1.3 s of CPU on shaders at
-  every start, as nothing kept what its compiler made. Keeping it (next) took the CPU until the whole picture from
-  2.2 s to 1.5 s, medians of five starts with the file and five without.
-
-- **D3D12's compiled shaders are kept in the MOGA home** (`engine/src/gpu/kept.rs`, `~/.moga/shaders/`). A wgpu pipeline
-  cache holds what DXC made, keyed by the shader's own text; the file is read as a renderer is made, and written once its
-  first pipelines are, and after a person's own shader or a blend mode adds one. One file for each engine's shaders,
-  begun anew past 64 MB; a day-old file of another version goes. It ends in a hash of its own and is flushed before it
-  is moved into place: wgpu checks the length only, and D3D12 refuses a pipeline of damaged bytecode at every start.
-  Vulkan and Metal keep their own. wgpu has this for Vulkan only, so `engine/vendor` carries it for D3D12 until a
-  release does (gfx-rs/wgpu 8526).
+  A video film's preview is the engine's export picture to the pixel on Vulkan and within 1/255 on D3D12, both reading
+  the same proxy. Fifteen minutes of play on Vulkan with 30 resizes, 10 minimises and 200 seeks did not stop. The price
+  is the first start after a driver is installed or updated: its shaders are compiled one after another
+  (`gpu/pipelines.rs` `on_threads`). D3D12's compiled shaders were kept in the MOGA home for a while (#1459); that went
+  with the preview's move. AMD and Intel GPUs were not measured.
 
 - **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
   the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
