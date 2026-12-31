@@ -415,6 +415,8 @@ impl App {
             }
             _ => {
                 self.unpresented += 1;
+                // a lost device never gives a picture again
+                moga_gpu::gpu::wait(&r.gpu.device, &r.gpu.queue, wgpu::PollType::Poll)?;
                 return Ok(());
             }
         };
