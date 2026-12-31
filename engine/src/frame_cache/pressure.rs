@@ -425,6 +425,59 @@ fn whole_frames_stop_at_their_limit_and_the_rest_comes_from_disk() {
     assert!((gone..gone + 16).all(|f| cache.holds_place(place(f))));
 }
 
+/// A play longer than memory leaves every frame on the disk, though the writer falls behind for a while: a write put
+/// off is made as soon as it can be, not at the next rest, when its frame may be gone.
+#[test]
+fn a_play_longer_than_memory_leaves_every_frame_on_the_disk() {
+    use std::time::Duration;
+    /// Every eighth write takes as long as some frames.
+    #[derive(Default)]
+    struct Slow(TestStore, std::sync::Mutex<u32>);
+    impl disk::Store for Slow {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.get(name)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            let mut n = self.1.lock().unwrap();
+            *n += 1;
+            if *n % 8 == 0 {
+                std::thread::sleep(Duration::from_millis(180));
+            }
+            self.0.put(name, bytes)
+        }
+    }
+    let store = Arc::new(Slow::default());
+    let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+    cache.keep_on_disk(store.clone(), "stamp-a");
+    cache.verify_writes();
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let ledger = cache.ledger.clone();
+    ledger.size_frames(32 * cache.cost(size) * 8);
+    for film in 0..160 {
+        // the display shows each frame four times
+        for _ in 0..4 {
+            cache.playhead(film, film + 15);
+            cache.give_way();
+            cache.tend(&gpu);
+            let red = frame(&format!("#{:02x}0000", film + 1), None);
+            let at = film as u64;
+            at_place(&mut cache, &mut gpu, &mut painter, &red, Place { at, film });
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+    let kept = |film: i64| {
+        let at = film as u64;
+        let key = cache.place_key(Place { at, film });
+        cache.kept.contains_key(&key)
+            || disk::Store::get(&*store, &disk::name(key, "stamp-a", 16, 8, size.2)).is_some()
+    };
+    let lost: Vec<_> = (0..160).filter(|f| !kept(*f)).collect();
+    assert!(cache.stats().evicted > 0 && cache.stats().disk.skipped > 0);
+    assert!(lost.is_empty(), "nowhere: {lost:?}, {:?}", cache.stats());
+}
+
 /// What the driver takes for a frame is what is counted, from the first one made on: more than its pixels.
 #[test]
 fn a_frame_is_counted_at_what_the_driver_takes_for_it() {

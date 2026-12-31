@@ -674,6 +674,43 @@ impl FrameCache {
         }
         self.look();
         self.disk.as_mut().unwrap().dispatch();
+        self.catch_up(gpu);
+    }
+
+    /// Playing, writes the frame next to go of those whose write was put off, once the writer has a place free. Left to
+    /// the next rest ([`FrameCache::maintain`]), a play longer than memory let go of frames that were nowhere else: 120
+    /// of a 60 s film's 1800 were drawn again (#3236, BEAR-PC).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn catch_up(&mut self, gpu: &Renderer) {
+        let Some(d) = &self.disk else {
+            return;
+        };
+        if d.paused.is_some() || d.write_waits() || !d.write_free() {
+            return;
+        }
+        let put_off = d.retry.iter().filter_map(|&key| {
+            let k = self.kept.get(&key)?;
+            self.worth_writing(k.film)
+                .then(|| (self.turn_to_go(k), key))
+        });
+        let Some((_, key)) = put_off.min() else {
+            return;
+        };
+        let texture = self.kept[&key].texture.clone();
+        self.disk.as_mut().unwrap().keep(gpu, key, &texture);
+    }
+
+    /// Where a kept frame stands among those to be let go for another, the first the least.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn turn_to_go(&self, k: &Kept) -> (u8, u64) {
+        // The just-passed frame is furthest away on the next loop.
+        // Replacing the oldest instead would pull the entire film
+        // back from disk even with most of it already resident.
+        match (self.window, k.film) {
+            (Some((first, _)), Some(f)) if f < first => (0, first.abs_diff(f)),
+            (Some((first, _)), Some(f)) => (1, u64::MAX - first.abs_diff(f)),
+            _ => (2, k.shown),
+        }
     }
 
     pub fn stats(&self) -> CacheStats {
@@ -1206,17 +1243,7 @@ impl FrameCache {
                             .window
                             .is_some_and(|(a, b)| k.film.is_some_and(|f| (a..=b).contains(&f)))
                 })
-                .min_by_key(|(key, k)| {
-                    // The just-passed frame is furthest away on the next loop.
-                    // Replacing the oldest instead would pull the entire film
-                    // back from disk even with most of it already resident.
-                    let rank = match (self.window, k.film) {
-                        (Some((first, _)), Some(f)) if f < first => (0, first.abs_diff(f)),
-                        (Some((first, _)), Some(f)) => (1, u64::MAX - first.abs_diff(f)),
-                        _ => (2, k.shown),
-                    };
-                    (d.retry.contains(key), rank)
-                })
+                .min_by_key(|(key, k)| (d.retry.contains(key), self.turn_to_go(k)))
                 .map(|(&key, _)| key);
             if let Some(key) = victim {
                 let texture = self.kept.get(&key).map(|k| k.texture.clone());

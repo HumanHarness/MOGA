@@ -858,6 +858,11 @@ impl Disk {
             && ledger.room_beside(Class::Later, bytes)
     }
 
+    /// Whether another frame may be copied back to be written.
+    pub fn write_free(&self) -> bool {
+        self.in_flight.load(Ordering::Relaxed) < IN_FLIGHT
+    }
+
     /// Whether a write a paused view put off is waited for: nothing to try until the view is woken.
     pub fn write_waits(&self) -> bool {
         self.write_slot.load(Ordering::SeqCst)
