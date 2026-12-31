@@ -80,6 +80,7 @@ test('a payload this version cannot decode stays on disk; one that fails its che
   assert.ok(fs.existsSync(file));
   fs.appendFileSync(file, 'x');
   assert.equal(await readFrame(file, 64 * 4), undefined);
-  await new Promise((r) => setTimeout(r, 50));
+  // the answer does not wait for the removal, and a busy machine takes its time over it
+  for (const end = Date.now() + 10_000; fs.existsSync(file) && Date.now() < end;) await new Promise((r) => setTimeout(r, 5));
   assert.equal(fs.existsSync(file), false);
 });
