@@ -1003,8 +1003,7 @@ impl Device {
         &self,
         poll_type: wgt::PollType<crate::SubmissionIndex>,
     ) -> (UserClosures, Result<wgt::PollStatus, WaitIdleError>) {
-        let snatch_guard = self.snatchable_lock.read();
-        let maintain_result = self.maintain(poll_type, snatch_guard);
+        let maintain_result = self.maintain(poll_type, None);
 
         self.lose_if_oom();
 
@@ -1027,10 +1026,14 @@ impl Device {
     /// The returned [`UserClosures`] contains callbacks that need to be invoked informing
     /// the user about various things occurring. These happen and should be handled even
     /// if this function returns an error, hence they are outside of the result.
+    ///
+    /// Without a `snatch_guard` one is taken once the wait is over: held through it, it kept every
+    /// other thread from presenting, destroying a resource, and, once one of those was queued for
+    /// the lock, from submitting, for as long as the GPU took.
     pub(crate) fn maintain<'this>(
         &'this self,
         poll_type: wgt::PollType<crate::SubmissionIndex>,
-        snatch_guard: SnatchGuard,
+        snatch_guard: Option<SnatchGuard<'this>>,
     ) -> (UserClosures, Result<wgt::PollStatus, WaitIdleError>) {
         profiling::scope!("Device::maintain");
 
@@ -1098,6 +1101,8 @@ impl Device {
         } else {
             None
         };
+
+        let snatch_guard = snatch_guard.unwrap_or_else(|| self.snatchable_lock.read());
 
         // Get the currently finished submission index. This may be higher than the requested
         // wait, or it may be less than the requested wait if the wait failed.
