@@ -46,7 +46,7 @@ const clean = () => {
   }
 };
 process.on('exit', clean);
-// The runner stops a file that outlasts its timeout with SIGTERM; Ctrl-C sends SIGINT. Neither runs 'exit' on its own.
+// scripts/check.ts stops a step that outlasts its limit with SIGTERM; Ctrl-C sends SIGINT. Neither runs 'exit' on its own.
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {
     clean();
