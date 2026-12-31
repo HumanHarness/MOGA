@@ -200,6 +200,31 @@ test('baked frames are kept under their key only, within the budget, the one use
   assert.deepEqual(left, [0, 7, 8, 9].map(name));
 });
 
+test('keeping a frame asks the disk about no more files in a full folder than in an empty one', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const name = (n: number) => `${String(n).padStart(32, '0')}.rgba.z`;
+  const stat = fs.statSync;
+  let asked = 0;
+  t.mock.method(fs, 'statSync', (...args: Parameters<typeof stat>) => {
+    asked++;
+    return Reflect.apply(stat, fs, args);
+  });
+  const put = (n: number) => {
+    asked = 0;
+    assert.ok(putBakedFrame(dir, name(n), new Uint8Array(1000)));
+    return asked;
+  };
+  put(0);
+  const few = put(1);
+  for (let n = 2; n < 60; n++) put(n);
+  assert.equal(put(60), few);
+  // written by another process, and one frame written over by this one: both are counted
+  fs.writeFileSync(bakedFramePath(dir, name(61))!, new Uint8Array(5000));
+  assert.ok(putBakedFrame(dir, name(0), new Uint8Array(3000)));
+  assert.equal(pruneBakedFrames(dir, 1e9).bytes, 60 * 1000 + 5000 + 3000);
+});
+
 test('a frame left on its way by a writer that stopped goes when the folder is kept, one being written stays', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
   const name = `${'1'.padStart(32, '0')}.rgba.z`;
