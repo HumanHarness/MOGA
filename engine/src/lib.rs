@@ -580,6 +580,9 @@ pub struct Painter {
     given: Vec<Given>,
     /// the faces a text's words can be drawn with, by its words and family list; emptied when a face is given
     given_to: HashMap<u128, u128>,
+    /// the sizes texts were laid out in ([`Painter::laid`]), by all that decides one; emptied when a face is given.
+    /// `size("id")` and rows measure every text they name again for each frame, moving or not (#3210)
+    sizes: HashMap<u128, [f64; 2]>,
     /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
     stamp: u128,
     /// The display view every frame it paints leaves through (docs/decisions/colour.md#views): the working space to
@@ -605,6 +608,27 @@ impl Given {
             .iter()
             .any(|&(from, to)| (from..=to).contains(&c))
     }
+}
+
+/// How many texts' sizes are kept: a counter or typed words are another text each frame, so they are let go of at times.
+const SIZES: usize = 4096;
+
+/// All that [`Painter::lay_out`] reads for the size of a text without units.
+fn size_key(s: &TextStyle, text: &str) -> u128 {
+    let mut key = xxhash_rust::xxh3::Xxh3::new();
+    for words in [text, s.family, s.locale.unwrap_or("")] {
+        key.update(&words.len().to_le_bytes());
+        key.update(words.as_bytes());
+    }
+    for n in [s.size, s.weight] {
+        key.update(&n.to_bits().to_le_bytes());
+    }
+    for n in [s.w, s.letter_spacing, s.line_height, s.stretch] {
+        key.update(&[n.is_some().into()]);
+        key.update(&n.unwrap_or(0.0).to_bits().to_le_bytes());
+    }
+    key.update(&[s.wrap, s.balance, s.hug, s.tabular, s.locale.is_some()].map(u8::from));
+    key.digest128()
 }
 
 impl format::Lay for Painter {
@@ -648,6 +672,7 @@ impl Painter {
             faces: 0,
             given: vec![],
             given_to: HashMap::new(),
+            sizes: HashMap::new(),
             stamp: 0,
             view: None,
         }
@@ -703,6 +728,7 @@ impl Painter {
         let colour = skrifa::FontRef::from_index(&data, 0)
             .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
         self.faces += 1;
+        self.sizes.clear();
         let mut id = xxhash_rust::xxh3::Xxh3Default::new();
         id.update(&data);
         id.update(format!("{family:?}{ranges:?}{weight:?}{italic}").as_bytes());
@@ -2276,7 +2302,18 @@ impl Painter {
             _ => text.as_str(),
         };
         let Some([a, b]) = span else {
-            let (_, w, h, _) = self.lay_out(&s, shown, &[]);
+            let key = size_key(&s, shown);
+            let [w, h] = match self.sizes.get(&key) {
+                Some(size) => *size,
+                None => {
+                    let (_, w, h, _) = self.lay_out(&s, shown, &[]);
+                    if self.sizes.len() >= SIZES {
+                        self.sizes.clear();
+                    }
+                    self.sizes.insert(key, [w, h]);
+                    [w, h]
+                }
+            };
             return [w * reveal, h, 0.0, 0.0];
         };
         let (layout, box_w, _, alignment) = self.lay_out(&s, text, &[]);
@@ -3840,6 +3877,52 @@ mod unseen_tests {
 #[cfg(test)]
 mod span_tests {
     use super::*;
+
+    /// A size kept is not handed out once another face draws the text, or for the same words in another look.
+    #[test]
+    fn a_text_measured_again_is_as_large_as_measured_first() {
+        let item = |look: &str| {
+            let src = format!(
+                r##"export default (<Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{1}}><Text id="line" text={{"😀 one two"}} font="sans" {look} /></Composition>);"##
+            );
+            let comp = crate::format::compile(&src).comp.unwrap();
+            comp.frame(0.0).items.remove(0)
+        };
+        let looks = [
+            "size={40}",
+            "size={41}",
+            "size={40} letterSpacing={0.2}",
+            "size={40} w={90} wrap",
+            "size={40} w={90} wrap hug",
+            "size={40} w={90} wrap lineHeight={2}",
+        ]
+        .map(item);
+        let give = |p: &mut Painter| {
+            let face = FaceInfo {
+                family: Some("Noto Color Emoji"),
+                ranges: &[],
+                weight: None,
+                italic: false,
+            };
+            let bytes = include_bytes!("../fixture/fonts/noto-color-emoji-subset.ttf");
+            p.add_font(bytes, face).unwrap();
+        };
+        let first = |i: &Item| {
+            let mut p = Painter::new(false);
+            give(&mut p);
+            p.measure(i, None)
+        };
+        let mut p = Painter::new(false);
+        let bare = looks.each_ref().map(|i| p.measure(i, None));
+        give(&mut p);
+        for _ in 0..2 {
+            assert_eq!(
+                looks.each_ref().map(|i| p.measure(i, None)),
+                looks.each_ref().map(first)
+            );
+        }
+        assert_ne!(bare, looks.each_ref().map(first));
+    }
 
     #[test]
     fn a_runs_box_is_on_its_line_after_the_text_before_it() {
