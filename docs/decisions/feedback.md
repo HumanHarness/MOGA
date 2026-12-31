@@ -231,6 +231,16 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   The screenshot kept with a note and the frame shown to an agent still use the red annotation edge
   (`core/labels.ts` `ANNOTATION`, #1800).
 
+- **A region circled on a code layer is about that code layer** (#3221). A page is one element however much it draws,
+  and a drag on a page that fills the frame begins on it, so the marquee leaves it alone as it does a background, and the
+  words went out with four numbers and no element. When a region picks nothing, the code layers it lies on are said with
+  it (`Selection.codeLayers`): the note, the quote and the mark name them as they name a picked element. They are not
+  picked, so no transform box takes the next drag and a second circle on the same page works. Picking parts inside a
+  page was left out: a canvas draws many things from one line and WebGL answers nothing, so instead agents build
+  2D pictures from elements ([html-pages](html-pages.md#when-a-page)).
+
+  Enforced by: `regionOf` in `runtime/region.ts` (`test/region.test.ts`), which both stages answer a region with.
+
 - **A press on the frame is for a comment or for drawing, one at a time** (#3199). Opening 批注 puts the preview's tool
   back to Select, so a click says which element and a drag which area; choosing the shape or pen tool closes 批注's
   box, its words kept in the draft. Newcomers took the square in the preview's header for "circle this area" and drew a
@@ -303,6 +313,9 @@ lines; the others on screen are listed one line each (name, tag, label, lines, t
 The composition's source itself comes once per conversation: in full when the first message points at nothing (the
 agent will build or edit from it), as its header alone when the first message points at something (the agent reads
 more on demand); later turns get only what changed since the agent's last turn, so the prompt prefix stays cached.
+
+A code layer is cited with the page that draws it (`page="pages/globe.html"`, `where.elements[].page` in `inbox` and
+`list_notes`), since that file, not the element's lines, holds what the person sees (#3221).
 
 Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-index.ts` (`indexFor`), the conversation's
 `seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with

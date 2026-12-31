@@ -85,6 +85,9 @@ import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
 import { frameOwner, inThisWindow } from './frame-owner';
 import type { Ending } from './frame-gesture';
+/** What a circled region holds, after its place: the elements it picks, or the code layers it lies on. */
+const heldIn = (layers: string[], codeLayers: string[] = []) =>
+  layers.length || codeLayers.length ? ' · ' + (layers.length ? layers : codeLayers).join(tr('common.list_sep')) : '';
 scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
@@ -113,8 +116,9 @@ scopeEffect(() => {
             selection.set({
               ...now,
               layers: r.layers,
+              codeLayers: r.codeLayers,
               scene: now.scene ?? (r.scene || undefined),
-              label: `${tr('pick.circle')} ${regionText(now.region)}${r.layers.length ? ' · ' + r.layers.join(tr('common.list_sep')) : ''}`,
+              label: `${tr('pick.circle')} ${regionText(now.region)}${heldIn(r.layers, r.codeLayers)}`,
             });
           }),
         );
@@ -249,8 +253,9 @@ function Canvas(props: {
         region,
         path,
         layers,
+        ...(!layers.length && r.codeLayers ? { codeLayers: r.codeLayers } : {}),
         scene: r.scene || before[0]?.scene,
-        label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
+        label: `${tr('pick.circle')} ${regionText(region)}${heldIn(layers, r.codeLayers)}`,
       });
     });
   };

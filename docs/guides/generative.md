@@ -2,7 +2,7 @@
 
 For motion that comes from rules rather than keyframes: particles, flocks, falling objects, flow fields, shaders.
 
-A simulation's charm is that it is true to its rules. In a film it goes wrong two ways: it is not deterministic (each frame or render differs), or it quietly breaks its rules (energy grows, objects overlap, particles respawn and flicker). It is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`): canvas 2D up to tens of thousands of particles, three.js points or `InstancedMesh` (`import * as THREE from 'three'`, see [Make a 3D shot](three-d.md)) or a fragment shader beyond that.
+A simulation's charm is that it is true to its rules. In a film it goes wrong two ways: it is not deterministic (each frame or render differs), or it quietly breaks its rules (energy grows, objects overlap, particles respawn and flicker). It is a code layer that draws the simulation alone, words and everything else staying elements (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`): canvas 2D up to tens of thousands of particles, three.js points or `InstancedMesh` (`import * as THREE from 'three'`, see [Make a 3D shot](three-d.md)) or a fragment shader beyond that.
 
 ## 1. Bake, then sample (seek mode)
 

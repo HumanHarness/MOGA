@@ -54,6 +54,7 @@ export function whereOf(p: Project, composition: string, at: WhereAt): Where {
   const full = els.slice(0, WHERE_MAX).map((e): WhereElement => ({
     id: e.name,
     type: e.tag,
+    ...(e.page ? { page: e.page } : {}),
     pointer: `${(e.in ?? w).file}#L${e.from}${e.to > e.from ? `-${e.to}` : ''}`,
     nesting: [],
     start: e.start,

@@ -506,7 +506,7 @@ function markInput(sel: Selection, verdict: 'good' | 'bad', note: string, rating
 
   const film = noteComposition();
   const element = sel.layer ?? sel.scene;
-  const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.layers, track: sel.track };
+  const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.codeLayers ?? sel.layers, track: sel.track };
   if (sel.scope === 'layer') {
     // A whole element needs no stretch. For part of it the library also records its local seconds.
     if (where.from !== undefined) {
@@ -554,7 +554,9 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   // read before it is kept
   const first = how === 'note' && !shownNotes().some((n) => n.held);
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
-  const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
+  const layers = about
+    ? []
+    : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : []), ...(s.codeLayers ?? [])])];
   // keyframes picked on the timeline: the note points at them and its time follows them (feedback.md §3)
   const keys = about ? [] : wordKeys();
   const keyed = keys.length && !selection() ? wordKeyStretch() : null;

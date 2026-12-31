@@ -320,6 +320,8 @@ export type WhereElement = {
   /** Its kind (text, image, video, component, composition…). */
   type: string;
   name?: string;
+  /** A code layer's page: the file that draws it, from the project. */
+  page?: string;
   /** The file and the lines that write it (`compositions/<name>.tsx#L7-9`). */
   pointer: string;
   /** The nested compositions it sits in, outermost first ([] at the composition's top level). */

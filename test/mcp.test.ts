@@ -118,8 +118,12 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.match(client.getInstructions()!, /Unknown keyframe fields.*path: .*search .*skill:elements/);
     assert.match(client.getInstructions()!, /motionPath=.*motionProgress.*arc length.*damping is a ratio/);
     assert.match(client.getInstructions()!, /^How to work with MOGA[\s\S]*Guides: [\s\S]*\belements\b/);
-    // the same advice for every agent: the project opens in the Studio, so tunable values are params and reusable parts their own component
-    assert.match(client.getInstructions()!, /opens in the Studio later[\s\S]*as params[\s\S]*its own component or asset/);
+    // the same advice for every agent: a person points at elements in the Studio, so a page is only for what elements cannot
+    // make, with params to tune, and a reusable part is its own component
+    assert.match(
+      client.getInstructions()!,
+      /In the Studio a person points at an element[\s\S]*only for a picture elements cannot make[\s\S]*with params[\s\S]*its own component or asset/,
+    );
     // an input wrapped as run takes it, or sent as JSON text, is read as the input itself
     for (const args of [{ input: { kind: 'composition' } }, { input: '{"kind": "composition"}' }]) {
       const found = JSON.parse(text(await client.callTool({ name: 'search', arguments: args as never })));

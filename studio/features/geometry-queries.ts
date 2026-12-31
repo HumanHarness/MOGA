@@ -2,7 +2,8 @@ import type { Point3, Under } from '../../core/pick-under.ts';
 import type { CameraPoses } from '../../core/viewpoint.ts';
 import type { Box as Region } from '../../runtime/region.ts';
 
-export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+/** What a region holds (runtime/region.ts regionOf); codeLayers: the code layers it lies on when it picks nothing. */
+export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region>; codeLayers?: string[] };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
 export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };

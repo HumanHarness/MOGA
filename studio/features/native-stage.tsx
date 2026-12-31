@@ -13,7 +13,7 @@ import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
-import { picks, type Box, type Outline } from '../../runtime/region.ts';
+import { regionOf, type Box, type Drawn, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
 import { onThisComputer } from '../../core/serve-info.ts';
 import { viewFrom, shownLength } from './timeline-view';
@@ -35,6 +35,8 @@ type Loaded = {
   pickable: Record<string, string>;
   /** What is locked: a click or a region on the frame passes it. */
   locked: string[];
+  /** Its code layers: what a region that picks nothing on them is about. */
+  codeLayers: string[];
   tracks: boolean;
   /** The media files it names, as compiled; null when they cannot all be told. */
   media: string[] | null;
@@ -358,32 +360,12 @@ export function EngineView(props: {
       const r = m.region;
       const path = Array.isArray(m.path) ? m.path : null;
       // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !meta?.locked.includes(element) && picks(box, r, path));
-      if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
-        // a stretch: every frame of it
-        const seen = new Set<string>();
-        let first = '';
-        for (let f = frameOf(m.t, rate()); f <= frameOf(m.to, rate()); f++)
-          for (const d of await inRegion(secondsOf(f, rate()))) {
-            first ||= d.scene;
-            seen.add(d.element);
-          }
-        return say({
-          type: 'hit',
-          seq: m.seq,
-          scene: first,
-          layers: [...seen],
-          boxes: {},
-        });
-      }
-      const got = await inRegion(typeof m.t === 'number' ? m.t : clock.now);
-      return say({
-        type: 'hit',
-        seq: m.seq,
-        scene: got[0]?.scene ?? '',
-        layers: got.map((d) => d.element),
-        boxes: Object.fromEntries(got.map((d) => [d.element, d.box])),
-      });
+      const frames: Drawn[][] = [];
+      // a stretch: every frame of it
+      if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t)
+        for (let f = frameOf(m.t, rate()); f <= frameOf(m.to, rate()); f++) frames.push(await drawnAt(secondsOf(f, rate())));
+      else frames.push(await drawnAt(typeof m.t === 'number' ? m.t : clock.now));
+      return say({ type: 'hit', seq: m.seq, ...regionOf(frames, r, path, meta) });
     }
     if (m.type === 'values') {
       const wants = m.wants ?? [];

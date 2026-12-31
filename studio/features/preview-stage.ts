@@ -676,7 +676,7 @@ export async function pickAt(x: number, y: number) {
 /** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */
 export async function hit(t: number, region: Region, to?: number, path?: [number, number][]): Promise<Hit | null> {
   const m = await measure('hit', { t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
-  return m && { scene: m.scene ?? '', layers: m.layers ?? [], boxes: m.boxes ?? {} };
+  return m && { scene: m.scene ?? '', layers: m.layers ?? [], boxes: m.boxes ?? {}, ...(m.codeLayers ? { codeLayers: m.codeLayers } : {}) };
 }
 
 /** What is drawn nearest to the picked elements at this frame or the ends of a note's stretch. */

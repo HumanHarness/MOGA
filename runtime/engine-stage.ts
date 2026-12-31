@@ -16,7 +16,7 @@ import type { SoundMaster } from '../core/sound-track.ts';
 import { handSoundTo, setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
-import { picks, type Box, type Outline } from './region.ts';
+import { regionOf, type Box, type Drawn, type Outline } from './region.ts';
 import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxes.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
@@ -161,6 +161,8 @@ let loadGen = 0;
 let owners: Record<string, string> = {};
 /** What is locked: a click or a region on the frame passes it. */
 let locked: string[] = [];
+/** Its code layers: what a region that picks nothing on them is about. */
+let codeLayers: string[] = [];
 let follow: Pick[] = [];
 /** The Studio's solo and hide: what it leaves out is neither drawn nor picked. */
 let solo: string[] = [];
@@ -303,7 +305,7 @@ async function source(
   e: EngineClient,
   gen: () => boolean,
   progress?: (phase: 'fonts' | 'compile') => void,
-): Promise<{ pickable?: Record<string, string>; locked?: string[] } | false> {
+): Promise<{ pickable?: Record<string, string>; locked?: string[]; codeLayers?: string[] } | false> {
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
@@ -334,6 +336,7 @@ async function source(
     error?: string;
     pickable?: Record<string, string>;
     locked?: string[];
+    codeLayers?: string[];
     colours?: Record<string, string>;
     working?: number[][] | null;
     colourConfig?: ColourBundle | null;
@@ -465,6 +468,7 @@ async function load(m: Msg) {
   rate = meta.rate;
   owners = got.pickable ?? {};
   locked = got.locked ?? [];
+  codeLayers = got.codeLayers ?? [];
   duration = meta.duration;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
   if (gen === loadGen && !m.package) cacheSeq = m.seq;
@@ -624,32 +628,12 @@ async function handle(m: Msg) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
     // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
-    const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ element, box }) => !locked.includes(element) && picks(box, r, path));
-    if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
-      // a stretch: every frame of it
-      const seen = new Set<string>();
-      let first = '';
-      for (let f = frameOf(m.t, rate); f <= frameOf(m.to, rate); f++)
-        for (const d of await inRegion(secondsOf(f, rate))) {
-          first ||= d.scene;
-          seen.add(d.element);
-        }
-      return reply({
-        type: 'hit',
-        seq: m.seq,
-        scene: first,
-        layers: [...seen],
-        boxes: {},
-      });
-    }
-    const got = await inRegion(typeof m.t === 'number' ? m.t : t);
-    return reply({
-      type: 'hit',
-      seq: m.seq,
-      scene: got[0]?.scene ?? '',
-      layers: got.map((d) => d.element),
-      boxes: Object.fromEntries(got.map((d) => [d.element, d.box])),
-    });
+    const frames: Drawn[][] = [];
+    // a stretch: every frame of it
+    if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t)
+      for (let f = frameOf(m.t, rate); f <= frameOf(m.to, rate); f++) frames.push(await drawnAt(secondsOf(f, rate)));
+    else frames.push(await drawnAt(typeof m.t === 'number' ? m.t : t));
+    return reply({ type: 'hit', seq: m.seq, ...regionOf(frames, r, path, { codeLayers, locked }) });
   }
   if (m.type === 'values') {
     const wants = m.wants ?? [];
