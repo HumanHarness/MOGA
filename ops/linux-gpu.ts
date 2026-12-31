@@ -5,11 +5,10 @@ import path from 'node:path';
 /**
  * The first render node whose kernel driver is Intel's or AMD's, or none (`drm` is /sys/class/drm). Render node numbers
  * change between boots, so they are looked up, not assumed. libva loads the driver `LIBVA_DRIVER_NAME` names whatever
- * node it is given, so none is used when that is NVIDIA's, whose GPU encodes through NVENC. Only where
- * `MOGA_HWDEC=vaapi` asks for it, until it has been run on such a GPU (#1211).
+ * node it is given, so none is used when that is NVIDIA's, whose GPU encodes through NVENC.
  */
-export function vaapiNode(drm = '/sys/class/drm', { LIBVA_DRIVER_NAME: driver, MOGA_HWDEC: asked } = process.env): string | undefined {
-  if (asked?.toLowerCase() !== 'vaapi' || driver === 'nvidia' || !fs.existsSync(drm)) return;
+export function vaapiNode(drm = '/sys/class/drm', driverName = process.env.LIBVA_DRIVER_NAME): string | undefined {
+  if (driverName === 'nvidia' || !fs.existsSync(drm)) return;
   const node = fs
     .readdirSync(drm)
     .filter((n) => n.startsWith('renderD'))

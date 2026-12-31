@@ -12,12 +12,8 @@ pub fn nvidia() -> bool {
 /// used: on a Dell G15 it showed the frame before or after the one asked for after seeks, and with three clips from
 /// separate processes it hung; its GPU goes through CUDA instead. libva loads the driver `LIBVA_DRIVER_NAME` names
 /// whatever node it is given, so none is used when that is NVIDIA's.
-///
-/// Only where `MOGA_HWDEC=vaapi` asks for it: it has not been run on an Intel or AMD GPU yet (#1211), and a frame it
-/// decodes wrong comes with no error to fall back to software on.
 pub fn vaapi() -> Option<PathBuf> {
-    let asked = std::env::var("MOGA_HWDEC").is_ok_and(|v| v.eq_ignore_ascii_case("vaapi"));
-    if !asked || std::env::var("LIBVA_DRIVER_NAME").is_ok_and(|d| d == "nvidia") {
+    if std::env::var("LIBVA_DRIVER_NAME").is_ok_and(|d| d == "nvidia") {
         return None;
     }
     vaapi_node(Path::new("/sys/class/drm"))

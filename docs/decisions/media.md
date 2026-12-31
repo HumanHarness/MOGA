@@ -1173,8 +1173,7 @@ until the dip is laid along its time map.
    nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
    core instead of five and a half, and HEVC at 126 against libx265's 38. NVENC's cq is fitted to x264's and x265's
    CRF by VMAF (cq = 5.86 + 0.954·CRF for H.264, 1.73 + 1.029·CRF for HEVC), with its own rate ceiling lifted (left
-   unset it capped HEVC at about 10 Mbps, 7 dB under x265 at CRF 18). VA-API has not run on an Intel or AMD GPU
-   yet (#1211), so decode, export and proxies use it only where `MOGA_HWDEC=vaapi` asks for it (#3100). Lessons from
+   unset it capped HEVC at about 10 Mbps, 7 dB under x265 at CRF 18). VA-API encode is not yet measured (#1211). Lessons from
    both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
    than the driver does, so a failed open retries in software; VA-API copy-back needs libva 2.21 or later; render-node
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
@@ -1245,7 +1244,7 @@ until the dip is laid along its time map.
     - **Done: the app carries its own FFmpeg.** `scripts/linux-ffmpeg.sh` builds FFmpeg and what it links from pinned
       sources under the LGPL, with NVDEC, NVENC and VA-API and no x264 or x265 (CI job `linux-ffmpeg`). `moga-gpu` and
       the Studio link its decoders (`libav-static`), and `bin/ffmpeg` is the same build. NVIDIA's libcuda and libnvcuvid
-      are opened at run time and need driver 470 or later; Intel and AMD, with `MOGA_HWDEC=vaapi`, go through the VA-API driver of the system's
+      are opened at run time and need driver 470 or later; Intel and AMD go through the VA-API driver of the system's
       Mesa or intel-media-driver, looked for where Debian, Fedora and Arch put it. With no device, an old driver or a
       failure, software. A driver updated but not yet loaded (NVML "version mismatch") says to restart and decodes in
       software meanwhile.
