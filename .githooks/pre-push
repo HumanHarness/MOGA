@@ -10,6 +10,9 @@
 # second) fail only on CI or a hardware GPU; a cloud sandbox drawing through a software GPU reports them as SLOW
 # (scripts/ui-perf/machine.ts). Counts and memory fail anywhere.
 set -e
+# In a linked worktree Git runs a hook with GIT_DIR set: a test's `git init` in a folder of its own then changed this repository
+# (it came out bare). The checks find it from the folder they run in.
+unset $(git rev-parse --local-env-vars)
 # Git launched outside a login shell may resolve a different Node than the terminal.
 if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; then
   if command -v fnm >/dev/null && fnm exec --using=26 node -v >/dev/null 2>&1; then
