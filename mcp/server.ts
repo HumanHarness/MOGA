@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
+import { registry, OPS, runsAnywhere } from '../ops/registry.ts';
 import { renamedArgs } from '../ops/registry/renamed-args.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
@@ -287,7 +287,10 @@ export function createMcpServer(start: Context | null, options: Options = {}) {
           ],
         };
       }
-      if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
+      if (!ctx && !runsAnywhere(name, args))
+        throw new Error(
+          'no project picked yet: search { kind: "project" } lists them and use_project { project } picks one, or new_project { name } makes one',
+        );
       if (at.again) {
         const done = madeBefore(ctx, name, at.id);
         if (done) return done;
@@ -327,8 +330,9 @@ export function createMcpServer(start: Context | null, options: Options = {}) {
       if (SWITCHES.has(name)) at.ctx = use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result) }];
-      if (OPS[name] && OPS[name].image && ctx) {
-        const dir = ctx.project.dir;
+      if (OPS[name] && OPS[name].image) {
+        // before a project is picked, a picture is named by its whole path
+        const dir = ctx?.project.dir ?? '';
         const files = (Array.isArray(result) ? result : [result])
           .map((r) => (r as { file?: string })?.file)
           .filter((f): f is string => !!f)
@@ -437,6 +441,7 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Draw any outline with <Path d="…"> relative to x,y. Keyframe d with matching anchors or use <Morph> for different outlines. convert_path turns a static Rect, Ellipse, Star or Polygon into a Path.
 - Build in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:html-page"] }. Guides: ${guides}.
+- The person's own footage, pictures and music are on this computer: find them with search { kind: "computer_file", q: "coffee", filter: { dir: "/Users/me/Desktop", kind: "video" } } (no q: newest first; no dir: the home folder; a word that finds nothing may not be in the name, so list without q), see up to 16 at once with look { file: [paths] } to choose, then import_file { path } each one you use, or a whole folder of footage. A video is linked where it is and never copied (leave copy out). Its answer has src, which a composition writes as it is. All but import_file work before a project is picked. What is in the project already: search { kind: ["reference", "media"] }.
 - In TSX use blend="overlay" or blend="softLight" on a layer or Group. On a colour key, colorSpace:"oklab" or "lch" changes the segment into that key, including matching gradient stops. Omit it for premultiplied sRGB. If look reports unsupportedGlyphs for CBDT or OpenType-SVG, choose a COLR or outline font.
 - Unknown keyframe fields fail TSX lint. For a position tangent in pixels write path: { out: [40, 0] } or path: { in: [-40, 0] }. Top-level out and in control timing for a segment ending with ease: "bezier". See search { ref: "skill:elements" } for font and render diagnostics.
 - On TSX Text, use marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]} for separate colours, or mark and markColor for one animated highlight. With path={ref("line")}, pathOffset="50px" stays 50 pixels along it as it changes, pathOffset={0.25} stays a quarter along it, and baselineShift={8} moves across it (down on a rightward line). Keep typed for typing.

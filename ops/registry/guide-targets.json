@@ -259,14 +259,14 @@
       "panel": "library",
       "en": {
         "title": "Add assets",
-        "what": "Bring files in from the computer, or drop them on the library."
+        "what": "Bring in files or a whole folder of footage from the computer, or drop them on the library. Videos stay where they are."
       },
       "zh": {
         "title": "添加素材",
-        "what": "从电脑里选文件，或直接拖进素材里。"
+        "what": "从电脑里选文件或整个素材文件夹，或直接拖进素材里。视频留在原来的位置，不复制。"
       },
-      "controls": ["import", "library-drop"],
-      "keywords": ["导入", "import", "上传"]
+      "controls": ["import", "library-drop", "library-first-files", "library-first-folder"],
+      "keywords": ["导入", "import", "上传", "文件夹", "folder"]
     },
     {
       "id": "library-transcribe",
@@ -14650,18 +14650,14 @@
         "en": "Add",
         "zh": "加入"
       },
-      "file": "studio/features/assets.tsx",
+      "file": "studio/features/assets-folder-path.tsx",
       "features": ["library-codebase"]
     },
     {
       "id": "codebase-path",
       "panel": "library",
       "kind": "TextField",
-      "label": {
-        "en": "Codebase",
-        "zh": "代码库"
-      },
-      "file": "studio/features/assets.tsx",
+      "file": "studio/features/assets-folder-path.tsx",
       "features": ["library-codebase"]
     },
     {
@@ -14716,6 +14712,34 @@
       "panel": "library",
       "kind": "View",
       "file": "studio/features/library-selection.tsx"
+    },
+    {
+      "id": "library-first",
+      "panel": "library",
+      "kind": "View",
+      "file": "studio/features/assets-first.tsx"
+    },
+    {
+      "id": "library-first-files",
+      "panel": "library",
+      "kind": "Button",
+      "label": {
+        "en": "Add files",
+        "zh": "添加文件"
+      },
+      "file": "studio/features/assets-first.tsx",
+      "features": ["library-import"]
+    },
+    {
+      "id": "library-first-folder",
+      "panel": "library",
+      "kind": "Button",
+      "label": {
+        "en": "Add a folder",
+        "zh": "添加文件夹"
+      },
+      "file": "studio/features/assets-first.tsx",
+      "features": ["library-import"]
     },
     {
       "id": "library-grid",

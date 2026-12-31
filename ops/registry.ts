@@ -118,6 +118,9 @@ import { exchangeOperations } from './registry/exchange-items.ts';
 import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
+import { LINK_REFERENCE } from './registry/link-reference.ts';
+import { footageIn, importFootage } from './registry/footage-folder.ts';
+import { asksNoProject } from './registry/no-project.ts';
 import { searchAlone } from './registry/search-alone.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -891,24 +894,7 @@ const LISTED: Operation[] = [
       }));
     },
   }),
-  {
-    name: 'link_reference',
-    fr: 'FR1',
-    description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src (its path in the project, what a TSX composition writes).',
-    mutates: true,
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
-    positional: ['path'],
-    run: async (ctx, i) => {
-      if (!path.isAbsolute(i.path)) throw new Error('link a video by its absolute path; videos inside the project need no link');
-      const r = probeReference(ctx.project.dir, i.path);
-      const cfg = changeConfig(ctx.project.dir, (c) => (c.references = [...new Set([...(c.references ?? []), r.path])]));
-      ctx.project.config.references = cfg.references;
-      const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
-      prepareProxy(ctx.project.dir, r.path);
-      return { ...withColour(ctx.project.dir, r), ...identified, src: tsxSrc(ctx.project.dir, r.path) };
-    },
-  },
+  LINK_REFERENCE,
   {
     name: 'move_media',
     fr: 'FR1',
@@ -969,15 +955,19 @@ const LISTED: Operation[] = [
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component, layer or preset package (.mogapkg, pack_component, pack_layer, pack_preset) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data such as .json) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a folder of footage (it holds videos) has its videos linked where they are and the rest copied under media/<folder>/, all filed in a library folder of its name, and answers items: each file with its id and src; a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component, layer or preset package (.mogapkg, pack_component, pack_layer, pack_preset) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data such as .json) is kept as it is under media/ with kind file, and any other folder (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): a composition names it by src, its path in the project, written as it is (<Video src="media/clip.mp4" />); a message, a note and the other operations take media:<id> too, which still holds after the file is renamed or moved. folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
     run: filingImports(async (ctx, given) => {
       if (!given.data && !given.upload && !given.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
       if (given.path && !path.isAbsolute(given.path)) throw new Error('path must be absolute');
       const { i, sent } = await takeSent(ctx.project.dir, given);
-      // a folder of code is a codebase, linked where it is; any other (a model and its textures) is copied whole under media/
-      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory())
-        return isCodebase(i.path) ? codebaseOf(await registry.run('link_codebase', { path: i.path }, ctx)) : importFolder(ctx.project.dir, i.path, i.replace);
+      // a folder of code is a codebase, linked where it is; of footage, its videos are linked and the rest copied; any other
+      // (a model and its textures) is copied whole under media/
+      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
+        if (isCodebase(i.path)) return codebaseOf(await registry.run('link_codebase', { path: i.path }, ctx));
+        const footage = i.copy ? undefined : footageIn(i.path);
+        return footage ? importFootage(ctx, i.path, footage, i) : importFolder(ctx.project.dir, i.path, i.replace);
+      }
       const base = path.basename(i.name ?? i.path!);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const stem = base.replace(/\.[^.]+$/, '');
@@ -2033,6 +2023,8 @@ export const ANY_PROJECT = new Set([
   ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name).concat(ACCOUNT_ANYWHERE),
 ]);
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
+/** Whether a call runs before a project is picked. */
+export const runsAnywhere = (name: string, input: unknown) => ANY_PROJECT.has(name) || asksNoProject(OPS[name], input);
 /** Operations that were renamed when "layer" became "element" (docs/decisions/document-model.md#element-arguments):
  * the old name still runs the operation, for a caller or a saved script written before. */
 export const OLD_NAMES: Record<string, string> = { layers_at: 'elements_at' };

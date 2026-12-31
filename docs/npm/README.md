@@ -30,7 +30,7 @@ Any other MCP client (Claude Desktop, Cursor, VS Code, ...):
 }
 ```
 
-One server works across projects: `new_project`, `list_projects`, `use_project` and `open_project` pick the one it works on, and `import_file` brings in files from your computer. Rendered frames come back as images, so the agent sees what it made. Pass `--project <folder>` to start on a project folder (one with `moga.json`). `@latest` makes npx check npm for the newest MOGA each time it starts, instead of reusing the copy it cached the first time.
+One server works across projects: `new_project`, `list_projects`, `use_project` and `open_project` pick the one it works on, and `import_file` brings in files, or a whole folder of footage, from your computer. Before a project is picked, `search` with kind `computer_file` finds your videos, pictures and music by name or folder. `look` shows the agent several of them in one image, so it can choose before importing. Videos are linked where they are, not copied. Rendered frames come back as images, so the agent sees what it made. Pass `--project <folder>` to start on a project folder (one with `moga.json`). `@latest` makes npx check npm for the newest MOGA each time it starts, instead of reusing the copy it cached the first time.
 
 ## What it needs once
 

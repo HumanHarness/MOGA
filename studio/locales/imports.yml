@@ -202,3 +202,13 @@ imports.dismiss:
   de: '%{name} aus der Liste entfernen'
   fr: 'Retirer %{name} de la liste'
   pt: 'Remover %{name} da lista'
+imports.folder_unread:
+  en: '%{n} videos in %{name} could not be read and were left out: %{files}'
+  zh: '%{name} 里有 %{n} 个视频读不出来，没有放进来：%{files}'
+  zh-Hant: '%{name} 裡有 %{n} 個影片讀不出來，沒有放進來：%{files}'
+  ja: '%{name} の動画 %{n} 本は読み込めず、追加されませんでした: %{files}'
+  ko: '%{name}의 동영상 %{n}개를 읽을 수 없어 넣지 않았습니다: %{files}'
+  es: 'No se pudieron leer algunos vídeos de %{name} (%{n}) y se omitieron: %{files}'
+  de: 'Einige Videos in %{name} (%{n}) waren nicht lesbar und wurden ausgelassen: %{files}'
+  fr: 'Certaines vidéos de %{name} (%{n}) sont illisibles et ont été ignorées : %{files}'
+  pt: 'Alguns vídeos em %{name} (%{n}) não puderam ser lidos e ficaram de fora: %{files}'

@@ -2,7 +2,9 @@
 // imported and drawn for its own length, all in a file the compiler takes; what it cannot add is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
@@ -102,4 +104,35 @@ test('a text added on a track takes the look of the text before it there, never 
   const early = await added(0);
   assert.notEqual(early.size, '{40}');
   assert.equal(early.stroke, undefined);
+});
+
+test('add_elements takes a file as the library lists it: its path in the project, or where a linked video is', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), comp('film', 10));
+  const ctx = createContext(dir);
+  const shoot = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shoot-'));
+  const clip = path.join(shoot, 'latte.mp4');
+  const pic = path.join(shoot, 'logo.png');
+  for (const f of [clip, pic]) {
+    const made = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=64x36:r=10:d=1', ...(f === pic ? ['-frames:v', '1'] : []), f]);
+    assert.equal(made.status, 0, String(made.stderr));
+    await registry.run('import_file', { path: f }, ctx);
+  }
+  const { items } = (await registry.run('browse', { kind: ['reference', 'media'] }, ctx)) as { items: { name: string; kind: string }[] };
+  const { elements } = (await registry.run('add_elements', { composition: 'film', start: 0, items: items.map((x) => ({ media: x.name })) }, ctx)) as {
+    elements: { element: string }[];
+  };
+  assert.equal(elements.length, 2);
+  assert.deepEqual(
+    parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'))
+      .root[0]!.children.map((c) => c.tag)
+      .filter((t) => t !== 'Rect')
+      .sort(),
+    ['Image', 'Video'],
+  );
+  // a file on the computer the project does not have is not let in by its path
+  const other = path.join(shoot, 'other.mp4');
+  fs.copyFileSync(clip, other);
+  await assert.rejects(registry.run('add_elements', { composition: 'film', start: 0, items: [{ media: other }] }, ctx), /no media/);
 });

@@ -93,6 +93,24 @@ export function unquoteJson(i: In, schema?: Schema): In | null {
   return changed ? out : null;
 }
 
+/** A field that takes one text or a list of them (search ref), sent as the list's JSON: it is valid as the text it is not
+ * meant as, so it is read as the list before the input is checked. */
+function listsAsText(i: In, schema?: Schema): In {
+  let out = i;
+  for (const [k, v] of Object.entries(i)) {
+    if (typeof v !== 'string' || !/^\s*\[\s*"/.test(v)) continue;
+    const t = types(schema?.properties?.[k]);
+    if (!t.has('string') || !t.has('array')) continue;
+    try {
+      const list = JSON.parse(v);
+      if (Array.isArray(list) && list.every((x) => typeof x === 'string')) out = { ...out, [k]: list };
+    } catch {
+      // text that only starts like a list
+    }
+  }
+  return out;
+}
+
 /** For a refusal: each field sent as text where its schema takes none (or a list), with the type to send instead. */
 export function typeHint(i: In, schema?: Schema): string {
   const said: string[] = [];
@@ -129,6 +147,7 @@ export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input))
 /** The same defaults, coercion and actionable errors for preflight and execution. Ajv can mutate the input. */
 export function checkedInput(op: Operation, i: In): In {
   const validate = validator(op);
+  i = listsAsText(i, op.input as Schema);
   if (!validate(i)) {
     const why = `invalid input for ${op.name}: ${inputErrors(validate.errors)}${typeHint(i, op.input as Schema)}`;
     const fixed = unquoteJson(i, op.input as Schema);

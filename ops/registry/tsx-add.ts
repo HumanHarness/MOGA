@@ -19,7 +19,7 @@ import type { Context } from '../context.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, byItsMiddle, ok } from './tsx-elements.ts';
-import { mediaTable, tsxSrc } from '../media-ids.ts';
+import { idOf, MEDIA_REF, mediaIdAt, mediaTable, tsxSrc } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
 import { coded } from '../../core/error-code.ts';
@@ -31,9 +31,12 @@ import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overla
 const LASTS = 3;
 
 /** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
-async function mediaElement(dir: string, id: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
+async function mediaElement(dir: string, named: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
+  // by its id, or as the library lists it: its path in the project, or where a linked video is
+  const id =
+    MEDIA_REF.exec(named)?.[1] ?? (mediaTable(dir)[named] ? named : (mediaIdAt(dir, named) ?? (path.isAbsolute(named) ? '' : (idOf(dir, named) ?? ''))));
   const entry = mediaTable(dir)[id];
-  if (!entry) throw coded('media/missing', { name: id }, `no media "${id}" in the project (the library lists them)`);
+  if (!entry) throw coded('media/missing', { name: named }, `no media "${named}" in the project (the library lists them)`);
   const file = path.isAbsolute(entry.path) ? entry.path : path.join(dir, entry.path);
   const type = mediaTypeOf(file);
   if (!type) throw new Error(`media "${id}" is not a picture, video or sound`);
@@ -113,10 +116,10 @@ export async function tsxAddElements(
     else if (it.media !== undefined) {
       const m = await mediaElement(ctx.project.dir, it.media, w, h);
       const { src, in: _in, ...rest } = m.el.props as Record<string, unknown>;
-      void src;
       // a project path: the file as the media table has it, where the project keeps it
-      const file = tsxSrc(ctx.project.dir, mediaTable(ctx.project.dir)[it.media]!.path);
-      made.push({ tag: TAGS[m.el.type!]!, want: it.media, attrs: { src: file, ...rest }, seconds: m.el.type === 'image' ? LASTS : (m.seconds ?? LASTS) });
+      const id = MEDIA_REF.exec(String(src))![1]!;
+      const file = tsxSrc(ctx.project.dir, mediaTable(ctx.project.dir)[id]!.path);
+      made.push({ tag: TAGS[m.el.type!]!, want: id, attrs: { src: file, ...rest }, seconds: m.el.type === 'image' ? LASTS : (m.seconds ?? LASTS) });
     } else {
       const other = tsxOf(ctx, { composition: it.composition });
       if (!other) throw coded('composition/missing', { name: it.composition }, `no TSX composition "${it.composition}": a TSX composition nests only another`);
