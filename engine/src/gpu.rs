@@ -3893,6 +3893,97 @@ fn half(v: f32) -> u16 {
 mod tests {
     use super::*;
 
+    /// #3210: wgpu held its device's lock for as long as one thread waited for the GPU, so presenting a frame waited for
+    /// the frame being written to disk (`vendor/core-wait-unlocked.patch`).
+    #[test]
+    fn a_thread_waiting_for_the_gpu_holds_up_no_other() {
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+                @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+                    var n = out[id.x];
+                    for (var i = 0u; i < 20000u; i++) { n = n * 1664525u + i; }
+                    out[id.x] = n;
+                }"
+                .into(),
+            ),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &shader,
+            entry_point: None,
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let out = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 4 * 64 * 64,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: out.as_entire_binding(),
+            }],
+        });
+        let work = |times: u32| {
+            let mut enc = device.create_command_encoder(&Default::default());
+            for _ in 0..times {
+                let mut pass = enc.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.dispatch_workgroups(64, 1, 1);
+            }
+            wgpu::PollType::Wait {
+                submission_index: queue.submit([enc.finish()]),
+                timeout: None,
+            }
+        };
+        // enough work that the other thread is still waiting when this one goes on
+        let mut times = 1;
+        let took = loop {
+            let start = std::time::Instant::now();
+            device.poll(work(times)).unwrap();
+            let took = start.elapsed();
+            if took.as_millis() > 300 {
+                break took;
+            }
+            times *= 2;
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 4,
+                height: 4,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        });
+        let how = work(times);
+        // sched: exempt test-only thread waiting for the GPU
+        std::thread::scope(|s| {
+            s.spawn(|| device.poll(how).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            // takes the lock presenting takes (a submission waits for the one before in lavapipe itself)
+            let start = std::time::Instant::now();
+            texture.destroy();
+            let held = start.elapsed();
+            assert!(held * 4 < took, "held up {held:?} by {took:?} of work");
+        });
+    }
+
     /// Two devices never open at once: Vulkan's loader can crash when they do ([`OPENING`]).
     #[test]
     fn a_device_waits_for_the_one_being_opened() {

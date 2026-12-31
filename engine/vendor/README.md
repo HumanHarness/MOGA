@@ -1,6 +1,6 @@
 # Patched crates
 
-`wgpu-hal` and `wgpu-core` are the crates.io releases 31.0.1 (MIT OR Apache-2.0, their licences beside them) with three
+`wgpu-hal` and `wgpu-core` are the crates.io releases 31.0.1 (MIT OR Apache-2.0, their licences beside them) with four
 changes, each a patch of its own here. `wgpu-hal`'s examples and both lockfiles are left out.
 
 - `metal-stopped-command-buffers.patch`: on Metal a queue counts the command buffers the system ended with an error
@@ -13,6 +13,10 @@ changes, each a patch of its own here. `wgpu-hal`'s examples and both lockfiles 
 - `vulkan-late-present.patch`: on Vulkan a window whose last present takes over a second gives no picture for that frame
   (`Timeout`), and the image it was given is waited on by the next. wgpu takes this one wait's timeout for a lost device,
   so the window shows nothing from then on (#3205). Only a FIFO window on Windows waits so.
+- `core-wait-unlocked.patch`: a thread that waits for the GPU (`Device::poll` with `PollType::Wait`) no longer holds the
+  device's snatch lock while it waits, only to clean up after. Presenting and destroying a texture take that lock for
+  themselves, so they waited for the GPU too, and once one was queued for it every submission did: with frames written to
+  disk, each present took 4.5 ms longer (#3210).
 
 `.cargo/config.toml` puts them in every build. When wgpu moves: apply the patches to the new release. Once a release has
 one of the changes, drop that patch; once it has them all, delete this folder and the `[patch]` there.
