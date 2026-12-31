@@ -9,6 +9,7 @@ import { picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
 import { litPicks } from './feedback-lit';
+import { saidPicks } from './said-now';
 
 /** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
  * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. Both engine stages send the box as drawn
@@ -16,10 +17,11 @@ import { litPicks } from './feedback-lit';
 export type FollowedBox = { scene: string; layer: string; box: Region; frame?: PreviewBox; units?: Quad[] };
 export const followed = scoped<{ key: string; boxes: FollowedBox[]; load?: number; viewpoint?: number } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
-/** What the stage follows: this window's picks, then others' picks and changes (presence.tsx) and lit feedback, each once. */
+/** What the stage follows: this window's picks, then others' picks and changes (presence.tsx), lit feedback
+ * and what the comments shown on the frame are about, each once. */
 export const followList = (): ElementPick[] => {
   const mine = picksOf(selection());
-  const more = [...othersPicks(), ...landedPicks(), ...litPicks()];
+  const more = [...othersPicks(), ...landedPicks(), ...litPicks(), ...saidPicks()];
   return [...mine, ...more.filter((o, i) => !mine.some((m) => m.layer === o.layer) && more.findIndex((x) => x.layer === o.layer) === i)];
 };
 /** The id the stage draws an element under. The timeline names an element inside groups by its path of ids under the

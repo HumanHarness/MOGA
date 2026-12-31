@@ -7104,13 +7104,6 @@
       "file": "studio/features/assets-filters.tsx"
     },
     {
-      "id": "lit-box-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/feedback-lit.tsx"
-    },
-    {
       "id": "mapping-close",
       "panel": null,
       "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -9128,7 +9121,7 @@
     {
       "id": "playbar-ticks",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/playbar-ticks.tsx"
     },
@@ -10477,7 +10470,7 @@
     {
       "id": "said-card",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "View",
       "label": {
         "en": "Close",
@@ -10488,7 +10481,7 @@
     {
       "id": "said-close",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Close",
@@ -10499,7 +10492,7 @@
     {
       "id": "said-ground",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Ground",
       "file": "studio/features/playbar-ticks.tsx"
     },
@@ -10524,7 +10517,7 @@
     {
       "id": "said-when",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/playbar-ticks.tsx"
     },
@@ -11822,56 +11815,56 @@
     {
       "id": "tick-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Hint",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-cluster",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Hint",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-cluster-list",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-island-words",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-menu-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "RightMenu",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-row-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-row-menu-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "RightMenu",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-unread-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["market", "preview", "timeline"],
       "kind": "Unread",
       "file": "studio/features/playbar-ticks.tsx"
     },
@@ -16093,6 +16086,24 @@
       "panel": "preview",
       "kind": "Box",
       "file": "studio/features/preview-outlines.tsx"
+    },
+    {
+      "id": "said-on-stage",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/notes-on-stage.tsx"
+    },
+    {
+      "id": "said-pin-*",
+      "panel": "preview",
+      "kind": "Hint",
+      "file": "studio/features/notes-on-stage.tsx"
+    },
+    {
+      "id": "said-region-*",
+      "panel": "preview",
+      "kind": "Edge",
+      "file": "studio/features/notes-on-stage.tsx"
     },
     {
       "id": "source-uses",
