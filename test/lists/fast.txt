@@ -368,6 +368,7 @@ test/notes.test.ts
 test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
 test/on-path.test.ts
+test/open-sample.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
@@ -426,7 +427,6 @@ test/project-fonts.test.ts
 test/project-link.test.ts
 test/project-manage-rpc.test.ts
 test/project-now.test.ts
-test/open-sample.test.ts
 test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts

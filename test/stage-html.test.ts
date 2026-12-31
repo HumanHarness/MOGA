@@ -38,6 +38,7 @@ function windowStage(native = false) {
   const effects = new Map<string, Effect>();
   const stage = runInNewContext(source + '\n;({stageHtml,attachStage,releaseStage,retry,onMessage,st,ready,trace,HELLO_MS,stageLoads})', {
     scoped,
+    ready: scoped(false), // stage-ready.ts
     scopedComputed: (fn: unknown) => fn,
     perScope: (init: () => unknown) => scoped(init()),
     scopeEffect: (fn: Effect) => effects.set(fn.name, fn),
