@@ -1089,6 +1089,16 @@ impl crate::Device for super::Device {
         let location = match (is_cpu_read, is_cpu_write) {
             (true, true) => gpu_allocator::MemoryLocation::CpuToGpu,
             (true, false) => gpu_allocator::MemoryLocation::GpuToCpu,
+            // Written once by the CPU and only copied from: main memory. `CpuToGpu` takes memory on the GPU first, which
+            // with a resizable BAR is all of it.
+            (false, true)
+                if (wgt::BufferUses::MAP_WRITE
+                    | wgt::BufferUses::COPY_SRC
+                    | wgt::BufferUses::COPY_DST)
+                    .contains(desc.usage) =>
+            {
+                gpu_allocator::MemoryLocation::GpuToCpu
+            }
             (false, true) => gpu_allocator::MemoryLocation::CpuToGpu,
             (false, false) => gpu_allocator::MemoryLocation::GpuOnly,
         };

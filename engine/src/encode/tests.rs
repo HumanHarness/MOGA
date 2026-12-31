@@ -391,6 +391,26 @@ fn a_frame_always_stopped_ends_the_export() {
     }
 }
 
+/// What the GPU refuses beside a frame's drawing (the encoder's planes, a target) ends the export with an error: it was a
+/// panic, whose last line says nothing of the memory there was too little of (#3177).
+#[test]
+fn what_the_gpu_refuses_beside_the_drawing_ends_the_export_with_an_error() {
+    let (done, taken, _) = encoded_with(true, 8, |gpu, i| {
+        if i == 2 {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: gpu.device.limits().max_buffer_size + 4,
+                usage: wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        false
+    });
+    let why = done.unwrap_err();
+    assert!(why.starts_with(gpu::REFUSED), "{why}");
+    assert!(taken.iter().all(|f| f.0 < 2));
+}
+
 /// macOS itself stops a command buffer that waits for what never comes, in the middle of an export.
 #[cfg(target_os = "macos")]
 #[test]

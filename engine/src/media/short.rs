@@ -12,6 +12,7 @@
 //! 4. with none left to close and under [`LEAST`], or refused again, the frame is not drawn, and the export ends
 //!    saying which file did not fit ([`Media::short`]), while it still can: the system ends a process without a word.
 
+use super::places::Start;
 use super::{Clip, Error, Media, Pace, Source, Stream, err};
 
 /// With this much left a clip is opened to stay: more than the frames and decoder of a clip of 8K hold.
@@ -27,6 +28,9 @@ const GROWN: u64 = 2;
 const SOON: u64 = 24;
 /// The same at most, when what it then opened did not fit time and again.
 const LATE: u64 = 40 * SOON;
+
+/// How many files a message names before it only counts them.
+const NAMED: usize = 3;
 
 /// The clips an export may keep open.
 #[derive(Default)]
@@ -139,7 +143,7 @@ impl Media {
     fn did_not_fit(&mut self, src: &str) -> Error {
         let why = format!(
             "not enough memory for all this frame shows: {src} did not fit after {} other videos and pictures ({} MB left on this computer)",
-            self.shown_files.saturating_sub(1),
+            self.shown_files.len().saturating_sub(1),
             (self.left)().unwrap_or(0) >> 20,
         );
         self.short = Some(why.clone());
@@ -214,6 +218,53 @@ impl Media {
     /// Why the frame being drawn is not whole: there was no memory for a file it shows.
     pub(crate) fn short(&self) -> Option<&str> {
         self.short.as_deref()
+    }
+
+    /// The GPU had no memory for the frame an export drew: closes every clip, and has those of the next draw, the same
+    /// frame's again, open in software. After it the GPU's own figure says again which may decode there.
+    pub fn leave_gpu(&mut self) {
+        for (_, opening) in self.opening.drain() {
+            if let Ok(Ok(mut reader)) = opening.recv() {
+                reader.stop(&mut self.retiring);
+            }
+        }
+        for (_, clip) in self.clips.drain() {
+            if let Ok(Clip {
+                decoder: Source::Ahead(mut reader),
+                ..
+            }) = clip
+            {
+                reader.stop(&mut self.retiring);
+            }
+        }
+        self.finish_closing();
+        self.off_gpu = Some(self.frame + 1);
+    }
+
+    /// Where a clip the frame shows decodes as it is opened.
+    pub(super) fn start(&self) -> Start {
+        if self.off_gpu == Some(self.frame) {
+            Start::Software
+        } else {
+            Start::Asks
+        }
+    }
+
+    /// The videos and pictures the frame drawn last shows, in words: how many, and the first few by name.
+    pub fn shows(&self) -> String {
+        let mut files = self.shown_files.clone();
+        files.sort_unstable();
+        files.dedup();
+        let more = files.len().saturating_sub(NAMED);
+        files.truncate(NAMED);
+        let named = files.join(", ");
+        match more {
+            0 => named,
+            _ => format!(
+                "{} videos and pictures: {named} and {more} more",
+                more + NAMED
+            ),
+        }
     }
 
     /// Closes the clips that none of the last frames drew, and waits until their decoders are gone.

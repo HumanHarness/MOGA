@@ -627,11 +627,6 @@ impl Reader {
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             // below the drawing thread, with every thread a decoder starts from here (`cpu`)
             super::cpu::lower();
-            let start = if project.is_some() {
-                start
-            } else {
-                Start::Asks
-            };
             let ahead = !matches!(start, Start::Asks);
             let start = std::cell::Cell::new(start);
             let open = |file: &std::path::Path| {

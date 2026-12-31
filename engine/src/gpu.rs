@@ -332,7 +332,7 @@ struct Texture {
     copied: bool,
     /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
     /// decoder while the GPU may read it (none: a picture file's, or a `<Shader>`'s, drawn on the GPU)
-    _source: Option<std::sync::Arc<crate::media::Picture>>,
+    source: Option<std::sync::Arc<crate::media::Picture>>,
     group: wgpu::BindGroup,
     /// its mip chain, for a picture drawn at under half its size ([`Renderer::mipped`]), bound in `group`'s place
     mips: Option<(wgpu::Texture, wgpu::BindGroup)>,
@@ -1211,8 +1211,9 @@ impl Renderer {
         }
         self.draw_into(prims, None);
         if self.refused_frame.is_some() {
-            // nothing may have been drawn into the stack yet; the caller asks why before it reads this
-            return self.texture(prims.width, prims.height, WORK);
+            // nothing may have been drawn into the stack yet; the caller asks why before it reads this, which is small as
+            // it may have been memory
+            return self.texture(1, 1, WORK);
         }
         self.stack[&Target::frame(prims.width, prims.height).slot]
             .view
@@ -1232,11 +1233,7 @@ impl Renderer {
             let device = self.device.clone();
             let drawn = refused_while(&device, || self.draw_frame(prims, view));
             if let Err(e) = pollster::block_on(drawn) {
-                self.refused_frame = Some(if alive(&self.queue) {
-                    format!("{REFUSED}: {e}")
-                } else {
-                    LOST.into()
-                });
+                self.refused_frame = Some(refusal(&self.queue, &e));
                 if e.memory {
                     // before the layers go: they are part of what was too much
                     self.layer_cache.refused();
@@ -2516,6 +2513,13 @@ impl Renderer {
         } else {
             HashMap::new()
         };
+        if self.export {
+            // Its next frame's pictures are made in the textures of this one's. Kept as long as a preview keeps them, 40
+            // clips of 4K, a quarter as large on screen, held 120 of them and 1.3 GB (#3177).
+            let drawn: std::collections::HashSet<u64> =
+                prims.pictures.iter().map(|p| p.id).collect();
+            self.let_go(|id, t| t.source.is_none() || drawn.contains(id));
+        }
         let mut loaded = 0;
         for pic in &prims.pictures {
             let halved = halvings.get(&pic.id).copied();
@@ -2560,7 +2564,7 @@ impl Renderer {
                         texture,
                         // a clip's next frame takes it; a photo is made once
                         copied: clip,
-                        _source: clip.then(|| pic.clone()),
+                        source: clip.then(|| pic.clone()),
                         group,
                         mips: None,
                         reduced: Some(halved),
@@ -2588,7 +2592,7 @@ impl Renderer {
                     texture,
                     copied,
                     // a picture file's pixels are copied by now, and it is kept by `Media`
-                    _source: pic.file.is_none().then(|| pic.clone()),
+                    source: pic.file.is_none().then(|| pic.clone()),
                     group,
                     mips: None,
                     reduced: None,
@@ -2629,22 +2633,7 @@ impl Renderer {
             }
             keep
         });
-        let spare = &mut self.spare;
-        self.textures.retain(|_, t| {
-            let keep = t.used + 2 > frame;
-            if !keep {
-                if let Some((m, _)) = &t.mips {
-                    spare.push(m.clone());
-                }
-                if t.copied {
-                    spare.push(t.texture.clone());
-                } else if t._source.is_none() {
-                    // a shader's or a page's own texture (not one on a decoder's buffer, which the decoder owns)
-                    t.texture.destroy();
-                }
-            }
-            keep
-        });
+        self.let_go(|_, t| t.used + 2 > frame);
         // Twice the pictures copied in a frame lately (a copy and its mip chain each; at least SPARE), so a video's next
         // frames are copied into the textures its last ones let go rather than into new ones: with four clips, eight a
         // frame. A picture that stays on screen is copied once and needs none: counted too, 20 photos on screen kept 40
@@ -2654,6 +2643,33 @@ impl Renderer {
         let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
         self.spare.drain(..over).for_each(discard);
         Ok(())
+    }
+
+    /// Lets go of the pictures' textures but those to `keep`: copies go to the spare ones, whose next pixels the queue
+    /// writes after the work that reads these. What a texture was made from goes once the GPU is done with the work
+    /// submitted so far: its decoder writes the next frame into that buffer beside the queue, as soon as nothing holds it.
+    fn let_go(&mut self, keep: impl Fn(&u64, &Texture) -> bool) {
+        let spare = &mut self.spare;
+        let mut sources = vec![];
+        self.textures.retain(|id, t| {
+            let keep = keep(id, t);
+            if !keep {
+                if let Some((m, _)) = &t.mips {
+                    spare.push(m.clone());
+                }
+                if t.copied {
+                    spare.push(t.texture.clone());
+                } else if t.source.is_none() {
+                    // a shader's or a page's own texture (not one on a decoder's buffer, which the decoder owns)
+                    t.texture.destroy();
+                }
+                sources.extend(t.source.take());
+            }
+            keep
+        });
+        if !sources.is_empty() {
+            self.queue.on_submitted_work_done(move || drop(sources));
+        }
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
@@ -2707,7 +2723,7 @@ impl Renderer {
                     Texture {
                         texture,
                         copied: false,
-                        _source: None,
+                        source: None,
                         group,
                         mips: None,
                         reduced: None,
@@ -2833,7 +2849,7 @@ impl Renderer {
                     Texture {
                         texture,
                         copied: false,
-                        _source: None,
+                        source: None,
                         group,
                         mips: None,
                         reduced: None,
@@ -5068,8 +5084,31 @@ mod tests {
                 .filter(|t| t.reduced.is_some())
                 .count();
             assert!(export.spare.len() <= 12, "{} spare", export.spare.len());
+            assert_eq!(export.textures.len(), clips.len(), "only this frame's");
         }
         assert!(reduced > 80 && staged > 80, "{reduced} {staged}");
+    }
+
+    #[test]
+    fn a_decoders_buffer_goes_back_to_it_only_once_the_gpu_is_done_with_the_frame() {
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        r.for_export();
+        let pic = std::sync::Arc::new(stripes(64));
+        let held = std::sync::Arc::downgrade(&pic);
+        drawn_by(&mut r, pic, 0.24, 64, [0.0, 0.0, 0.0, 1.0]);
+        // as the next frame's upload lets it go: the GPU has not said since that it is done with what it was handed
+        r.let_go(|_, _| false);
+        assert!(
+            r.textures.is_empty(),
+            "its texture is free for the next at once"
+        );
+        assert!(
+            held.upgrade().is_some(),
+            "its decoder has the buffer while it is read"
+        );
+        r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(held.upgrade().is_none(), "kept after the GPU is done");
     }
 
     #[test]
@@ -5597,6 +5636,39 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
 
 /// How a frame the device refused, though it was not lost, starts to say why: out of memory, or a bug here.
 pub const REFUSED: &str = "the GPU refused the frame";
+
+/// What [`REFUSED`] goes on with when there was no video memory for what the frame needs.
+pub const NO_MEMORY: &str = "not enough video memory";
+
+/// What is said of work `queue`'s device refused.
+#[cfg(not(target_arch = "wasm32"))]
+fn refusal(queue: &wgpu::Queue, e: &Refused) -> String {
+    if !alive(queue) {
+        return LOST.into();
+    }
+    if e.memory {
+        return format!("{REFUSED}: {NO_MEMORY}");
+    }
+    format!("{REFUSED}: {e}")
+}
+
+/// What `work` answers, or an error for what the device refused in it, which would panic otherwise. A browser answers
+/// only later: there its handler has it.
+pub(crate) fn or_refused<T>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    #[cfg(target_arch = "wasm32")]
+    let done = {
+        let _ = (device, queue);
+        work()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let done =
+        pollster::block_on(refused_while(device, work)).unwrap_or_else(|e| Err(refusal(queue, &e)));
+    done
+}
 
 /// What a frame asked of a lost device fails with.
 pub const LOST: &str = "the GPU stopped drawing: its driver was reset, as Windows does when one piece of work takes too long, or it ran out of memory";
