@@ -58,6 +58,13 @@ back, against copying each frame out and uploading it: 1080p 575 frames/s agains
 bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
+On Windows a jump forward used to decode on whenever its frame was at most 48 ahead, past key frames too. It starts at the
+key frame before its frame when that leaves out 8 frames or more (#3203). On BEAR-PC, 40 shuffled stills of a 4K HEVC 10-bit
+clip took 173 to 195 ms at the 90th percentile, against 250 to 269 (median 102 to 114 against 84 to 100), and of a 4K
+H.264 one 149 to 170 against 177 to 211 (median unchanged), the pictures the same. Its decoders do not offer
+`IMFQualityAdvise`, so frames nothing refers to cannot be left out. The rest of a jump is mostly the wait for the frames
+before it, and for 10 bits a copy back into memory: only 8-bit frames stay on the GPU.
+
 On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
 compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
 by the renderer's device, Vulkan (`VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`; a preview where Vulkan cannot be had), then
