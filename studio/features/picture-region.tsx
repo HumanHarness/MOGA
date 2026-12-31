@@ -2,14 +2,13 @@
 // part (in the picture's own pixels), and the selection toolbar opens on it to say something about it. A picture has
 // no time, so the part is all there is to point at. The part a comment opened from its chip is about is drawn too.
 import { computed, Image, signal, View } from 'nsh';
-import { t as tr } from 'nsh/i18n';
 import { type Region } from '../api';
 import { selection, shownNotes } from '../store';
 import { type Point } from '../ui/spot';
 import { Edge } from '../ui/pick-box';
 import { Marquee } from './preview-pick';
 import { DRAG_SLOP } from './double-press';
-import { regionText } from './describe';
+import { circledText } from './describe';
 import { noteFocused } from './feedback';
 
 type Size = { width: number; height: number };
@@ -58,7 +57,7 @@ export function PictureRegion(props: { src: string; name: string }) {
     if (d.w < DRAG_SLOP && d.h < DRAG_SLOP) return void selection.set(null);
     const region = inPicture(d);
     if (region.w < 1 || region.h < 1) return;
-    selection.set({ scope: 'frame', t: 0, region, label: `${tr('pick.circle')} ${regionText(region)}` });
+    selection.set({ scope: 'frame', t: 0, region, label: circledText(region) });
   };
   return (
     <View
