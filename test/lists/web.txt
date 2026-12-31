@@ -7,6 +7,7 @@ test/page-self-draw.test.ts
 test/web-bake-cold.test.ts
 test/web-boot.test.ts
 test/web-convert-open.test.ts
+test/web-lint-fonts.test.ts
 test/web-market-device.test.ts
 test/web-no-webgpu.test.ts
 test/web-opfs-media.test.ts

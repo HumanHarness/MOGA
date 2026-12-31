@@ -87,12 +87,13 @@ function prebuiltComponents(): Plugin {
 
 // ops/render.ts, ops/ffmpeg.ts, ops/sound-export.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
 // runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, ops/webp.ts and ops/jpeg.ts read their WebAssembly
-// from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
+// and ops/brought-sheets.ts MOGA's font sheets from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
 // the tab has its own versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'ops/engine-draw.ts')]: path.join(web, 'src/engine-draw.ts'),
+    [path.join(repo, 'ops/brought-sheets.ts')]: path.join(web, 'src/brought-sheets.ts'),
     [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'runtime/mediabunny-load.ts')]: path.join(web, 'src/mediabunny-load.ts'),

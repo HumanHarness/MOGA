@@ -301,6 +301,16 @@ guide.comment.sample_title:
   de: 'Beispiel der Einführung'
   fr: 'Exemple du guide'
   pt: 'Exemplo do guia'
+guide.comment.back:
+  en: 'This one was only a demo, so it is taken back. Only what you write goes to the Agent.'
+  zh: '这条只是演示，现在收回。交给 Agent 的只有你自己写的。'
+  zh-Hant: '這條只是示範，現在收回。交給 Agent 的只有你自己寫的。'
+  ja: 'これは見本なので取り消します。Agent に渡るのは、あなたが書いたものだけです。'
+  ko: '이 메모는 시연용이라 거둬들입니다. 에이전트에게는 직접 쓴 것만 전달됩니다.'
+  es: 'Esta era solo una demostración y se retira. Al agente solo le llega lo que escribas tú.'
+  de: 'Das war nur eine Vorführung und wird zurückgenommen. An den Agent geht nur, was du schreibst.'
+  fr: "C'était une démonstration, elle est retirée. L'agent ne reçoit que ce que vous écrivez."
+  pt: 'Esta era só uma demonstração e foi retirada. O agente recebe só o que você escrever.'
 guide.comment.say1:
   en: 'Click what is off in the picture, then Comment: what you write is about that element.'
   zh: '在画面上点中不对的地方，再点「批注」：写的话就是说它的。'
