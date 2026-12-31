@@ -18,7 +18,8 @@ import { copy } from './copy';
 import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
 import { hasCamera, lookAtPicked } from './camera-tool';
-import { isFocused, pickedHidden, pickedLayers, pickLayer, picksOf, commentOnPreviewed, quotePreviewed, sayAboutIt, toggleFocus, toggleHide } from './feedback';
+import { isFocused, pickedHidden, pickedLayers, pickLayer, picksOf, quotePreviewed, toggleFocus, toggleHide } from './feedback';
+import { commentOnFrame, commentOnPick } from './start-words';
 import { quoteSelection } from './said-moment';
 import { hovered, underPointer } from './element-hover';
 import { elementIcon } from './labels';
@@ -79,7 +80,7 @@ export function previewMenu(more: MenuEntries = []): MenuEntries {
         label: tr('menu.preview.comment_frame'),
         icon: 'feedback-pin',
         shortcut: keysFor('comment'),
-        onSelect: commentOnPreviewed,
+        onSelect: commentOnFrame,
         testID: 'menu-comment',
       },
       {
@@ -98,7 +99,7 @@ export function previewMenu(more: MenuEntries = []): MenuEntries {
   return [
     under,
     under && { type: 'separator' as const },
-    { label: tr('menu.preview.comment'), icon: 'feedback-pin', shortcut: keysFor('comment'), onSelect: sayAboutIt, testID: 'menu-comment' },
+    { label: tr('menu.preview.comment'), icon: 'feedback-pin', shortcut: keysFor('comment'), onSelect: commentOnPick, testID: 'menu-comment' },
     { label: tr('menu.preview.quote'), icon: 'quote', shortcut: keysFor('cite'), onSelect: () => quoteSelection(selection()), testID: 'menu-quote' },
     { type: 'separator' },
     one &&

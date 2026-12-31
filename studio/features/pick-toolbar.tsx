@@ -11,7 +11,8 @@ import { Button, IconButton } from '../ui/button';
 import { TOUCH } from '../ui/touch';
 import { unzoom } from '../ui/zoom';
 import { launching, selection } from '../store';
-import { isFocused, pickedHidden, pickedLayers, sayAboutIt, subject, toggleFocus, toggleHide, workArea, writing } from './feedback';
+import { isFocused, pickedHidden, pickedLayers, subject, toggleFocus, toggleHide, workArea, writing } from './feedback';
+import { commentOnPick } from './start-words';
 import { quoteSelection } from './said-moment';
 import { keyPicked } from './key-picked';
 import { comparing } from './compare';
@@ -232,7 +233,7 @@ export function PickToolbar() {
           >
             <KeyActions size={SIZE} />
           </If>
-          <Button label={tr('pick.comment')} icon="feedback-pin" size={SIZE} variant="tonal" shortcut="C" onPress={() => sayAboutIt()} testID="pick-comment" />
+          <Button label={tr('pick.comment')} icon="feedback-pin" size={SIZE} variant="tonal" shortcut="C" onPress={commentOnPick} testID="pick-comment" />
           <IconButton icon="quote" label={`${tr('pick.quote')} (⇧C)`} size={SIZE} onPress={() => quoteSelection(selection())} testID="pick-quote" />
           <IconButton
             icon="x"

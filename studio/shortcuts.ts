@@ -13,7 +13,8 @@ import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { newWindow } from './windows';
 import { step } from './features/undo-step';
-import { focusSay, commentOnPreviewed, quotePreviewed, sayAboutIt, subject, rewind, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import { focusSay, quotePreviewed, subject, rewind, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import { commentOnFrame, commentOnPick } from './features/start-words';
 import { quoteLayers, quoteSelection } from './features/said-moment';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
@@ -203,8 +204,8 @@ export const ACTIONS: Action[] = [
     run: () => {
       // a composition's tab, in JSON or in TSX, or a library item that takes notes
       if (!noteAt() || !free()) return;
-      if ((selection() || keyPicked().size) && !subject()) sayAboutIt();
-      else commentOnPreviewed();
+      if ((selection() || keyPicked().size) && !subject()) commentOnPick();
+      else commentOnFrame();
     },
   },
   {

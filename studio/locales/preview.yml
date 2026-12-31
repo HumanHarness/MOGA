@@ -2394,6 +2394,16 @@ preview.safe_area:
   de: 'Sicherer Bereich'
   fr: 'Zone sûre'
   pt: 'Área segura'
+preview.shape_draws:
+  en: 'Draw into the film: %{shape}'
+  zh: '画到影片里：%{shape}'
+  zh-Hant: '畫到影片裡：%{shape}'
+  ja: '映像に描く：%{shape}'
+  ko: '영상에 그리기: %{shape}'
+  es: 'Dibujar en el vídeo: %{shape}'
+  de: 'Ins Video zeichnen: %{shape}'
+  fr: 'Dessiner dans le film : %{shape}'
+  pt: 'Desenhar no filme: %{shape}'
 preview.shape_options:
   en: 'Click again to choose a shape'
   zh: '再次点击切换图形'

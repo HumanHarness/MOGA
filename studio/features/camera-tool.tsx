@@ -32,6 +32,7 @@ import { DRAG_SLOP } from './double-press';
 import { LINE } from './wheel-scrub';
 import { cancelCamera, dropCamera, holdCamera, readRig, type CameraDrag, type Rigged } from './held-camera';
 import { rows } from './timeline-rows';
+import { stopSaying } from './feedback';
 import { errorWords } from './error-words';
 import { frameOwner, inThisWindow } from './frame-owner';
 import { cancelViewDrag, moveViewDrag, viewDragOf } from './viewpoint';
@@ -49,6 +50,8 @@ export function selectTool(tool: CameraToolName | 'pen' | 'hand' | 'shape') {
     return;
   }
   leaveHand();
+  // a drag draws into the film from here, so it no longer says what a comment is about (its words stay in the draft)
+  if (tool === 'pen' || tool === 'shape') stopSaying();
   cameraTool.set(tool);
 }
 

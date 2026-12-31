@@ -231,6 +231,13 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   The screenshot kept with a note and the frame shown to an agent still use the red annotation edge
   (`core/labels.ts` `ANNOTATION`, #1800).
 
+- **A press on the frame is for a comment or for drawing, one at a time** (#3199). Opening 批注 puts the preview's tool
+  back to Select, so a click says which element and a drag which area; choosing the shape or pen tool closes 批注's
+  box, its words kept in the draft. Newcomers took the square in the preview's header for "circle this area" and drew a
+  rectangle into the film, so its tip says it draws into the film and 批注's box says that a box can be dragged
+  (`studio/features/start-words.ts`, `selectTool` in `studio/features/camera-tool.tsx`,
+  `studio/test/comment-tool.test.tsx`).
+
 The Alt-click cycle is gone. Pointing at a row of 选择图层 does not yet outline it on the frame: the desktop's own menu
 reports no highlighted row (an NSH feature to ask for upstream).
 

@@ -630,6 +630,8 @@ export function sayAboutIt() {
   writing.set('note');
   setTimeout(() => void focusSay(), 0);
 }
+/** The words closed, whatever they were about; the pick and the draft stay. */
+export const stopSaying = () => batch(() => (writing.set(null), subject.set(null)));
 /** The elements picked, which H hides and F shows alone. */
 export function pickedLayers() {
   const s = selection();
