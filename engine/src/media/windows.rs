@@ -71,8 +71,8 @@ use windows::Win32::Media::MediaFoundation::{
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
     MF2DBuffer_LockFlags_Read, MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFStartup, MFVideoFormat_HEVC,
-    MFVideoFormat_NV12, MFVideoFormat_P010, MFVideoFormat_RGB32,
+    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFSampleExtension_CleanPoint,
+    MFStartup, MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoFormat_P010, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -1103,10 +1103,12 @@ fn shown_size(t: &IMFMediaType, yuv: bool) -> Result<(u32, u32), Error> {
     })
 }
 
-/// The times of the clip's samples as stored (100 ns ticks) and their durations (seconds), read without decoding. It
-/// reads every sample, so it takes as long as reading the file: about 1 ms a MB on BEAR-PC, 10 ms for 10 s of 1080p
-/// and 250 ms for two minutes.
-fn sample_times(path: &Path) -> Result<Vec<(i64, f64)>, Error> {
+/// A sample as stored: its time (100 ns ticks), its duration (seconds) and whether it is a key frame.
+type Stored = (i64, f64, bool);
+
+/// The clip's samples as stored, in the order they are decoded in, read without decoding. It reads every sample, so it
+/// takes as long as reading the file: about 1 ms a MB on BEAR-PC, 10 ms for 10 s of 1080p and 250 ms for two minutes.
+fn sample_times(path: &Path) -> Result<Vec<Stored>, Error> {
     start()?;
     let probe = reader(path, Kind::Stored, None).map_err(Open::error)?;
     let mut samples = vec![];
@@ -1120,7 +1122,8 @@ fn sample_times(path: &Path) -> Result<Vec<(i64, f64)>, Error> {
         if let Some(s) = sample {
             let at = unsafe { s.GetSampleTime() }.unwrap_or(0);
             let d = unsafe { s.GetSampleDuration() }.unwrap_or(0) as f64 / TICKS;
-            samples.push((at, d));
+            let key = unsafe { s.GetUINT32(&MFSampleExtension_CleanPoint) }.is_ok_and(|v| v != 0);
+            samples.push((at, d, key));
         }
         if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
             break;
@@ -1190,19 +1193,21 @@ fn open_video(
         }
         Err(Open::Failed(e)) => return Err(e),
     };
-    let samples = samples?;
+    let mut samples = samples?;
     if samples.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
     // frame times from the first frame shown, as ffprobe's from the stream's start. Media Foundation truncates the
     // file's own time base to 100 ns, so a frame exactly halfway between two stills (frame 2 of a 24 fps clip in a
     // 30 fps film) would land under the mark and show a still early: a tick more puts every time at or past its own
-    let first = samples.iter().map(|s| s.0).min().unwrap_or(0);
+    samples.sort_by_key(|s| s.0);
+    let first = samples[0].0;
+    let keys = (0..samples.len()).filter(|&i| samples[i].2).collect();
     let start = first as f64 / TICKS;
     let timing = timing_of(
         samples
             .into_iter()
-            .map(|(t, d)| ((t - first + 1) as f64 / TICKS, d))
+            .map(|(t, d, _)| ((t - first + 1) as f64 / TICKS, d))
             .collect(),
     );
     let now = unsafe { decode.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
@@ -1213,6 +1218,7 @@ fn open_video(
         path: path.clone(),
         start,
         timing,
+        keys,
         turn: decode.turn,
         size,
         next: Some(0),
@@ -1244,6 +1250,8 @@ struct Clip {
     interpretation: Option<Source>,
     start: f64,
     timing: Timing,
+    /// its key frames, in the order shown
+    keys: Vec<usize>,
     turn: u8,
     size: (u32, u32),
     /// the frame the reader puts out next, when it is known (after a seek it is not, until a frame comes)
@@ -1321,10 +1329,17 @@ fn on_video_engine(sample: &IMFSample) -> bool {
 
 impl Clip {
     fn seek(&mut self, index: usize) -> Result<(), Error> {
-        // to the frame's own time: the reader goes to the key frame before it and decodes from there. The source's
-        // duration leaves out the B-frame delay its sample times carry, so the last frames' times can be past it and
-        // be refused: then a second earlier, and so on (frames before the one asked for are skipped by their time)
-        let mut at = ((self.timing.times[index] + self.start) * TICKS).round() as i64;
+        // to the key frame before it, by the key frame's own time: asked for the frame's, the reader takes the last key
+        // frame decoded before that time. In an open GOP (x265's default) the frames shown just before a key frame are
+        // decoded after it and need the frames before it, so the reader began at that key frame and gave it for them.
+        // The source's duration leaves out the B-frame delay its sample times carry, so the last frames' times can be
+        // past it and be refused: then a second earlier, and so on (frames before the one asked for are skipped by
+        // their time)
+        let from = match self.keys.partition_point(|&k| k <= index) {
+            0 => index,
+            n => self.keys[n - 1],
+        };
+        let mut at = ((self.timing.times[from] + self.start) * TICKS).round() as i64;
         loop {
             let pos = PROPVARIANT::from(at);
             match unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &pos) } {
@@ -2218,6 +2233,43 @@ mod tests {
             "still on the GPU after the seeks"
         );
         drop((hw, sw));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// In an open GOP the frames shown just before a key frame are decoded after it and need the frames before it: a jump
+    /// to one shows it, not the key frame. Each frame's Y′ is 16 + 5 × its number. H.264 is decoded on every Windows; HEVC,
+    /// where this is x265's default, needs an extension, and without it is ffmpeg's to decode.
+    #[test]
+    fn a_jump_to_the_last_frame_before_an_open_gop_shows_it() {
+        let dir = std::env::temp_dir().join(format!("moga-mf-open-gop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gop = "keyint=12:min-keyint=12:scenecut=0:bframes=2:b-adapt=0:open-gop=1";
+        for (codec, option, more) in [
+            ("libx264", "-x264-params", ""),
+            ("libx265", "-x265-params", ":log-level=error:pools=1"),
+        ] {
+            let path = dir.join(format!("{codec}.mp4"));
+            let made =
+                std::process::Command::new(std::env::var("FFMPEG").unwrap_or("ffmpeg".into()))
+                    .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                    .arg("nullsrc=s=320x192:r=30:d=1.4,geq=lum=16+N*5:cb=128:cr=128,format=yuv420p")
+                    .args(["-c:v", codec, option, &format!("{gop}{more}")])
+                    .args(["-crf", "4", "-color_range", "tv"])
+                    .arg(&path)
+                    .status()
+                    .expect("ffmpeg makes the test clip");
+            assert!(made.success());
+            for on_gpu in [true, false] {
+                let mut clip = open_video(&path, None, on_gpu, Start::Asks).unwrap();
+                for i in [41, 35, 24, 23, 12, 11, 10, 0] {
+                    let y = clip.frame(i).unwrap().packed()[0];
+                    assert!(
+                        y.abs_diff(16 + i as u8 * 5) <= 2,
+                        "{codec}, on the GPU {on_gpu}: frame {i} came back as Y′ {y}"
+                    );
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
