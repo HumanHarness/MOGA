@@ -112,9 +112,9 @@ export const hasGuide = (name: string) => GUIDES.has(name);
 
 const kept = perScope(() => ({ film: '', at: undefined as number | null | undefined, said: 0, layout: null as LayoutSnapshot | null }));
 /** The sample's film the tour runs on, and a second at which all it shows stands still: a title and a line under it, each
- * an element of the film itself. The sample's longer films place compositions in one another, where a click picks a
- * whole scene. */
-const SAMPLE = { film: 'el-ch1', at: 2.6 };
+ * an element of the film itself, on a ground of its own, so it reads in either theme. The sample's longer films place
+ * compositions in one another, where a click picks a whole scene. */
+const SAMPLE = { film: 'title-card', at: 2.6 };
 /** The film the guide runs on: the sample's own (`sample`: the project is the sample), else the one that was open when
  * it began. The tasks that need one with something in it go back to it. */
 export const remember = (sample: boolean) => {
