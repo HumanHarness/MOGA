@@ -782,7 +782,8 @@ zoomed in, the view is drawn at the picked share and scaled up. Full draws every
 web stage draws the canvas at the share and the page scales it. A frame is kept, written and named at the pixels it was
 drawn at. No stand-in is drawn after a switch: the picture on screen stays until the frame at the new resolution
 replaces it. Web pages follow by whole steps: they are painted at a half or a quarter of their size, the nearest that is
-not under the picked share (#3203). A page is laid out as at its whole size whatever it is painted at
+not under the picked share or, in a view that shows the composition smaller than that, under what the view shows (#3203). So
+at full too, a 4K page in a view 700 pixels wide is painted at a quarter; zoomed in, or in an export, it is whole. A page is laid out as at its whole size whatever it is painted at
 ([how](gpu-engine.md#smaller-pages)), and its old picture stands in until the new one is here.
 
 So no preview frame reaches an export today, because the export does not look; the name alone would not stop it.

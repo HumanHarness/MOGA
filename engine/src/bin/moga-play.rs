@@ -333,6 +333,7 @@ impl App {
             frame.items.push(moga_gpu::scene::Item::Pop);
             frame.width = r.config.width as f64;
             frame.height = r.config.height as f64;
+            frame.shown_at(k, moga_gpu::scene::page_part(k));
             // playing: kept by place alone, nothing hashed (FrameCache::place_key)
             let key = self.cache.as_ref().map(|c| c.place_key(place));
             (Some(frame), key)

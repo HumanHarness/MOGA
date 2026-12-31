@@ -101,7 +101,8 @@ impl Sizes {
     }
 
     /// The picked resolution is a share of the composition's own pixels (`scale`). A view that shows it smaller than
-    /// that already draws no more pixels than were picked. Full draws every pixel of the view, zoomed in too.
+    /// that already draws no more pixels than were picked. Full draws every pixel of the view, zoomed in too. Pages are
+    /// painted no larger than either needs.
     fn of(film: (f64, f64), view: (u32, u32), placed: Option<Placed>, scale: Option<f64>) -> Self {
         let shown = placing(film, (f64::from(view.0), f64::from(view.1)), placed)[0];
         let share = scale.map_or(1.0, |scale| scale / shown);
@@ -114,7 +115,7 @@ impl Sizes {
         Sizes {
             view,
             drawn,
-            pages: page_part(scale.unwrap_or(1.0)),
+            pages: page_part(shown * share.min(1.0)),
             still: false,
         }
     }
@@ -4939,9 +4940,9 @@ mod tests {
         assert_eq!(*matrix, [0.25, 0.0, 0.0, 0.25, 0.0, 0.0]);
     }
 
-    /// A page is drawn at the picked resolution as everything else is, by whole steps, and an export's at its own size.
+    /// A page is drawn at the picked resolution or at what the view shows, by whole steps.
     #[test]
-    fn a_page_is_drawn_no_larger_than_the_picked_resolution() {
+    fn a_page_is_drawn_no_larger_than_the_preview_shows_it() {
         let page = |w: u32, scale: f64| {
             json!({ "width": 3840, "height": 2160, "items": [
                 { "kind": "push", "matrix": [scale, 0, 0, scale, 0, 0], "opacity": 1 },
@@ -4967,6 +4968,18 @@ mod tests {
             // a page half as large, shown twice its size: twice the pixels for each of its own
             assert_eq!(drawn(page(1920, 2.0), view, None, picked), scale * 2.0);
         }
+        // a view smaller than was picked shows no more than its own pixels
+        for (view, scale) in [((1920, 1080), 0.5), ((2000, 1125), 1.0), ((694, 390), 0.25)] {
+            assert_eq!(drawn(page(3840, 1.0), view, None, None), scale);
+        }
+        // zoomed in to twice its size, the page has those pixels
+        let zoomed = Some(Placed {
+            x: 0.0,
+            y: 0.0,
+            width: 4.0,
+        });
+        assert_eq!(drawn(page(3840, 1.0), (1920, 1080), zoomed, None), 2.0);
+        assert_eq!(drawn(page(3840, 1.0), (1920, 1080), zoomed, Some(0.5)), 0.5);
         // an odd view, whose pixels are rounded up
         assert_eq!(drawn(page(3840, 1.0), (3839, 2159), None, Some(0.5)), 0.5);
     }
