@@ -701,7 +701,8 @@ mod tests {
             !e.contains(NOT_OPENED) && e.contains("[enc] out of memory"),
             "{e}"
         );
-        // what ffmpeg itself leaves behind an encoder that refuses what it is asked for as it opens
+        // what ffmpeg itself leaves behind an encoder that refuses what it is asked for as it opens (a vendor of three letters), in
+        // the ffmpeg the app ships too
         let status = std::process::Command::new(super::ffmpeg_bin())
             .args([
                 "-y",
@@ -712,7 +713,7 @@ mod tests {
                 "-i",
                 "color=s=64x64:d=0.1",
             ])
-            .args(["-c:v", "libx264", "-profile:v", "none such"])
+            .args(["-c:v", "prores_ks", "-vendor", "abc"])
             .arg(&file)
             .status()
             .unwrap();
