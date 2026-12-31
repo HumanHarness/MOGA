@@ -325,11 +325,13 @@ function find(dir: string, e: MediaEntry): string | undefined {
   return undefined;
 }
 
-/** Where a file named either way is: "media:<id>" (or a bare id) as its current path, a path as it is (without the
+/** Where a file named either way is: "media:<id>" (or a bare id) as its current path, a linked video's src as its own, a path as it is (without the
  * leading / the stage asks with). */
 export function filePath(dir: string, x: string): string {
   const m = MEDIA_REF.exec(x) ?? (MEDIA_ID.test(x) ? [x, x] : null);
-  const at = m ? pathOf(dir, m[1]) : undefined;
+  // a linked video as a composition names it, from the project's folder (tsxSrc)
+  const linked = x.startsWith('../') ? path.resolve(dir, x) : undefined;
+  const at = m ? pathOf(dir, m[1]!) : linked && mediaIdAt(dir, linked) ? linked : undefined;
   return at ?? x.replace(/^\/(?=media\/)/, '');
 }
 

@@ -13,6 +13,7 @@ import { powershell } from './engine';
 import { pickInPage } from './picked-folder.ts';
 import { builtFolder, COPY_FILE_MAX, COPY_MAX, hiddenName, MAX_FILES, sourcePath } from '../../core/codebase-files.ts';
 import { onThisComputer } from '../../core/serve-info.ts';
+import { FOOTAGE } from './import-types';
 import { COLOUR_CONFIG_EXT } from '../../core/project-colour.ts';
 
 /** What picking gave: the project opened, nothing (the person cancelled), or no picker here (type the path). */
@@ -32,7 +33,8 @@ export async function pickProjectFolder(): Promise<FolderPick> {
 
 /** Asks the system for any folder (one to keep projects in, the Home's 添加文件夹): its path, null when cancelled, or
  * unavailable where nothing can ask (the web version, Linux, a MOGA on another computer). */
-export const pickFolder = (): Promise<string | null | 'unavailable'> => (WEB ? Promise.resolve('unavailable') : askSystem(tr('launcher.open_prompt')));
+export const pickFolder = (prompt = tr('launcher.open_prompt')): Promise<string | null | 'unavailable'> =>
+  WEB ? Promise.resolve('unavailable') : askSystem(prompt);
 
 /** Local desktop exports ask once before any file is written or composition pinned. */
 export async function exportDestination(): Promise<{ to?: string } | null> {
@@ -166,6 +168,16 @@ export async function pickConfigInBrowser(): Promise<{ name: string; files: { pa
   const files = [];
   for (const f of picked.files.filter((f) => COLOUR_CONFIG_EXT.test(f.rel)))
     files.push({ path: f.rel, data: toBase64(new Uint8Array(await f.file.arrayBuffer())) });
+  return { name: picked.name, files };
+}
+
+/** The media of a folder picked in the browser (a page cannot say where the folder is, so its files are sent): null when
+ * cancelled. Throws in words when it holds none. */
+export async function pickFootageInBrowser(): Promise<{ name: string; files: { name: string; file: File }[] } | null> {
+  const picked = await pickInPage('moga-footage', (name) => !hiddenName(name));
+  if (!picked) return null;
+  const files = picked.files.filter((f) => FOOTAGE.test(f.rel)).map((f) => ({ name: f.rel.split('/').pop()!, file: f.file }));
+  if (!files.length) throw new Error(tr('library.footage_none', { name: picked.name }));
   return { name: picked.name, files };
 }
 

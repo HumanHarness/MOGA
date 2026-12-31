@@ -119,10 +119,10 @@ features:
     keywords: [搜索, search, 筛选]
   - id: library-import
     panel: library
-    en: { title: 'Add assets', what: 'Bring files in from the computer, or drop them on the library.' }
-    zh: { title: '添加素材', what: '从电脑里选文件，或直接拖进素材里。' }
-    controls: [import, library-drop]
-    keywords: [导入, import, 上传]
+    en: { title: 'Add assets', what: 'Bring in files or a whole folder of footage from the computer, or drop them on the library. Videos stay where they are.' }
+    zh: { title: '添加素材', what: '从电脑里选文件或整个素材文件夹，或直接拖进素材里。视频留在原来的位置，不复制。' }
+    controls: [import, library-drop, library-first-files, library-first-folder]
+    keywords: [导入, import, 上传, 文件夹, folder]
   - id: library-transcribe
     panel: library
     en:

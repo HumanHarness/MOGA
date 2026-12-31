@@ -19,7 +19,7 @@ import { keyed, serveKey } from '../server/serve-key.ts';
 import { withoutKey } from '../core/serve-info.ts';
 import { MOGA_VERSION } from '../core/extension-manifest.ts';
 import { findServe, keepLog, takeOrFind, type Held } from '../ops/shared-serve.ts';
-import { servedAt } from '../ops/studio-page.ts';
+import { desktopBin, servedAt } from '../ops/studio-page.ts';
 import { idOf, listProjects, newProject, openProject } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http, { type RequestListener } from 'node:http';
@@ -143,9 +143,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   // the desktop app's own MOGA (studio/features/engine.ts): its ffmpeg and ffprobe sit beside it in bin/, and what is
   // missing downloads on first use. It is known by where it lies, <engine>/moga/dist beside
   // <engine>/bin, and not told: an agent's `moga mcp` starts it too, and the app then uses the serve that made
-  const exe = process.platform === 'win32' ? '.exe' : '';
-  const bin = path.resolve(import.meta.dirname, '..', '..', 'bin');
-  if (path.basename(import.meta.dirname) === 'dist' && fs.existsSync(path.join(bin, `ffmpeg${exe}`))) {
+  const bin = path.basename(import.meta.dirname) === 'dist' ? desktopBin(path.resolve(import.meta.dirname, '..')) : null;
+  if (bin) {
     process.env.MOGA_DESKTOP = '1';
     process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
     // its engine (scripts/engine-build.ts), with the CEF the app carries beside bin/ (ops/cef.ts downloads one only if it
@@ -251,10 +250,10 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     process.exitCode = 2;
     return;
   }
-  // the page a person can open, when one is served now
+  // the page a person can open, when one is served now by a MOGA that is not the desktop app's
   if (cmd === 'link')
     await findServe(null).then(
-      (s) => s && servedAt(`${s.url}/`),
+      (s) => s && servedAt(`${s.url}/`, s.from),
       () => {},
     );
   const input: Record<string, unknown> = typeof flags.input === 'string' ? JSON.parse(flags.input) : {};

@@ -75,8 +75,16 @@ test('an agent outside MOGA gets the address of the page served here, marked as 
     const { browser } = (await link({})) as { browser: string };
     assert.ok(browser.startsWith('http://127.0.0.1:8790/k/abc/?'), browser);
     assert.deepEqual(parsePlace(browser), { local: project.id, tab: { kind: 'composition', name: 'main' }, t: 1, outside: true });
-    const own = (await link({ by: { chat: 'c1', message: 'm1' } })) as { browser: string };
-    assert.equal(parsePlace(own.browser).outside, undefined);
+    // a conversation in MOGA is synced with its project: the address, which holds this computer's key, stays out of it
+    const own = (await link({ by: { chat: 'c1', message: 'm1' } })) as { browser?: string };
+    assert.equal(own.browser, undefined);
+    // a serve found that is the desktop app's: its ffmpeg lies in bin/ beside it
+    fs.mkdirSync(path.join(home, 'engine', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'engine', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'), '');
+    servedAt('http://127.0.0.1:8790/k/abc/', path.join(home, 'engine', 'moga'));
+    assert.equal(((await link({})) as { browser?: string }).browser, undefined);
+    servedAt('http://127.0.0.1:8790/k/abc/', path.join(home, 'p'));
+    assert.ok(((await link({})) as { browser?: string }).browser);
     process.env.MOGA_DESKTOP = '1';
     assert.equal(((await link({})) as { browser?: string }).browser, undefined);
   } finally {

@@ -36,6 +36,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Camera panel: a live camera picture, zoomed and dragged in its panel, mirror, choice of camera | Studio | no | [camera-panel.md](camera-panel.md) |
 | Organizations: paid by the seat (subscription or prepaid), opened once paid, its states; a person's own plan changes | CLI, HTTP, MCP, Studio | no | [organizations.md](organizations.md) |
 | Whole projects on MOGA Hub: cloud saves, auto sync across computers, 发现项目 on the start screen | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |
+| Bringing in assets: files, a folder of footage, and how an agent finds a person's own files | CLI, HTTP, MCP, Studio | no | [adding-assets.md](adding-assets.md) |
 | The library's order (name, duration, created, modified) and opening items in the preview | CLI, HTTP, MCP, Studio | no | [library-order.md](library-order.md) |
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |
 | Right-click menus in the Studio: preview, library, messages, conversations, feedback, rail and panels | Studio | no | [context-menus.md](context-menus.md) |

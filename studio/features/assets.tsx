@@ -24,7 +24,10 @@ import { cite, citeAll, importRow, menuOf, open, openComing, opens } from './ass
 import { TagButton, taggable, tagLine } from './assets-tags';
 import { t as tr } from 'nsh/i18n';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows } from './assets-folders';
-import { addFolder, codePath, linkCodebase, linking } from './assets-import';
+import { addCodeFolder, addFootageFolder } from './assets-import';
+import { AddFirst } from './assets-first';
+import { FolderPath } from './assets-folder-path';
+import { SERVED, WEB } from '../api';
 import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, importPickedPhotos, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { liveComing } from './cloud-sync';
@@ -508,12 +511,13 @@ function Picked(props: { onHeight: (height: number) => void }) {
   );
 }
 
-/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder (a codebase) linked
- * where it is, or what another project has. */
+/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder of footage, a
+ * folder of code, or what another project has. */
 function addVia(v: string) {
   if (v === 'photos') return void importPickedPhotos();
   if (v === 'files') return void importPicked();
-  if (v === 'folder') return void addFolder();
+  if (v === 'folder') return void addFootageFolder();
+  if (v === 'code') return void addCodeFolder();
   if (v === 'project') scope.set('all');
   if (v === 'token') openTokens('color', { create: true });
 }
@@ -569,6 +573,11 @@ export function AssetsPane() {
     for (const r of demo()) out[r.kind] = (out[r.kind] ?? 0) + 1;
     return out;
   });
+  /** The project has no footage, picture or sound yet: how to bring some in comes first. */
+  const first = () => {
+    const c = scope() === 'here' && !folder() && !searching() && !coming().length ? counts() : undefined;
+    return !!c && !c.media && !c.reference;
+  };
   const toggle = (k: Shown) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   const over = signal(false);
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
@@ -604,15 +613,16 @@ export function AssetsPane() {
             items={[
               ...(phone() ? [{ value: 'photos', title: tr('library.add_photos'), icon: 'image' as const }] : []),
               { value: 'files', title: tr('library.add_files'), icon: 'plus' },
-              {
-                value: 'folder',
-                title: tr('library.add_folder_ref'),
-                icon: 'folder-code',
-              },
+              ...(phone() ? [] : [{ value: 'folder', title: tr('library.add_folder'), icon: 'folder-plus' as const }]),
               {
                 value: 'project',
                 title: tr('library.add_from_project'),
                 icon: 'folder-input',
+              },
+              {
+                value: 'code',
+                title: tr('library.add_folder_ref'),
+                icon: 'folder-code',
               },
               {
                 value: 'token',
@@ -646,22 +656,7 @@ export function AssetsPane() {
       <If when={!onHub() && !!folder()}>
         <Crumbs />
       </If>
-      <If when={linking()}>
-        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
-          <View class="flex-1">
-            <TextField
-              value={codePath()}
-              onChange={codePath.set}
-              onSubmit={linkCodebase}
-              autoFocus
-              label={tr('library.code_source')}
-              placeholder={tr('library.code_source_placeholder')}
-              testID="codebase-path"
-            />
-          </View>
-          <Button label={tr('library.add')} icon="plus" size="sm" onPress={linkCodebase} testID="codebase-link" />
-        </View>
-      </If>
+      <FolderPath />
     </>
   );
   return (
@@ -707,6 +702,9 @@ export function AssetsPane() {
             <Icon name="arrow-up" size={20} tone="muted-foreground" />
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('library.up')}</Text>
           </Press>
+        </If>
+        <If when={first()}>
+          <AddFirst />
         </If>
         {/* in the list, folders are rows above the items; in the grid, cards before them */}
         {view() === 'grid' ? null : folders().map((f) => <FolderTile f={f} />)}
@@ -783,7 +781,7 @@ export function AssetsPane() {
               {tr('library.drop_here')}
             </Text>
             <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-on-primary-container">
-              {tr('library.drop_body')}
+              {tr(WEB || SERVED ? 'library.drop_body_copied' : 'library.drop_body')}
             </Text>
           </View>
         </View>

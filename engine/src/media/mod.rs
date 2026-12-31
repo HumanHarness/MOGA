@@ -1235,8 +1235,11 @@ pub struct Media {
     kept: short::Kept,
     /// why the frame being drawn is not whole for want of memory ([`Media::short`])
     short: Option<String>,
-    /// videos and pictures the frame being drawn asked for so far, for what [`Media::short`] says
-    shown_files: usize,
+    /// the frame whose clips open in software ([`Media::leave_gpu`])
+    off_gpu: Option<u64>,
+    /// videos and pictures the frame being drawn asked for so far, for what is said when they do not fit
+    /// ([`Media::short`], [`Media::shows`])
+    shown_files: Vec<String>,
 }
 
 /// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
@@ -1309,7 +1312,8 @@ impl Media {
             ledger: crate::memory::Ledger::shared(),
             left: Arc::new(crate::memory::left::left),
             short: None,
-            shown_files: 0,
+            off_gpu: None,
+            shown_files: vec![],
             kept: short::Kept::default(),
         }
     }
@@ -1728,7 +1732,7 @@ impl Media {
         self.arrivals.reset();
         self.frame += 1;
         self.short = None;
-        self.shown_files = 0;
+        self.shown_files.clear();
         self.read_project_colours(true);
         self.timely = Timeliness::default();
         self.entering = (0, self.entering.0);
@@ -2030,6 +2034,11 @@ impl Media {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = self.proxy_project(&path, key);
+        let start = if project.is_some() {
+            start
+        } else {
+            self.start()
+        };
         let colour = self.stream_colour(key);
         let (arrivals, ledger) = (self.arrivals.clone(), self.ledger.clone());
         let opening = move || {
@@ -2313,7 +2322,7 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), -1)) {
             return Ok(p.clone());
         }
-        self.shown_files += 1;
+        self.shown_files.push(src.to_owned());
         if self.backend.fed() {
             self.unopened.insert(Stream::file(src));
             return Err(err(PENDING));
@@ -2442,7 +2451,7 @@ impl Media {
                         path.clone(),
                         colour,
                         self.proxy_project(&path, key),
-                        Start::Asks,
+                        self.start(),
                         self.arrivals.clone(),
                         self.ledger.clone(),
                     ),
@@ -2557,7 +2566,7 @@ impl Media {
         let mut got = self.still_drawn(key.clone(), k, fps);
         while self.pace == Pace::Every && matches!(&got, Err(e) if e.out_of_memory()) {
             got = self.after_refusal(&key).and_then(|()| {
-                self.shown_files -= 1;
+                self.shown_files.pop();
                 self.still_drawn(key.clone(), k, fps)
             });
         }
@@ -2585,7 +2594,8 @@ impl Media {
     ) -> Result<(Arc<Picture>, bool), Error> {
         let src = key.src.as_str();
         let colour = self.stream_colour(key);
-        let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
+        let path = self.path(src);
+        let mut decoder = self.backend.open_preroll(&path, colour, self.start())?;
         let frames = still_frames(decoder.timing(), rate);
         let index = frames
             .get(k.max(0) as usize)
@@ -2606,7 +2616,7 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok((p.clone(), true));
         }
-        self.shown_files += 1;
+        self.shown_files.push(src.to_owned());
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
         if !self.request(&key, false) {
@@ -5283,6 +5293,88 @@ mod tests {
         total.store(8 * SmallClip::ALL + 1, Relaxed);
         m.next_frame();
         assert_eq!(m.clips.len(), 7);
+    }
+
+    /// #3177: when the GPU has no memory for a frame, the frame is drawn again from clips decoded in software, the same
+    /// pictures; those opened later ask the GPU again.
+    #[test]
+    fn a_frame_the_gpu_had_no_memory_for_is_drawn_from_clips_off_it() {
+        #[derive(Default)]
+        struct Starts(Arc<std::sync::Mutex<Vec<bool>>>);
+        impl Backend for Starts {
+            fn name(&self) -> &'static str {
+                "starts"
+            }
+            fn open_clip(
+                &self,
+                path: &Path,
+                colour: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                self.open_preroll(path, colour, Start::Asks)
+            }
+            fn open_preroll(
+                &self,
+                path: &Path,
+                colour: Option<crate::colour::Source>,
+                start: Start,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                let software = matches!(start, Start::Software);
+                self.0.lock().unwrap().push(software);
+                let small = Small {
+                    held: Arc::default(),
+                    most: Arc::default(),
+                    fit: None,
+                };
+                small.open_clip(path, colour)
+            }
+        }
+        for left in [u64::MAX, 700 << 20] {
+            let starts = Arc::<std::sync::Mutex<Vec<bool>>>::default();
+            let mut m = Media::new(Box::new(Starts(starts.clone())), "/").pace(Pace::Every);
+            m.left = Arc::new(move || Some(left));
+            let draw = |m: &mut Media, files: &[&str]| {
+                m.next_frame();
+                let of = |f: &&str| m.still(f, 3, 30.0).unwrap().pixels.clone();
+                let drawn: Vec<_> = files.iter().map(of).collect();
+                (drawn, std::mem::take(&mut *starts.lock().unwrap()))
+            };
+            let (first, asked) = draw(&mut m, &["1", "2"]);
+            assert_eq!(asked, [false, false]);
+            m.leave_gpu();
+            let (again, asked) = draw(&mut m, &["1", "2"]);
+            assert_eq!(asked, [true, true], "with {left} left");
+            assert!(again == first);
+            assert!(
+                draw(&mut m, &["1", "2", "3"])
+                    .1
+                    .iter()
+                    .all(|software| !software)
+            );
+        }
+    }
+
+    /// A frame that does not fit is said with the files it shows, each once, and one of many files names a few.
+    #[test]
+    fn a_frame_says_which_files_it_shows() {
+        let backend = Small {
+            held: Arc::default(),
+            most: Arc::default(),
+            fit: None,
+        };
+        let mut m = Media::new(Box::new(backend), "/").pace(Pace::Every);
+        let mut shows = |files: &[&str]| {
+            m.next_frame();
+            for f in files {
+                m.still(f, 0, 30.0).unwrap();
+            }
+            m.shows()
+        };
+        assert_eq!(shows(&["2", "1", "2"]), "1, 2");
+        let many = shows(&["1", "2", "3", "4", "5"]);
+        assert!(
+            many.contains("5 videos") && many.contains("1, 2, 3 and 2 more"),
+            "{many}"
+        );
     }
 
     fn exports_short_of_memory(refuses: bool) {

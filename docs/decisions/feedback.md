@@ -464,6 +464,8 @@ waits in `wait_feedback` while the person works with the built-in agent, the pan
 show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking. Until the person chooses, the agent that sent
 them here is theirs: `link` marks the address an agent outside MOGA hands over (`by=agent`, `core/place-link.ts`), and a page
 opened from it starts with 批注 alone, not with a built-in agent they never signed in to. Any other page starts with the built-in one.
+That address holds the key of this computer's serve, which does not change, so an agent answering in one of MOGA's own
+conversations never gets it: what it says is kept in the project and synced to others.
 
 The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read

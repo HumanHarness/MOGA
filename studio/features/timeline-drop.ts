@@ -62,7 +62,8 @@ async function onLanes(p: { x: number; y: number }) {
 /** What of the carried rows can go on a timeline: media that plays or shows, and compositions other than this one. */
 export function droppable(carried: LibraryRow[], into: string) {
   return carried.flatMap<{ media: string } | { composition: string }>((r) =>
-    r.kind === 'media' && (r.media === 'video' || r.media === 'image' || r.media === 'audio')
+    // a video is listed as a reference, under media/ or linked where it is
+    r.kind === 'reference' || (r.kind === 'media' && (r.media === 'image' || r.media === 'audio'))
       ? [{ media: r.name }]
       : r.kind === 'composition' && r.name !== into
         ? [{ composition: r.name }]
