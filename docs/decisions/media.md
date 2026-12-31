@@ -59,9 +59,10 @@ bit for bit, and every fixture still shows the right frame forward and shuffled.
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
 On Windows a jump forward used to decode on whenever its frame was at most 48 ahead, past key frames too. It starts at the
-key frame before its frame when that leaves out 8 frames or more (#3203). On BEAR-PC, 40 shuffled stills of a 4K HEVC 10-bit
-clip took 173 to 195 ms at the 90th percentile, against 250 to 269 (median 102 to 114 against 84 to 100), and of a 4K
-H.264 one 149 to 170 against 177 to 211 (median unchanged), the pictures the same. Its decoders do not offer
+key frame before its frame when that leaves out 8 frames or more (#3203). On BEAR-PC, the first 40 frames of a 4K HEVC 10-bit
+clip shuffled took 187 to 232 ms at the 90th percentile, against 225 to 271, and of a 4K H.264 one 151 to 167 against 177
+to 207 (medians within 11 ms, the pictures the same). Over all 300 frames, where most jumps go back or further and always
+sought, nothing changed: about 245 ms for the HEVC clip. Its decoders do not offer
 `IMFQualityAdvise`, so frames nothing refers to cannot be left out. The rest of a jump is mostly the wait for the frames
 before it, and in `moga-media`, which compares bytes, a copy back into memory.
 
