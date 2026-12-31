@@ -16,7 +16,7 @@ import { rpc, type Note } from '../api';
 import { noteAt, noteComposition, quote, refresh, shownNotes, tellError, timeline, timelineComposition } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
-import { agentMode } from './agent-access';
+import { agentMode } from './agent-mode';
 import { copy } from './copy';
 import { errorWords } from './error-words';
 import { keptFirst, noteFocused, seek } from './feedback';

@@ -368,7 +368,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/near.ts`
   - `core/pick-under.ts`
   - `core/tsx-text.ts`
+  - `core/guide-tasks.ts`
   - `core/place-link.ts`
+  - `ops/studio-page.ts`
   - `core/home-link.ts`
   - `ops/stage-server.ts`
   - `ops/local-guard.ts`

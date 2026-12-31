@@ -1,0 +1,3 @@
+- insert:
+    - id: moga
+      name: moga-studio/dist/dsh.js

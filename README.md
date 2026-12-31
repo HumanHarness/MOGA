@@ -14,7 +14,7 @@
   <a href="#download"><b>Download 0.3.0</b></a> ·
   <a href="https://app.trymoga.app">Try it in your browser</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
+  <a href="#use-it-from-deepseek-harness-claude-code-or-codex">MCP</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md">How taste works</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/guides/README.md">Guides to making films</a> ·
   <a href="#community">Community</a> ·
@@ -486,9 +486,11 @@ moga render teaser                 # MP4
 moga ci                            # lint, golden frames and contact sheets for every composition
 ```
 
-### Use it from Claude Code or Codex
+### Use it from DeepSeek Harness, Claude Code or Codex
 
-Add it once from npm, no clone needed:
+In DeepSeek Harness, open **Plugins → Add plugin** and enter `moga-studio` (or run `npx @deepseek-ai/dsh plugin --profile web add moga-studio`), then say what film you want in a new session.
+
+In Claude Code, add it once from npm, no clone needed:
 
 ```bash
 claude mcp add moga -s user -- npx -y moga-studio@latest mcp

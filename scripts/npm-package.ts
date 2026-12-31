@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { bundlePrograms } from './bundle.ts';
 import { ENGINE_PLATFORMS, enginePackageName } from '../ops/engine-package.ts';
-import { blankHalves, TEXT_FILM } from './engine-build.ts';
+import { blankHalves, NODE_ORT, TEXT_FILM } from './engine-build.ts';
 import { ENGINES_OUT, engineTarball } from './engine-package.ts';
 import { buildEngineWasm } from './engine-wasm.ts';
 
@@ -60,10 +60,58 @@ export function packComponents(): string[] {
     .map((d) => `examples/${d.name}/components`);
 }
 
+/** Packages carried inside this one, without their install scripts: pnpm 11 and later stop an install at a script nobody
+ * allowed (`dsh plugin add moga-studio` installs with it), and neither script is needed. esbuild's only makes its command
+ * start faster (its program is a package per platform: the engine's, and the Docker image's on an ARM computer);
+ * onnxruntime-web's comes with a package its Node build has inside already.
+ *   needs: what of it is run here, in this package's own dependencies instead
+ *   dist: the files of dist/ Node runs, of the 141 MB there are for every browser backend */
+const CARRIED: Record<
+  string,
+  {
+    needs: (pkg: {
+      version: string;
+      dependencies?: Record<string, string>;
+    }) => Partial<Record<'dependencies' | 'optionalDependencies', Record<string, string>>>;
+    dist?: string[];
+  }
+> = {
+  esbuild: {
+    needs: ({ version }) => ({ optionalDependencies: Object.fromEntries([...ENGINE_PLATFORMS, 'linux-arm64'].map((p) => [`@esbuild/${p}`, version])) }),
+  },
+  'onnxruntime-web': {
+    needs: ({ dependencies }) => ({ dependencies: { 'onnxruntime-common': dependencies!['onnxruntime-common']! } }),
+    dist: NODE_ORT,
+  },
+};
+
+/** Copies the packages of CARRIED into the package's node_modules, and answers what they need installed beside them. */
+function carry() {
+  const needs = { dependencies: {} as Record<string, string>, optionalDependencies: {} as Record<string, string> };
+  for (const [name, c] of Object.entries(CARRIED)) {
+    const from = fs.realpathSync(path.join(ROOT, 'node_modules', name));
+    const to = path.join(OUT, 'node_modules', name);
+    fs.cpSync(from, to, {
+      recursive: true,
+      filter: (f) => {
+        const at = path.relative(from, f).split(path.sep);
+        return at[0] !== 'node_modules' && !(c.dist && at[0] === 'dist' && at[1] && !c.dist.includes(at[1]));
+      },
+    });
+    const pkg = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8'));
+    const own = c.needs(pkg);
+    Object.assign(needs.dependencies, own.dependencies);
+    Object.assign(needs.optionalDependencies, own.optionalDependencies);
+    for (const k of ['scripts', 'dependencies', 'optionalDependencies', 'devDependencies']) delete pkg[k];
+    fs.writeFileSync(path.join(to, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+  }
+  return needs;
+}
+
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
-function packageJson(imports: Set<string>) {
+function packageJson(imports: Set<string>, needs: ReturnType<typeof carry>) {
   const root = read('package.json') as { description: string; license: string; engines: Record<string, string>; dependencies: Record<string, string> };
   const pkgOf = (spec: string) =>
     spec
@@ -86,8 +134,9 @@ function packageJson(imports: Set<string>) {
   return {
     name: NAME,
     version,
-    description: 'Agent-first motion graphics: an MCP server and CLI that let Claude Code, Codex and other agents write, lint and render animated videos.',
-    keywords: ['mcp', 'mcp-server', 'motion-graphics', 'animation', 'video', 'agent', 'claude-code', 'codex', 'material-3'],
+    description:
+      'Agent-first motion graphics: an MCP server and CLI that let DeepSeek Harness, Claude Code, Codex and other agents write, lint and render animated videos.',
+    keywords: ['mcp', 'mcp-server', 'motion-graphics', 'animation', 'video', 'agent', 'claude-code', 'codex', 'deepseek-harness', 'dsh-plugin', 'material-3'],
     homepage: 'https://github.com/HumanHarness/MOGA#readme',
     repository: { type: 'git', url: 'git+https://github.com/HumanHarness/MOGA.git' },
     bugs: 'https://github.com/HumanHarness/MOGA/issues',
@@ -95,11 +144,17 @@ function packageJson(imports: Set<string>) {
     mcpName: MCP_NAME,
     type: 'module',
     bin: { moga: 'dist/moga.js' },
-    files: ['dist', ...FILES.filter((f) => f !== 'LICENSE')],
+    // a plug-in of DeepSeek Harness too: `dsh plugin add moga-studio` turns the MCP server on there (integrations/dsh)
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+    files: ['dist', 'cordis.patch.yml', ...FILES.filter((f) => f !== 'LICENSE')],
     engines: root.engines,
-    dependencies,
+    dependencies: { ...dependencies, ...needs.dependencies },
+    bundleDependencies: Object.keys(CARRIED),
     // the engine: npm installs the one for the computer, and of no other version
-    optionalDependencies: Object.fromEntries(ENGINE_PLATFORMS.map((p) => [enginePackageName(...(p.split('-') as [string, string])), version])),
+    optionalDependencies: {
+      ...Object.fromEntries(ENGINE_PLATFORMS.map((p) => [enginePackageName(...(p.split('-') as [string, string])), version])),
+      ...needs.optionalDependencies,
+    },
   };
 }
 
@@ -113,7 +168,8 @@ async function buildPackage() {
   const imports = new Set(bundles.flatMap((b) => Object.values(b.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))));
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(OUT, f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docs/npm/README.md'), path.join(OUT, 'README.md'));
-  const pkg = packageJson(imports);
+  fs.copyFileSync(path.join(ROOT, 'integrations/dsh/cordis.patch.yml'), path.join(OUT, 'cordis.patch.yml'));
+  const pkg = packageJson(imports, carry());
   // the MCP Registry entry (server.json, published by .github/workflows/npm-publish.yml) names this very version
   const entry = read('server.json') as { name: string; version: string; packages: { identifier: string; version: string }[] };
   const listed = [entry.version, ...entry.packages.map((p) => p.version)];

@@ -514,6 +514,9 @@ jobs:
           save-if: ${{ github.event_name == 'push' }}
       - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - run: node scripts/engine-package.ts
+      # the oldest Node the package takes (package.json "engines"), the one DeepSeek Harness's desktop app runs plug-ins on
+      - uses: actions/setup-node@v7
+        with: { node-version: 24.22.3, package-manager-cache: false }
       - run: node scripts/npm-package.ts --no-studio --check
   docker:
     needs: [changes, format-wasm]

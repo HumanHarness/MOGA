@@ -498,7 +498,9 @@ function StageSkeleton() {
     !stageHtml()
       ? tr('preview.no_server')
       : failed()
-        ? tr('preview.failed', { step: tr(`preview.step.${t()!.error!.step}`) })
+        ? t()!.error!.noGpu
+          ? tr('web.boot.no_webgpu')
+          : tr('preview.failed', { step: tr(`preview.step.${t()!.error!.step}`) })
         : slow()
           ? tr('preview.slow', { s: String(SLOW_MS / 1000), step: tr(`preview.wait.${waiting()}`) })
           : tr('preview.loading');
@@ -537,7 +539,7 @@ function StageSkeleton() {
         </If>
         <If when={failed() && t()?.error?.message}>
           <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="stage-error">
-            {`${t()!.error!.message} · ${t()!.error!.ref}`}
+            {t()!.error!.noGpu ? tr('web.boot.browsers') : `${t()!.error!.message} · ${t()!.error!.ref}`}
           </Text>
         </If>
         <If when={stuck() && stageHtml()}>

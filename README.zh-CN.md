@@ -14,7 +14,7 @@
   <a href="#下载"><b>下载 0.3.0</b></a> ·
   <a href="https://app.trymoga.app">在浏览器里试用</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#在-claude-code-或-codex-里用">MCP</a> ·
+  <a href="#在-deepseek-harnessclaude-code-或-codex-里用">MCP</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md">品味如何变成规则</a> ·
   <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/guides/README.md">做片指南</a> ·
   <a href="#社区">社区</a> ·
@@ -474,9 +474,11 @@ moga render teaser                 # MP4
 moga ci                            # 每个 composition：lint + golden 帧比对 + contact sheet
 ```
 
-### 在 Claude Code 或 Codex 里用
+### 在 DeepSeek Harness、Claude Code 或 Codex 里用
 
-从 npm 加一次就行，不用克隆仓库：
+在 DeepSeek Harness 里打开「插件 → 添加插件」，填 `moga-studio`（或者运行 `npx @deepseek-ai/dsh plugin --profile web add moga-studio`），然后新建会话，说想做什么片子。
+
+在 Claude Code 里，从 npm 加一次就行，不用克隆仓库：
 
 ```bash
 claude mcp add moga -s user -- npx -y moga-studio@latest mcp

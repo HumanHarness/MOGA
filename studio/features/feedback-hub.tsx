@@ -17,7 +17,8 @@ import { Icon, type IconName } from '../ui/icon';
 import { ChatPane } from './chat';
 import { FollowToggle } from './follow';
 import { FeedbackPane, waitingCount } from './feedback-panel';
-import { agentMode, answerSwitch, ChatAgentChoice, hubShown, setAgentMode, switchAsked, type AgentMode } from './agent-access';
+import { answerSwitch, ChatAgentChoice, hubShown, switchAsked } from './agent-access';
+import { agentMode, setAgentMode, type AgentMode } from './agent-mode';
 import { agentWaiter, agentWaiting, watchListeners } from './hand-feedback';
 import { hubView, type HubView } from './hub-view';
 
