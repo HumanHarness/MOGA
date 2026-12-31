@@ -13,7 +13,7 @@ use std::io::Write;
 use std::process::{ChildStdin, Command, Stdio};
 
 use super::readback::Readback;
-use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
+use super::{Backend, Codec, Layout, Planes, Rate, SOFTWARE, Settings, Summary};
 use crate::colour::Output;
 
 /// A hardware encoder ffmpeg drives on Linux.
@@ -34,13 +34,18 @@ pub struct Ffmpeg {
     frames: u64,
 }
 
-/// One frame down ffmpeg's pipe.
-fn write(stdin: &mut Option<ChildStdin>, frames: &mut u64, frame: &[u8]) -> Result<(), String> {
-    stdin
-        .as_mut()
-        .ok_or("ffmpeg closed")?
-        .write_all(frame)
-        .map_err(|e| format!("ffmpeg stopped taking frames: {e}"))?;
+/// One frame down ffmpeg's pipe. It closes the pipe only as it ends, and then says why.
+fn write(
+    stdin: &mut Option<ChildStdin>,
+    child: &mut process::Process,
+    frames: &mut u64,
+    frame: &[u8],
+) -> Result<(), String> {
+    if let Err(e) = stdin.as_mut().ok_or("ffmpeg closed")?.write_all(frame) {
+        drop(stdin.take());
+        child.end()?;
+        return Err(format!("ffmpeg stopped taking frames: {e}"));
+    }
     *frames += 1;
     Ok(())
 }
@@ -457,7 +462,10 @@ impl Ffmpeg {
         }
         args.push(s.path.to_string_lossy().into_owned());
         let mut command = Command::new(ffmpeg_bin());
-        command.args(&args).stdin(Stdio::piped());
+        command
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped());
         // Below the drawing thread, as a decoding ffmpeg runs (crate::media::cpu): the encoder is an export's, which
         // the person asked for and waits on, never what is on screen now. At the default priority libx264 took ~6.5 of
         // BEAR-PC's 16 threads from playback and a transcription alike (#2103).
@@ -467,12 +475,14 @@ impl Ffmpeg {
         let child = command.spawn();
         let mut child = child.map_err(|e| format!("ffmpeg: {e}"))?;
         let stdin = child.stdin.take();
+        let on_gpu = hardware.is_some().then(|| s.path.clone());
+        let child = process::Process::new(child, on_gpu);
         Ok(Self {
             planes: Readback::new(device, queue, layout, w, h, usage),
             s: s.clone(),
             hardware,
             encoder: lib,
-            child: process::Process(child),
+            child,
             stdin,
             frames: 0,
         })
@@ -481,15 +491,12 @@ impl Ffmpeg {
 
 impl Backend for Ffmpeg {
     fn name(&self) -> String {
-        format!(
-            "ffmpeg {} ({})",
-            self.encoder,
-            if self.hardware.is_some() {
-                "hardware"
-            } else {
-                "software"
-            }
-        )
+        let on = if self.hardware.is_some() {
+            "(hardware)"
+        } else {
+            SOFTWARE
+        };
+        format!("ffmpeg {} {on}", self.encoder)
     }
 
     fn planes(&mut self) -> Result<Planes, String> {
@@ -501,8 +508,9 @@ impl Backend for Ffmpeg {
     }
 
     fn submit(&mut self, n: u64) -> Result<(), String> {
-        let (stdin, frames) = (&mut self.stdin, &mut self.frames);
-        self.planes.push(n, |_, frame| write(stdin, frames, frame))
+        let (stdin, child, frames) = (&mut self.stdin, &mut self.child, &mut self.frames);
+        self.planes
+            .push(n, |_, frame| write(stdin, child, frames, frame))
     }
 
     fn taken(&self) -> u64 {
@@ -510,8 +518,11 @@ impl Backend for Ffmpeg {
     }
 
     fn settle(&mut self) -> Result<(), String> {
-        let (stdin, frames) = (&mut self.stdin, &mut self.frames);
-        while self.planes.pop(|_, frame| write(stdin, frames, frame))? {}
+        let (stdin, child, frames) = (&mut self.stdin, &mut self.child, &mut self.frames);
+        while self
+            .planes
+            .pop(|_, frame| write(stdin, child, frames, frame))?
+        {}
         Ok(())
     }
 
@@ -522,10 +533,7 @@ impl Backend for Ffmpeg {
     fn finish(mut self: Box<Self>) -> Result<Summary, String> {
         self.settle()?;
         drop(self.stdin.take());
-        let status = self.child.0.wait().map_err(|e| format!("ffmpeg: {e}"))?;
-        if !status.success() {
-            return Err(format!("ffmpeg exited with {status}"));
-        }
+        self.child.end()?;
         // HDR10's static metadata goes in the file, where players read it: x265 writes it, the GPUs' encoders do not
         if self.hardware.is_some() && self.s.colour == Output::Pq {
             super::faststart::faststart(&self.s.path, &super::faststart::hdr10_boxes())?;
@@ -543,7 +551,7 @@ impl Backend for Ffmpeg {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::super::{Codec, Encoder, Prefer, Settings, open};
+    use super::super::{Codec, Encoder, NOT_OPENED, Prefer, Settings, open};
 
     /// 10 frames of one colour (linear, premultiplied) through `prefer`'s encoder: its name, or why it was refused.
     fn encoded(
@@ -658,6 +666,56 @@ mod tests {
             run("echo ' V....D libx264  x'").unwrap().trim(),
             "V....D libx264  x"
         );
+    }
+
+    /// What an export hears of an ffmpeg that refuses its frames, `script` run as it.
+    fn refused(script: &str, file: &std::path::Path) -> String {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", script])
+            .env("FILE", file)
+            .stdin(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take();
+        let mut child = super::process::Process::new(child, Some(file.into()));
+        // more than a pipe holds
+        super::write(&mut stdin, &mut child, &mut 0, &vec![0u8; 1 << 20]).unwrap_err()
+    }
+
+    #[test]
+    fn a_gpus_encoder_says_why_it_ended_and_whether_it_ever_opened() {
+        let file = std::env::temp_dir().join(format!("moga-opened-{}.mp4", std::process::id()));
+        // the cause first, then what came of it, as NVENC does with no video memory left
+        let ends = "echo '[enc] out of memory' >&2; echo 'Conversion failed!' >&2; exit 1";
+        let e = refused(&format!(": > $FILE; {ends}"), &file);
+        assert!(
+            e.contains(NOT_OPENED) && e.contains("[enc] out of memory"),
+            "{e}"
+        );
+        let e = refused(&format!("echo begun > $FILE; {ends}"), &file);
+        assert!(
+            !e.contains(NOT_OPENED) && e.contains("[enc] out of memory"),
+            "{e}"
+        );
+        // what ffmpeg itself leaves behind an encoder that refuses what it is asked for as it opens
+        let status = std::process::Command::new(super::ffmpeg_bin())
+            .args([
+                "-y",
+                "-v",
+                "quiet",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=64x64:d=0.1",
+            ])
+            .args(["-c:v", "libx264", "-profile:v", "none such"])
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(!status.success());
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), 0);
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
