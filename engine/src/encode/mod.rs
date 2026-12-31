@@ -273,6 +273,9 @@ impl Settings {
     }
 }
 
+/// In the name of an encoder that runs on the CPU ([`Backend::name`]).
+pub const SOFTWARE: &str = "(software)";
+
 /// Which backend [`open`] picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prefer {

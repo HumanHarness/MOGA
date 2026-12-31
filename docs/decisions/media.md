@@ -205,6 +205,12 @@ clips and draws that frame once more from clips decoded in main memory, with not
 clip on NVIDIA's decoder holds near 300 MB. If that is refused too, the export ends and names the frame and its files.
 What the GPU refuses beside the drawing, as for the encoder, ends it the same way.
 
+On Linux ffmpeg opens NVENC or VA-API with an export's first frames, up to 100 s after it was tried (#3179). By then other
+programs, or the film's own pictures, may have the memory. When it cannot open, nothing is encoded yet, so the film is
+encoded in software from its start, as when the trial fails. Once a part is made its encoder stays: another's pictures
+would differ. Then the export ends with ffmpeg's own words, keeps its parts and can go on later, and one begun in
+software goes on in software.
+
 A software decoder keeps pictures for each of its threads, so it gets few: `media::cpu::threads` in libav, and four at
 most in Media Foundation, which left alone goes by the processors. Twenty 4K clips on Windows held 10.6 GB so and
 7.6 GB with four, in the same time; one 4K clip still decodes at 117 (H.264) and 73 (HEVC, 10 bits) frames a second.

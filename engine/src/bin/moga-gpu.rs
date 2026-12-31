@@ -1378,7 +1378,7 @@ impl Export {
         s.threads = self.threads;
         s.alpha = self.alpha;
         s.crop = self.crop;
-        let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
+        let mut prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();
         let ext = s.codec.ext();
         let gpu_name = adapter.get_info().name;
@@ -1392,7 +1392,7 @@ impl Export {
             s.path = parts.writing(ext);
             s.part = true;
         }
-        let open = |gpu: &Renderer, segments: &mut Option<Segments>| {
+        let open = |gpu: &Renderer, segments: &mut Option<Segments>, prefer| {
             let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
             let encoder = encode::Encoder::new(&gpu.device, backend, &s);
             if let Some(parts) = segments {
@@ -1400,7 +1400,16 @@ impl Export {
             }
             Ok::<_, String>(encoder)
         };
-        let mut encoder = open(gpu, &mut segments)?;
+        // An earlier run's parts are by the encoder this one has to be too: software's go on in software, whatever room the
+        // GPU has by now.
+        let before = segments.as_ref().and_then(|parts| parts.made.as_deref());
+        let resumed = before.is_some();
+        if prefer == encode::Prefer::Auto
+            && before.is_some_and(|made| made.contains(encode::SOFTWARE))
+        {
+            prefer = encode::Prefer::Ffmpeg;
+        }
+        let mut encoder = open(gpu, &mut segments, prefer)?;
         // every encoder's distance between keyframes: a part ends where the next keyframe would be
         let gop = ((s.fps * s.keyframe).round() as u64).max(1);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
@@ -1419,7 +1428,6 @@ impl Export {
         let mut said = std::env::var_os("MOGA_PROGRESS").map(|_| Instant::now());
         // per frame, milliseconds: sampling and painting (with the wait for its clips' frames), then drawing
         let mut times = Vec::with_capacity(count);
-        let last = film.number(count - 1);
         let mut from = 0;
         loop {
             let mut at = from;
@@ -1468,25 +1476,53 @@ impl Export {
                     && (n + 1 - base).is_multiple_of(gop);
                 Ok(part_ends || i + 1 == count)
             });
-            from = to.map_err(|e| lost_at(film.number(at), e, painter.media.as_ref()))?;
+            let part = match to {
+                Ok(to) => {
+                    encoded.append(&mut encoder.times);
+                    at = to - 1;
+                    encoder
+                        .finish(&gpu.device, &gpu.queue)
+                        .map(|made| (to, made))
+                }
+                Err(e) => Err(e),
+            };
+            let (to, (summary, light)) = match part {
+                Ok(part) => part,
+                // The GPU's encoder opens with its first frames, not when it is tried: other programs, or the film's own
+                // pictures, may have its memory by then. The film is software's from its start, as when the trial fails.
+                Err(e)
+                    if e.contains(encode::ffmpeg::NOT_OPENED)
+                        && prefer == encode::Prefer::Auto
+                        && kept.is_empty()
+                        && !resumed =>
+                {
+                    eprintln!("moga-gpu: {e}; encoding in software");
+                    prefer = encode::Prefer::Ffmpeg;
+                    if let Some(parts) = &mut segments {
+                        parts.made = None;
+                    }
+                    encoder = open(gpu, &mut segments, prefer)?;
+                    first = None;
+                    begun = Instant::now();
+                    continue;
+                }
+                Err(e) => return Err(lost_at(film.number(at), e, painter.media.as_ref())),
+            };
+            from = to;
+            if let Some(parts) = &segments {
+                let n = film.number(from - 1);
+                parts.keep(ext, first.unwrap_or(n), n + 1, &summary, light)?;
+            }
+            brightest = encode::light::Light::brighter(brightest, light);
+            kept.push(summary);
             if from == count {
                 break;
             }
             // `segments` ended a part there
-            let Some(parts) = &mut segments else { continue };
-            let (base, n) = (first.unwrap_or(last), film.number(from - 1));
-            encoded.append(&mut encoder.times);
-            let (summary, light) = encoder
-                .finish(&gpu.device, &gpu.queue)
-                .map_err(|e| lost_at(n, e, painter.media.as_ref()))?;
-            parts.keep(ext, base, n + 1, &summary, light)?;
-            kept.push(summary);
-            brightest = encode::light::Light::brighter(brightest, light);
-            encoder = open(gpu, &mut segments)?;
+            encoder = open(gpu, &mut segments, prefer)?;
             first = None;
             begun = Instant::now();
         }
-        encoded.append(&mut encoder.times);
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
@@ -1505,16 +1541,12 @@ impl Export {
             "convert": stage(encoded.iter().map(|t| t.0).collect()),
             "submit": stage(encoded.iter().map(|t| t.1).collect()),
         });
-        let (mut summary, light) = encoder
-            .finish(&gpu.device, &gpu.queue)
-            .map_err(|e| lost_at(last, e, painter.media.as_ref()))?;
-        if let Some(parts) = &segments {
-            let base = first.unwrap_or(last);
-            parts.keep(ext, base, last + 1, &summary, light)?;
-        }
-        summary.frames += kept.iter().map(|s| s.frames).sum::<u64>();
-        summary.bytes += kept.iter().map(|s| s.bytes).sum::<u64>();
-        let light = encode::light::Light::brighter(brightest, light);
+        let summary = encode::Summary {
+            encoder: kept.last().map_or(String::new(), |s| s.encoder.clone()),
+            frames: kept.iter().map(|s| s.frames).sum(),
+            bytes: kept.iter().map(|s| s.bytes).sum(),
+        };
+        let light = brightest;
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
