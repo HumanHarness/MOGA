@@ -18,7 +18,7 @@ test('desktop packages select the pinned Node distribution for the target even o
       ['x64', 'x86_64'],
     ]) {
       const target = nodeTarget(os, arch);
-      assert.equal(target.url, `https://nodejs.org/dist/v26.15.0/node-v26.15.0-${dist}-${arch}.${ext}`);
+      assert.equal(target.url, `https://nodejs.org/dist/v26.15.1/node-v26.15.1-${dist}-${arch}.${ext}`);
       assert.deepEqual(nodeTarget(os, alias), target);
     }
   }

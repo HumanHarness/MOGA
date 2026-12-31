@@ -7,7 +7,7 @@ runs:
   steps:
     - uses: pnpm/action-setup@v6
     - uses: actions/setup-node@v7
-      with: { node-version: 26, package-manager-cache: false }
+      with: { node-version: ^26.15.1, package-manager-cache: false }
     - uses: ./.github/actions/format-wasm
     - shell: bash
       run: pnpm install --frozen-lockfile
