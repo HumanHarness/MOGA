@@ -425,28 +425,31 @@ fn whole_frames_stop_at_their_limit_and_the_rest_comes_from_disk() {
     assert!((gone..gone + 16).all(|f| cache.holds_place(place(f))));
 }
 
-/// A play longer than memory leaves every frame on the disk, though the writer falls behind for a while: a write put
+/// A play longer than memory leaves every frame on the disk, though the writer falls behind now and then: a write put
 /// off is made as soon as it can be, not at the next rest, when its frame may be gone.
 #[test]
 fn a_play_longer_than_memory_leaves_every_frame_on_the_disk() {
-    use std::time::Duration;
-    /// Every eighth write takes as long as some frames.
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+    /// Writes nothing while it is held.
     #[derive(Default)]
-    struct Slow(TestStore, std::sync::Mutex<u32>);
-    impl disk::Store for Slow {
+    struct Held(TestStore, Mutex<bool>, Condvar);
+    impl Held {
+        fn hold(&self, held: bool) {
+            *self.1.lock().unwrap() = held;
+            self.2.notify_all();
+        }
+    }
+    impl disk::Store for Held {
         fn get(&self, name: &str) -> Option<Vec<u8>> {
             self.0.get(name)
         }
         fn put(&self, name: &str, bytes: &[u8]) -> bool {
-            let mut n = self.1.lock().unwrap();
-            *n += 1;
-            if *n % 8 == 0 {
-                std::thread::sleep(Duration::from_millis(180));
-            }
+            drop(self.2.wait_while(self.1.lock().unwrap(), |held| *held));
             self.0.put(name, bytes)
         }
     }
-    let store = Arc::new(Slow::default());
+    let store = Arc::new(Held::default());
     let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
     cache.keep_on_disk(store.clone(), "stamp-a");
     cache.verify_writes();
@@ -455,7 +458,11 @@ fn a_play_longer_than_memory_leaves_every_frame_on_the_disk() {
     let size = (16, 8, gpu.target(16, 8).format());
     let ledger = cache.ledger.clone();
     ledger.size_frames(32 * cache.cost(size) * 8);
+    let end = Instant::now() + Duration::from_secs(60);
     for film in 0..160 {
+        // for less time than memory holds, and the writer keeps up the rest of the time, however slow the machine
+        let held = (8..20).contains(&(film % 40));
+        store.hold(held);
         // the display shows each frame four times
         for _ in 0..4 {
             cache.playhead(film, film + 15);
@@ -464,7 +471,11 @@ fn a_play_longer_than_memory_leaves_every_frame_on_the_disk() {
             let red = frame(&format!("#{:02x}0000", film + 1), None);
             let at = film as u64;
             at_place(&mut cache, &mut gpu, &mut painter, &red, Place { at, film });
-            std::thread::sleep(Duration::from_millis(4));
+            while !held && cache.stats().disk.pending_writes > 0 {
+                assert!(Instant::now() < end, "{:?}", cache.stats());
+                cache.tend(&gpu);
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
     }
     let kept = |film: i64| {
