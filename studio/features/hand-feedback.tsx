@@ -224,7 +224,7 @@ export function Batch(props: {
         <View class="gap-(--space-2) rounded-(--radius) bg-secondary-container p-(--space-4)" testID="batch-nudge">
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-secondary-container">{tr('feedback.nudge')}</Text>
           <View class="flex-row items-center gap-(--space-3)">
-            <Text selectable class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-on-secondary-container">
+            <Text class="select-text min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-on-secondary-container">
               {nudge()}
             </Text>
             <Button
