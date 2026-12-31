@@ -19,11 +19,14 @@ use super::{HEADROOM, Ledger};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
-/// What the system says of the GPU's memory, for this process: bytes in use, and the most it should use.
+/// What the system says of the GPU's memory: for this process the bytes in use and the most it should use, and all
+/// there is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Figure {
     pub used: u64,
     pub budget: u64,
+    /// all the memory the GPU has, for every process together
+    pub total: u64,
 }
 
 /// Asks the system for a device's [`Figure`].
@@ -57,6 +60,9 @@ pub fn look(ledger: &Ledger) {
 const REGAIN: u64 = 16 << 20;
 
 fn fit(ledger: &Ledger, figure: Option<Figure>) {
+    if let Some(figure) = figure {
+        ledger.size_frames(figure.total);
+    }
     let textures = &ledger.textures;
     let before = textures.most();
     let all = textures.gone.load(Ordering::Relaxed);
@@ -64,7 +70,7 @@ fn fit(ledger: &Ledger, figure: Option<Figure>) {
     let held = ledger.textures();
     let allowed = match figure {
         None => u64::MAX,
-        Some(Figure { used, budget }) => {
+        Some(Figure { used, budget, .. }) => {
             // the rest grows between two looks as well
             let fill = budget - budget / HEADROOM;
             let least = fill.saturating_sub(used.saturating_sub(held));
@@ -144,9 +150,13 @@ pub(crate) fn adapter(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter3) -
             .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
             .ok()?;
     }
+    // SAFETY: the adapter is alive
+    let own = unsafe { adapter.GetDesc() }.ok()?.DedicatedVideoMemory as u64;
     Some(Figure {
         used: info.CurrentUsage,
         budget: info.Budget,
+        // an integrated GPU has little of its own and works in the system's
+        total: own.max(info.Budget),
     })
 }
 
@@ -173,12 +183,13 @@ fn vulkan(device: &wgpu::Device) -> Option<Figure> {
         (budget, memory)
     };
     let heaps = memory.memory_heaps_as_slice().iter().enumerate();
-    let (i, _) = heaps
+    let (i, heap) = heaps
         .filter(|(_, h)| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
         .max_by_key(|(_, h)| h.size)?;
     Some(Figure {
         used: budget.heap_usage[i],
         budget: budget.heap_budget[i],
+        total: heap.size,
     })
 }
 
@@ -192,7 +203,59 @@ fn system(device: &wgpu::Device) -> Option<Figure> {
     Some(Figure {
         used: metal.currentAllocatedSize() as u64,
         budget: metal.recommendedMaxWorkingSetSize(),
+        total: metal.recommendedMaxWorkingSetSize(),
     })
+}
+
+/// What `texture` takes of the GPU's memory: rows and tiles are filled up to the sizes the GPU works in, a third more
+/// than its pixels for a small preview's frame on an NVIDIA card. None where the driver does not say.
+pub fn texture_bytes(device: &wgpu::Device, texture: &wgpu::Texture) -> Option<u64> {
+    let bytes = system_bytes(device, texture)?;
+    (bytes > 0).then_some(bytes)
+}
+
+#[cfg(windows)]
+fn system_bytes(device: &wgpu::Device, texture: &wgpu::Texture) -> Option<u64> {
+    // SAFETY: the hal device and texture are only read, and only while wgpu keeps them alive
+    let direct3d = unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Dx12>()
+            .zip(texture.as_hal::<wgpu::hal::api::Dx12>())
+            .map(|(device, texture)| {
+                let desc = texture.raw_resource().GetDesc();
+                (device.raw_device().GetResourceAllocationInfo(0, &[desc])).SizeInBytes
+            })
+    };
+    direct3d.or_else(|| vulkan_bytes(device, texture))
+}
+
+#[cfg(target_os = "linux")]
+fn system_bytes(device: &wgpu::Device, texture: &wgpu::Texture) -> Option<u64> {
+    vulkan_bytes(device, texture)
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn vulkan_bytes(device: &wgpu::Device, texture: &wgpu::Texture) -> Option<u64> {
+    // SAFETY: the hal device and texture are only read, and only while wgpu keeps them alive
+    unsafe {
+        let device = device.as_hal::<wgpu::hal::api::Vulkan>()?;
+        let texture = texture.as_hal::<wgpu::hal::api::Vulkan>()?;
+        let needs = (device.raw_device()).get_image_memory_requirements(texture.raw_handle());
+        Some(needs.size)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn system_bytes(_: &wgpu::Device, texture: &wgpu::Texture) -> Option<u64> {
+    use objc2_metal::MTLResource;
+    // SAFETY: the hal texture is only read, and only while wgpu keeps it alive
+    let hal = unsafe { texture.as_hal::<wgpu::hal::api::Metal>()? };
+    Some(hal.raw_handle().allocatedSize() as u64)
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos", target_os = "ios")))]
+fn system_bytes(_: &wgpu::Device, _: &wgpu::Texture) -> Option<u64> {
+    None
 }
 
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos", target_os = "ios")))]
@@ -249,8 +312,29 @@ mod tests {
             self.gpu.late = 0;
             let used = self.gpu.rest + self.ledger.textures() + self.gpu.leaving;
             let budget = self.gpu.budget;
-            fit(&self.ledger, Some(Figure { used, budget }));
+            let total = u64::MAX;
+            fit(
+                &self.ledger,
+                Some(Figure {
+                    used,
+                    budget,
+                    total,
+                }),
+            );
             self.gpu.late = std::mem::take(&mut self.gpu.leaving);
+        }
+
+        /// A look at a GPU of `total` bytes.
+        fn look_at(&mut self, total: u64) {
+            let (used, budget) = (self.gpu.rest + self.ledger.textures(), self.gpu.budget);
+            fit(
+                &self.ledger,
+                Some(Figure {
+                    used,
+                    budget,
+                    total,
+                }),
+            );
         }
 
         /// Gives way and fills, as the caches do with each frame drawn.
@@ -324,6 +408,28 @@ mod tests {
             }
         }
         assert!((1..=3).contains(&woken), "{woken}");
+    }
+
+    /// Whole frames are held back by their own limit: neither the figure going up and down nor the budget wakes the
+    /// cache for more, a larger GPU does.
+    #[test]
+    fn a_cache_full_of_whole_frames_wakes_for_their_limit_alone() {
+        let mut c = Cache::new(8192 * MIB, 0);
+        c.ledger.size_frames(8 * 4 * FRAME);
+        let kept: Vec<_> = (0..4).map(|_| c.ledger.charge_frame(FRAME)).collect();
+        assert!(!c.ledger.textures_over());
+        let mut full = Full::new(&c.ledger, FRAME);
+        for i in 0..100 {
+            c.gpu.budget = (8192 - (i % 7) * 512) * MIB;
+            c.ledger.set_budget((8192 - (i % 5) * 512) * MIB);
+            c.look_at(8 * 4 * FRAME);
+            assert!(!full.grew(&c.ledger), "their limit holds it back");
+        }
+        c.look_at(8 * 5 * FRAME);
+        assert!(full.grew(&c.ledger));
+        c.look_at(8 * 3 * FRAME);
+        assert!(c.ledger.textures_over(), "a view nobody draws is asked");
+        drop(kept);
     }
 
     /// The GPU's figure bounds textures alone: a clip's frames decoded into memory go on finding room.
@@ -411,6 +517,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A driver that answers with less than the pixels would have the caches hold more than they say.
+    #[test]
+    fn a_texture_takes_its_pixels_at_least() {
+        let Ok((_, device, _)) = pollster::block_on(crate::gpu::device(None)) else {
+            eprintln!("skipped: no device");
+            return;
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 694,
+                height: 390,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let bytes = texture_bytes(&device, &texture).expect("the driver says");
+        eprintln!("694x390 takes {bytes} bytes, {} of pixels", 694 * 390 * 4);
+        assert!(bytes >= 694 * 390 * 4);
     }
 
     /// The preview's device on Windows: without a figure its cache fills past what the system lets the process use.

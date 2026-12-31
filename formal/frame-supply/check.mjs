@@ -116,6 +116,8 @@ const WINDOWS = {
 const VIDEO_MEMORY = {
   // the design
   VideoMemory: 'pass',
+  // the whole frames' own limit is the lowest: it is filled, never passed, and a refusal below it still grows back
+  KeptShare: 'pass',
   // what was let go and is still on the GPU taken for somebody else's: each look lets go of more than the figure asks
   FreedIsOthers: 'NoOvershoot violated',
   // taken for still there when it may be gone: the cache fills and empties for ever
