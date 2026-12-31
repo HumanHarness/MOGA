@@ -112,7 +112,7 @@ jobs:
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 26
+          node-version: ^26.15.1
           package-manager-cache: false
       # What the tested run built from this commit (ci.yml's ui-perf): the Studio's page and the Wasm it loads. Nothing is
       # compiled twice, and no build cache is kept for a deploy: GitHub drops the caches used least recently first, so
@@ -201,7 +201,7 @@ jobs:
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 26
+          node-version: ^26.15.1
           package-manager-cache: false
       # the site, and the format's Wasm, which the install would build
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

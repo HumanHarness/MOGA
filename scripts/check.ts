@@ -21,6 +21,7 @@ import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-p
 import { holdBadPorts } from './hold-ports.ts';
 import { remaining, retryBatches, retryPlan } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
+import { watchTests } from './watch-tests.ts';
 
 // Nothing a check starts opens a Finder, Explorer or folder window on the person's screen (ops/reveal.ts).
 process.env.MOGA_FILE_MANAGER = 'off';
@@ -149,6 +150,8 @@ function run(cmd: string[], limit: number, progress?: string[], start = Date.now
     // its own process group, so a kill reaches the pnpm, node and Chromium processes below it
     // pnpm is a .cmd on Windows, which only a shell starts; node itself is started directly (its path may have spaces)
     const child = spawn(cmd[0], cmd.slice(1), { cwd: REPO, stdio: 'inherit', shell: win && cmd[0] === 'pnpm', detached: !win });
+    // twice what CI gives a fast file: other work may share this computer
+    const watched = progress && child.pid ? watchTests(child.pid, 10 * MIN) : undefined;
     let timedOut = false;
     const kill = (sig: NodeJS.Signals) => {
       try {
@@ -188,7 +191,8 @@ function run(cmd: string[], limit: number, progress?: string[], start = Date.now
     child.on('close', (code) => {
       clearTimeout(timer);
       process.off('SIGINT', stop);
-      done({ code: interrupted ? 130 : timedOut ? 124 : (code ?? 1), timedOut });
+      const over = watched?.stop();
+      done({ code: interrupted ? 130 : timedOut ? 124 : over ? 1 : (code ?? 1), timedOut });
     });
   });
 }

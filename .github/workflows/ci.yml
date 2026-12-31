@@ -30,7 +30,7 @@ jobs:
         with:
           fetch-depth: 2
       - uses: actions/setup-node@v7
-        with: { node-version: 26, package-manager-cache: false }
+        with: { node-version: ^26.15.1, package-manager-cache: false }
       # For a PR, HEAD is the tested merge commit, so its first parent is the base it is tested on. The event's
       # base.sha is the base when the PR was pushed: GitHub makes the merge again when another PR lands while the
       # run waits, and that older base is then outside the shallow clone. A push is compared with the last green commit
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26, package-manager-cache: false }
+        with: { node-version: ^26.15.1, package-manager-cache: false }
       - uses: ./.github/actions/format-wasm
   check:
     # Keep the required check green only when every group passes.
@@ -369,7 +369,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26, package-manager-cache: false }
+        with: { node-version: ^26.15.1, package-manager-cache: false }
       - uses: actions/cache@v6
         with:
           path: ~/.cache/moga-tla

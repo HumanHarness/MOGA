@@ -2,13 +2,15 @@
 // line names a file that is there, and each list is sorted, so a new test is never left out of every run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { FAST_GROUPS, fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
 import { listed, part } from '../scripts/studio-ui.ts';
+import { watchTests } from '../scripts/watch-tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const lists = Object.keys(LISTS) as List[];
@@ -222,10 +224,10 @@ test('only finished tests buy time for a busy suite and the deadline is bounded'
 });
 
 test(
-  'a test that blocks its process is ended at the limit, named with what it waited for, and the others go on',
-  { skip: process.platform === 'win32' && 'its programs are shell commands' },
-  () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocked-'));
+  'a test file that does not end is ended from outside, named with what it waits for, and the others go on',
+  { skip: process.platform === 'win32' && 'files are not watched there' },
+  async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stuck-'));
     const file = (name: string, body: string) => {
       fs.writeFileSync(
         path.join(dir, name),
@@ -238,53 +240,32 @@ test(
         'waits.test.mjs',
         `test('waits for a program', () => assert.equal(spawnSync('sh', ['-c', 'sleep 71; true']).status, 0));\ntest('goes on after it', () => {});`,
       ),
-      file('unread.test.mjs', `test('reads no status', () => { spawnSync('sleep', ['72']); });`),
       file('loops.test.mjs', `test('never returns', () => { for (;;); });`),
+      // its tests are over, and it hangs on its way out
+      file('leaves.test.mjs', `test('is over', () => {});\nprocess.on('exit', () => { for (;;); });`),
       file('fine.test.mjs', `test('is not touched', () => {});`),
     ];
     const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-    const r = spawnSync(process.execPath, testArgs('fast', ['--test-timeout=2000', '--test-reporter=tap', ...files]), {
-      cwd: REPO,
-      env,
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
-    assert.equal(r.status, 1, r.stderr);
-    const failed = (name: string) => assert.match(r.stdout, new RegExp(`^\\s*not ok \\d+ - .*${name}`, 'm'));
-    const passed = (name: string) => assert.match(r.stdout, new RegExp(`^\\s*ok \\d+ - ${name}`, 'm'));
+    const said = t.mock.method(console, 'error', () => {}).mock;
+    const child = spawn(process.execPath, testArgs('fast', ['--test-reporter=tap', ...files]), { cwd: REPO, env, stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    const watched = watchTests(child.pid!, 3000, 500);
+    const [code] = await once(child, 'close');
+    const over = watched.stop();
+    assert.equal(code, 1);
+    assert.equal(over, 3);
+    const failed = (name: string) => assert.match(out, new RegExp(`^\\s*not ok \\d+ - .*${name}`, 'm'));
+    const passed = (name: string) => assert.match(out, new RegExp(`^\\s*ok \\d+ - ${name}`, 'm'));
     failed('waits for a program');
     passed('goes on after it');
-    // it passed for its own test, so its file fails
-    failed('unread.test.mjs');
     failed('loops.test.mjs');
+    failed('leaves.test.mjs');
     passed('is not touched');
-    assert.match(r.stdout, /waits\.test\.mjs: .*sleep 71/);
-    // what the file started is ended too, below the shell as well
-    assert.doesNotMatch(spawnSync('ps', ['-A', '-o', 'args='], { encoding: 'utf8' }).stdout, /^sleep 7[12]$/m);
+    const text = said.calls.map((c) => c.arguments[0]).join('\n');
+    for (const name of ['waits', 'loops', 'leaves']) assert.match(text, new RegExp(`${name}\\.test\\.mjs has run for`));
+    assert.match(text, /^\s+\d+ sleep 71$/m);
+    // below the shell too
+    assert.doesNotMatch(spawnSync('ps', ['-A', '-o', 'args='], { encoding: 'utf8' }).stdout, /^sleep 71$/m);
   },
 );
-
-test('a worker a test starts from a file runs as it does without the watcher, with data and without', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-'));
-  fs.writeFileSync(
-    path.join(dir, 'worker.mjs'),
-    `import { parentPort, workerData } from 'node:worker_threads';\nparentPort.postMessage(workerData ?? 'none');`,
-  );
-  const file = path.join(dir, 'starts.test.mjs');
-  fs.writeFileSync(
-    file,
-    `import { test } from 'node:test';
-    import assert from 'node:assert/strict';
-    import { once } from 'node:events';
-    import { Worker } from 'node:worker_threads';
-    for (const data of [{ mine: 1 }, undefined])
-      test('worker ' + typeof data, async () => {
-        const worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: data });
-        const [[said], [code]] = await Promise.all([once(worker, 'message'), once(worker, 'exit')]);
-        assert.deepEqual([said, code], [data ?? 'none', 0]);
-      });`,
-  );
-  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const r = spawnSync(process.execPath, testArgs('fast', ['--test-reporter=tap', file]), { cwd: REPO, env, encoding: 'utf8', timeout: 60_000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-});

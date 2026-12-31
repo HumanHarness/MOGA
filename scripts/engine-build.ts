@@ -28,16 +28,16 @@ const partPath = (i: number) => path.join(ROOT, 'studio', 'engine', `engine-${i}
 const sizePath = path.join(ROOT, 'studio', 'engine', 'engine-size.txt');
 const FFMPEG_STATIC = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1';
 
-// https://nodejs.org/en/blog/release/v26.15.0 (Lithium LTS)
-// Update the version and its https://nodejs.org/dist/v26.15.0/SHASUMS256.txt entries together.
-const NODE_VERSION = 'v26.15.0';
+// https://nodejs.org/en/blog/release/v26.15.1 (Lithium LTS)
+// Update the version and its https://nodejs.org/dist/v26.15.1/SHASUMS256.txt entries together.
+const NODE_VERSION = 'v26.15.1';
 const NODE_SHA256 = {
   darwin: {
-    arm64: '6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406',
-    x64: '4cb7bb2d4757f21159359588d340a77df31c6055af4948e0891de910474f7f06',
+    arm64: '61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515',
+    x64: 'e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32',
   },
-  linux: { arm64: '7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67', x64: 'a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0' },
-  win32: { arm64: 'bc314197252db356d936f0e3d9c5e6f7fe3440769d1e34360994dae99cbdf32b', x64: '879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53' },
+  linux: { arm64: '445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5', x64: '1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd' },
+  win32: { arm64: '41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a', x64: 'd2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e' },
 };
 
 export function nodeTarget(os: string, arch: string) {

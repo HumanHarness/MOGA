@@ -2,10 +2,11 @@
 // `pnpm test:render` and `pnpm test:web`. Files after the list's name run alone, with the same flags:
 //   node scripts/tests.ts fast test/ops.test.ts
 // Keeping the lists one file per line, not in package.json, lets two changes that each add a test merge cleanly.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { holdBadPorts } from './hold-ports.ts';
+import { watchTests } from './watch-tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -13,7 +14,7 @@ const REPO = path.resolve(import.meta.dirname, '..');
 export const LISTS = {
   // node:ffi: test/tsx-ops/resources.ts has glibc give back freed memory before it reads what a test holds
   // the timeout names a test that hangs, fails it and goes on with the others, before CI's 10-minute limit cancels the job
-  // without a word; the slowest file takes about a minute there. test/blocked.ts keeps the limit for a blocked process
+  // without a word; the slowest file takes about a minute there. FILE_LIMIT is for what it cannot see
   fast: ['--test-timeout=240000', ...(process.platform === 'linux' ? ['--experimental-ffi'] : [])],
   // Node's --test-timeout counts for a whole file, so it is only a file's guard: render tests take `test` from
   // test/slow-test.ts, which fails a stuck test after 90 s
@@ -24,6 +25,10 @@ export const LISTS = {
 } satisfies Record<string, string[]>;
 
 export type List = keyof typeof LISTS;
+
+/** How long one file of a list may run in all, in ms, kept from outside its process (scripts/watch-tests.ts): longer
+ * than its --test-timeout, which names the test itself. */
+export const FILE_LIMIT: Record<List, number> = { fast: 270_000, render: 600_000, web: 600_000, manual: Infinity };
 
 // CI runs the fast list on several runners (ci.yml's fast matrix): the random walks and the converter's exhaustive
 // feature pairs on one, the rest, 8.5 minutes on one slow runner, dealt in turn to two. Keep new monkey
@@ -54,18 +59,7 @@ export function parseList(text: string): string[] {
 
 /** The node arguments that run a list, or only `files` with its flags. */
 export function testArgs(list: List, files: string[] = testFiles(list)): string[] {
-  return [
-    '--import',
-    './scripts/compile-cache.ts',
-    '--import',
-    './test/home.ts',
-    '--import',
-    './test/blocked.ts',
-    '--test',
-    ...LISTS[list],
-    '--test-force-exit',
-    ...files,
-  ];
+  return ['--import', './scripts/compile-cache.ts', '--import', './test/home.ts', '--test', ...LISTS[list], '--test-force-exit', ...files];
 }
 
 if (import.meta.main) {
@@ -81,9 +75,9 @@ if (import.meta.main) {
   const group = process.env.MOGA_FAST_GROUP;
   const selected = files.length ? files : list === 'fast' && group ? fastGroup(group) : undefined;
   await holdBadPorts();
-  const r = spawnSync(process.execPath, testArgs(list as List, selected), {
-    cwd: REPO,
-    stdio: 'inherit',
-  });
-  process.exit(r.status ?? 1);
+  const child = spawn(process.execPath, testArgs(list as List, selected), { cwd: REPO, stdio: 'inherit' });
+  const watched = watchTests(child.pid!, FILE_LIMIT[list as List]);
+  // it ends once the tests have
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => child.kill(signal));
+  child.on('close', (code) => process.exit(watched.stop() ? 1 : (code ?? 1)));
 }
