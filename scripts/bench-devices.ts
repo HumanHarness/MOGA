@@ -493,9 +493,7 @@ async function previews(o: Common & { play: string; media?: string }) {
     let seekMs: number | undefined;
     if (o.media) {
       const clips = fs.readdirSync(path.join(p.dir, 'media')).filter((f) => !f.endsWith('.wav'));
-      const each = clips.map((f) =>
-        JSON.parse(execFileSync(o.media!, [path.join(p.dir, 'media', f), '--stills', '40', '--shuffle', '--fps', `${FPS}`]).toString()),
-      );
+      const each = clips.map((f) => JSON.parse(execFileSync(o.media!, [path.join(p.dir, 'media', f), '--jumps', '40', '--fps', `${FPS}`]).toString()));
       seekMs = Math.max(...each.map((r) => r.decodeMs.p90 as number));
     }
     for (const run of left) {

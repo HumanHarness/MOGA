@@ -2,15 +2,17 @@
 //! decodes (engine/src/media) beside the still ffmpeg's fps filter makes (what `moga still` and renders paint).
 //!
 //!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation|mediafoundation] [--against <backend>]
-//!              [--stills N] [--shuffle] [--out dir]
+//!              [--stills N] [--shuffle] [--jumps N] [--out dir]
 //!
 //! For each still it finds which of the reference stills around it the decoded frame looks most like: that must be
 //! the still itself, or the backend shows the wrong frame. PSNR says how alike they are: ffmpeg's stills turn Y′CbCr
 //! into RGB with swscale's chroma filter, the engine with its own (`crate::yuv`), about 30 dB apart on sharp coloured
 //! edges. `--against ffmpeg` takes the reference stills from that backend instead, turned into RGB as the engine
 //! turns them, so the PSNR is only what the two backends decode differently. `--shuffle` asks for the stills in a
-//! scrambled order, so seeking is checked as well as playing forward. Prints a JSON summary; exits 1 on a wrong frame.
+//! scrambled order, so seeking is checked as well as playing forward. `--stills N` takes the clip's first N; `--jumps N`
+//! takes N from all over it, scrambled, for what a jump anywhere costs. Prints a JSON summary; exits 1 on a wrong frame.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -34,7 +36,7 @@ fn run() -> Result<(), String> {
         false,
         None::<String>,
     );
-    let mut against = None::<String>;
+    let (mut against, mut jumps) = (None::<String>, None::<usize>);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--fps" => {
@@ -47,12 +49,24 @@ fn run() -> Result<(), String> {
             "--against" => against = Some(args.next().ok_or("--against <backend>")?),
             "--stills" => stills = args.next().and_then(|v| v.parse().ok()),
             "--shuffle" => shuffle = true,
+            "--jumps" => {
+                jumps = Some(
+                    args.next()
+                        .and_then(|v| v.parse().ok())
+                        .filter(|&n| n > 0)
+                        .ok_or("--jumps <N>")?,
+                )
+            }
             "--out" => out = args.next(),
             _ if !a.starts_with("--") && clip.is_none() => clip = Some(a),
             _ => return Err(format!("unknown argument {a}")),
         }
     }
     let clip = clip.ok_or("a clip is required")?;
+    if jumps.is_some() && (stills.is_some() || shuffle) {
+        return Err("--jumps picks its own stills: not with --stills or --shuffle".into());
+    }
+    shuffle |= jumps.is_some();
     let path = std::path::Path::new(&clip)
         .canonicalize()
         .map_err(|e| format!("{clip}: {e}"))?;
@@ -65,23 +79,9 @@ fn run() -> Result<(), String> {
     let plan = media::still_frames(&timing, moga_gpu::time::Rate::from_f64(fps));
     let n = stills.unwrap_or(plan.len()).min(plan.len());
 
-    // the reference: ffmpeg's fps filter, the stills a render paints
     let first = m.still(&src, 0, fps).map_err(|e| e.to_string())?;
     let (w, h) = first.shown();
     let layout = format!("{:?}", first.layout);
-    let reference = match &against {
-        None => reference(&path, fps, w, h, n)?,
-        Some(b) => {
-            let mut r = Media::new(media::backend(b).map_err(|e| e.to_string())?, "/");
-            (0..n)
-                .map(|k| {
-                    r.still(&src, k as i64, fps)
-                        .map(|p| upright_rgb(&p))
-                        .map_err(|e| format!("{b} still {k}: {e}"))
-                })
-                .collect::<Result<Vec<_>, _>>()?
-        }
-    };
 
     let mut order: Vec<usize> = (0..n).collect();
     if shuffle {
@@ -94,12 +94,14 @@ fn run() -> Result<(), String> {
             order.swap(i, (x % (i as u64 + 1)) as usize);
         }
     }
+    order.truncate(jumps.unwrap_or(n));
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     }
     let mut m = Media::new(media::backend(&backend).map_err(|e| e.to_string())?, "/");
     m.timing(&src).map_err(|e| e.to_string())?;
     let (mut wrong, mut worst, mut decode_ms) = (vec![], f64::INFINITY, vec![]);
+    let mut shown = BTreeMap::new();
     for &k in &order {
         let t = Instant::now();
         let pic = m
@@ -114,21 +116,47 @@ fn run() -> Result<(), String> {
                 pic.shown().1
             ));
         }
-        // the reference still it is most like, among those around it
-        let (lo, hi) = (k.saturating_sub(3), (k + 3).min(n - 1));
-        let (best, like) = (lo..=hi)
-            .map(|j| (j, psnr(&rgb, &reference[j])))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap();
-        let own = psnr(&rgb, &reference[k]);
+        if let Some(dir) = &out {
+            write_png(&format!("{dir}/{k:05}.png"), w, h, &rgb)?;
+        }
+        shown.insert(k, rgb);
+    }
+
+    // The reference stills, one at a time, each beside the pictures shown up to 3 stills from it: for each of those, how
+    // like its own still it is, and the still it is most like. The stills are ffmpeg's fps filter's, which a render paints.
+    let end = (order.iter().max().map_or(0, |k| k + 4)).min(n);
+    let mut likes: BTreeMap<usize, (f64, usize, f64)> = BTreeMap::new();
+    let mut compare = |j: usize, still: &[u8]| {
+        for (&k, rgb) in shown.range(j.saturating_sub(3)..=j + 3) {
+            let like = psnr(rgb, still);
+            let e = likes.entry(k).or_insert((f64::NAN, j, like));
+            if like >= e.2 {
+                (e.1, e.2) = (j, like);
+            }
+            if j == k {
+                e.0 = like;
+            }
+        }
+    };
+    match &against {
+        None => reference(&path, fps, w, h, end, compare)?,
+        Some(b) => {
+            let mut r = Media::new(media::backend(b).map_err(|e| e.to_string())?, "/");
+            for j in 0..end {
+                let p = r
+                    .still(&src, j as i64, fps)
+                    .map_err(|e| format!("{b} still {j}: {e}"))?;
+                compare(j, &upright_rgb(&p));
+            }
+        }
+    }
+    for &k in &order {
+        let (own, best, like) = likes[&k];
         // a still that looks the same as its neighbour (a held frame) is right whichever of them matches best
         if best != k && own + 0.01 < like {
             wrong.push(serde_json::json!({ "still": k, "frame": plan[k], "looksLike": best, "psnr": like, "own": own }));
         }
         worst = worst.min(own);
-        if let Some(dir) = &out {
-            write_png(&format!("{dir}/{k:05}.png"), w, h, &rgb)?;
-        }
     }
     decode_ms.sort_by(f64::total_cmp);
     let pct = |p: f64| decode_ms[((decode_ms.len() - 1) as f64 * p) as usize];
@@ -142,7 +170,7 @@ fn run() -> Result<(), String> {
             "layout": layout,
             "size": [w, h],
             "frames": timing.times.len(),
-            "stills": n,
+            "stills": order.len(),
             "order": if shuffle { "shuffled" } else { "forward" },
             "openMs": open_ms,
             "decodeMs": { "median": pct(0.5), "p90": pct(0.9), "max": pct(1.0) },
@@ -157,14 +185,15 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// The first `n` stills ffmpeg's fps filter makes of the clip, as RGB at w × h.
+/// Hands `each` the first `n` stills ffmpeg's fps filter makes of the clip, in order, as RGB at w × h.
 fn reference(
     path: &std::path::Path,
     fps: f64,
     w: u32,
     h: u32,
     n: usize,
-) -> Result<Vec<Vec<u8>>, String> {
+    mut each: impl FnMut(usize, &[u8]),
+) -> Result<(), String> {
     let mut child = Command::new("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
@@ -182,19 +211,21 @@ fn reference(
         .spawn()
         .map_err(|e| format!("ffmpeg: {e}"))?;
     let mut out = child.stdout.take().unwrap();
-    let mut stills = vec![];
-    for _ in 0..n {
-        let mut buf = vec![0u8; (w * h * 3) as usize];
-        if out.read_exact(&mut buf).is_err() {
-            break;
-        }
-        stills.push(buf);
-    }
+    let mut buf = vec![0u8; (w * h * 3) as usize];
+    let made = (0..n)
+        .take_while(|&j| {
+            let read = out.read_exact(&mut buf).is_ok();
+            if read {
+                each(j, &buf);
+            }
+            read
+        })
+        .count();
     let _ = child.wait();
-    if stills.len() < n {
-        return Err(format!("ffmpeg made {} stills, not {n}", stills.len()));
+    if made < n {
+        return Err(format!("ffmpeg made {made} stills, not {n}"));
     }
-    Ok(stills)
+    Ok(())
 }
 
 /// A picture as RGB rows, turned upright.
