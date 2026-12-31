@@ -317,3 +317,59 @@ fn a_frame_not_drawn_yet_says_which_pages_it_will_want() {
         .unwrap();
     assert!(!handed.wants(&prims.outside, e.gpu.outside_mode)[0].owed);
 }
+
+/// A preview shown smaller draws its page smaller. Until that picture is here, the one it had stands in.
+#[test]
+fn a_page_keeps_its_picture_until_it_is_drawn_at_another_size() {
+    let mut e = Engine::new();
+    let mut draw = |e: &mut Engine, share: f64, pages: u32| {
+        let at = protocol::At {
+            frame: 3,
+            rate: protocol::RateIn { num: 30, den: 1 },
+        };
+        let mut frame = e.session.frame_at(at).unwrap();
+        frame.lay_in(
+            [share, 0.0, 0.0, share, 0.0, 0.0],
+            (64.0 * share, 32.0 * share),
+        );
+        frame.shown_at(share, pages);
+        let (w, h, px) = pollster::block_on(protocol::read(
+            &mut e.session.painter,
+            &mut e.gpu,
+            &frame,
+            None,
+        ))
+        .unwrap();
+        let wanted = e.session.handed.borrow_mut().take_wanted().remove(0);
+        let i = ((h / 2 * w + w / 2) * 4) as usize;
+        (wanted, <[u8; 4]>::try_from(&px[i..i + 4]).unwrap())
+    };
+    let hand = |e: &mut Engine, p: &moga_gpu::outside::handed::Wanted, colour: [u8; 4]| {
+        let picture = colour.repeat((p.width * p.height) as usize);
+        let mut handed = e.session.handed.borrow_mut();
+        handed
+            .hand(&p.key, p.frame, p.width, p.height, picture)
+            .unwrap();
+    };
+    let red = [255, 0, 0, 255];
+    let green = [0, 255, 0, 255];
+    let (whole, _) = draw(&mut e, 1.0, 1);
+    hand(&mut e, &whole, red);
+    assert_eq!(draw(&mut e, 1.0, 1).1, red);
+
+    let (half, px) = draw(&mut e, 0.5, 2);
+    assert_eq!((half.css, half.scale), (whole.css, 0.5));
+    assert_eq!(
+        (half.width * 2, half.height * 2),
+        (whole.width, whole.height)
+    );
+    assert!(half.owed);
+    assert_eq!(px, red);
+    hand(&mut e, &half, green);
+    let (half, px) = draw(&mut e, 0.5, 2);
+    assert_eq!((half.owed, px), (false, green));
+
+    // and back
+    let (_, px) = draw(&mut e, 1.0, 1);
+    assert_eq!(px, green);
+}

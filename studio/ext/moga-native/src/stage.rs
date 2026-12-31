@@ -60,6 +60,7 @@ use moga_gpu::media::files_read;
 use moga_gpu::outside::handed::{Handed, HandedRenderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_on};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
+use moga_gpu::scene::page_part;
 use moga_gpu::time::Rate;
 
 use crate::sound::Speaker;
@@ -82,6 +83,8 @@ struct Placed {
 struct Sizes {
     view: (u32, u32),
     drawn: (u32, u32),
+    /// web pages are drawn at one part in this many of their size
+    pages: u32,
     still: bool,
 }
 
@@ -92,12 +95,14 @@ impl Sizes {
         Sizes {
             view,
             drawn: view,
+            pages: 1,
             still: false,
         }
     }
 
     /// The picked resolution is a share of the composition's own pixels (`scale`). A view that shows it smaller than
-    /// that already draws no more pixels than were picked. Full draws every pixel of the view, zoomed in too.
+    /// that already draws no more pixels than were picked. Full draws every pixel of the view, zoomed in too. Pages are
+    /// painted no larger than either needs.
     fn of(film: (f64, f64), view: (u32, u32), placed: Option<Placed>, scale: Option<f64>) -> Self {
         let shown = placing(film, (f64::from(view.0), f64::from(view.1)), placed)[0];
         let share = scale.map_or(1.0, |scale| scale / shown);
@@ -110,6 +115,7 @@ impl Sizes {
         Sizes {
             view,
             drawn,
+            pages: page_part(shown * share.min(1.0)),
             still: false,
         }
     }
@@ -662,6 +668,7 @@ fn lay_out(drawn: &mut moga_gpu::scene::Frame, sizes: Sizes, placed: Option<Plac
     let (across, down) = (width / w, height / h);
     let matrix = [a * across, 0.0, 0.0, d * down, x * across, y * down];
     drawn.lay_in(matrix, (width, height));
+    drawn.shown_at(matrix[0], sizes.pages);
 }
 
 /// The frames the frame cache keeps on disk, through the project's server: `out/baked/engine/`, within the preview's
@@ -2775,6 +2782,10 @@ impl GpuRenderer for Stage {
                     pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
                 });
                 let complete = prims.outside.is_empty() || (installed && persistent);
+                if self.playback.playing() {
+                    self.stats
+                        .pages(film, prims.outside.is_empty() || installed);
+                }
                 let whole = painted_whole(&session.painter, &prims) && complete;
                 // what it costs decides whether it is worth a file
                 if self.playback.playing() && whole {
@@ -4931,6 +4942,50 @@ mod tests {
             panic!("laid out")
         };
         assert_eq!(*matrix, [0.25, 0.0, 0.0, 0.25, 0.0, 0.0]);
+    }
+
+    /// A page is drawn at the picked resolution or at what the view shows, by whole steps.
+    #[test]
+    fn a_page_is_drawn_no_larger_than_the_preview_shows_it() {
+        let page = |w: u32, scale: f64| {
+            json!({ "width": 3840, "height": 2160, "items": [
+                { "kind": "push", "matrix": [scale, 0, 0, scale, 0, 0], "opacity": 1 },
+                { "kind": "outside", "place": { "x": 0, "y": 0 }, "w": w, "h": w * 9 / 16, "src": "page.html" },
+                { "kind": "pop" },
+            ] })
+        };
+        let mut painter = moga_gpu::Painter::new(false);
+        let mut drawn = |film: serde_json::Value, view, placed, picked| {
+            let mut frame: moga_gpu::scene::Frame = serde_json::from_value(film).unwrap();
+            let sizes = Sizes::of((3840.0, 2160.0), view, placed, picked);
+            lay_out(&mut frame, sizes, placed);
+            painter.layout_only(&frame).outside[0].scale
+        };
+        let view = (3840, 2160);
+        for (picked, scale) in [
+            (None, 1.0),
+            (Some(0.5), 0.5),
+            (Some(0.25), 0.25),
+            (Some(0.125), 0.25),
+        ] {
+            assert_eq!(drawn(page(3840, 1.0), view, None, picked), scale);
+            // a page half as large, shown twice its size: twice the pixels for each of its own
+            assert_eq!(drawn(page(1920, 2.0), view, None, picked), scale * 2.0);
+        }
+        // a view smaller than was picked shows no more than its own pixels
+        for (view, scale) in [((1920, 1080), 0.5), ((2000, 1125), 1.0), ((694, 390), 0.25)] {
+            assert_eq!(drawn(page(3840, 1.0), view, None, None), scale);
+        }
+        // zoomed in to twice its size, the page has those pixels
+        let zoomed = Some(Placed {
+            x: 0.0,
+            y: 0.0,
+            width: 4.0,
+        });
+        assert_eq!(drawn(page(3840, 1.0), (1920, 1080), zoomed, None), 2.0);
+        assert_eq!(drawn(page(3840, 1.0), (1920, 1080), zoomed, Some(0.5)), 0.5);
+        // an odd view, whose pixels are rounded up
+        assert_eq!(drawn(page(3840, 1.0), (3839, 2159), None, Some(0.5)), 0.5);
     }
 
     /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.

@@ -2652,7 +2652,7 @@ impl Renderer {
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
-    /// the same size, so a late preview frame shows the one before). With no renderer the texture stays transparent.
+    /// the same size, and drawn again at a new one, so a late preview frame shows the one before). With no renderer the texture stays transparent.
     fn draw_outside(&mut self, prims: &Prims, mode: crate::outside::Mode, count: bool) {
         let frame = self.frame;
         for job in &prims.outside {
@@ -2681,6 +2681,12 @@ impl Renderer {
                     view_formats: &[],
                     texture_binding_view_dimension: None,
                 });
+                // drawn at another scale: the picture it had, until its page is drawn at this one
+                if let Some(had) = self.textures.get(&id).map(|t| t.texture.clone()) {
+                    let mut enc = self.device.create_command_encoder(&Default::default());
+                    self.shrink_into(&mut enc, &had, &texture);
+                    self.queue.submit([enc.finish()]);
+                }
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
                     layout: &self.group2,
@@ -3121,8 +3127,19 @@ impl Renderer {
         width: u32,
         height: u32,
     ) -> wgpu::Texture {
-        let format = src.format();
-        let to = self.texture(width, height, format);
+        let to = self.texture(width, height, src.format());
+        self.shrink_into(enc, src, &to);
+        to
+    }
+
+    /// [`Renderer::shrunk`] into `to`, of `src`'s format.
+    fn shrink_into(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        to: &wgpu::Texture,
+    ) {
+        let (format, width, height) = (src.format(), to.width(), to.height());
         let device = &self.device;
         let pipeline = self
             .mip_pipes
@@ -3168,8 +3185,6 @@ impl Renderer {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
-        drop(pass);
-        to
     }
 
     /// Picture `id`'s mip chain, drawn from its texture: a spare one of its size, or a new one.
