@@ -14,7 +14,7 @@ test('批注 puts the shape tool away, and the shape tool the words', async () =
   await app.waitFor('id:camera-tool-shape', { timeout: 10000 });
   await app.press('id:camera-tool-shape');
   await app.waitUntil(() => selected('shape') === true);
-  await app.press('id:comment-frame');
+  await app.keyboard.press('c');
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   expect(selected('shape')).toBe(false);
   expect(selected('select')).toBe(true);
@@ -22,7 +22,7 @@ test('批注 puts the shape tool away, and the shape tool the words', async () =
   await app.press('id:camera-tool-shape');
   await app.waitUntil(() => !app.shows('id:toolbar-draft'));
   expect(selected('shape')).toBe(true);
-  await app.press('id:comment-frame');
+  await app.keyboard.press('c');
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   expect(app.value('id:toolbar-draft')).toBe('这块太空');
 });
