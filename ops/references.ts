@@ -39,6 +39,9 @@ export const mediaKind = (name: string): MediaKind | null => {
             : null;
 };
 
+/** What Windows keeps at the root of every drive: one cannot be read, the other holds what was deleted. */
+export const DRIVE_OWN = ['$RECYCLE.BIN', 'System Volume Information'];
+
 /** What a file under media/ is: by its extension, and a file kept as it is (a model, its textures) for any other. */
 export const kindInMedia = (name: string): MediaKind => mediaKind(name) ?? 'file';
 
@@ -571,7 +574,7 @@ function framesOf(s: Stream, packets: Packet[], fps: number): number[] {
 
 export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };
 /** Folders of programs, not of footage: a build's, and where macOS and Windows keep what apps store. */
-const SKIP = new Set(['node_modules', 'Library', 'out', 'AppData', 'Application Data', '$RECYCLE.BIN', 'System Volume Information']);
+const SKIP = new Set(['node_modules', 'Library', 'out', 'AppData', 'Application Data', ...DRIVE_OWN]);
 /** The most files and folders one search looks at. */
 const LOOKED_AT = 200_000;
 /**

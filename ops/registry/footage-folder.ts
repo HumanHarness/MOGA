@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import type { Context } from '../context.ts';
 import { changeConfig } from '../config-file.ts';
-import { filesIn, modelIn } from '../kept-files.ts';
+import { filesIn, folderName, modelIn } from '../kept-files.ts';
 import { mediaTable, takeIn, tsxSrc } from '../media-ids.ts';
 import { readAhead } from '../media-read.ts';
 import { folderOf, folderPath, forgetGone, moveTo, type Item } from '../organize.ts';
@@ -42,7 +42,7 @@ export function footageIn(from: string): string[] | undefined {
 export async function importFootage(ctx: Context, from: string, files: string[], o: { replace?: boolean; folder?: string }): Promise<FolderImport> {
   const { project } = ctx;
   const { dir } = project;
-  const name = path.basename(path.resolve(from));
+  const name = folderName(from);
   const top = folderPath([o.folder, named(name)].filter(Boolean).join('/'));
   const at = (f: string) => path.join(dir, 'media', name, f);
   const videos = files.filter((f) => mediaKind(f) === 'video');
