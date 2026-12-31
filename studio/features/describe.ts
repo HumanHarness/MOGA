@@ -5,6 +5,9 @@ import { t as tr } from 'nsh/i18n';
 
 export const SCOPE = (s: Example['scope']) => tr(`scope.${s}`);
 export const regionText = (r: Region) => `${Math.round(r.w)}×${Math.round(r.h)} @ ${Math.round(r.x)},${Math.round(r.y)}`;
+/** A circled region: its place, then what it holds: the elements it picks, or the code layers it lies on. */
+export const circledText = (r: Region, layers: string[] = [], codeLayers: string[] = []) =>
+  [`${tr('pick.circle')} ${regionText(r)}`, (layers.length ? layers : codeLayers).join(tr('common.list_sep'))].filter(Boolean).join(' · ');
 
 export function where(e: Example): string {
   switch (e.scope) {

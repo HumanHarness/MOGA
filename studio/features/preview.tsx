@@ -21,7 +21,7 @@ import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
 import { layerSource } from './source-button';
-import { regionText } from './describe';
+import { circledText } from './describe';
 import { Icon } from '../ui/icon';
 import { Toolbar } from './preview-header';
 import { Panel } from '../ui/panel';
@@ -30,7 +30,7 @@ import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { AloneSound } from './alone-sound';
-import { selectElement, pickedHere, pickLayer, soundTab, writing } from './feedback';
+import { selectElement, pickedHere, pickLayer, soundTab, withByHand, writing } from './feedback';
 import { openLayer } from './open-layer';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
@@ -86,9 +86,6 @@ import { SaidOnStage } from './notes-on-stage';
 import { Outlines, regionNow } from './preview-outlines';
 import { frameOwner, inThisWindow } from './frame-owner';
 import type { Ending } from './frame-gesture';
-/** What a circled region holds, after its place: the elements it picks, or the code layers it lies on. */
-const heldIn = (layers: string[], codeLayers: string[] = []) =>
-  layers.length || codeLayers.length ? ' · ' + (layers.length ? layers : codeLayers).join(tr('common.list_sep')) : '';
 scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
@@ -114,12 +111,14 @@ scopeEffect(() => {
               `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key
             )
               return;
+            const layers = withByHand(r.layers, now.byHand);
+            const codeLayers = layers.length ? undefined : r.codeLayers;
             selection.set({
               ...now,
-              layers: r.layers,
-              codeLayers: r.codeLayers,
+              layers,
+              codeLayers,
               scene: now.scene ?? (r.scene || undefined),
-              label: `${tr('pick.circle')} ${regionText(now.region)}${heldIn(r.layers, r.codeLayers)}`,
+              label: circledText(now.region, layers, codeLayers),
             });
           }),
         );
@@ -254,9 +253,10 @@ function Canvas(props: {
         region,
         path,
         layers,
+        ...(before.length ? { byHand: Object.fromEntries(before.map((p) => [p.layer, true])) } : {}),
         ...(!layers.length && r.codeLayers ? { codeLayers: r.codeLayers } : {}),
         scene: r.scene || before[0]?.scene,
-        label: `${tr('pick.circle')} ${regionText(region)}${heldIn(layers, r.codeLayers)}`,
+        label: circledText(region, layers, r.codeLayers),
       });
     });
   };

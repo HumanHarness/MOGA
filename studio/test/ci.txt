@@ -97,6 +97,7 @@ studio/test/proxy.test.tsx
 studio/test/public-share.test.tsx
 studio/test/rail-scroll.test.tsx
 studio/test/rail-tips.test.tsx
+studio/test/region-kept.test.tsx
 studio/test/remote-delete.test.tsx
 studio/test/reopen-window.test.tsx
 studio/test/resize-preview.test.tsx

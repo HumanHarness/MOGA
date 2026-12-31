@@ -90,9 +90,9 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
       <LitOnStage boxes={all()} k={k()} />
       <UnitsOnStage boxes={all()} k={k()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch; a
-          picked one is outlined above where the stage draws it now (moved by a drag too), so not again where it was */}
+          picked one is outlined above where the stage draws it now (moved by a drag too), so not again where it was, and one a person took out of it is not outlined */}
       {Object.entries(regionNow())
-        .filter(([name]) => !shown().some((p) => p.layer === name))
+        .filter(([name]) => selection()?.byHand?.[name] !== false && !shown().some((p) => p.layer === name))
         .map(([name, b]) => (
           <Box
             box={b}

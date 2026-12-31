@@ -33,6 +33,7 @@ import {
   type Selection,
 } from '../store';
 import { frameRate } from './frame-rate';
+import { circledText } from './describe';
 import { addNote } from '../notes';
 import { isSound } from './tab-look';
 import { changeLook, hiddenLayers, hiddenPicks, solo, soloLayers, alonePicks } from './visibility';
@@ -153,15 +154,22 @@ export function elementsOf(s: Selection | null | undefined): ElementPick[] {
 /**
  * Picking is additive everywhere (docs/decisions/studio.md#selection-model): a press on an element, on the frame, on its
  * row in the element list or on its nearby chip, adds it to what is picked, and a press on one already picked takes it
- * out. A press on nothing lets everything go (and Esc, and the toolbar's ✕). A circled region becomes the elements it
- * held, and a stretch the person set on a region or a range is kept.
+ * out. A press on nothing lets everything go (and Esc, and the toolbar's ✕). A circled region stays as the elements in it
+ * change, until its own ✕ takes it out (said-moment.ts dropRegion), and a stretch the person set is kept.
  */
 export function toggleLayer(scene: string, layer: string, box?: Region) {
   const s = untracked(selection);
   const before = elementsOf(s);
-  const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
   const one = { scene, layer };
-  const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
+  const adds = !before.some((k) => samePick(k, one));
+  const picks = adds ? [...before, one] : before.filter((k) => !samePick(k, one));
+  if (s?.scope === 'frame' && s.region) {
+    const layers = picks.map((k) => k.layer);
+    const label = circledText(s.region, layers);
+    selection.set({ ...s, scene: s.scene || scene, layers, codeLayers: undefined, byHand: { ...s.byHand, [layer]: adds }, label });
+    return loadPicked(untracked(selection));
+  }
+  const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
   // a stretch the person dragged out stays as the pick grows or shrinks
@@ -169,6 +177,11 @@ export function toggleLayer(scene: string, layer: string, box?: Region) {
   const after = untracked(selection);
   if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
 }
+/** What a circled region holds, with what a person added to it or took out of it by hand. */
+export const withByHand = (held: string[], byHand: Record<string, boolean> = {}) => [
+  ...held.filter((l) => byHand[l] !== false),
+  ...Object.keys(byHand).filter((l) => byHand[l] && !held.includes(l)),
+];
 /** A pick of one element: alone, or with Ctrl, Command or `additive` added to what is picked. */
 export function selectElement(scene: string, layer: string, box?: Region, held?: Held, additive = false) {
   return (togglesOne(held) || additive ? toggleLayer : pickLayer)(scene, layer, box);

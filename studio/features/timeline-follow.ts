@@ -35,6 +35,7 @@ onRows((before, after) => {
     ...(s.layer ? { layer: to(s.layer) } : {}),
     ...(s.layers ? { layers: s.layers.map(to) } : {}),
     ...(s.codeLayers ? { codeLayers: s.codeLayers.map(to) } : {}),
+    ...(s.byHand ? { byHand: Object.fromEntries(Object.entries(s.byHand).map(([l, on]) => [to(l), on])) } : {}),
     ...(s.picks ? { picks: s.picks.map((p) => ({ ...p, layer: to(p.layer) })) } : {}),
   };
   selection.set(next);
