@@ -86,6 +86,9 @@ use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
+/// Nearer ones too, where a key frame between lets the reader leave out this many frames. A seek costs about 13 ms to its first
+/// frame, and a 4K HEVC 10-bit frame about 6 ms to decode (an RTX 3090).
+const LEAVES_OUT: usize = 8;
 /// Media Foundation counts time in 100 ns.
 const TICKS: f64 = 1e7;
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -1327,6 +1330,15 @@ fn on_video_engine(sample: &IMFSample) -> bool {
     })
 }
 
+/// Whether a reader at frame `next` reaches `index` by decoding on, not from the key frame before it. `keys`: the
+/// clip's key frames, in order.
+fn reads_on(next: usize, index: usize, keys: &[usize]) -> bool {
+    let nearer = keys[..keys.partition_point(|&k| k <= index)]
+        .last()
+        .is_some_and(|&k| k >= next + LEAVES_OUT);
+    index >= next && index - next <= AHEAD && !nearer
+}
+
 impl Clip {
     fn seek(&mut self, index: usize) -> Result<(), Error> {
         // to the key frame before it, by the key frame's own time: asked for the frame's, the reader takes the last key
@@ -1400,8 +1412,7 @@ impl Clip {
 
     /// Frame `index`, or None when it came from the GPU's reader but not from its video engine.
     fn read(&mut self, index: usize) -> Result<Option<Picture>, Error> {
-        let ahead = self.next.is_some_and(|n| index >= n && index - n <= AHEAD);
-        if !ahead {
+        if !self.next.is_some_and(|n| reads_on(n, index, &self.keys)) {
             if self.seat.is_none() && self.wants_gpu {
                 self.enter_gpu()?;
             }
@@ -1986,6 +1997,22 @@ fn decoder_share(counter: PDH_HCOUNTER, adapter: &str, items: &mut Vec<u64>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A jump forward starts at a key frame on its way when that leaves enough frames out, and never at one it is past.
+    #[test]
+    fn a_jump_past_a_key_frame_starts_there() {
+        let keys = [0, 30, 60, 90];
+        assert!(reads_on(5, 5, &keys));
+        assert!(reads_on(5, 29, &keys));
+        assert!(!reads_on(2, 34, &keys));
+        // the key frame is nearly reached: a seek would save nothing
+        assert!(reads_on(28, 31, &keys));
+        assert!(reads_on(30, 59, &keys));
+        // back, and too far with no key frame between
+        assert!(!reads_on(31, 30, &keys));
+        assert!(!reads_on(1, 200, &[0]));
+        assert!(reads_on(3, 9, &[]));
+    }
 
     /// A 1080p H.264 clip is stored 1088 rows tall; the decoder says so only when the first frame is read, by changing
     /// the type. Every frame, the first and later ones, shows 1080 rows of the picture, with none of the 8 padding rows.
