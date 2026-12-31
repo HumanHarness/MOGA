@@ -648,6 +648,15 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   cores of a Linux container; one with plain boxes, or with little that changes, took as long as before. At 2048 a page
   with a few small changes spread over it took 1.6 times as long.
 
+  <a id="smaller-pages"></a>**A preview shown smaller has its pages painted smaller** (#3203), at a half or a quarter of
+  their size (`scene::page_part`), and laid out as they are: DevTools' `Emulation.setDeviceMetricsOverride` keeps the
+  page's own width, height and `devicePixelRatio` of 1, and scales what is painted. The same 4K page takes 92 ms a frame
+  whole, 38 ms at a half and 14 ms at a quarter. A device scale factor under 1 is as fast and lays the page out anew on
+  the larger pixels: a border of 1 px came out 4 px wide at a quarter, and boxes after it moved by up to 3 pixels of a
+  960-pixel view. With the override, text of 24 to 220 px moved by at most 0.6 pixels of the view against the whole page
+  scaled down, and thin lines fade as the export's do. A canvas keeps its own buffer, so a WebGL page saves less. The
+  marker under a page is one row at a quarter, so a page whose height four does not divide is painted at a half.
+
   Compositing on the GPU too was slower for a page with no WebGL (15.5 against 7.5 ms a frame), took more memory and
   changed its pixels. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and is left
   until a measurement needs it. Two exports on one GPU are the same bytes; another GPU may round WebGL differently. The fixtures export the same bytes twice there as well, pixel for pixel equal

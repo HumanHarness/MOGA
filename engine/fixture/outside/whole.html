@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Its left half is green while the page finds its whole size and one device pixel to each of its own. -->
+<style>
+  body {
+    margin: 0;
+    background: #000;
+  }
+  #size {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 50%;
+    height: calc(var(--moga-height) - 8px);
+    background: #f00;
+  }
+  #foot {
+    position: absolute;
+    left: 0;
+    top: calc(var(--moga-height) - 8px);
+    width: 50%;
+    height: 40px;
+    background: #00f;
+  }
+  #lines {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 50%;
+  }
+  #lines i {
+    display: block;
+    border-top: 1px solid #000;
+  }
+  #bar {
+    margin-top: 30px;
+    height: 40px;
+    background: #f00;
+  }
+</style>
+<div id="size"></div>
+<div id="foot"></div>
+<div id="lines">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+  <div id="bar"></div>
+</div>
+<script>
+  const whole = () => innerWidth === 320 && innerHeight >= 180 && devicePixelRatio === 1;
+  const first = whole();
+  let moved = 0;
+  addEventListener('resize', () => moved++);
+  moga.onFrame(() => (document.querySelector('#size').style.background = first && whole() && !moved ? '#0f0' : '#f00'));
+</script>
