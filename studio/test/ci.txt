@@ -11,6 +11,7 @@ studio/test/chat-steps.test.tsx
 studio/test/clip-label.test.tsx
 studio/test/clip-menu-picked.test.tsx
 studio/test/cloud-told.test.tsx
+studio/test/comment-tool.test.tsx
 studio/test/compare-edits.test.tsx
 studio/test/compare-mode.test.tsx
 studio/test/compare-tap-play.test.tsx

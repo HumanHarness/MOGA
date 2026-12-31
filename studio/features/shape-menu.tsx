@@ -31,7 +31,7 @@ export function ShapeMenu(props: { selected: boolean; compact?: boolean; onSelec
           testID="camera-tool-shape"
           accessibilityState={{ selected: props.selected }}
           accessibilityLabel={tr('preview.shape') + ' · ' + tr(choice().label)}
-          tooltip={<Hint off={open()}>{tr(choice().label) + ' (Q) · ' + tr('preview.shape_options')}</Hint>}
+          tooltip={<Hint off={open()}>{tr('preview.shape_draws', { shape: tr(choice().label) }) + ' (Q) · ' + tr('preview.shape_options')}</Hint>}
           class={`items-center justify-center rounded-(--radius-full) ${props.compact ? 'px-(--space-2)' : 'px-(--space-3)'} ${props.selected ? 'bg-secondary-container' : 'hover:bg-surface-container-highest'}`}
         >
           <Icon name={choice().icon} size={16} tone={props.selected ? 'on-secondary-container' : 'muted-foreground'} />
