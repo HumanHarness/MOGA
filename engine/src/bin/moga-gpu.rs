@@ -992,7 +992,8 @@ fn run() -> Result<(), String> {
             check_frame(gpu, line.n)?;
             read_back(gpu, &target, w, h).map_err(|e| format!("frame {}: {e}", line.n))
         });
-        let pixels = pollster::block_on(drawn).map_err(|e| lost_at(line.n, e))?;
+        let pixels =
+            pollster::block_on(drawn).map_err(|e| lost_at(line.n, e, painter.media.as_ref()))?;
         let c = Instant::now();
         if observe {
             let snapshot = gpu
@@ -1427,13 +1428,33 @@ impl Export {
                 let n = film.number(i);
                 let base = *first.get_or_insert(n);
                 let a = Instant::now();
-                let prims = film.paint(i, painter, self.size);
+                let mut prims = film.paint(i, painter, self.size);
                 prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
                 if i + lead < count {
                     film.preroll(i + lead, lead as u64, painter);
                 }
                 let b = Instant::now();
-                let working = gpu.draw_working(&prims);
+                let mut working = gpu.draw_working(&prims);
+                if let Some(why) = gpu.refused_frame()
+                    && why.contains(gpu::NO_MEMORY)
+                    && let Some(media) = painter.media.as_mut()
+                {
+                    // Once more with nothing kept from the frames before, and the clips decoded in main memory: a clip on the
+                    // GPU's decoder holds near 300 MB there at 4K, and other programs take memory at any time.
+                    drop(prims);
+                    media.leave_gpu();
+                    gpu::wait(
+                        &gpu.device,
+                        &gpu.queue,
+                        wgpu::PollType::Wait {
+                            submission_index: None,
+                            timeout: Some(gpu::PATIENCE),
+                        },
+                    )?;
+                    prims = film.paint(i, painter, self.size);
+                    prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
+                    working = gpu.draw_working(&prims);
+                }
                 check_frame(gpu, n)?;
                 times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
                 encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
@@ -1447,7 +1468,7 @@ impl Export {
                     && (n + 1 - base).is_multiple_of(gop);
                 Ok(part_ends || i + 1 == count)
             });
-            from = to.map_err(|e| lost_at(film.number(at), e))?;
+            from = to.map_err(|e| lost_at(film.number(at), e, painter.media.as_ref()))?;
             if from == count {
                 break;
             }
@@ -1457,7 +1478,7 @@ impl Export {
             encoded.append(&mut encoder.times);
             let (summary, light) = encoder
                 .finish(&gpu.device, &gpu.queue)
-                .map_err(|e| lost_at(n, e))?;
+                .map_err(|e| lost_at(n, e, painter.media.as_ref()))?;
             parts.keep(ext, base, n + 1, &summary, light)?;
             kept.push(summary);
             brightest = encode::light::Light::brighter(brightest, light);
@@ -1486,7 +1507,7 @@ impl Export {
         });
         let (mut summary, light) = encoder
             .finish(&gpu.device, &gpu.queue)
-            .map_err(|e| lost_at(last, e))?;
+            .map_err(|e| lost_at(last, e, painter.media.as_ref()))?;
         if let Some(parts) = &segments {
             let base = first.unwrap_or(last);
             parts.keep(ext, base, last + 1, &summary, light)?;
@@ -1614,8 +1635,17 @@ fn check_frame(gpu: &Renderer, n: u64) -> Result<(), String> {
 }
 
 /// An error at frame `n` of the film. A GPU lost, or stopped again and again, is said with that frame: the encoder counts from the
-/// export's first, and one it was still waiting for may be a few before.
-fn lost_at(n: u64, e: String) -> String {
+/// export's first, and one it was still waiting for may be a few before. One without the video memory for the frame is
+/// said with the files of `media` it shows.
+fn lost_at(n: u64, e: String, media: Option<&moga_gpu::media::Media>) -> String {
+    if e.contains(gpu::NO_MEMORY) {
+        let shows = media.map_or(String::new(), |m| m.shows());
+        return format!(
+            "frame {n}: {}: {} for all it shows ({shows})",
+            gpu::REFUSED,
+            gpu::NO_MEMORY
+        );
+    }
     [gpu::LOST, gpu::STOPPED]
         .into_iter()
         .find(|why| e.contains(why))

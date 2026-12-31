@@ -836,7 +836,10 @@ impl Encoder {
         // the frame last gone back to, and how often it was drawn
         let mut tries = (from, 1);
         loop {
-            let done = frame(self, gpu, i).and_then(|last| {
+            let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+            // what the device refuses beside the drawing (the encoder's planes, a target) is an error of this frame too
+            let done = crate::gpu::or_refused(&device, &queue, || {
+                let last = frame(self, gpu, i)?;
                 // one gone back to is taken before the next is drawn, whose work may be what is stopped each time
                 if last || (i == tries.0 && tries.1 > 1) {
                     self.drain(&gpu.device, &gpu.queue)?;

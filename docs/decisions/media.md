@@ -97,7 +97,9 @@ renderer only records a copy from it, with every picture's copies and conversion
 buffer then holds the frame in place of its pixels, which go back to the decoder's pool at once, so a frame read ahead
 is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
 texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
-The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
+The buffers are in main memory on every GPU. wgpu's Vulkan asks for memory on the GPU first, which with a resizable BAR is
+all of the card's: about 80 MB for each 4K clip, so 40 of them did not fit an RTX 3060's 6 GB (#3177, patched in
+`engine/vendor`). The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
 budget (the memory ledger's, below); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
 (craft's ProRes and DNx, libav's NV12 and 4:2:0 frames) packs them straight into such a buffer (`staging::pack`), one
 pass over the frame instead of a pack and a copy: 4K ProRes HQ from 39.5 to 34.2 ms a frame decoded, packed and staged
@@ -195,6 +197,13 @@ be counted because it does not hold all it will: on Windows twenty 4K clips pass
 hundred MB together within the next frame, and every export under a limit ended there. 40 clips of 4K in one frame, in a
 container of 1.5 GB: ended by the system before, 25 s for 3 frames and a peak of 0.7 GB now, against 16 s with 8 GB
 before this rule.
+
+Video memory can run out as well (#3177), and nobody can ask beforehand how much a frame takes: other programs hold it
+too. An export keeps on the GPU only the pictures of the frame it draws, and makes the next frame's in their textures (a
+preview keeps two frames' for a view drawn beside another). When the GPU still refuses a frame, the export closes its
+clips and draws that frame once more from clips decoded in main memory, with nothing kept from the frames before: a 4K
+clip on NVIDIA's decoder holds near 300 MB. If that is refused too, the export ends and names the frame and its files.
+What the GPU refuses beside the drawing, as for the encoder, ends it the same way.
 
 A software decoder keeps pictures for each of its threads, so it gets few: `media::cpu::threads` in libav, and four at
 most in Media Foundation, which left alone goes by the processors. Twenty 4K clips on Windows held 10.6 GB so and
