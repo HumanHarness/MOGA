@@ -9,7 +9,8 @@ import { findElement } from '../../core/tsx-attr.ts';
 import { importedFile, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { tsxWorld } from '../../core/tsx-world.ts';
 import { sourceFiles } from '../engine-preview.ts';
-import { fingerprint, Library, type Judgement } from '../library.ts';
+import { examplesFor, type NoteReader } from '../feedback.ts';
+import { fingerprint, type Judgement } from '../library.ts';
 import type { Project } from '../project.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { tsxTarget } from '../tsx-target.ts';
@@ -87,8 +88,8 @@ function elementAt(dir: string, rel: string, id: string): TsxEl | undefined {
 }
 
 /** Where a bad example is back in a TSX composition: each element, in its file or one it imports, that looks as the one judged did. */
-export function repeatsIn(project: Project, rel: string): { example: Example; element: string }[] {
-  const bad = new Map(new Library(project).examples({ verdict: 'bad' }).flatMap((e) => (e.hash ? [[e.hash, e] as const] : [])));
+export function repeatsIn(project: Project, rel: string, reader: NoteReader): { example: Example; element: string }[] {
+  const bad = new Map(examplesFor(project, reader, { verdict: 'bad' }).flatMap((e) => (e.hash ? [[e.hash, e] as const] : [])));
   if (!bad.size) return [];
   const out: { example: Example; element: string }[] = [];
   const seen = new Set<string>();

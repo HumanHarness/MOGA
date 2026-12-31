@@ -334,12 +334,20 @@ A person who never uses a panel (the conversation, the library, the Marketplace)
 <a id="feedback-batch"></a>
 _Accepted 2026-12-09 (#807)._
 
-A person reviewing a film leaves many notes and wants them read together, as a code review's comments go together when it is sent. So every note the selection toolbar keeps is held (`held`): no agent sees it, in `inbox`, `wait_feedback`, `timeline` or `trail`. The toolbar has one way to keep a note, 批注, with the chat on the rail or not; there is no quote or send beside it, since handing the batch covers both.
+A person reviewing a film leaves many notes and wants them read together, as a code review's comments go together when it is sent. So every note the selection toolbar keeps is held (`held`): no agent sees it, whichever operation it reads feedback by (`examplesFor` and `exampleFor` in `ops/feedback.ts` are the one way an operation reads it for a caller). An agent outside MOGA is told only how many are kept (`kept` in `inbox` and `wait_feedback`), so it can say they were not sent. The toolbar has one way to keep a note, 批注, with the chat on the rail or not; there is no quote or send beside it, since handing the batch covers both.
 
 交给 Agent · n, by 批注 under the play bar and at the foot of 反馈's 批注 side ([feedback §15](feedback.md#feedback-panel)), counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted (at 反馈's foot also reworded, `edit_held_note`), and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
 
 - 内置 Agent (the chat's icon), to the built-in agent, only for a person who works with it ([agent mode](feedback.md#agent-mode)) and keeps 反馈 on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
-- 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each names its recipient directly and describes delivery on hover. 内置 Agent uses the chat icon with a paper plane, 外部 Agent a bot with a note (`Button` `iconBadge`).
+- 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does): each names its recipient directly and describes delivery on hover. 内置 Agent uses the chat icon with a paper plane, 外部 Agent a bot with a note (`Button` `iconBadge`).
+
+What happens to a note is said where the person looks (2026-12-31, #3188): three people new to MOGA each took a kept note for a sent one, and did not know that DeepSeek Harness is an outside agent.
+
+- The first note of a batch says, over 交给 Agent, that it was kept and not sent (the snack bar would lie over that button).
+- One line over the two buttons says who each agent is, by the names of programs people use. This replaces the rule that the buttons go without words.
+- Handed to outside agents with none waiting, the list stays open on what was handed, with one sentence to copy to the agent, until an agent has read them: MOGA cannot wake a program that is idle.
+- Handed to the built-in agent, the composer says the notes in it are still to be sent.
+- A fix an agent made stays under 已发送 as 已改，等你看 until the person settles it.
 
 ## 18. Setting up a model service says what it still needs, as the service named it
 

@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import { notesOnFor } from '../inbox.ts';
-import { Library } from '../library.ts';
+import { examplesFor } from '../feedback.ts';
+import { notesOnFor, readerFor } from '../inbox.ts';
 import { probeMedia } from '../media-read.ts';
 import { AUDIO, probeReference } from '../references.ts';
 
@@ -38,7 +38,7 @@ export function clipTimeline(ctx: Context, i: { reference?: string; media?: stri
       height: r.height,
       compositions: [],
       tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ in: '', element: r.name, start: 0, end: r.duration }] }],
-      examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
+      examples: examplesFor(ctx.project, readerFor(ctx), { reference: r.path }).map(({ snapshot: _s, ...e }) => e),
       notes: notesOnFor(ctx, `reference:${r.path}`), // comments on the video itself, on its own clock (ops/note-on.ts)
     };
   }

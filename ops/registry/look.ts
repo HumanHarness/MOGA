@@ -15,7 +15,8 @@ import { colourAt, filePath } from '../media-ids.ts';
 import { describedRef, descriptionOf } from '../descriptions.ts';
 import * as history from '../history.ts';
 import { frameDiff } from '../frame-diff.ts';
-import { Library } from '../library.ts';
+import { exampleFor } from '../feedback.ts';
+import { readerFor } from '../inbox.ts';
 import { lookSheet, type Still } from '../render.ts';
 import { drawnLang, needComposition } from '../tsx-target.ts';
 import { versionFolder } from '../engine-history.ts';
@@ -72,7 +73,7 @@ export const REFERENCE_FRAME = rpcOperation('reference_frame', {
       fs.writeFileSync(out, await stillOf({ file }, { format: 'png', look }));
       return { reference: i.picture, t: 0, file: rel(ctx, out) };
     }
-    const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
+    const e = i.example ? exampleFor(ctx.project, readerFor(ctx), i.example) : undefined;
     if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
     const ref = e?.reference ?? i.reference;
     if (!ref) throw new Error('give reference (and t) or example');
@@ -110,7 +111,7 @@ export async function look(
         .map(Number);
   const n = cols * rows;
   const one = i.t !== undefined && !times;
-  const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
+  const e = i.example ? exampleFor(ctx.project, readerFor(ctx), i.example) : undefined;
   // a file under media/: a video is looked at as a reference is, a picture as it is
   const media = i.media === undefined ? undefined : filePath(ctx.project.dir, String(i.media));
   if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw coded('media/missing', { name: media }, `no media file "${media}" (search kind media)`);

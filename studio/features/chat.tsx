@@ -566,6 +566,15 @@ function Composer() {
       >
         <Previews drafts={drafts()} />
         <DraftMoments chat={chat()?.id} />
+        {/* 交给内置 Agent puts the batch here, which reads as sent until this says it is not */}
+        <If when={draftQuotes().some((q) => q.kind === 'note')}>
+          <Text
+            class="px-(--space-2) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+            testID="draft-unsent"
+          >
+            {tr('feedback.in_composer')}
+          </Text>
+        </If>
         <View class="flex-row flex-wrap gap-(--space-2) px-(--space-2) pt-(--space-2)" testID="draft-chips">
           <If when={focusRef()}>
             <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>

@@ -46,6 +46,22 @@ test('notes a person holds reach no agent until they hand the batch over, then a
   assert.ok(!(await run(agent, 'timeline', { composition: 'teaser' })).notes.some((n: any) => n.id === b.id));
   assert.ok(!(await run(agent, 'trail', { composition: 'teaser' })).notes.some((n: any) => n.id === b.id));
   assert.equal((await run(agent, 'wait_feedback', { seconds: 1 })).timeout, true);
+  // nor by searching, by its id, or in a count that says something is open
+  const searched = await run(agent, 'search', { kind: 'feedback', q: '第一条' });
+  assert.ok(!JSON.stringify(searched).includes(a.id));
+  for (const [name, input] of [
+    ['get_example', { id: a.id }],
+    ['lookup', { ref: `feedback:${a.id}` }],
+    ['search', { ref: `feedback:${a.id}` }],
+  ] as const)
+    await assert.rejects(run(agent, name, input), /not found/, name);
+  assert.ok((await run(person, 'lookup', { ref: `feedback:${a.id}` })).title.includes('第一条'));
+  const open = async (ctx: typeof agent) => (await run(ctx, 'info', {})).compositions.find((c: any) => c.name === 'teaser').openNotes;
+  assert.equal((await open(person)) - (await open(agent)), 2);
+  // it hears only how many are kept, so it can tell the person they were not sent
+  assert.equal((await run(agent, 'inbox', {})).kept, 2);
+  assert.equal((await run(agent, 'wait_feedback', { seconds: 1 })).kept, 2);
+  assert.equal((await run(person, 'inbox', { peek: true })).kept, undefined);
   // an agent cannot hold its own notes
   const own = await run(agent, 'add_note', { composition: 'teaser', t: 3, text: '查一下', held: true });
   assert.equal(own.held, undefined);
@@ -55,6 +71,7 @@ test('notes a person holds reach no agent until they hand the batch over, then a
   assert.deepEqual((await run(person, 'hand_feedback', { composition: 'teaser' })).handed, 2);
   const got = await waiting;
   assert.deepEqual(got.notes.map((x: any) => x.id).sort(), [a.id, b.id].sort());
+  assert.equal(got.kept, undefined);
 });
 
 test('a held note is reworded in place until it is handed, then keeps its words', async () => {
@@ -102,4 +119,26 @@ test('notes handed to the built-in agent reach it alone, never an agent outside 
   assert.ok(!(await run(agent, 'list_notes', { composition: 'teaser' })).some((n: any) => n.id === a.id));
   assert.equal((await run(agent, 'wait_feedback', { seconds: 1 })).timeout, true);
   assert.equal((await run(person, 'list_notes', { composition: 'teaser' })).find((n: any) => n.id === a.id).toChat, true);
+});
+
+test('a good or bad mark a person holds reaches no agent either', async () => {
+  const e = await run(person, 'mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 1, note: '太挤了', held: true, still: false });
+  assert.ok((await run(person, 'list_examples', {})).some((x: any) => x.id === e.id));
+  for (const [name, input] of [
+    ['list_examples', {}],
+    ['list_notes', { composition: 'teaser' }],
+    ['timeline', { composition: 'teaser' }],
+    ['check_examples', {}],
+    ['search', { kind: 'feedback', q: '太挤了' }],
+    ['lint', { composition: 'teaser' }],
+  ] as const)
+    assert.ok(!JSON.stringify(await run(agent, name, input)).includes(e.id), name);
+  await assert.rejects(run(agent, 'get_example', { id: e.id }), /not found/);
+  await run(person, 'hand_feedback', { composition: 'teaser' });
+  assert.ok((await run(agent, 'inbox', {})).notes.some((n: any) => n.id === e.id));
+  // an agent holds nothing back from the person's other agents
+  assert.equal(
+    (await run(agent, 'mark_example', { verdict: 'good', scope: 'frame', composition: 'teaser', t: 1, note: 'ok', held: true, still: false })).held,
+    undefined,
+  );
 });

@@ -174,6 +174,13 @@ function said(m: Message) {
   };
 }
 
+/** How many notes the person wrote and has not handed over: an agent outside never reads one, only says they are there, as a
+ * person who thinks they were sent waits for an answer. */
+function keptIn(p: Project, at: { composition?: string; on?: string }, me: Who): { kept?: number } {
+  const kept = readerKind(me) === 'outside' ? notesIn(p, at).filter((e) => e.held).length : 0;
+  return kept ? { kept } : {};
+}
+
 /** Every piece of feedback in the project (or on one composition, or one library item `on`): comments and good or bad
  * marks on compositions, and comments on any other library item (ops/note-on.ts). */
 function notesIn(p: Project, at: string | { composition?: string; on?: string } = {}, me?: Who): Example[] {
@@ -302,6 +309,7 @@ export async function inbox(ctx: Caller, i: { composition?: string; on?: string;
       ...(i.all ? { thread: all.slice(1).map(said), unread: news.length } : { new: news.filter((m) => !m.opening).map(said) }),
     })),
     ...(rows.length > limit ? { more: rows.length - limit } : {}),
+    ...keptIn(ctx.project, i, me),
   };
   if (!i.peek)
     markRead(
@@ -345,7 +353,7 @@ export async function waitFeedback(
       const waited = Math.round((Date.now() - start) / 1000);
       const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), ...(i.on ? { on: i.on } : {}), peek: true, limit: 1 });
       if (peek.notes.length) return { waited, ...(await read()) };
-      if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true };
+      if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true, ...keptIn(ctx.project, i, me) };
       ctx.progress?.({ done: waited, total: seconds, message: 'waiting for feedback' });
       await new Promise((ok) => setTimeout(ok, 1000));
     }
@@ -393,8 +401,10 @@ export function feedbackState(p: Project, composition: string | { composition?: 
   return { waiting, read };
 }
 
+/** Who reads feedback in this call. */
+export const readerFor = (ctx: Omit<Caller, 'project'>) => readerKind(whoOf(ctx));
 /** A composition's notes as the caller may see them: an agent none a person still holds for a batch. */
-export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, readerKind(whoOf(ctx)));
+export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, readerFor(ctx));
 /** A library item's comments (on, kind:name) as the caller may see them, each with how many of its messages the caller
  * has not read, when any: what a timeline of an asset or a reference video carries. */
 export const notesOnFor = (ctx: Caller, on: string) => withUnread(unreadOn(ctx, { on }), notesOn(ctx.project, on, readerKind(whoOf(ctx))));

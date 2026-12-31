@@ -7,6 +7,7 @@ import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { tsxNames } from '../tsx-list.ts';
+import { readerFor } from '../inbox.ts';
 import { againstGoldens, ci, ciFrames, ciSheet, openNotes, type CiResult } from '../verify.ts';
 import { S } from './inputs.ts';
 import { tsxLint } from './tsx-read.ts';
@@ -40,7 +41,7 @@ async function tsxCi(ctx: Context, i: { update?: boolean; composition?: string }
         visualDiffs: [],
         written: 0,
         sheets: [],
-        openNotes: openNotes(project, composition),
+        openNotes: openNotes(project, composition, readerFor(ctx)),
       };
       out.push(result);
       // one that does not compile has no frames: its errors fail the check

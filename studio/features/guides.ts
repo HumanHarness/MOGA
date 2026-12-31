@@ -4,21 +4,7 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import {
-  active,
-  chat,
-  draftQuotes,
-  draftRefs,
-  engines,
-  examples,
-  info,
-  playhead,
-  selection,
-  shownComposition,
-  tabs,
-  type Selection,
-  shownNotes,
-} from '../store';
+import { active, chat, engines, examples, info, playhead, selection, shownComposition, tabs, type Selection, shownNotes } from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { compositionTab, openComposition } from './open-composition';
 import { settingsOpen } from './settings-open';
@@ -156,11 +142,8 @@ const sent = () => chat()?.messages.filter((m) => m.role === 'user').length ?? 0
  * Never sent to a model and never saved; the conversation that was open comes back once the demo is over. */
 const SAMPLE = 'guide-sample';
 let before: Chat | null | undefined;
-/** The composer's quotes and references before the demo kept its comment (keeping one quotes it there). */
-let composer: { quotes: ReturnType<typeof draftQuotes>; refs: ReturnType<typeof draftRefs> } | undefined;
 const keepComment = () => {
-  composer ??= { quotes: draftQuotes(), refs: draftRefs() };
-  spots().get('toolbar-keep')?.press?.();
+  spots().get('toolbar-send')?.press?.();
   showSample();
 };
 const showSample = () => {
@@ -179,8 +162,6 @@ const showSample = () => {
 const hideSample = () => {
   if (before !== undefined && chat()?.id === SAMPLE) chat.set(before);
   before = undefined;
-  if (composer) batch(() => (draftQuotes.set(composer!.quotes), draftRefs.set(composer!.refs)));
-  composer = undefined;
 };
 const said = () => examples().length + shownNotes().length;
 /** A task with its title and why read from `guide.<id>.*` in the language shown at the time (getters, never copied). */
@@ -292,10 +273,10 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
             text: () => ((kept().said = said()), tr('guide.comment.text')),
             say: () => tr('guide.comment.say3'),
           },
-          // kept as a note, not sent: the answer is the tour's sample
           { do: 'press', target: 'toolbar-send', say: () => tr('guide.comment.say4'), act: keepComment },
           // the save lands a moment later: the person's turn counts from after it, or the demo's own would end that turn
           { do: 'wait', target: 'playbar-row', until: () => said() > kept().said, say: () => tr('guide.comment.say4') },
+          { do: 'point', target: 'hand-feedback', say: () => tr('guide.comment.say7'), film: true },
           { do: 'point', target: 'messages', say: () => tr('guide.comment.say6'), open: 'chat' },
         ],
         after: hideSample,

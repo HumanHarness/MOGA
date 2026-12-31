@@ -12,7 +12,7 @@ import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
+import { examplesFor, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
 import { noteAttrs } from './note-attrs.ts';
 import { whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
@@ -378,7 +378,7 @@ export class Chats {
       }
       if (r.kind === 'reference') {
         const v = probeReference(this.project.dir, filePath(this.project.dir, r.id));
-        const es = lib.examples({ reference: v.path });
+        const es = examplesFor(this.project, 'chat', { reference: v.path });
         const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
         return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
