@@ -531,17 +531,19 @@ async function previews(o: Common & { play: string; media?: string }) {
 /** A play as the Studio logs it when it stops (studio/ext/moga-native/src/play_stats.rs). */
 export function studioPlays(log: string) {
   const line =
-    /stage play: (\d+) frames over ([\d.]+) s at ([\d.]+) fps .*?on screen every ([\d.]+)\/([\d.]+)\/([\d.]+) ms .*?, (\d+) skipped, sound moved (?:(\d+) times|\(no sound\))/g;
+    /stage play: (\d+) frames over ([\d.]+) s at ([\d.]+) fps .*?on screen every ([\d.]+)\/([\d.]+)\/([\d.]+) ms .*?, (\d+) skipped, (\d+) with a late page, sound moved (?:(\d+) times|\(no sound\))/g;
   return [...log.matchAll(line)].map((m) => {
-    const [frames, seconds, fps, p50, p95, max, skipped] = m.slice(1, 8).map(Number) as [number, number, number, number, number, number, number];
-    const sound = m[8] === undefined ? undefined : Number(m[8]);
+    const [frames, seconds, fps, p50, p95, max, skipped, late] = m.slice(1, 9).map(Number) as [number, number, number, number, number, number, number, number];
+    const sound = m[9] === undefined ? undefined : Number(m[9]);
     const missed: string[] = [];
     if (seconds < SECONDS - 1) missed.push(`played ${seconds} s of ${SECONDS}`);
     if (frames / (frames + skipped) < LIMITS.shown) missed.push(`${skipped} frames skipped`);
+    const fresh = (frames - late) / frames;
+    if (fresh < LIMITS.fresh) missed.push(`${(100 * fresh).toFixed(1)}% of page frames on time`);
     if (p95 > (LIMITS.gap * 1000) / fps) missed.push(`a new frame every ${p95} ms at p95`);
     if (sound === undefined) missed.push('no sound');
     else if (sound) missed.push(`sound moved ${sound} times`);
-    return { frames, seconds, fps, gapMs: { p50, p95, max }, skipped, soundMoves: sound, missed };
+    return { frames, seconds, fps, gapMs: { p50, p95, max }, skipped, latePages: late, soundMoves: sound, missed };
   });
 }
 

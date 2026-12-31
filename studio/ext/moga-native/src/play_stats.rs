@@ -6,7 +6,10 @@
 //! info, so it is not shown there.
 //!
 //! `stage play: 1800 frames over 60.0 s at 30.000 fps (33.3 ms): on screen every 27.8/34.7/34.7 ms (p50/p95/max),
-//! off an even cadence by 6.9 ms (p5 to p95) and 6.9 ms (all), 0 skipped, sound moved 0 times`
+//! off an even cadence by 6.9 ms (p5 to p95) and 6.9 ms (all), 0 skipped, 0 with a late page, sound moved 0 times`
+//!
+//! A frame has a late page when a web page of it was still at an earlier frame, or not there, for as long as the frame
+//! was on screen (#3203).
 //!
 //! The cadence is a straight line fitted through the frames' times by their film frame, so a clock that runs a
 //! little fast or slow (the sound card's) does not count. On a display whose refresh is no multiple of the film's
@@ -64,6 +67,10 @@ pub struct PlayStats {
     shown: Vec<(i64, f64)>,
     /// film frames real time skipped
     skipped: u64,
+    /// the film frame drawn last, while a page of it is not at its time
+    waits: Option<i64>,
+    /// film frames that went with a page still late
+    late: u64,
     began: Option<Instant>,
 }
 
@@ -84,6 +91,14 @@ impl PlayStats {
         self.last = Some((film, at));
     }
 
+    /// Film frame `film` was drawn, with every page of it at its time (`whole`) or not.
+    pub fn pages(&mut self, film: i64, whole: bool) {
+        if self.waits.is_some_and(|f| f != film) {
+            self.late += 1;
+        }
+        self.waits = (!whole).then_some(film);
+    }
+
     /// The play stopped: its line, at `fps`, with the sound's moves (None when it had no sound). None for a play
     /// that showed fewer than three frames. The tally starts again.
     pub fn stopped(&mut self, fps: f64, sound_moves: Option<u64>) -> Option<String> {
@@ -102,7 +117,8 @@ impl PlayStats {
         let q = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] * 1000.0;
         Some(format!(
             "stage play: {} frames over {:.1} s at {fps:.3} fps ({:.1} ms): on screen every {:.1}/{:.1}/{:.1} ms \
-             (p50/p95/max), off an even cadence by {:.1} ms (p5 to p95) and {:.1} ms (all), {} skipped, sound moved {}",
+             (p50/p95/max), off an even cadence by {:.1} ms (p5 to p95) and {:.1} ms (all), {} skipped, {} with a late page, \
+             sound moved {}",
             stats.shown.len(),
             end.saturating_duration_since(began).as_secs_f64(),
             per * 1000.0,
@@ -112,6 +128,7 @@ impl PlayStats {
             q(&off, 0.95) - q(&off, 0.05),
             q(&off, 1.0) - q(&off, 0.0),
             stats.skipped,
+            stats.late + u64::from(stats.waits.is_some()),
             sound_moves.map_or("(no sound)".to_owned(), |n| format!("{n} times")),
         ))
     }
@@ -173,5 +190,21 @@ mod tests {
         let late = play(Some(100));
         assert!(all(&late) > 9.0, "{late}");
         assert!(PlayStats::default().stopped(30.0, None).is_none());
+    }
+
+    /// A page that came while its frame was still on screen is not late; one that never did is, to the last frame.
+    #[test]
+    fn a_play_counts_the_frames_a_page_was_late_for() {
+        let start = Instant::now();
+        let mut stats = PlayStats::default();
+        for film in 0..10 {
+            stats.shown(film, start + Duration::from_millis(33 * film as u64));
+            stats.pages(film, ![3, 4, 6, 9].contains(&film));
+            if film == 4 {
+                stats.pages(film, true);
+            }
+        }
+        let line = stats.stopped(30.0, None).unwrap();
+        assert!(line.contains(", 3 with a late page,"), "{line}");
     }
 }

@@ -31,15 +31,23 @@ test('a play that showed nothing is refused, not passed or failed', () => {
   assert.equal(judgePlay({ ...played, pagesFresh: 300, pagesStale: 300 }).length, 1);
 });
 
-test("the Studio's line for a play is read, and a moved sound or an uneven play fails it", () => {
-  const line = (p95: number, skipped: number, sound: string) =>
-    `INFO stage play: ${600 - skipped} frames over 20.0 s at 30.000 fps (33.3 ms): on screen every 33.3/${p95}/50.1 ms (p50/p95/max), off an even cadence by 6.9 ms (p5 to p95) and 6.9 ms (all), ${skipped} skipped, sound moved ${sound}`;
+test("the Studio's line for a play is read, and a moved sound, a late page or an uneven play fails it", () => {
+  const line = (p95: number, skipped: number, sound: string, late = 0) =>
+    `INFO stage play: ${600 - skipped} frames over 20.0 s at 30.000 fps (33.3 ms): on screen every 33.3/${p95}/50.1 ms (p50/p95/max), off an even cadence by 6.9 ms (p5 to p95) and 6.9 ms (all), ${skipped} skipped, ${late} with a late page, sound moved ${sound}`;
   const plays = studioPlays(
-    [line(34.7, 0, '0 times'), line(80.2, 0, '0 times'), line(34.7, 60, '0 times'), line(34.7, 0, '2 times'), line(34.7, 0, '(no sound)')].join('\n'),
+    [
+      line(34.7, 0, '0 times'),
+      line(80.2, 0, '0 times'),
+      line(34.7, 60, '0 times'),
+      line(34.7, 0, '2 times'),
+      line(34.7, 0, '(no sound)'),
+      line(34.7, 0, '0 times', 6),
+      line(34.7, 0, '0 times', 600),
+    ].join('\n'),
   );
   assert.deepEqual(
     plays.map((p) => p.missed.length),
-    [0, 1, 1, 1, 1],
+    [0, 1, 1, 1, 1, 0, 1],
   );
 });
 

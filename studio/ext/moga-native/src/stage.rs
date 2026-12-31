@@ -2782,6 +2782,10 @@ impl GpuRenderer for Stage {
                     pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
                 });
                 let complete = prims.outside.is_empty() || (installed && persistent);
+                if self.playback.playing() {
+                    self.stats
+                        .pages(film, prims.outside.is_empty() || installed);
+                }
                 let whole = painted_whole(&session.painter, &prims) && complete;
                 // what it costs decides whether it is worth a file
                 if self.playback.playing() && whole {
