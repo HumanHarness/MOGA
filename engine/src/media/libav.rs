@@ -190,8 +190,7 @@ impl Backend for Libav {
         path: &Path,
         colour: Option<crate::colour::Source>,
     ) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, colour, self.hardware, Start::Asks)
-            .map(|c| Box::new(c) as Box<dyn Decoder>)
+        self.open_preroll(path, colour, Start::Asks)
     }
 
     fn places(&self) -> Option<&'static Places> {
@@ -212,6 +211,11 @@ impl Backend for Libav {
         colour: Option<crate::colour::Source>,
         start: Start,
     ) -> Result<Box<dyn Decoder>, Error> {
+        // no hardware decoder takes ProRes or DNx, and craft's gives their planes as they are, where FFmpeg's libraries
+        // take several times the cores and a conversion to RGB on the CPU
+        if let Some(clip) = super::craft::open(path, colour) {
+            return clip;
+        }
         Clip::open(path, colour, self.hardware, start).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
@@ -1199,6 +1203,28 @@ mod tests {
                 assert!(psnr > 40.0, "{hardware:?} frame {i}: {psnr:.1} dB");
             }
         }
+    }
+
+    /// ProRes keeps its planes: decoded by craft's decoder, not turned into RGB on the CPU (#3233).
+    #[test]
+    fn a_prores_clip_keeps_its_planes() {
+        let path = std::env::temp_dir().join(format!("moga-libav-{}.mov", std::process::id()));
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .args(["testsrc2=s=128x64:r=25:d=0.2", "-c:v", "prores_ks"])
+            .arg(&path)
+            .status();
+        assert!(made.unwrap().success());
+        for start in [Start::Asks, Start::Software] {
+            let clip = Libav::default().open_preroll(&path, None, start);
+            let picture = clip.unwrap().frame(3).unwrap();
+            assert!(
+                matches!(picture.layout, Layout::Yuv(_)),
+                "{:?}",
+                picture.layout
+            );
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// Forty random seeks on three clips open at once each land on the frame asked for (the frame decoded for it

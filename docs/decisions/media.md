@@ -20,14 +20,14 @@ uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows 
 `moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
 and shuffled.
 
-| platform   | decoder                                    | state                                                                                                                                    |
-| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                         |
-| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF)  |
-| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); the app carries its own (`libav-static`); a source build links the system's |
-| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                            |
-| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                   |
-| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                               |
+| platform   | decoder                                    | state                                                                                                                                                                            |
+| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                                                                 |
+| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF)                                          |
+| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); ProRes and DNx in process (`craft.rs`); the app carries its own (`libav-static`); a source build links the system's |
+| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                                                                    |
+| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                                                           |
+| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                                                                       |
 
 <a id="ffmpeg-fallback"></a>
 On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
@@ -97,6 +97,9 @@ ProRes 4444's alpha plane, which the conversion multiplies in), and chroma is sp
 sited (`yuv::Chroma::Bicubic`), the way the ffmpeg process's `full_chroma_int` conversion spread it: on ffmpeg's colour
 bars all but a few edge pixels land within one 8-bit step of what the process sent. A clip wider than 4096 is now shown
 at its own size, as Media Foundation shows one; the process scaled it down to 4096.
+
+On Linux FFmpeg's libraries took these clips until #3233, though craft was there: a 4K ProRes 422 frame cost 106 ms
+decoded and turned into RGB on 4 cores, against 57 ms in craft, and opening the clip 140–170 ms against 0.5.
 
 **Decoding below the drawing, frames staged off it (#1780).** Every thread that decodes runs below the drawing
 thread's priority (`media::cpu`): the decode-ahead workers, the pool ProRes splits a frame over, and the ffmpeg
