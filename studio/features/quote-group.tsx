@@ -291,3 +291,14 @@ export function AlsoChip(props: { composition?: string; quotes: Quote[]; refs: R
       .catch(() => text.set(tr('chat.agent_reads_failed')));
   return <PartChip label={tr('quote.also')} icon="eye" say={tr('quote.say_also')} text={text()} onOpen={() => load()} testID="quote-also" />;
 }
+
+/** Under the notes 交给内置 Agent put in the composer, which read as sent until this says they are not. */
+export function DraftUnsent() {
+  return (
+    <If when={draftQuotes().some((q) => q.kind === 'note')}>
+      <Text class="px-(--space-2) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="draft-unsent">
+        {tr('feedback.in_composer')}
+      </Text>
+    </If>
+  );
+}

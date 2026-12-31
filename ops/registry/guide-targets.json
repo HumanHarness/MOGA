@@ -441,7 +441,7 @@
         "title": "批注",
         "what": "对预览画面留批注，改写还没交出去的批注，并把批注交给内置或外部 Agent。"
       },
-      "controls": ["comment-frame", "batch-tab", "batch-edit-*", "batch-to-chat", "batch-send-all"],
+      "controls": ["comment-frame", "batch-tab", "batch-edit-*", "batch-to-chat", "batch-send-all", "batch-nudge-copy", "draft-unsent"],
       "keywords": ["反馈", "feedback", "评论"]
     },
     {
@@ -1989,6 +1989,25 @@
       "file": "studio/features/hand-feedback.tsx"
     },
     {
+      "id": "batch-nudge",
+      "panel": null,
+      "panels": ["chat", "preview"],
+      "kind": "View",
+      "file": "studio/features/hand-feedback.tsx"
+    },
+    {
+      "id": "batch-nudge-copy",
+      "panel": null,
+      "panels": ["chat", "preview"],
+      "kind": "Button",
+      "label": {
+        "en": "Copy",
+        "zh": "复制"
+      },
+      "file": "studio/features/hand-feedback.tsx",
+      "features": ["preview-comment"]
+    },
+    {
       "id": "batch-popup",
       "panel": null,
       "panels": ["chat", "preview"],
@@ -2048,6 +2067,13 @@
       },
       "file": "studio/features/hand-feedback.tsx",
       "features": ["preview-comment"]
+    },
+    {
+      "id": "batch-who",
+      "panel": null,
+      "panels": ["chat", "preview"],
+      "kind": "Text",
+      "file": "studio/features/hand-feedback.tsx"
     },
     {
       "id": "before-*",
@@ -6498,6 +6524,13 @@
         "zh": "重试"
       },
       "file": "studio/features/market-items.tsx"
+    },
+    {
+      "id": "kept-first",
+      "panel": null,
+      "panels": ["chat", "preview"],
+      "kind": "View",
+      "file": "studio/features/hand-feedback.tsx"
     },
     {
       "id": "key-*",
@@ -13077,6 +13110,17 @@
       "panel": "chat",
       "kind": "Scroll",
       "file": "studio/features/chat.tsx"
+    },
+    {
+      "id": "draft-unsent",
+      "panel": "chat",
+      "kind": "Text",
+      "label": {
+        "en": "Your notes are in the chat box, not sent yet. Press send and the built-in agent starts.",
+        "zh": "批注已放进对话框，还没发。点发送，内置 Agent 才会开始改。"
+      },
+      "file": "studio/features/quote-group.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "drop-zone-at",

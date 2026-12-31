@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import type { FeedbackVersion, NoteReply, Who } from '../../core/types.ts';
 import { feedbackShape } from '../../core/feedback-targets.ts';
 import { branchText, checkedPath, saveSource } from '../branch-migrate.ts';
-import { hiddenFrom, lookIn, reasonOf, statusOf, type NoteReader } from '../feedback.ts';
+import { exampleFor, lookIn, reasonOf, statusOf, type NoteReader } from '../feedback.ts';
 import * as history from '../history.ts';
-import { isMark, Library, type Example } from '../library.ts';
+import { isMark, type Example } from '../library.ts';
 import type { Project } from '../project.ts';
 import { filesAt } from './branch-store.ts';
 
@@ -80,8 +80,7 @@ function current(p: Project, composition: string) {
 
 /** A person's choice and a discussion's close reason are independent. Tags alone never imply a verdict. */
 export function recallFeedback(p: Project, reader: NoteReader, id: string, reply?: string) {
-  const e = new Library(p).example(id);
-  if (hiddenFrom(e, reader)) throw new Error(`example ${id} not found`);
+  const e = exampleFor(p, reader, id);
   if (!e.composition) throw new Error('recall_feedback needs feedback on a composition');
   const composition = e.composition;
   const version = e.about ?? e.anchor?.version;

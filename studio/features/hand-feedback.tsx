@@ -17,13 +17,19 @@ import { noteAt, noteComposition, quote, refresh, shownNotes, tellError, timelin
 import { onRail } from '../panels';
 import { span } from './draft';
 import { agentMode } from './agent-mode';
+import { copy } from './copy';
 import { errorWords } from './error-words';
-import { noteFocused, seek } from './feedback';
+import { keptFirst, noteFocused, seek } from './feedback';
 
-/** The person's notes on the composition in front: kept for the batch, or handed and still open. */
-const mine = () => shownNotes().filter((n) => !n.mark && (n.by?.kind ?? n.author) === 'person');
+/** The person's notes and marks on what is in front: kept for the batch, or handed and still open, a fix waiting for
+ * their look among them. */
+const mine = () => shownNotes().filter((n) => (n.by?.kind ?? n.author) === 'person');
 const kept = () => mine().filter((n) => n.held);
-const handed = () => mine().filter((n) => !n.held && n.status === 'open');
+/** The one just handed first. */
+const handed = () =>
+  mine()
+    .filter((n) => !n.held && (n.status === 'open' || n.review === 'waiting'))
+    .reverse();
 /** How many notes wait in the batch on the composition in front. */
 export const held = () => kept().length;
 
@@ -42,6 +48,9 @@ const waiting = () => state().waiting.length > 0;
 const chatOn = () => onRail('chat') && agentMode() === 'builtin';
 /** The waiting agent's program, as it named itself (Claude Code, Cursor), else Agent. */
 const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
+
+/** Handed to an agent of the person's own that has not looked and is not waiting: the person has to tell it. */
+const untold = () => !waiting() && handed().some((n) => !n.toChat && n.status === 'open' && !state().read.includes(n.id));
 
 /** Hands notes on this composition over (all kept, or `ids`): to agents outside MOGA (one waiting gets them at once),
  * or to the built-in agent, as quotes in its composer. */
@@ -75,17 +84,25 @@ function Row(props: { n: () => Note; index: number; count: number; editing?: str
   // its keyed row is this note's for as long as it is shown
   const { id } = n();
   const read = () => state().read.includes(id);
-  const said = () =>
-    n().held ? '' : ` · ${n().toChat ? tr('feedback.to_chat') : tr('feedback.outside')} ${read() ? tr('feedback.agent_read') : tr('feedback.agent_unread')}`;
+  const said = () => {
+    if (n().held) return '';
+    if (n().review === 'waiting') return ` · ${tr('feedback.fixed_look')}`;
+    return ` · ${n().toChat ? tr('feedback.to_chat') : tr('feedback.outside')} ${read() ? tr('feedback.agent_read') : tr('feedback.agent_unread')}`;
+  };
+  /** A composition, a video or a sound has a clock; a picture or a text has none. */
+  const timed = () => !!noteComposition() || !!timeline();
   return (
     <ListRow
       index={props.index}
       count={props.count}
       icon="feedback-pin"
       headline={n().text}
-      // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
-      supporting={`${n().layer ?? n().track ?? n().on?.slice(n().on!.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n().t, n().to)}` : ''}${said()}`}
-      onPress={() => (timeline() ? seek(n().t) : noteFocused.set(id))}
+      // a press goes to its moment, on what has a clock, and opens it over the picture (its circled part drawn again)
+      supporting={`${n().layer ?? n().track ?? n().on?.slice(n().on!.indexOf(':') + 1) ?? noteComposition()}${timed() ? ` · ${span(n().placed?.t ?? n().t, n().placed ? n().placed!.to : n().to)}` : ''}${said()}`}
+      onPress={() => {
+        if (timed()) seek(n().placed?.t ?? n().t);
+        noteFocused.set(id);
+      }}
       trailing={
         <>
           <If when={n().held}>
@@ -170,11 +187,14 @@ export function Batch(props: {
 }) {
   const tab = signal<'kept' | 'handed'>(props.start ?? (held() ? 'kept' : 'handed'));
   const shown = () => (held() ? tab() : 'handed');
+  const nudge = () => tr('feedback.nudge_words');
   const rows = () => (shown() === 'kept' ? kept() : handed());
   const hand = (to: To) => {
     props.onGone?.(kept().map((n) => n.id));
-    // closed as it is pressed: closed once answered, it would take away a list opened again meanwhile
-    props.done?.();
+    // closed as it is pressed: closed once answered, it would take away a list opened again meanwhile. With no agent of
+    // the person's own waiting it stays, on what was handed, to say what to tell it
+    if (to === 'chat' || waiting()) props.done?.();
+    else tab.set('handed');
     const w = here();
     void handFeedback(to).catch((e) => w.run(() => tellError(errorWords(e), e)));
   };
@@ -200,7 +220,28 @@ export function Batch(props: {
           </Each>
         </If>
       </Scroll>
+      <If when={shown() === 'handed' && untold()}>
+        <View class="gap-(--space-2) rounded-(--radius) bg-secondary-container p-(--space-4)" testID="batch-nudge">
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-secondary-container">{tr('feedback.nudge')}</Text>
+          <View class="flex-row items-center gap-(--space-3)">
+            <Text class="select-text min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-on-secondary-container">
+              {nudge()}
+            </Text>
+            <Button
+              label={tr('feedback.nudge_copy')}
+              icon="copy"
+              variant="tonal"
+              size="sm"
+              onPress={() => void copy(nudge(), nudge())}
+              testID="batch-nudge-copy"
+            />
+          </View>
+        </View>
+      </If>
       <If when={shown() === 'kept' && held()}>
+        <Text class="px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="batch-who">
+          {waiting() ? tr('feedback.waiting_hint', { who: waiter() }) : tr(chatOn() ? 'feedback.who_both' : 'feedback.who_outside')}
+        </Text>
         <View class="flex-row flex-wrap items-center justify-end gap-(--space-2) pt-(--space-1)">
           {/* The built-in agent, for a person who works with it and has its conversation on the rail; what each does is
               on its hint */}
@@ -226,6 +267,7 @@ export function HandFeedback() {
   watchListeners();
   const toggle = () => {
     const o = !open();
+    keptFirst.set(false);
     if (o) start.set(held() ? 'kept' : 'handed');
     open.set(o);
   };
@@ -245,6 +287,16 @@ export function HandFeedback() {
             else={<IconButton icon="list" label={tr('feedback.batch')} variant={open() ? 'tonal' : 'standard'} onPress={toggle} testID="hand-feedback" />}
           >
             <Button label={tr('feedback.hand', { n: held() })} icon="list" variant="filled" onPress={toggle} testID="hand-feedback" />
+          </If>
+          {/* said by the button it names, not on the snack bar, which lies over this row */}
+          <If when={keptFirst() && held() && !open()}>
+            <View
+              class="absolute bottom-full left-0 mb-(--space-2) rounded-(--radius) bg-inverse-surface px-(--space-4) py-(--space-3) shadow-lg"
+              style={{ width: 300, pointerEvents: 'none' }}
+              testID="kept-first"
+            >
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-inverse-on-surface">{tr('feedback.kept_first')}</Text>
+            </View>
           </If>
           <If when={waiting()}>
             {/* an agent of the person's own waits in wait_feedback */}

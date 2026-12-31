@@ -14,6 +14,8 @@ In the Studio, pick something on the preview (the toolbar and a comment's card a
 
 To give an external MCP agent a component to reuse, select the target element, type `@` in its feedback, and choose the component. Save the feedback, open **To agent** and choose **Outside agent**. In the stdio `inbox` result, check the target element, frame, JSON Pointer and `mentions` (for example, `component:dot-field`). Read its prop schema with `lookup`. Choosing **Built-in agent** puts a quote in the conversation draft. A quoted or @-mentioned composition note includes the target and the IDs mentioned in its text.
 
+A kept note reaches no agent. Keep one in the Studio, then over stdio MCP call `inbox`, `search { kind: "feedback" }`, `list_examples` and `lookup { ref: "feedback:<id>" }`: none answers it, and `inbox` says `kept: 1`. Press **Outside agent** with no agent waiting: the list stays open with a sentence to copy (`batch-nudge`), which goes once an agent's `inbox` has read the note. `test/wait-feedback.test.ts` and `studio/test/hand-feedback.test.tsx` cover both.
+
 ## Recalling a version on another copy
 
 On a TSX composition, use `add_note` and keep the returned id. Edit a value. As a person, run

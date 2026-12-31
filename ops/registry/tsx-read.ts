@@ -1,6 +1,5 @@
-import { placeTsxNotes } from '../feedback.ts';
-import { notesFor, unreadOn, withUnread } from '../inbox.ts';
-import { Library } from '../library.ts';
+import { examplesFor, placeTsxNotes } from '../feedback.ts';
+import { notesFor, readerFor, unreadOn, withUnread } from '../inbox.ts';
 import { repeatsIn } from './tsx-judge.ts';
 import { mediaFindings } from '../tsx-media.ts';
 import { labelFindings } from '../tsx-meta.ts';
@@ -289,7 +288,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
   issues.push(...mediaFindings(ctx.project.dir, s.files));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
   // bad examples are failing test cases: what a person marked bad must not come back unchanged
-  for (const { example: e, element } of repeatsIn(ctx.project, rel))
+  for (const { example: e, element } of repeatsIn(ctx.project, rel, readerFor(ctx)))
     issues.push({
       rule: 'example/repeat',
       severity: 'error',
@@ -336,7 +335,7 @@ function overview(
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
     })),
-    examples: new Library(ctx.project).examples({ composition: name }).map(({ snapshot: _s, ...e }) => e),
+    examples: examplesFor(ctx.project, readerFor(ctx), { composition: name }).map(({ snapshot: _s, ...e }) => e),
     // every piece of feedback, comments and marks alike, where it sits now
     notes: withUnread(unreadOn(ctx, name), placeTsxNotes(ctx.project, name, notesFor(ctx, name))),
   };

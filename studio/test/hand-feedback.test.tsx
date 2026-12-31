@@ -39,6 +39,7 @@ async function handLeft(app: App) {
   await app.press('id:hand-feedback');
   await app.press('id:batch-send-all');
   await app.waitFor('label:批注记录', { timeout: 5000 });
+  await app.press('id:hand-feedback'); // no agent waits: the list stayed open on what was handed
 }
 
 for (const colorScheme of THEMES) {
@@ -50,7 +51,11 @@ for (const colorScheme of THEMES) {
     // nothing kept: the list of what was sent, by its icon
     await app.waitFor('label:批注记录', { timeout: 5000 });
     await app.screenshot(out(`hand-feedback-none-${colorScheme}`));
-    for (const [i, t] of ['1.2', '3', '4.5'].entries()) await note(app, t, `第 ${i + 1} 条 ${colorScheme} ${RUN}`);
+    for (const [i, t] of ['1.2', '3', '4.5'].entries()) {
+      await note(app, t, `第 ${i + 1} 条 ${colorScheme} ${RUN}`);
+      // the first of a batch says it went to no agent yet
+      expect(app.shows('id:kept-first')).toBe(!i);
+    }
     await app.waitUntil(() => app.texts().includes('交给 Agent · 3'), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`hand-feedback-${colorScheme}`));
@@ -68,9 +73,9 @@ for (const colorScheme of THEMES) {
     await app.waitUntil(() => app.texts().includes('待发送 · 1'), { timeout: 5000 });
     await app.press('id:batch-send-all');
     await app.waitFor('label:批注记录', { timeout: 5000 });
-    // what was sent is listed, with whether an agent read it
-    await app.press('id:hand-feedback');
-    await app.waitFor('id:batch-popup', { timeout: 5000 });
+    // with no agent waiting the list stays, on what was sent, with what to tell the agent
+    await app.waitFor('id:batch-nudge', { timeout: 5000 });
+    expect(app.shows('id:batch-popup')).toBe(true);
     await app.waitUntil(() => app.texts().some((x) => x.includes(`第 1 条 ${colorScheme} ${RUN}`)), { timeout: 5000 });
     expect(app.texts().some((x) => x.includes(`第 2 条 ${colorScheme} ${RUN}`))).toBe(false);
     await app.wait(300);
@@ -93,13 +98,15 @@ for (const colorScheme of THEMES) {
     await app.screenshot(out(`hand-two-${colorScheme}`));
     // each says on hover where it goes
     await app.hover('id:batch-send-all');
-    await app.waitUntil(() => app.texts().some((x) => x.startsWith('交给外部 Agent（MCP、CLI）')), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().some((x) => x.startsWith('交给你自己的 Agent')), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`hand-leave-hint-${colorScheme}`));
     await app.hover('id:batch-to-chat');
     await app.waitUntil(() => app.texts().some((x) => x.startsWith('交给内置 Agent：')), { timeout: 5000 });
     await app.press('id:batch-to-chat');
     await app.waitUntil(() => app.count('id:draft-chip') === 1, { timeout: 5000 });
+    // in the composer is not sent yet
+    expect(app.shows('id:draft-unsent')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`hand-chat-${colorScheme}`));
   }, 90000);
@@ -124,7 +131,20 @@ test('a press on a note is kept while the list is read again under it', async ()
   expect(app.texts().includes(`按住 ${RUN}，改过`)).toBe(false);
 }, 90000);
 
-test('the list opened again just after the batch is handed stays open', async () => {
+test('a bad mark kept with its words waits in the batch too', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', locale: 'zh-CN', storage: storage(false) });
+  await app.staged({ timeout: 20000 });
+  await quiet(app);
+  await handLeft(app);
+  await app.keyboard.press('c');
+  await openWords(app, 5000);
+  await app.type('id:toolbar-draft', `不好 ${RUN}`);
+  await app.press('id:toolbar-bad');
+  await app.press('id:toolbar-send');
+  await app.waitUntil(() => app.texts().includes('交给 Agent · 1'), { timeout: 10000 });
+}, 90000);
+
+test('the list stays open on what was handed, the answer late', async () => {
   const app = await open('./hand-feedback-entry.tsx', { width: 1440, height: 900, colorScheme: 'light', locale: 'zh-CN', storage: storage(false) });
   await app.staged({ timeout: 20000 });
   await quiet(app);
@@ -136,8 +156,6 @@ test('the list opened again just after the batch is handed stays open', async ()
   await app.waitFor('id:batch-popup', { timeout: 5000 });
   await app.press('id:batch-send-all');
   await app.waitFor('label:批注记录', { timeout: 5000 });
-  await app.press('id:hand-feedback');
-  await app.waitFor('id:batch-popup', { timeout: 5000 });
   // past the answer kept back
   await app.wait(4000);
   expect(app.shows('id:batch-popup')).toBe(true);

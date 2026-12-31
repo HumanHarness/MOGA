@@ -62,9 +62,9 @@ import { SHEET } from './registry/sheet.ts';
 import { CI } from './registry/ci.ts';
 import { Library, type Example } from './library.ts';
 import { codebases, findCode, inside, linkCodebase, splitCodeId, summarize, unlinkCodebase } from './codebases.ts';
-import { notesOf, worldIn } from './feedback.ts';
+import { exampleFor, examplesFor, notesOf, worldIn } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
-import { notesFor, whoOf } from './inbox.ts';
+import { notesFor, readerFor, whoOf } from './inbox.ts';
 import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
 import { prepareProxy } from './proxy.ts';
@@ -230,7 +230,6 @@ async function searchRows(ctx: Context, i: In) {
   if (asked.length && !rest.length) return out;
   if (asked.length) i.kind = rest;
   i.q = i.q ?? '';
-  const lib = new Library(ctx.project);
   // #tag in the words, or tag: hits with that tag (a colour, #d93025, is a word)
   const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
   const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
@@ -275,7 +274,7 @@ async function searchRows(ctx: Context, i: In) {
       };
     }),
     // every piece of feedback: comments and findings as well as marks
-    ...lib.examples({ all: true }).map((e) => ({
+    ...examplesFor(ctx.project, readerFor(ctx), { all: true }).map((e) => ({
       kind: 'example',
       id: e.id,
       title: e.note,
@@ -865,7 +864,9 @@ const LISTED: Operation[] = [
         fs.copyFileSync(f.file, out);
         e.still = rel(ctx, out);
       }
-      opening(ctx.project, e, whoOf(ctx.by ? { ...ctx, surface: 'mcp' } : ctx));
+      const me = whoOf(ctx.by ? { ...ctx, surface: 'mcp' } : ctx);
+      if (me.kind !== 'person') delete e.held;
+      opening(ctx.project, e, me);
       lib.save(e);
       if (clip ?? still !== false) keepClip(ctx, e);
       const { snapshot: _s, ...shown } = e;
@@ -876,7 +877,7 @@ const LISTED: Operation[] = [
     fr: 'FR1',
     description:
       'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
-    run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
+    run: (ctx, i) => examplesFor(ctx.project, readerFor(ctx), i).map(({ snapshot: _s, ...e }) => e),
   }),
   searchOperation(ALL_SEARCH_KINDS, searchRows),
   rpcOperation('list_references', {
@@ -884,7 +885,7 @@ const LISTED: Operation[] = [
     description:
       'Reference videos under media/: path, id (media:<id> names it through a move), duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
     run: async (ctx) => {
-      const marks = new Library(ctx.project).examples().filter((e) => e.reference);
+      const marks = examplesFor(ctx.project, readerFor(ctx)).filter((e) => e.reference);
       return (await readReferences(ctx.project.dir, ctx.project.config.references)).map((r) => ({
         ...withColour(ctx.project.dir, r),
         id: idOf(ctx.project.dir, r.path),
@@ -1174,7 +1175,7 @@ const LISTED: Operation[] = [
       const where = filed(ctx.project);
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
       const rows: Row[] = [];
-      const ex = new Library(ctx.project).examples();
+      const ex = examplesFor(ctx.project, readerFor(ctx));
       const count = (on: (e: Example) => boolean) => ({
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
@@ -1428,7 +1429,7 @@ const LISTED: Operation[] = [
     positional: ['id'],
     image: true,
     run: (ctx, i) => {
-      const e = new Library(ctx.project).example(i.id);
+      const e = exampleFor(ctx.project, readerFor(ctx), i.id);
       return { ...e, file: e.still };
     },
   },
@@ -1463,8 +1464,7 @@ const LISTED: Operation[] = [
     positional: ['id', 'rule'],
     // the proof (the example run as its own document, render rules too) reads only: it runs before the lock is taken
     prepare: async (ctx, i) => {
-      const lib = new Library(ctx.project);
-      const e = lib.example(i.id);
+      const e = exampleFor(ctx.project, readerFor(ctx), i.id);
       if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
       return proveExample(ctx, e, i.rule);
     },
@@ -1481,7 +1481,7 @@ const LISTED: Operation[] = [
       'Run every bad example as a regression test: each guarded one must still be caught by its rule; unguarded ones are listed as open lessons. Also reports where a bad element is back, unchanged, in a composition (lint reports the same as example/repeat).',
     input: { type: 'object', properties: { composition: S.composition } },
     run: async (ctx, i) => {
-      const bad = new Library(ctx.project).examples({ verdict: 'bad' });
+      const bad = examplesFor(ctx.project, readerFor(ctx), { verdict: 'bad' });
       const guarded = await checkGuards(ctx, bad);
       const repeated = await repeatedExamples(ctx, i.composition);
       return {
@@ -1631,7 +1631,7 @@ const LISTED: Operation[] = [
     positional: ['composition', 'reference'],
     run: async (ctx, i) => {
       if (i.example) {
-        const e = new Library(ctx.project).examples().find((x) => x.id === i.example);
+        const e = examplesFor(ctx.project, readerFor(ctx)).find((x) => x.id === i.example);
         if (!e) throw new Error(`no example "${i.example}"`);
         if (!e.reference) throw new Error(`example ${e.id} is not a mark on a reference video`);
         const ref = probeReference(ctx.project.dir, e.reference);

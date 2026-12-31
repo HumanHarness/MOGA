@@ -21,11 +21,12 @@ import path from 'node:path';
 import { REPO, type Project } from './project.ts';
 import type { Chats } from '../agent/chat.ts';
 import { skillsFor } from '../agent/skills.ts';
-/** What finding a ref needs: the project, and its conversations for a skill (an operation's context is one). */
-export type RefScope = { project: Project; chats: Chats };
+/** What finding a ref needs: the project, who asks (feedback they may not see is not there), and its conversations for a skill (an operation's context is one). */
+export type RefScope = Caller & { chats: Chats };
 import * as history from './history.ts';
-import { Library, type Example } from './library.ts';
-import { statusOf } from './feedback.ts';
+import type { Example } from './library.ts';
+import { exampleFor, statusOf } from './feedback.ts';
+import { readerFor, type Caller } from './inbox.ts';
 import { describeRules, readTaste } from './taste.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
@@ -136,7 +137,7 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       return one({ title: 'TASTE.md', summary: brief(`extends ${t.style.name} · ${t.prose.project || t.prose.style}`) });
     }
     case 'feedback':
-      return exampleBrief(new Library(p).example(id));
+      return exampleBrief(exampleFor(p, readerFor(ctx), id));
     case 'commit':
       return commitBrief(history.get(p, id));
     case 'composition': {
@@ -291,7 +292,7 @@ export async function open(ctx: RefScope, ref: string, max = 4000): Promise<RefB
         };
       }
       case 'feedback': {
-        const { snapshot: _s, ...e } = new Library(p).example(b.id);
+        const { snapshot: _s, ...e } = exampleFor(p, readerFor(ctx), b.id);
         return { ...e, ...(e.thread ? { thread: e.thread.slice(-6) } : {}) };
       }
       case 'commit': {

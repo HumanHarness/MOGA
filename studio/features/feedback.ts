@@ -26,6 +26,7 @@ import {
   refresh,
   selection,
   sendSaid,
+  shownNotes,
   timeline,
   type ElementPick,
   type Rating,
@@ -45,6 +46,17 @@ import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
+/** The first note of a batch was just kept: 交给 Agent says it went to no agent yet (hand-feedback.tsx). */
+export const keptFirst = scoped(false);
+/** How long those words stay. */
+const KEPT_SAID = 10_000;
+const keptTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
+function sayKept(first: boolean) {
+  const s = here();
+  keptFirst.set(first);
+  clearTimeout(keptTimer().id);
+  if (first) keptTimer().id = setTimeout(() => s.run(() => keptFirst.set(false)), KEPT_SAID);
+}
 
 /** The sound the tab in front shows (its path under media/), '' for anything else: it plays on the play bar as a video
  * does (sound-frame.tsx). */
@@ -539,6 +551,8 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   // own over MCP, not one by one as written
   const quoted = how === 'note' ? { ...rating, quote: false as const, held: true } : rating;
   const at = here();
+  // read before it is kept
+  const first = how === 'note' && !shownNotes().some((n) => n.held);
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
   // keyframes picked on the timeline: the note points at them and its time follows them (feedback.md §3)
@@ -570,6 +584,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
     reset();
     // the card stays open on what is picked (or what 批注 is about), ready for the next thing to say about it
     if (selection() || subject()) writing.set('note');
+    if (how === 'note') sayKept(first);
     if (send) return sendSaid(text);
   });
   // the first feedback asks once whether to share it with the MOGA team

@@ -77,20 +77,30 @@ export type NoteReader = 'person' | 'chat' | 'outside';
 export const readerKind = (w: Who): NoteReader => (w.kind !== 'agent' ? 'person' : w.chat ? 'chat' : 'outside');
 export const hiddenFrom = (e: Example, r: NoteReader) => r !== 'person' && (!!e.held || (r === 'outside' && !!e.toChat));
 
+/** The records a reader may see: every operation an agent calls reads feedback by this or exampleFor, never by Library
+ * alone, so none answers one the person still holds. */
+export const examplesFor = (p: Project, r: NoteReader, f: Parameters<Library['examples']>[0] = {}) =>
+  new Library(p).examples(f).filter((e) => !hiddenFrom(e, r));
+/** One record by its id; one hidden from this reader is not there. */
+export function exampleFor(p: Project, r: NoteReader, id: string): Example {
+  const e = new Library(p).example(id);
+  if (hiddenFrom(e, r)) throw new Error(`example ${id} not found`);
+  return e;
+}
+
 /** Every piece of feedback on a composition, as notes, oldest first, as `reader` may see them (hiddenFrom). */
 export function notesOf(p: Project, composition: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
   const look = lookIn(p, composition);
   const world = worldIn(p, composition);
-  return new Library(p)
-    .examples({ composition, all: true })
-    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
+  return examplesFor(p, reader, { composition, all: true })
+    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference')
     .map((e) => placed(asNote(e, look), world));
 }
 
 /** How many comments on each composition are open. Said by the records alone: no composition is read or compiled for it. */
-export function openNotes(p: Project): Map<string, number> {
+export function openNotes(p: Project, reader: NoteReader = 'person'): Map<string, number> {
   const open = new Map<string, number>();
-  for (const e of new Library(p).examples({ all: true }))
+  for (const e of examplesFor(p, reader, { all: true }))
     if (e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !isMark(e) && statusOf(e) === 'open')
       open.set(e.composition, (open.get(e.composition) ?? 0) + 1);
   return open;
@@ -117,10 +127,7 @@ export function worldIn(p: Project, composition: string): World {
 
 /** Every comment on a library item that is not a composition (kind:name, ops/note-on.ts), oldest first. */
 export function notesOn(p: Project, on: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
-  return new Library(p)
-    .examples({ on, all: true })
-    .filter((e) => !hiddenFrom(e, reader))
-    .map((e) => asNote(e));
+  return examplesFor(p, reader, { on, all: true }).map((e) => asNote(e));
 }
 
 /** Stable references the person inserted in the comment, alongside its display text. */

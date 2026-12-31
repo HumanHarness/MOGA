@@ -212,7 +212,7 @@ features:
         what: 'Comment on what the preview shows, reword a comment not handed yet, and hand comments to the agent, built in or external.',
       }
     zh: { title: '批注', what: '对预览画面留批注，改写还没交出去的批注，并把批注交给内置或外部 Agent。' }
-    controls: [comment-frame, batch-tab, batch-edit-*, batch-to-chat, batch-send-all]
+    controls: [comment-frame, batch-tab, batch-edit-*, batch-to-chat, batch-send-all, batch-nudge-copy, draft-unsent]
     keywords: [反馈, feedback, 评论]
   - id: preview-history
     panel: preview

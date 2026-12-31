@@ -122,7 +122,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     fr: 'FR7',
     writes: true,
     description:
-      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element; where: the same full location list_notes gives) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n; wait_feedback waits for the next. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
+      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element; where: the same full location list_notes gives) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n; wait_feedback waits for the next. Answer a note with note { id, text } (or resolve: true once fixed), then go on. kept: n more notes the person wrote and has not handed over: say so, they press 交给 Agent (Hand to agent) in the Studio, then 外部 Agent (Outside agent). all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
     input: {
       type: 'object',
       properties: {
@@ -144,7 +144,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     fr: 'FR7',
     writes: true,
     description:
-      "Wait for a person's feedback: returns as soon as a note has something new for you (a new note, a reply, a fix reopened or accepted), with what inbox gives (and marks it read), or after seconds with timeout: true and no notes. Call it when your work is done and you are waiting on the person, then answer what came and wait again. seconds: default 50 (under most clients' 60 s limit on a call), at most 600.",
+      "Wait for a person's feedback: returns as soon as a note has something new for you (a new note, a reply, a fix reopened or accepted), with what inbox gives (and marks it read), or after seconds with timeout: true and no notes. Call it when your work is done and you are waiting on the person, then answer what came and wait again; after about three waits with nothing, stop and ask them to write to you once they have handed notes over. kept: as inbox answers it. seconds: leave it out unless your client allows a longer call: default 50 (under most clients' 60 s limit on a call), at most 600.",
     input: {
       type: 'object',
       properties: {

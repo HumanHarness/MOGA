@@ -61,7 +61,7 @@ import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
 import { PromptPeek } from './prompt-peek';
-import { AlsoChip, DraftMoments } from './quote-group';
+import { AlsoChip, DraftMoments, DraftUnsent } from './quote-group';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -566,6 +566,7 @@ function Composer() {
       >
         <Previews drafts={drafts()} />
         <DraftMoments chat={chat()?.id} />
+        <DraftUnsent />
         <View class="flex-row flex-wrap gap-(--space-2) px-(--space-2) pt-(--space-2)" testID="draft-chips">
           <If when={focusRef()}>
             <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>

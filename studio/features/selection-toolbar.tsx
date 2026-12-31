@@ -17,7 +17,7 @@ import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { SPRING } from '../ui/motion';
 import { spot } from '../ui/spot';
 import { RichEditor } from 'nsh/base';
-import { launching, selection, timeline } from '../store';
+import { launching, noteComposition, selection, timeline } from '../store';
 import {
   canSubmit,
   draft,
@@ -160,6 +160,8 @@ export function SelectionToolbar() {
   // subject, a frame, a nested composition, a track, the whole film) does one chip say what it is about
   const picksNone = computed(() => !!subject() || !!pickedNode() || !elementsOf(selection()).length);
   const about = computed(() => (picksNone() ? levels().find((l) => !TIME_LEVELS.has(l.key)) : undefined));
+  /** About the whole frame: something in it can be pressed instead. */
+  const whole = () => !!noteComposition() && !!subject() && !subject()!.element;
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
   // it in the default mode
@@ -311,19 +313,13 @@ export function SelectionToolbar() {
                     <If when={!draft() && !m.composing()}>
                       <View class="absolute inset-x-0 top-0 px-(--space-4) py-(--space-4)" style={{ pointerEvents: 'none' }}>
                         <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
-                          {tr('toolbar.say_placeholder')}
+                          {tr(whole() ? 'toolbar.say_placeholder_frame' : 'toolbar.say_placeholder')}
                         </Text>
                       </View>
                     </If>
                   </View>
                 </View>
-                {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
-                <View
-                  ref={spot('toolbar-keep', () => () => void say('quote', m.mentions()))}
-                  class="flex-row items-end justify-end gap-(--space-2)"
-                  style={PASS}
-                  testID="toolbar-actions"
-                >
+                <View class="flex-row items-end justify-end gap-(--space-2)" style={PASS} testID="toolbar-actions">
                   {/* send: keeps the note for the batch */}
                   <Button
                     label={tr('toolbar.send_note_button')}

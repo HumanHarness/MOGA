@@ -5,7 +5,7 @@ import { regressions } from '../core/taste-rules.ts';
 import type { Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Still } from './render.ts';
-import { notesOf } from './feedback.ts';
+import { notesOf, type NoteReader } from './feedback.ts';
 import { relPath } from './rel.ts';
 import { goldenPath, readGolden, writeGolden } from './golden.ts';
 
@@ -79,8 +79,8 @@ export const ciSheet = async (ctx: VerifyContext, name: string, files: Still[]) 
   rel(ctx, await contactSheet(files, path.join(ciDirOf(ctx), `${name}.png`), 4, ctx.signal));
 
 /** A composition's notes still to be dealt with (a "good" case is a keeper, not something to fix). */
-export const openNotes = (project: Project, composition: string): Note[] =>
-  notesOf(project, composition).filter((n) => !n.mark && n.status !== 'resolved' && n.verdict !== 'good');
+export const openNotes = (project: Project, composition: string, reader: NoteReader): Note[] =>
+  notesOf(project, composition, reader).filter((n) => !n.mark && n.status !== 'resolved' && n.verdict !== 'good');
 
 /** Project CI: every composition judged (`judged`, by the layer that reads them: ops/registry/ci.ts), and the report. */
 export async function ci(ctx: VerifyContext, i: { composition?: string }, judged: () => Promise<CiResult[]>) {

@@ -1,6 +1,7 @@
 import { rpcOperation } from '../operation.ts';
 import { MG } from '../project.ts';
 import { openNotes } from '../feedback.ts';
+import { readerFor } from '../inbox.ts';
 import * as projects from '../projects.ts';
 import { pageDomains } from '../page-domains.ts';
 import { mediaLater } from '../media-later.ts';
@@ -14,7 +15,7 @@ export const projectInfo = rpcOperation('info', {
     'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, cover when one was picked (set_cover), and pageDomains when its pages may read from the web (page_domains). historyHead identifies the version and tsxOrigins identifies TSX compositions across renames within this copy. A quick first look at a project; search lists every item in it.',
   run: (ctx) => {
     const names = tsxNames(ctx.project);
-    const open = openNotes(ctx.project);
+    const open = openNotes(ctx.project, readerFor(ctx));
     const reads = pageDomains(ctx.project.dir);
     return {
       historyHead: history.head(ctx.project)?.id ?? null,
