@@ -404,6 +404,14 @@ whole. A layer whose picture has not arrived is drawn but not kept. Kept layers 
 `Class::Layers`, below the frame cache's `Later` class: the frame cache counts them as room it may take, and
 layers find no room past what the frame cache leaves.
 
+**What a frame measures (#3210).** An element that does move is sampled for every frame, and what it places by
+`size("id")` was the dearest part of it. Measuring a text also worked out where the text stands, which reads its own size
+and its neighbours', so each was measured again for every one placed by it; finding an element by its id asked every group
+passed on the way for its time; and a text was laid out anew each time it was measured. Measuring now reads the text and
+its look alone, the time is asked of the groups that hold the element, and the painter keeps the sizes of up to 4096 texts
+until a face is given. Four groups of tables side by side (`examples/industrial-ui` at 180 s) went from 26.8 to 4.8 ms a
+frame on a 4-core Linux container, and 40 frames across the film stayed the same to the pixel.
+
 **Whole frames kept on disk (#2095).** Every frame the cache keeps is also written as MOG2 (`frame_cache::disk`,
 `FrameCache::keep_on_disk`), named by its key in the cache, the server's stamp for the project's files and the view's
 size and format, so a clip or picture replaced under its name names new frames and an old one is never shown; the

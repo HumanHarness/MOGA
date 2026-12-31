@@ -2867,9 +2867,10 @@ fn nearest(id: &str) -> Option<*const Node> {
         return n;
     }
     let found = SCOPE.with(|s| {
-        s.borrow().iter().rev().find_map(|&(ptr, len, at)| {
+        s.borrow().iter().rev().find_map(|&(ptr, len, _)| {
             // SAFETY: as in `measure_of`
-            let (n, _) = holder(unsafe { std::slice::from_raw_parts(ptr, len) }, id, at)?;
+            let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
+            let n = holding(siblings, id, &mut vec![])?;
             let own = (n.id != id).then(|| n.children.iter().find(|c| c.id == id));
             Some(own.flatten().unwrap_or(n) as *const Node)
         })
@@ -2980,7 +2981,7 @@ fn span_of(key: &str, field: usize) -> f64 {
             return 0.0;
         };
         MEASURING.set(depth + 1);
-        let item = n.text_item(n.place(at), at);
+        let item = n.text_item(Place::ORIGIN, at);
         MEASURING.set(depth);
         let Item::Text { text, .. } = &item else {
             return 0.0;
@@ -3001,14 +3002,27 @@ fn span_of(key: &str, field: usize) -> f64 {
 
 /// The element among `nodes` that is `id` or lays it out (the row or column it is directly in), at its own time.
 fn holder<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, At)> {
+    let mut groups = vec![];
+    let n = holding(nodes, id, &mut groups)?;
+    // a group's time is asked only of those it is in: a film holds many more, each with expressions of its own (#3210)
+    let at = groups.iter().rev().fold(at, |at, g| g.group_time(at));
+    Some((n, at))
+}
+
+/// As [`holder`], with the groups it is in, the innermost first, in place of its time.
+fn holding<'a>(nodes: &'a [Node], id: &str, groups: &mut Vec<&'a Node>) -> Option<&'a Node> {
     if let Some(n) = nodes.iter().find(|n| n.id == id) {
-        return Some((n, at));
+        return Some(n);
     }
     nodes.iter().find_map(|n| match n.kind {
-        Kind::Group => holder(&n.children, id, n.group_time(at)),
+        Kind::Group => {
+            let found = holding(&n.children, id, groups)?;
+            groups.push(n);
+            Some(found)
+        }
         // a row lays out its own children (and says where); one deeper is laid out by what holds it
-        Kind::Row | Kind::Column if n.children.iter().any(|c| c.id == id) => Some((n, at)),
-        Kind::Row | Kind::Column => holder(&n.children, id, at),
+        Kind::Row | Kind::Column if n.children.iter().any(|c| c.id == id) => Some(n),
+        Kind::Row | Kind::Column => holding(&n.children, id, groups),
         _ => None,
     })
 }
@@ -3235,17 +3249,17 @@ fn within(nodes: &[Node], id: &str, at: At) -> Option<[f64; 3]> {
     if let Some(n) = nodes.iter().find(|n| n.id == id) {
         return Some(n.world(at));
     }
-    nodes
-        .iter()
-        .filter(|g| g.kind == Kind::Group)
-        .find_map(|g| {
-            let [x, y, z] = within(&g.children, id, g.group_time(at))?;
-            if !g.placed() {
-                return Some([x, y, z]);
-            }
-            let (x, y, z, _, _) = g.carry(at, x, y, z, 0.0, 1.0);
-            Some([x, y, z])
-        })
+    fn holds(g: &Node, id: &str) -> bool {
+        g.kind == Kind::Group && g.children.iter().any(|c| c.id == id || holds(c, id))
+    }
+    // the one that holds it first, then its time: as in `holder`
+    let g = nodes.iter().find(|g| holds(g, id))?;
+    let [x, y, z] = within(&g.children, id, g.group_time(at))?;
+    if !g.placed() {
+        return Some([x, y, z]);
+    }
+    let (x, y, z, _, _) = g.carry(at, x, y, z, 0.0, 1.0);
+    Some([x, y, z])
 }
 
 fn lay(n: &Node, x: Option<[f64; 2]>, size: [f64; 2]) {
@@ -13719,7 +13733,7 @@ impl Node {
         }
         // laid out without its units (which this counts), as the painter lays it out to find them
         PROBING.set(true);
-        let probe = self.own_text_item(self.place(t), t);
+        let probe = self.own_text_item(Place::ORIGIN, t);
         PROBING.set(false);
         // SAFETY: as in `laid_of`: the pointer is set only while the `Cx` it points at is borrowed by the frame
         let cx = unsafe { &*(cx as *const Cx) };
@@ -15480,7 +15494,7 @@ impl Node {
             | Kind::Shader
             | Kind::Noise
             | Kind::Html => (wh(100.0), [0.0, 0.0]),
-            Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
+            Kind::Text => (cx.text_size(&self.text_item(Place::ORIGIN, t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             // a text's units take the room the text does
             // where the text's box is: about its x by the point its align or anchor names, as its units are drawn
@@ -21490,7 +21504,7 @@ export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} d
   <Composition id="c" width={1280} height={720} fps={30} duration={4}>
     <Camera id="cam" x={640} y={360} lens={1000} z={1500} />
     <Part id="shot" x={100} y={0} start={1}>
-      <Rect id="deep" x={(t) => 10 * t} y={0} z={-500} w={20} h={20} fill="#e33" />
+      <Rect id="deep" x={(t) => 10 * t} y={0} z={-500} w={(t) => 20 * t} h={20} fill="#e33" />
     </Part>
   </Composition>
 );"##;
@@ -21500,6 +21514,14 @@ export default (<Composition id="main" width={{400}} height={{300}} fps={{30}} d
             [measure_of("shot/deep", 0), measure_of("shot/deep", 3)],
             [120.0, 2000.0]
         );
+        // and so is its size
+        let cx = Cx {
+            paths: &PathCache::default(),
+            measure: None,
+        };
+        let drawing = Drawing::enter(&cx);
+        assert_eq!(laid_of("shot/deep", 2), 40.0);
+        drop(drawing);
         drop(scope);
         // an element placed by where it is itself, through another
         let looped = src.replace(
@@ -24262,6 +24284,43 @@ export default () => (
             has(&en[1], "label", "Hello") && has(&en[1], "code", "你好"),
             "{en:?}"
         );
+    }
+
+    /// #3210: measuring a text worked out where it stands too, which reads its own size and its neighbours': each text
+    /// was measured again for every one placed by it.
+    #[test]
+    fn texts_placed_by_their_sizes_are_measured_a_few_times_each() {
+        struct Counting(usize);
+        impl Lay for Counting {
+            fn laid(&mut self, _: &Item, _: Option<[usize; 2]>, _: Option<&str>) -> [f64; 4] {
+                self.0 += 1;
+                [40.0, 20.0, 0.0, 0.0]
+            }
+            fn outline(&mut self, _: &Item, _: Option<&str>) -> BezPath {
+                BezPath::new()
+            }
+        }
+        let n = 10;
+        let texts: String = (0..n)
+            .map(|i| {
+                let next = (i + 1).min(n - 1);
+                format!(
+                    r#"<Text id="t{i}" text="{i}" x={{(t) => size("t{i}").w / 2 + size("t{next}").w}} y={{(t) => size("t{next}").h * {i}}} size={{20}} />"#
+                )
+            })
+            .collect();
+        let comp = compile(&format!(
+            r#"export default (<Composition id="c" width={{400}} height={{400}} fps={{10}} duration={{1}}>{texts}</Composition>);"#
+        ))
+        .comp
+        .unwrap();
+        let mut lay = Counting(0);
+        let frame = comp.frame_lay(0.0, &mut lay);
+        let Item::Text { place, .. } = &frame.items[1] else {
+            panic!("{:?}", frame.items[1]);
+        };
+        assert_eq!([place.x, place.y], [60.0, 20.0]);
+        assert!(lay.0 <= 3 * n, "{} texts measured {} times", n, lay.0);
     }
 
     #[test]

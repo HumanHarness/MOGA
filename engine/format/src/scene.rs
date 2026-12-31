@@ -163,6 +163,20 @@ pub struct Place {
 }
 
 impl Place {
+    /// At the origin, as drawn: for a text that is only measured, which where it stands does not change.
+    pub(crate) const ORIGIN: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        rotate: 0.0,
+        scale: 1.0,
+        scale_x: 1.0,
+        scale_y: 1.0,
+        anchor_x: None,
+        anchor_y: None,
+        opacity: 1.0,
+        anchor_along_x: 0.5,
+    };
+
     /// The point of a `w` × `h` box that stands at (`x`, `y`), in px from its top left.
     pub fn anchor(&self, w: f64, h: f64) -> [f64; 2] {
         [
