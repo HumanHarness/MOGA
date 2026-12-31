@@ -1671,18 +1671,29 @@ impl Painter {
                     // the frame (1 to 4): text is laid out on the device pixel grid, so a page at 1.0086 sets its lines
                     // up to a pixel off from the stage, which lays out at 1 and scales the picture (kumomado frame 1898)
                     let k = transform.as_coeffs();
-                    let scale = ((k[0] * k[3] - k[1] * k[2]).abs().sqrt())
-                        .round()
-                        .clamp(1.0, 4.0) as f32;
+                    // a preview shown smaller draws them smaller by a whole step (`Frame::shown_at`)
+                    let covers = (k[0] * k[3] - k[1] * k[2]).abs().sqrt();
+                    let whole = |covers: f64| covers.round().clamp(1.0, 4.0);
+                    let mut scale = match frame.smaller {
+                        Some(s) => whole(covers / s.share) / f64::from(s.pages),
+                        None => whole(covers),
+                    } as f32;
                     let css = [
                         (w.round() as u32).clamp(1, 4096),
                         (h.round() as u32).clamp(1, 4096),
                     ];
-                    let size = css.map(|v| ((v as f32 * scale).round() as u32).clamp(1, 8192));
+                    // the marker under a page is 4 CSS px high: at a quarter it is one row, and whole only under a height that is
+                    // a multiple of four
+                    if scale < 0.5 && css[1] % 4 != 0 {
+                        scale = 0.5;
+                    }
+                    // a pixel it fills in part shows the marker or nothing in the rest: left out
+                    let size = css.map(|v| ((v as f32 * scale) as u32).clamp(1, 8192));
                     let key = {
                         use std::hash::{Hash, Hasher};
                         let mut hh = std::collections::hash_map::DefaultHasher::new();
-                        (out.outside.len(), src, css, scale.to_bits()).hash(&mut hh);
+                        // not its scale: at another, its picture stands in until the new one is here (`Renderer::draw_outside`)
+                        (out.outside.len(), src, css).hash(&mut hh);
                         hh.finish()
                     };
                     out.outside.push(OutsideJob {
@@ -1709,7 +1720,7 @@ impl Painter {
                         stroke: [0.0; 4],
                         opacity: place.opacity.min(1.0) as f32,
                         picture: OUTSIDE_PICTURE | (out.outside.len() - 1) as u32,
-                        // the page fills css × scale device pixels of its texture, which is that rounded up or down
+                        // the page fills css × scale device pixels of its texture, which is that rounded down
                         uv: [
                             (css[0] as f64 * scale as f64 / size[0] as f64 / w) as f32,
                             0.0,

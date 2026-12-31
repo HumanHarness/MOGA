@@ -615,6 +615,28 @@ fn copy_in(
     }
 }
 
+/// The view a page is given, in Chromium's own pixels: its CSS size and the marker's strip, or its picture's size
+/// when it is painted smaller ([`paint_smaller`]).
+fn view_of(css: [u32; 2], scale: f32) -> [i32; 2] {
+    [css[0], css[1] + MARKER].map(|v| (v as f32 * scale.min(1.0)).ceil() as i32)
+}
+
+/// Has a page painted at `scale` (under 1) of its size, laid out as at its whole size: every line, border and
+/// `devicePixelRatio` is the export's, and only the painting is smaller. A device scale factor under 1 lays the page
+/// out anew on the larger pixels: a border of 1 px is then 4 px wide at a quarter, and what follows it moves.
+fn paint_smaller(host: &BrowserHost, css: [u32; 2], scale: f32) -> Option<()> {
+    let mut params = dictionary_value_create()?;
+    params.set_int(Some(&"width".into()), css[0] as i32);
+    params.set_int(Some(&"height".into()), (css[1] + MARKER) as i32);
+    params.set_double(Some(&"deviceScaleFactor".into()), 1.0);
+    params.set_bool(Some(&"mobile".into()), 0);
+    params.set_int(Some(&"screenWidth".into()), css[0] as i32);
+    params.set_int(Some(&"screenHeight".into()), (css[1] + MARKER) as i32);
+    params.set_double(Some(&"scale".into()), f64::from(scale));
+    let method = "Emulation.setDeviceMetricsOverride".into();
+    (host.execute_dev_tools_method(0, Some(&method), Some(&mut params)) != 0).then_some(())
+}
+
 /// The marker under the page, read from the 16 cells' centres, and whether the page has a WebGL context. `at(x, y)` is
 /// a pixel's blue, green and red byte in a picture of `w` × `h` with the page at `origin`.
 fn marker_in(
@@ -754,15 +776,15 @@ wrap_render_handler! {
     impl RenderHandler {
         fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             let (Some(b), Some(r)) = (browser, rect) else { return };
-            let css = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.css)).unwrap_or([100, 100]);
+            let [w, h] = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| view_of(s.css, s.scale))).unwrap_or([100, 100]);
             r.x = 0;
             r.y = 0;
-            r.width = css[0] as _;
-            r.height = (css[1] + MARKER) as _;
+            r.width = w;
+            r.height = h;
         }
         fn screen_info(&self, browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> ::std::os::raw::c_int {
             let (Some(b), Some(info)) = (browser, info) else { return 0 };
-            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0);
+            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0).max(1.0);
             1
         }
         fn on_accelerated_paint(&self, browser: Option<&mut Browser>, kind: PaintElementType, _dirty: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
@@ -824,15 +846,15 @@ wrap_render_handler! {
     impl RenderHandler {
         fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             let (Some(b), Some(r)) = (browser, rect) else { return };
-            let css = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.css)).unwrap_or([100, 100]);
+            let [w, h] = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| view_of(s.css, s.scale))).unwrap_or([100, 100]);
             r.x = 0;
             r.y = 0;
-            r.width = css[0] as _;
-            r.height = (css[1] + MARKER) as _;
+            r.width = w;
+            r.height = h;
         }
         fn screen_info(&self, browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> ::std::os::raw::c_int {
             let (Some(b), Some(info)) = (browser, info) else { return 0 };
-            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0);
+            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0).max(1.0);
             1
         }
         fn on_paint(&self, browser: Option<&mut Browser>, kind: PaintElementType, _dirty: Option<&[Rect]>, buffer: *const u8, width: ::std::os::raw::c_int, height: ::std::os::raw::c_int) {
@@ -1569,6 +1591,10 @@ impl Cef {
         });
         if let Some(host) = browser.host() {
             host.was_resized();
+            if scale < 1.0 {
+                paint_smaller(&host, css, scale)
+                    .ok_or_else(|| format!("{src}: CEF did not take its smaller size"))?;
+            }
         }
         self.opened += 1;
         self.pages.insert(

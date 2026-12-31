@@ -833,6 +833,44 @@ fn is_card(
     }
 }
 
+/// A preview shown smaller has its pages painted smaller and laid out as they are: ten hairlines above a bar
+/// push it down by their own width, a page asks its size and finds its whole one, and a page gone back in time (loaded again) too.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_painted_smaller_is_laid_out_as_the_whole_one() {
+    let mut server = Server::new("smaller");
+    let mut smaller = |frame: i64, height: u32, scale: f64| {
+        let mut page = placed("whole.html", 0, frame, &[]);
+        let px = |v: u32| (f64::from(v) * scale) as u32;
+        page["css"] = serde_json::json!([320, height]);
+        page["scale"] = scale.into();
+        page["width"] = px(320).into();
+        page["height"] = px(height).into();
+        server.whole(&[page]).0.remove(0)
+    };
+    // a height a quarter does not divide is painted at a half
+    for (frame, height, scale) in [
+        (5, 180, 1.0),
+        (6, 180, 0.5),
+        (7, 181, 0.5),
+        (8, 180, 0.25),
+        (2, 180, 0.25),
+    ] {
+        let got = smaller(frame, height, scale);
+        let name = format!("frame {frame} at {scale}");
+        let css = |x: f64, y: f64| at(&got, (x * scale) as usize, (y * scale) as usize);
+        near(css(40.0, 100.0), [0, 255, 0], &name);
+        // the bar of 40 px under ten lines of 1 px and a gap of 30
+        near(css(200.0, 34.0), [0, 0, 0], &name);
+        near(css(200.0, 44.0), [255, 0, 0], &name);
+        near(css(200.0, 74.0), [255, 0, 0], &name);
+        near(css(200.0, 86.0), [0, 0, 0], &name);
+        // nothing of the marker under it
+        let last = got.0.len() / 4 / got.1 - 1;
+        near(at(&got, 2, last), [0, 0, 255], &name);
+    }
+}
+
 #[test]
 #[ignore = "needs CEF"]
 fn cards_of_one_page_share_a_browser_and_each_show_their_own() {

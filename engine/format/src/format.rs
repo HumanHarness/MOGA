@@ -12643,6 +12643,7 @@ impl Comp {
             blend_space: self.blend_space.unwrap_or_default(),
             lang: self.lang.clone(),
             codes: false,
+            smaller: None,
             items,
         }
     }

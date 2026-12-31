@@ -21,7 +21,30 @@ pub struct Frame {
     /// view, which would run on them a second time.
     #[serde(default)]
     pub codes: bool,
+    /// Shown smaller than the composition ([`Frame::shown_at`]): its pages are drawn smaller too. An export says nothing.
+    #[serde(default)]
+    pub smaller: Option<Smaller>,
     pub items: Vec<Item>,
+}
+
+/// How much smaller than the composition a preview shows a frame.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
+pub struct Smaller {
+    /// the pixels drawn for each of the composition's
+    pub share: f64,
+    /// its pages are drawn at one part in this many of their size ([`page_part`])
+    pub pages: u32,
+}
+
+/// The part of their size a composition's pages are drawn at when `share` of its pixels are wanted, as one in 1, 2 or 4:
+/// the smallest that is not under `share`. Whole steps, so a page is not opened and drawn again at each width of the
+/// view; and no less than a quarter, the least the marker under a page can be read at.
+pub fn page_part(share: f64) -> u32 {
+    // the pixels drawn are rounded up to whole ones, a little over the share picked
+    [4, 2]
+        .into_iter()
+        .find(|part| share * f64::from(*part) <= 1.01)
+        .unwrap_or(1)
 }
 
 impl Frame {
@@ -47,6 +70,12 @@ impl Frame {
         );
         self.items.push(Item::Pop);
         (self.width, self.height) = size;
+    }
+
+    /// Says it is shown at `share` of the composition's pixels, with its pages drawn at one part in `pages` of their size:
+    /// another program draws those, at a size of their own, which the frame's matrix alone does not make smaller (#3203).
+    pub fn shown_at(&mut self, share: f64, pages: u32) {
+        self.smaller = (pages > 1).then_some(Smaller { share, pages });
     }
 
     /// Leaves its motion blur out: every layer where it is now, a camera's move included.

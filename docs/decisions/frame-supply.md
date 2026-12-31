@@ -781,7 +781,9 @@ view that already shows fewer pixels than that draws no fewer (a 4K composition 
 zoomed in, the view is drawn at the picked share and scaled up. Full draws every pixel of the view, zoomed in too. The
 web stage draws the canvas at the share and the page scales it. A frame is kept, written and named at the pixels it was
 drawn at. No stand-in is drawn after a switch: the picture on screen stays until the frame at the new resolution
-replaces it. Web pages follow, drawn at their CSS size times the smaller scale.
+replaces it. Web pages follow by whole steps: they are painted at a half or a quarter of their size, the nearest that is
+not under the picked share (#3203). A page is laid out as at its whole size whatever it is painted at
+([how](gpu-engine.md#smaller-pages)), and its old picture stands in until the new one is here.
 
 So no preview frame reaches an export today, because the export does not look; the name alone would not stop it.
 The rules:
@@ -801,13 +803,13 @@ The rules:
 
 What each kind of layer does with the picked resolution:
 
-| Kind                                          | Drawn at                              | Name carries                                      | Reuse across resolutions                                                                                                                                                                           |
-| --------------------------------------------- | ------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Footage, decoded                              | its own size (or the proxy's)         | the file, and proxy or original                   | the same decoded frame serves every resolution; scaling is the GPU's                                                                                                                               |
-| What the engine draws (shapes, text, effects) | the picked size                       | nothing of its own; it is in the whole frame      | none; cheap in proportion to the pixels                                                                                                                                                            |
-| Steady layers                                 | the picked size                       | the pixel size                                    | one entry per size; old sizes go first                                                                                                                                                             |
-| **Code layers (pages)**                       | CSS size × scale, by the page process | CSS size and scale                                | **none: a page drawn smaller is another drawing** (text, a canvas's own buffer), not the large one scaled; its cost is mostly script, so a lower resolution saves less than it does for the engine |
-| Whole frames                                  | the picked size                       | size, format, engine version, **and who drew it** | a stand-in only (rule 3)                                                                                                                                                                           |
+| Kind                                          | Drawn at                              | Name carries                                      | Reuse across resolutions                                                                                                                                                                                   |
+| --------------------------------------------- | ------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Footage, decoded                              | its own size (or the proxy's)         | the file, and proxy or original                   | the same decoded frame serves every resolution; scaling is the GPU's                                                                                                                                       |
+| What the engine draws (shapes, text, effects) | the picked size                       | nothing of its own; it is in the whole frame      | none; cheap in proportion to the pixels                                                                                                                                                                    |
+| Steady layers                                 | the picked size                       | the pixel size                                    | one entry per size; old sizes go first                                                                                                                                                                     |
+| **Code layers (pages)**                       | CSS size × scale, by the page process | CSS size and scale                                | **none: a page drawn smaller is painted anew**, not the large one scaled; its script and a canvas's own buffer cost the same at every size, so a page that is mostly those saves less than the engine does |
+| Whole frames                                  | the picked size                       | size, format, engine version, **and who drew it** | a stand-in only (rule 3)                                                                                                                                                                                   |
 
 A quarter-size frame is a sixteenth of the bytes, so keeping both sizes costs little; the budgets are in bytes and
 need no rule per size.
