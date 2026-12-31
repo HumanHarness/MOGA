@@ -533,11 +533,13 @@ struct Kit {
 }
 
 impl Kit {
-    /// `blend_ready` is told what draws the blend modes that read their backdrop, which nothing makes yet.
+    /// `blend_ready` is told what draws the blend modes that read their backdrop, which nothing makes yet; `between` is
+    /// [`pipelines::made`]'s.
     fn new(
         device: &wgpu::Device,
         output: wgpu::TextureFormat,
         blend_ready: impl FnOnce(&pipelines::Apart),
+        between: &mut dyn FnMut(),
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
@@ -739,6 +741,7 @@ impl Kit {
                         .collect()
                 }),
             ],
+            between,
         )
         .try_into()
         .expect("a result a job");
@@ -803,14 +806,17 @@ impl Decoders {
 /// A renderer being made while its host does something else: opens the film's clips, asks for its pages. It ends as
 /// what the device refused, where its backend could not build a shader or pipeline (D3D12's compiler refusing one,
 /// #2262): made with [`Renderer::with_output`] such a renderer draws nothing, and only the device's uncaptured-error
-/// handler hears why. Its shaders take D3D12's compiler most of a second at every start (#2401). They are compiled on
-/// a thread of their own where that gains anything ([`pipelines::on_threads`]), and before [`Making::start`] returns
-/// elsewhere.
+/// handler hears why. Its shaders take D3D12's compiler most of a second at every start (#2401), and Vulkan's drivers
+/// as long the first time. They are compiled on a thread of their own where the driver bears it
+/// ([`pipelines::on_threads`]); elsewhere on the host's, in [`Making::take`], which lets the host in between one and
+/// the next.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Making {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    kit: std::sync::mpsc::Receiver<Result<Kit, Refused>>,
+    output: wgpu::TextureFormat,
+    /// what its thread answers; None where [`Making::take`] makes it
+    kit: Option<std::sync::mpsc::Receiver<Result<Kit, Refused>>>,
     blend: pipelines::Awaited,
     decoders: Option<Decoders>,
 }
@@ -818,47 +824,55 @@ pub struct Making {
 #[cfg(not(target_arch = "wasm32"))]
 impl Making {
     /// Starts making a renderer whose frames go out in `output`, its device shared with the decoders at once, so clips
-    /// opened meanwhile hand their frames to it. `done` is called once [`Making::take`] has an answer.
+    /// opened meanwhile hand their frames to it. `done` is called once [`Making::take`] has an answer of a thread's.
     pub fn start(
         device: wgpu::Device,
         queue: wgpu::Queue,
         output: wgpu::TextureFormat,
         done: impl FnOnce() + Send + 'static,
     ) -> Self {
-        let (send, kit) = std::sync::mpsc::channel();
-        let on = device.clone();
         let blend = pipelines::Awaited::default();
-        let awaited = blend.clone();
-        let make = move || {
-            // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
-            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                pollster::block_on(refused_while(&on, || {
-                    Kit::new(&on, output, |blend| awaited.ready(blend))
-                }))
-            }));
-            // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
-            let _ = send.send(made.unwrap_or_else(|_| {
-                Err(Refused {
-                    message: "making its shaders panicked".into(),
-                    memory: false,
-                })
-            }));
-            done();
-        };
-        if pipelines::on_threads(&device) {
+        let decoders = Some(Decoders::share(&device, &queue));
+        let kit = pipelines::on_threads(&device).then(|| {
+            let (send, kit) = std::sync::mpsc::channel();
+            let (on, awaited) = (device.clone(), blend.clone());
+            let make = move || {
+                let _ = send.send(Self::make(&on, output, &awaited, &mut || {}));
+                done();
+            };
             crate::parallel::spawn("moga-gpu-renderer".into(), make)
                 .expect("a thread to make the renderer on");
-        } else {
-            make();
-        }
-        let decoders = Some(Decoders::share(&device, &queue));
+            kit
+        });
         Self {
             device,
             queue,
+            output,
             kit,
             blend,
             decoders,
         }
+    }
+
+    fn make(
+        device: &wgpu::Device,
+        output: wgpu::TextureFormat,
+        blend: &pipelines::Awaited,
+        between: &mut dyn FnMut(),
+    ) -> Result<Kit, Refused> {
+        // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            pollster::block_on(refused_while(device, || {
+                Kit::new(device, output, |made| blend.ready(made), between)
+            }))
+        }))
+        // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
+        .unwrap_or_else(|_| {
+            Err(Refused {
+                message: "making its shaders panicked".into(),
+                memory: false,
+            })
+        })
     }
 
     /// As [`Renderer::expect_blend_modes`], for the renderer being made.
@@ -866,9 +880,14 @@ impl Making {
         self.blend.expect();
     }
 
-    /// The renderer, or what the device refused while making it, once: None while it is still being made.
-    pub fn take(&mut self) -> Option<Result<Renderer, Refused>> {
-        let kit = self.kit.try_recv().ok()?;
+    /// The renderer, or what the device refused while making it, once: None while its thread is still making it. Where
+    /// it has none it is made here, `between` called after each few pipelines.
+    pub fn take(&mut self, between: &mut dyn FnMut()) -> Option<Result<Renderer, Refused>> {
+        let kit = match &self.kit {
+            Some(kit) => kit.try_recv().ok()?,
+            None if self.decoders.is_none() => return None,
+            None => Self::make(&self.device, self.output, &self.blend, between),
+        };
         let decoders = self.decoders.take()?;
         let (device, queue) = (self.device.clone(), self.queue.clone());
         Some(kit.map(|kit| Renderer::of(device, queue, kit, decoders)))
@@ -931,7 +950,7 @@ impl Renderer {
         Self::of(
             device.clone(),
             queue,
-            Kit::new(&device, output, |_| {}),
+            Kit::new(&device, output, |_| {}, &mut || {}),
             decoders,
         )
     }
@@ -4594,11 +4613,16 @@ mod tests {
             let mut making = Making::start(device.clone(), queue, FORMAT, move || {
                 let _ = made.send(());
             });
-            heard.recv().expect("told when it is made");
+            if making.kit.is_some() {
+                heard.recv().expect("told when it is made");
+            }
+            let (here, mut between) = (making.kit.is_none(), 0);
             let mut r = making
-                .take()
+                .take(&mut || between += 1)
                 .expect("an answer by then")
                 .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
+            // made on this thread, its host was let in meanwhile: it has a film to get ready (#3231)
+            assert!(!here || between > 1, "{backends:?} ({name})");
             // and what it leaves for a film with blend modes, or a project with a colour configuration or a display view
             for (apart, what) in [
                 (&r.blend, "blend modes'"),

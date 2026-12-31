@@ -34,14 +34,26 @@ pub(super) fn on_threads(device: &wgpu::Device) -> bool {
     device.adapter_info().backend == wgpu::Backend::Dx12
 }
 
-/// Makes each job's pipelines in the jobs' order, at once where [`on_threads`].
+/// Makes each job's pipelines in the jobs' order, at once where [`on_threads`]. Elsewhere one after another on this
+/// thread, `between` called after each: what else waits for this thread is done then.
 ///
 /// wgpu tells an error to the scopes of the thread it happens on. So a job refused on its thread is made again on this
 /// one, where the caller's scopes ([`super::Making`]) or the device's handler hear of it as of any other.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn made(device: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::RenderPipeline>> {
+pub(super) fn made(
+    device: &wgpu::Device,
+    jobs: Vec<Job>,
+    between: &mut dyn FnMut(),
+) -> Vec<Vec<wgpu::RenderPipeline>> {
     if !on_threads(device) {
-        return jobs.iter().map(|job| job()).collect();
+        return jobs
+            .iter()
+            .map(|job| {
+                let made = job();
+                between();
+                made
+            })
+            .collect();
     }
     // native wgpu answers its error scopes as they pop, so nothing waits here
     let tried = crate::parallel::each(jobs.iter().collect(), |job| {
@@ -55,7 +67,11 @@ pub(super) fn made(device: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::Rende
 }
 /// Makes each job's pipelines: the web has no threads for them.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn made(_: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::RenderPipeline>> {
+pub(super) fn made(
+    _: &wgpu::Device,
+    jobs: Vec<Job>,
+    _: &mut dyn FnMut(),
+) -> Vec<Vec<wgpu::RenderPipeline>> {
     jobs.iter().map(|job| job()).collect()
 }
 

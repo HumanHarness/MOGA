@@ -1551,6 +1551,16 @@ impl Stage {
         self.play_sounds(&sounds, &track.master);
     }
 
+    /// What the loader has by now is taken and got ready ([`Stage::get_ready`]), and what is said of it held for the
+    /// first draw.
+    fn meanwhile(&mut self, view: (u32, u32)) {
+        let mut events = vec![];
+        self.take_loaded(&mut events);
+        self.answer(&mut events);
+        self.get_ready(view, &mut events);
+        self.ahead.events.append(&mut events);
+    }
+
     /// Gets the frame at rest ready while its renderer is being made ([`Ahead`]), in a view of `view` pixels.
     fn get_ready(&mut self, view: (u32, u32), events: &mut Vec<(&'static str, JsonValue)>) {
         if self.playback.playing() || self.shown.is_none() {
@@ -1602,6 +1612,10 @@ impl Stage {
         if self.ahead.opened != Some(film) {
             self.ahead.opened = Some(film);
             session.painter.paint(&frame);
+            // read from another file than told: the first draw keeps its frame under that one's name
+            if (session.painter.media.as_mut()).is_some_and(|m| m.read_anew()) {
+                self.read_anew = true;
+            }
         }
     }
 
@@ -2441,14 +2455,18 @@ impl GpuRenderer for Stage {
             {
                 making.expect_blend_modes();
             }
-            let made = self.making.as_mut().and_then(|(_, making)| making.take());
+            self.ahead.events.append(&mut events);
+            let Some((_, mut making)) = self.making.take() else {
+                return;
+            };
+            // on Vulkan it is made in here: a film the loader has by now is got ready between two pipelines
+            let made = making.take(&mut || self.meanwhile((width, height)));
             let Some(made) = made else {
-                self.get_ready((width, height), &mut events);
-                self.ahead.events.append(&mut events);
+                self.making = Some((format, making));
+                self.meanwhile((width, height));
                 clear(frame);
                 return;
             };
-            self.making = None;
             let waited = self.ahead.told(made.is_err());
             match made {
                 Ok(renderer) => {
