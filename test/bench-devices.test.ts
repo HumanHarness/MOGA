@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { judgeExport, judgePlay, report, results, studioPlays, type Row } from '../scripts/bench-devices.ts';
+import { clip, judgeExport, judgePlay, report, results, studioPlays, type Row } from '../scripts/bench-devices.ts';
 
 const exported = { code: 0, frames: 600, seconds: 20, sound: true, psnr: 45, swapMiB: 0 };
 const played = { frames: 1200, videoFresh: 600, videoBehind: 0, videoWaiting: 0, clipFreshShare: 1, pagesFresh: 0, pagesStale: 0, unpresented: 0, swapMiB: 0 };
@@ -69,5 +70,24 @@ test('a run is written down once for a computer and build: its first result stan
     assert.ok(!results(file, { ...failed.machine, build: 'c' }).has('export', 'cut-1080', 's', 'cold 1'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('no second of a clip is read at far more than its bitrate (#3203)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-clip-'));
+  try {
+    const file = path.join(dir, 'a.mp4');
+    clip(file, [1920, 1080], 0, 'h264', 2);
+    const said = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=size', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+    const mbits = said
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => (parseInt(l) * 8) / 1e6);
+    assert.equal(mbits.length, 60);
+    const second = Math.max(...[0, 30].map((at) => mbits.slice(at, at + 30).reduce((a, b) => a + b, 0)));
+    // the whole of its one-second buffer and a second's own bits, at 20 Mbps
+    assert.ok(second < 40, `${second.toFixed(0)} Mbit in one second`);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
   }
 });

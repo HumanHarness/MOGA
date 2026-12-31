@@ -204,28 +204,16 @@ async function watched(cmd: string, args: string[], env: Record<string, string> 
 
 const ff = (args: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
 
-/** Footage that costs what a camera's does: detail that moves over the whole frame, with grain, at a camera's bitrate. */
-function clip(out: string, [w, h]: readonly [number, number], k: number, codec: 'h264' | 'hevc' | 'prores') {
+/** Footage that costs what a camera's does: detail that moves over the whole frame, with grain, at a camera's bitrate.
+ * The bitrate is a limit, not only an average: x264 left to itself spent 40 Mbit on each of the first frames and next to
+ * nothing on the rest, so the start of every clip was read at over 1 Gbps (#3203). */
+export function clip(out: string, [w, h]: readonly [number, number], k: number, codec: 'h264' | 'hevc' | 'prores', seconds = SECONDS / 2) {
   const source = `testsrc2=size=${w}x${h}:rate=${FPS}`;
   const mbps = w > 2000 ? 60 : 20;
+  const rate = ['-b:v', `${mbps}M`, '-maxrate', `${mbps}M`, '-bufsize', `${mbps}M`];
   const as = {
-    h264: ['-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${mbps}M`, '-g', `${FPS}`],
-    hevc: [
-      '-pix_fmt',
-      'yuv420p10le',
-      '-c:v',
-      'libx265',
-      '-preset',
-      'ultrafast',
-      '-tag:v',
-      'hvc1',
-      '-b:v',
-      `${mbps}M`,
-      '-g',
-      `${FPS}`,
-      '-x265-params',
-      'log-level=error',
-    ],
+    h264: ['-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', ...rate, '-g', `${FPS}`],
+    hevc: ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-tag:v', 'hvc1', ...rate, '-g', `${FPS}`, '-x265-params', 'log-level=error'],
     prores: ['-pix_fmt', 'yuv422p10le', '-c:v', 'prores_ks', '-profile:v', '2'],
   }[codec];
   const tags = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
@@ -235,7 +223,7 @@ function clip(out: string, [w, h]: readonly [number, number], k: number, codec: 
     '-i',
     source,
     '-t',
-    `${SECONDS / 2}`,
+    `${seconds}`,
     '-vf',
     `hue=h=${k * 80},noise=alls=12:allf=t,scale=out_color_matrix=bt709:out_range=tv`,
     ...as,
@@ -496,7 +484,7 @@ export function judgePlay(r: Played & { swapMiB: number; seekMs?: number }): str
 }
 
 /** Plays each project once through, `runs` times, in the engine's player: the preview's drawing and decoding, in a
- * window on this display. Its sound and its release are the Studio's to measure (`studio`). */
+ * 1920×1080 window on this display, whatever the film's size. Its sound and its release are the Studio's to measure (`studio`). */
 async function previews(o: Common & { play: string; media?: string }) {
   for (const p of chosen(o.projects, o.only)) {
     const set = fingerprint(p.dir);
@@ -511,8 +499,7 @@ async function previews(o: Common & { play: string; media?: string }) {
       seekMs = Math.max(...each.map((r) => r.decodeMs.p90 as number));
     }
     for (const run of left) {
-      const args = ['--source', path.join(p.dir, 'play.tsx'), '--seconds', `${SECONDS}`, '--vsync', '--real-time'];
-      if (p.size === 2160) args.push('--window-scale', '0.5');
+      const args = ['--source', path.join(p.dir, 'play.tsx'), '--seconds', `${SECONDS}`, '--vsync', '--real-time', '--window-scale', `${1080 / p.size}`];
       if (p.kind === 'page') args.push('--outside', 'cef');
       const r = await watched(o.play, args);
       if (r.code !== 0) throw new Error(`moga-play: ${r.stderr}`);
