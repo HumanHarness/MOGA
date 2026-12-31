@@ -76,7 +76,9 @@ The textures belong to no clip: one no picture holds is used again by the next c
 anew for each clip opened, they left video memory behind that neither device gave back: an export that opened 4K clips
 over and over held 1.4 GB more for every minute of film, 16.6 GB after five (BEAR-PC, #3026).
 10-bit frames (P010: HEVC Main 10, AV1) stay on the GPU the same way, as R16 and R16G16 textures, where the renderer's
-device has them (`TEXTURE_FORMAT_16BIT_NORM`).
+device has them (`TEXTURE_FORMAT_16BIT_NORM`). On BEAR-PC one 4K HEVC 10-bit clip then played with 0.35 GB of memory
+instead of 0.83 and 1 % of the processor instead of 2.5 %, for about 0.4 GB more video memory; the export of a film with
+one among other clips came out byte for byte the same (#3217).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
 
