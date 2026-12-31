@@ -1,9 +1,9 @@
 // Where 批注's words open (studio/features/toolbar-place.ts) and where the icons of what was said sit on the frame
-// (studio/features/said-spots.ts).
+// (studio/features/said-spots.ts), and which parts of it they are about.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { besideFrame, byPick, type Rect } from '../studio/features/toolbar-place.ts';
-import { besideCorners } from '../studio/features/said-spots.ts';
+import { besideCorners, partsOnFrame } from '../studio/features/said-spots.ts';
 
 const area = { w: 1440, h: 900 };
 const size = { w: 480, h: 200 };
@@ -44,4 +44,12 @@ test('icons sit by the corner of what they are about, on the frame, none on anot
   assert.ok(at[0]!.x >= part.x + part.w);
   for (const p of at) assert.ok(p.x >= 0 && p.y >= 0 && p.x + 24 <= frame.w && p.y + 24 <= frame.h);
   for (const [i, p] of at.entries()) for (const q of at.slice(i + 1)) assert.ok(apart({ ...p, w: 24, h: 24 }, { ...q, w: 24, h: 24 }));
+});
+
+test('a comment on a region of a layer that covers the frame shows the region alone; one on an element, the element', () => {
+  const page = { layer: 'scene', box: { x: 0, y: 0, w: 1920, h: 1080 } };
+  const region = { x: 200, y: 160, w: 400, h: 300 };
+  const elements = new Set(['scene']);
+  assert.deepEqual(partsOnFrame({ regions: [region], elements }, [page]), { regions: [region], boxes: [] });
+  assert.deepEqual(partsOnFrame({ regions: [], elements }, [page]), { regions: [], boxes: [page] });
 });

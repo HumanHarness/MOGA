@@ -8,6 +8,7 @@ import { idOfPath } from '../../core/feedback-targets.ts';
 import type { TargetNow } from '../../core/feedback-place.ts';
 import type { Region } from '../api';
 import { keyOf } from './key-pick';
+import { partsOnFrame } from './said-spots';
 
 /** Elements by their id in the composition they are in; circled regions in its pixels; keyframes by element id, value
  * and times on its own clock. */
@@ -45,10 +46,10 @@ export function keyLit(l: Lit | null, id: string, fps: number): boolean {
   return l.keys.some((g) => g.element === k.element && g.value === k.name && (!g.at || g.at.some((a) => Math.abs(a - k.frame / fps) < 0.5 / fps)));
 }
 
-/** What the feedback pointed at is about on the frame: its circled regions, and its elements where the stage draws them
- * now, each filled, deeper than a hover. */
+/** What the feedback pointed at is about on the frame: its circled regions, else its elements where the stage draws
+ * them now, each filled, deeper than a hover. */
 export function LitOnStage(props: { boxes: { layer: string; box: Region }[] | null; k: number }) {
-  const shown = () => (lit() && props.boxes ? props.boxes.filter((b) => lit()!.elements.has(b.layer)) : []);
+  const shown = () => partsOnFrame(lit() ?? { regions: [], elements: new Set() }, props.boxes ?? []);
   const fill = (r: Region, testID: string) => (
     <View
       class="absolute rounded-(--radius-xs) bg-primary/30"
@@ -58,8 +59,8 @@ export function LitOnStage(props: { boxes: { layer: string; box: Region }[] | nu
   );
   return (
     <>
-      {(lit()?.regions ?? []).map((r) => fill(r, 'lit-region'))}
-      {shown().map((b) => fill(b.box, `lit-box-${b.layer}`))}
+      {shown().regions.map((r) => fill(r, 'lit-region'))}
+      {shown().boxes.map((b) => fill(b.box, `lit-box-${b.layer}`))}
     </>
   );
 }

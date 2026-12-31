@@ -272,8 +272,9 @@ element, a frame-covering one last: `core/near.ts` `groundsLast`) until it is re
   stretch) in its author's colour, at its worked-out time, all on one row like the keyframe row: bars may overlap, and icons too
   close to tell apart gather into a chip with their count, which parts as the play bar's window narrows. Lapsed and
   resolved feedback is not on it.
-- **Pointing at one** lights every target at once: its elements on the frame, its clips and keyframes on the
-  timeline, its region, and its stretch on the ruler, each by a deeper fill, never an outline.
+- **Pointing at one** lights every target at once: its region on the frame, else its elements there (an element named
+  with a region can cover the whole frame, as a web page does, and would hide what was circled), its clips and keyframes
+  on the timeline, and its stretch on the ruler, each by a deeper fill, never an outline.
 - **Pressing one** moves the playhead to it and opens its card above it: the time and one chip per target (a gone one
   struck through, a rebuilt one marked), the thread, a reply field, resolve and 引用. A press on a chip picks that
   target.

@@ -1,5 +1,15 @@
-// Where the icons of what was said sit on the frame (notes-on-stage.tsx).
+// What shows on the frame of what was said is about (feedback-lit.tsx fills it, notes-on-stage.tsx puts an icon by it),
+// and where the icons sit.
 type Rect = { x: number; y: number; w: number; h: number };
+
+/** The parts of the frame it is about: its circled regions, else its elements where they are drawn (`boxes`). An element
+ * named with a region can cover the whole frame (a web page drawn as one layer), which would hide what was circled. */
+export function partsOnFrame<B extends { layer: string }>(
+  about: { regions: Rect[]; elements: ReadonlySet<string> },
+  boxes: readonly B[],
+): { regions: Rect[]; boxes: B[] } {
+  return about.regions.length ? { regions: about.regions, boxes: [] } : { regions: [], boxes: boxes.filter((b) => about.elements.has(b.layer)) };
+}
 
 /** Clear of a picked element's corner handle. */
 const GAP = 8;

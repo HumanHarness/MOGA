@@ -21,7 +21,7 @@ import { MARK } from './said-clusters';
 import { KIND, litBy, look } from './said-look';
 import { openSaid, saidMenu } from './said-menu';
 import { saidNow } from './said-now';
-import { besideCorners } from './said-spots';
+import { besideCorners, partsOnFrame } from './said-spots';
 import { followed, followList, picksKey } from './stage-follow';
 
 type Placed = { it: Item; regions: Region[]; at: Region; spot: { x: number; y: number } };
@@ -38,11 +38,8 @@ export function SaidOnStage(props: { width: number }) {
   const placed = computed((): Placed[] => {
     const said = saidNow().flatMap(({ it, about }) => {
       const whole = !about.regions.length && !about.elements.size;
-      const parts = about.regions.length
-        ? about.regions
-        : boxes()
-            .filter((b) => about.elements.has(b.layer))
-            .map((b) => b.box);
+      const on = partsOnFrame(about, boxes());
+      const parts = [...on.regions, ...on.boxes.map((b) => b.box)];
       const at = whole ? { x: 0, y: 0, ...size() } : around(parts);
       // an element not drawn now has nowhere to show it
       return at ? [{ it, regions: about.regions, at: scaled(at, k()) }] : [];
