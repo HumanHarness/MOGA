@@ -263,3 +263,28 @@ test(
     assert.doesNotMatch(spawnSync('ps', ['-A', '-o', 'args='], { encoding: 'utf8' }).stdout, /^sleep 7[12]$/m);
   },
 );
+
+test('a worker a test starts from a file runs as it does without the watcher, with data and without', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-'));
+  fs.writeFileSync(
+    path.join(dir, 'worker.mjs'),
+    `import { parentPort, workerData } from 'node:worker_threads';\nparentPort.postMessage(workerData ?? 'none');`,
+  );
+  const file = path.join(dir, 'starts.test.mjs');
+  fs.writeFileSync(
+    file,
+    `import { test } from 'node:test';
+    import assert from 'node:assert/strict';
+    import { once } from 'node:events';
+    import { Worker } from 'node:worker_threads';
+    for (const data of [{ mine: 1 }, undefined])
+      test('worker ' + typeof data, async () => {
+        const worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: data });
+        const [[said], [code]] = await Promise.all([once(worker, 'message'), once(worker, 'exit')]);
+        assert.deepEqual([said, code], [data ?? 'none', 0]);
+      });`,
+  );
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const r = spawnSync(process.execPath, testArgs('fast', ['--test-reporter=tap', file]), { cwd: REPO, env, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
