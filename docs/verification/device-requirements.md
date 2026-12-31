@@ -62,7 +62,7 @@ The engine's player measures drawing and decoding in a window, on the preview's 
 node scripts/bench-devices.ts preview --projects ~/moga-devices --out results.jsonl --play engine/target/release/moga-play --media engine/target/release/moga-media
 ```
 
-A run passes when 99% of the film's frames are shown, 99% of the clips' and pages' frames are the ones due, a jump in a clip takes at most 200 ms (90th percentile) and swap grows by at most 256 MiB. A run that drew nothing is an error, never a result.
+A run passes when 99% of the film's frames are shown, 99% of the clips' and pages' frames are the ones due, a jump in a clip takes at most 200 ms (the 90th percentile of 40 jumps all over it, in the slowest clip) and swap grows by at most 256 MiB. A run that drew nothing is an error, never a result.
 
 Sound and memory given back are the Studio's own. Start it with `RUST_LOG=moga_native=info` and its output in a file, then play each project to its end three times. Before each play, close the project and delete its `out/baked/engine`: frames played once are kept there, and playing them again decodes nothing.
 
