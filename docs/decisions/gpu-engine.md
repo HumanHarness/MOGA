@@ -643,6 +643,11 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - a light scene: 19.0 → 21.2 page pictures a second, 2.6 → 0.7 cores, and the export 14.1 → 10.2 s;
   - a page with no WebGL: the same pixels and speed, for 44 MB more memory and 12 MB of video memory.
 
+  The page is painted in tiles of 1024 pixels, not Chromium's 256 (#3203): a blurred shadow is blurred anew for each tile
+  it reaches. A 3840×2160 page of 24 moving boxes with wide shadows took 162 ms a frame at 256 and 90 ms at 1024, on 4
+  cores of a Linux container; one with plain boxes, or with little that changes, took as long as before. At 2048 a page
+  with a few small changes spread over it took 1.6 times as long.
+
   Compositing on the GPU too was slower for a page with no WebGL (15.5 against 7.5 ms a frame), took more memory and
   changed its pixels. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and is left
   until a measurement needs it. Two exports on one GPU are the same bytes; another GPU may round WebGL differently. The fixtures export the same bytes twice there as well, pixel for pixel equal
