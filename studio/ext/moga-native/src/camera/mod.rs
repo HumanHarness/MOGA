@@ -458,6 +458,10 @@ impl Camera {
 }
 
 impl GpuRenderer for Camera {
+    fn preferred_backend() -> Option<wgpu::Backend> {
+        crate::PREVIEW_BACKEND
+    }
+
     fn prepare(&mut self, cx: &GpuContext<'_>) {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());

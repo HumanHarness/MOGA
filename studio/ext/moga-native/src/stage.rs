@@ -2165,6 +2165,10 @@ fn end_redraw_uses_the_final_image() {
 }
 
 impl GpuRenderer for Stage {
+    fn preferred_backend() -> Option<wgpu::Backend> {
+        crate::PREVIEW_BACKEND
+    }
+
     /// Playing, on every display frame (#2226): each shows the film frame due when it reaches the screen, or keeps
     /// the one shown.
     fn animating(&self) -> bool {
