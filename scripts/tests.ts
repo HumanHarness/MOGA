@@ -13,7 +13,7 @@ const REPO = path.resolve(import.meta.dirname, '..');
 export const LISTS = {
   // node:ffi: test/tsx-ops/resources.ts has glibc give back freed memory before it reads what a test holds
   // the timeout names a test that hangs, fails it and goes on with the others, before CI's 10-minute limit cancels the job
-  // without a word; the slowest file takes about a minute there
+  // without a word; the slowest file takes about a minute there. test/blocked.ts keeps the limit for a blocked process
   fast: ['--test-timeout=240000', ...(process.platform === 'linux' ? ['--experimental-ffi'] : [])],
   // Node's --test-timeout counts for a whole file, so it is only a file's guard: render tests take `test` from
   // test/slow-test.ts, which fails a stuck test after 90 s
@@ -54,7 +54,18 @@ export function parseList(text: string): string[] {
 
 /** The node arguments that run a list, or only `files` with its flags. */
 export function testArgs(list: List, files: string[] = testFiles(list)): string[] {
-  return ['--import', './scripts/compile-cache.ts', '--import', './test/home.ts', '--test', ...LISTS[list], '--test-force-exit', ...files];
+  return [
+    '--import',
+    './scripts/compile-cache.ts',
+    '--import',
+    './test/home.ts',
+    '--import',
+    './test/blocked.ts',
+    '--test',
+    ...LISTS[list],
+    '--test-force-exit',
+    ...files,
+  ];
 }
 
 if (import.meta.main) {
