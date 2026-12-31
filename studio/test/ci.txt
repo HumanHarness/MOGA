@@ -67,6 +67,7 @@ studio/test/menus.test.tsx
 studio/test/missing-media-window.test.tsx
 studio/test/nested-effect.test.tsx
 studio/test/nested-ends.test.tsx
+studio/test/note-on-frame.test.tsx
 studio/test/notify.test.tsx
 studio/test/operation-rpc.test.tsx
 studio/test/orchestration-settings-shots.test.tsx
@@ -96,6 +97,7 @@ studio/test/proxy.test.tsx
 studio/test/public-share.test.tsx
 studio/test/rail-scroll.test.tsx
 studio/test/rail-tips.test.tsx
+studio/test/region-kept.test.tsx
 studio/test/remote-delete.test.tsx
 studio/test/reopen-window.test.tsx
 studio/test/resize-preview.test.tsx

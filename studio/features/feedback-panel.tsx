@@ -31,7 +31,7 @@ import { openSaid, peekSaid } from './said-menu';
 import { addNote } from '../notes';
 import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
-import { KIND } from './playbar-ticks';
+import { KIND } from './said-look';
 import { TargetChips } from './said-targets';
 import { noteExpanded, NoteActions, NoteFacts, NoteFollow, ReplyRow, Settle } from './note-detail';
 import { peopleOf, StackedAvatars } from './people';

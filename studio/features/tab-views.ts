@@ -31,6 +31,9 @@ export type Selection = {
   layers?: string[];
   /** The code layers a region that picks nothing lies on: said with it, and not picked, so a drag there circles again. */
   codeLayers?: string[];
+  /** The elements a person added to a circled region (true) or took out of it (false): so they stay when what the region
+   * holds is read again. */
+  byHand?: Record<string, boolean>;
   /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
   box?: Region;
   /** Several components picked together (shift-click): where each is drawn. */

@@ -26,6 +26,7 @@ import { pickedNode } from './node-pick';
 import { isOpen } from '../panels';
 import { lookingAt, toggleLook } from './held-mapping';
 import { textEdit } from './text-edit';
+import type { Rect } from './toolbar-place';
 
 /** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
 let lastUp: { x: number; y: number } | null = null;
@@ -46,14 +47,15 @@ export const noteHand = (p: { x: number; y: number }) => {
   if (pickNow().some((v, i) => v !== pickAtDown[i])) dragLetGo.set(untracked(dragLetGo) + 1);
 };
 
-/** Where the frame is, as last laid out or under the pointer: its top-left in the window's points and its points per
- * frame pixel. */
-let frameAt: { x: number; y: number; k: number } | null = null;
+/** Where the frame is, as last laid out or under the pointer: its top-left and its width in the window's points. Its
+ * points per frame pixel are worked out from the width when asked: another film can have more pixels in a frame laid
+ * out as this one is, and no new layout says so. */
+let frameAt: { x: number; y: number; w: number } | null = null;
 /** The frame laid out (preview.tsx measures it): `page` its top-left in the window (as the view's measure has it, before
  * the UI's zoom), `k` its points per frame pixel. */
 export const noteFrameAt = (page: { x: number; y: number }, k: number) => {
   const p = unzoom(page);
-  if (Number.isFinite(p.x) && Number.isFinite(p.y) && k > 0) frameAt = { ...p, k };
+  if (Number.isFinite(p.x) && Number.isFinite(p.y) && k > 0) frameAt = { ...p, w: k * frameSize().w };
 };
 /** The frame view's ref and layout handler: it is measured each time it is laid out, so what opens by the frame knows
  * where it is before the pointer has been over it. `ref` is the view's other ref, if any (the guide's spot). */
@@ -73,9 +75,6 @@ export function frameLayout(ref: ((r: ViewRef) => void) | undefined, k: () => nu
  * pointer without a new layout, so the pointer keeps it current. */
 export const noteFrame = (page: { x: number; y: number }, at: { x: number; y: number }, k: number) => noteFrameAt({ x: page.x - at.x, y: page.y - at.y }, k);
 
-/** A rectangle in the window's points. */
-type Rect = { x: number; y: number; w: number; h: number };
-
 /** The frame's size in frame pixels, as the preview draws it (1920 × 1080 until the composition's timeline is read). */
 const frameSize = () => ({ w: previewFormat()?.width ?? 1920, h: previewFormat()?.height ?? 1080 });
 
@@ -83,17 +82,34 @@ const frameSize = () => ({ w: previewFormat()?.width ?? 1920, h: previewFormat()
 export function frameRect(): Rect | null {
   const f = frameAt;
   const size = frameSize();
-  return f ? { x: f.x, y: f.y, w: size.w * f.k, h: size.h * f.k } : null;
+  return f ? { ...f, h: (size.h * f.w) / size.w } : null;
 }
+
+/** A rectangle in frame pixels, in the window's points: only its part on the frame (null: none of it is). */
+function onFrame(r: Rect | null | undefined): Rect | null {
+  const f = frameAt;
+  if (!f || !r) return null;
+  const size = frameSize();
+  const k = f.w / size.w;
+  const x0 = Math.max(0, r.x);
+  const y0 = Math.max(0, r.y);
+  const x1 = Math.min(size.w, r.x + r.w);
+  const y1 = Math.min(size.h, r.y + r.h);
+  if (x1 < x0 || y1 < y0) return null;
+  return { x: f.x + x0 * k, y: f.y + y0 * k, w: (x1 - x0) * k, h: (y1 - y0) * k };
+}
+
+/** What the words are about on the frame, in the window's points: the circled region, else what is picked where it was
+ * picked (it stays while the film moves on, so the words do not follow it about); null when it was not picked there. */
+export const saidOnFrame = (): Rect | null => onFrame(selection()?.region ?? selection()?.box);
 
 /** What was picked on the frame, in the window's points: the picked elements' boxes as the stage draws them (their
  * bounds, however they are turned), else the circled region or the pick's box; only the part on the frame, as an element
  * can reach past its edges (the toolbar goes under what is seen); null when the hand let go off the frame. */
 function pickedOnFrame(): Rect | null {
-  const f = frameAt;
   const at = frameRect();
   const h = lastUp;
-  if (!f || !at || !h) return null;
+  if (!at || !h) return null;
   if (h.x < at.x || h.y < at.y || h.x > at.x + at.w || h.y > at.y + at.h) return null;
   const pts = pickedBoxes().flatMap((b) => b.quad);
   const s = selection();
@@ -107,14 +123,7 @@ function pickedOnFrame(): Rect | null {
     : r
       ? { x: r.x, y: r.y, w: r.w, h: r.h }
       : null;
-  if (!frame) return null;
-  const size = frameSize();
-  const x0 = Math.max(0, frame.x);
-  const y0 = Math.max(0, frame.y);
-  const x1 = Math.min(size.w, frame.x + frame.w);
-  const y1 = Math.min(size.h, frame.y + frame.h);
-  if (x1 < x0 || y1 < y0) return null;
-  return { x: f.x + x0 * f.k, y: f.y + y0 * f.k, w: (x1 - x0) * f.k, h: (y1 - y0) * f.k };
+  return onFrame(frame);
 }
 
 /** Room between what it sits by and the toolbar, and between it and the window's edge. */
@@ -127,7 +136,7 @@ export function PickToolbar() {
   // where the hand let go when what is picked last changed: worked out again only when the pick changes
   const hand = computed(() => (selection(), keyPicked(), dragLetGo(), lastUp));
   // what was picked on the frame follows the picked box as the stage draws it (moved, or the playhead moved)
-  const onFrame = computed(() => (hand(), pickedOnFrame()));
+  const byBox = computed(() => (hand(), pickedOnFrame()));
   const size = signal({ w: 0, h: 0 });
   const keys = () => keyPicked().size > 0;
   // a stretch of time picked alone, by I/O, the range bar or Alt and a box on the lanes
@@ -148,7 +157,7 @@ export function PickToolbar() {
     const a = area();
     const s = size();
     // under (else over) the picked box, or the point the hand let go
-    const box = onFrame();
+    const box = byBox();
     const h = hand() ?? { x: a.w / 2, y: a.h / 2 };
     const by = box ?? { x: h.x, y: h.y, w: 0, h: 0 };
     const x = Math.max(EDGE, Math.min(by.x + by.w / 2 - s.w / 2, a.w - s.w - EDGE));

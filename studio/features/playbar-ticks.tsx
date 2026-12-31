@@ -9,7 +9,7 @@ import { Button as Press, Popover } from 'nsh/base';
 import { ARROW, POINTER } from '../ui/cursors';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { Hint, IconButton } from '../ui/button';
-import { Icon, type IconName, type Tone } from '../ui/icon';
+import { Icon } from '../ui/icon';
 import { t as tr } from 'nsh/i18n';
 import { NoteDetail } from './note-detail';
 import { fmt, stamp } from '../store';
@@ -18,12 +18,11 @@ import { noteFocused } from './feedback';
 import { feedbackShowing } from './agent-access';
 import { RightMenu } from '../ui/menu';
 import { openSaid, saidMenu } from './said-menu';
-import { inTime, items, type Item, type Kind } from './said';
+import { inTime, items, type Item } from './said';
 import { CHIP, clusters, MARK } from './said-clusters';
-import { lit, litOf } from './feedback-lit';
+import { lit } from './feedback-lit';
+import { KIND, look, namesOf, pointing } from './said-look';
 import { TargetChips } from './said-targets';
-import { labelOf } from './presence';
-import { LOOK } from '../ui/labels';
 
 /** The row, as high as the keyframe row (h-7), an icon centred in it (px). */
 export const SAID_ROW = 28;
@@ -38,12 +37,6 @@ const CARD_SHARE = 0.6;
 const CARD_EDGE = 12;
 
 export { openSaid };
-
-export const KIND: Record<Kind, { icon: IconName; box: string; ink: Tone; text: string }> = {
-  comment: { icon: 'feedback-pin', box: 'bg-secondary-container', ink: 'on-secondary-container', text: 'text-on-secondary-container' },
-  good: { icon: 'thumbs-up', box: 'bg-good', ink: 'good-foreground', text: 'text-good-foreground' },
-  bad: { icon: 'thumbs-down', box: 'bg-bad', ink: 'bad-foreground', text: 'text-bad-foreground' },
-};
 
 /** How wide the card is over a preview `area` points wide (CARD_* above): 360 → 280, 640 → 384, 960 and wider → 480. */
 export function cardWidth(area: number): number {
@@ -118,18 +111,6 @@ export function SaidCard() {
   );
 }
 
-/** How an icon looks: the one open in the panel inverted, what still waits (or has news the person has not read, which
- * its red dot says) in its colour (a comment its author's, a mark its verdict's), what is settled quiet. */
-function look(s: { picked: boolean; unread: boolean; open: boolean }, it: Item): { box: string; ink: Tone; text: string } {
-  if (s.picked) return { box: 'bg-inverse-surface', ink: 'inverse-on-surface', text: 'text-inverse-on-surface' };
-  if (!s.open && !s.unread) return { box: 'bg-muted', ink: 'muted-foreground', text: 'text-muted-foreground' };
-  if (it.kind === 'comment' && it.who) {
-    const l = LOOK[labelOf(it.who)];
-    return { box: l.fill, ink: l.onTone, text: l.on };
-  }
-  return { box: KIND[it.kind].box, ink: KIND[it.kind].ink, text: KIND[it.kind].text };
-}
-
 /**
  * The feedback bar, over the play bar's track on the same clock (`from` to `to`, the bar's own range): each comment and
  * good / bad mark that still waits a dot at its moment, or a bar from its moment to the end of its stretch, in its
@@ -171,19 +152,6 @@ export function Ticks(props: { from: number; to: number }) {
       </View>
     </If>
   );
-}
-
-/** Pointing at a thing said lights what it is about; leaving it, nothing. */
-const pointing = (it: Item) => ({
-  onMouseEnter: () => lit.set(litOf({ t: it.t, to: it.to, targets: it.targets, names: namesOf(it) })),
-  onMouseLeave: () => lit.set(null),
-});
-
-/** The elements a thing said is about, by name. */
-function namesOf(it: Item): string[] {
-  const x = it.note ?? it.example;
-  if (!x) return [];
-  return x.layers?.length ? x.layers : x.layer ? [x.layer] : x.track ? [x.track] : [];
 }
 
 /**

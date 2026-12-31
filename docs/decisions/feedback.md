@@ -27,7 +27,8 @@ together"). It replaces the record's `layer`, `layers`, `track` and `region` wit
 Why: whatever is picked, an element, a clip, keyframes, a stretch of the ruler, has a time, and a person reviewing a
 film thinks along it. Feedback pinned to a layer or beside a keyframe moves and vanishes as they are edited, and a pin
 on the frame cannot say a stretch. Rejected: pins on the frame (variants A, B), a lane of its own in the timeline
-(variant C): neither shows one comment about several things over a stretch.
+(variant C): neither shows one comment about several things over a stretch. They were rejected as the way to read
+feedback; since 2026-12-31 a comment also shows on the frame at its own moment ([§10](#feedback-bar)).
 
 ## 2. Targets are named by path; nothing gets a hidden id
 
@@ -168,8 +169,12 @@ then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
   it, and hides while the box is moved, scaled or turned, coming back when the hand lets go. Picked anywhere else (the
   timeline, a keyframe row, the range bar), it sits under where the hand let go (over it when there is no room).
 - **Keyframes** carry their ease, 曲线, copy and delete on this toolbar; there is no second toolbar over the lanes.
-- **The words** (批注) open beside the frame they are about (at its right, else at its left, else under it), never
-  over it, until the person moves them.
+- **The words** (批注) open right by what they are about on the frame, a circled region or what is picked there: under
+  it, else over it, else at its right or left, never over it, until the person moves them (_changed 2026-12-31_, #3226).
+  They stay by where it was picked while the film moves on. About the whole frame, or with no side free, they open
+  beside the frame (at its right, else under it, else at its left, over the panels there). Before, they always opened
+  beside the frame, which with no room at its right was at its left, across the window from what had been circled;
+  agents playing newcomers lost sight of them. Cost: they cover a part of the frame near what they are about.
 
 - 批注 opens a small composer by the pick; sending keeps the feedback with the pick as its targets (held for the batch,
   [studio §17](studio.md#feedback-batch)).
@@ -186,7 +191,8 @@ Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed by the 
 hidden while `transforming`); the keyframes' actions are `KeyActions` in `studio/features/timeline-keys.tsx`; the
 words (`studio/features/selection-toolbar.tsx`) show only once 批注 or C opens them; Esc closes the words and keeps the
 pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests open the words with `openWords` (`studio/test/words.ts`).
-The words open beside the frame until the person moves them (`besideFrame`); keyframes picked when they open are kept
+The words open by the pick or beside the frame until the person moves them (`byPick`, `besideFrame` in
+`studio/features/toolbar-place.ts`, `test/toolbar-place.test.ts`); keyframes picked when they open are kept
 as their targets (`add_note { keys }`, a keys target first so the time follows them).
 `studio/test/key-note.test.tsx`, and `add_note` with keys in `test/feedback-carry.test.ts`.
 
@@ -266,23 +272,31 @@ element, a frame-covering one last: `core/near.ts` `groundsLast`) until it is re
   stretch) in its author's colour, at its worked-out time, all on one row like the keyframe row: bars may overlap, and icons too
   close to tell apart gather into a chip with their count, which parts as the play bar's window narrows. Lapsed and
   resolved feedback is not on it.
-- **Pointing at one** lights every target at once: its elements on the frame, its clips and keyframes on the
-  timeline, its region, and its stretch on the ruler, each by a deeper fill, never an outline.
+- **Pointing at one** lights every target at once: its region on the frame, else its elements there (an element named
+  with a region can cover the whole frame, as a web page does, and would hide what was circled), its clips and keyframes
+  on the timeline, and its stretch on the ruler, each by a deeper fill, never an outline.
 - **Pressing one** moves the playhead to it and opens its card above it: the time and one chip per target (a gone one
   struck through, a rebuilt one marked), the thread, a reply field, resolve and 引用. A press on a chip picks that
   target.
 - **The panel** (反馈's 批注 side, [§15](#feedback-panel)) lists the feedback in time order, filtered by 未解决 / 已解决 /
   已失效 / 全部, by author, and by "about the pick" (feedback with a target in the pick, or whose time meets a picked
   stretch). While it shows, a piece opens there instead of in a card over the frame.
+- **On the frame** (_added 2026-12-31_, #3226), with the film paused at the moment of open feedback or inside its
+  stretch, an icon in its author's colour sits by the upper right corner of what it is about: its circled region, whose
+  edge is drawn too, else its elements where they are drawn now, else the frame. It is pointed at and pressed as its
+  icon on the bar is. While the film plays none shows, and what is settled is gone from the frame as from the bar.
+  Why: a comment just kept left no sign where it was made, so agents playing newcomers did not know it was there, and
+  back at its moment nothing said which part it was about. The bar stays the way to read feedback over time.
 - Rows and keyframes carry at most a count of the open feedback about them, never a pin.
 
 Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (one row; `clusters` in
 `studio/features/said-clusters.ts` gathers icons that would overlap into a chip with their count, which opens their
 list, and parts as the window narrows, `test/said-clusters.test.ts`; a comment in its author's colour, `labelOf`, a mark in its
 verdict's), `studio/features/said.ts` (the worked-out time, lapsed left out), `studio/features/feedback-lit.tsx` (what
-is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary colour, the moment or stretch on the
+is lit: the frame's fill over elements and regions, the clips not lit dimmed, the keyframes in the primary colour, the moment or stretch on the
 ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,
-`studio/test/playbar-ticks.test.tsx`.
+`studio/test/playbar-ticks.test.tsx`. On the frame: `studio/features/notes-on-stage.tsx`, what shows at the playhead
+`said-now.ts`, where the icons sit `said-spots.ts` (`test/toolbar-place.test.ts`); `studio/test/note-on-frame.test.tsx`.
 
 Enforced by (F7): 反馈's 批注 side, `studio/features/feedback-panel.tsx` (author chips once two people or agents have
 spoken; a row lights its targets and opens the piece in the panel), its rules in

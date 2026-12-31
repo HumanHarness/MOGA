@@ -33,8 +33,8 @@ import { base, outUrl, rpc, viewable, type Region } from '../api';
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
 const nameOf = (layer: string) => clipOf(layer)?.name ?? layer;
 
-/** Adds a nearby element to what is picked, or takes it out (toggleLayer: a circled region becomes the elements it
- * held, and a stretch the person set is kept). */
+/** Adds a nearby element to what is picked, or takes it out (toggleLayer: a circled region and a stretch
+ * the person set are kept). */
 export function toggleNearby(n: { scene: string; element: string; box?: Region }) {
   toggleLayer(n.scene, n.element, n.box);
 }

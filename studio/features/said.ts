@@ -5,7 +5,6 @@ import { clipOf } from './timeline-rows';
 import type { Example, Note } from '../api';
 import type { TargetNow } from '../../core/feedback-place.ts';
 import { listedAsNote, shownNotes, timeline, examples, noteComposition } from '../store';
-import { waiting } from './note-detail';
 import { isSound } from './tab-look';
 import { t as tr } from 'nsh/i18n';
 import { layerName } from './labels';
@@ -67,7 +66,7 @@ export function items(opts: { lapsed?: boolean } = {}): Item[] {
       ...(untimed(n) ? { untimed: true } : {}),
       text: n.text,
       where: whereOf(n),
-      open: waiting(n) || n.review === 'waiting',
+      open: n.status === 'open' || n.review === 'waiting',
       at: n.thread?.[n.thread.length - 1]?.at ?? n.id,
       note: n,
     }));
