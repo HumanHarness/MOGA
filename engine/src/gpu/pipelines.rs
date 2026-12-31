@@ -38,7 +38,7 @@ pub(super) fn on_threads(device: &wgpu::Device) -> bool {
 /// thread, `between` called after each: what else waits for this thread is done then.
 ///
 /// wgpu tells an error to the scopes of the thread it happens on. So a job refused on its thread is made again on this
-/// one, where the caller's scopes ([`super::Making`]) or the device's handler hear of it as of any other.
+/// one, where the caller's scopes ([`super::Scopes`]) or the device's handler hear of it as of any other.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn made(
     device: &wgpu::Device,
@@ -375,8 +375,9 @@ mod tests {
                 Box::new(Vec::new),
                 Box::new(|| vec![picture(&device, &shader, &layout, PictureShader::Tagged)]),
             ];
-            let made =
-                pollster::block_on(crate::gpu::refused_while(&device, || made(&device, jobs)));
+            let made = pollster::block_on(crate::gpu::refused_while(&device, || {
+                made(&device, jobs, &mut || {})
+            }));
             let refused = made.expect_err("a shader without the entry is refused");
             assert!(
                 refused.message.contains("picture_fs"),

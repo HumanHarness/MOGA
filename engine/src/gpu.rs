@@ -854,25 +854,42 @@ impl Making {
         }
     }
 
+    /// `between` runs outside the error scopes and its panics go on: what goes wrong there is its host's own, not the
+    /// device refusing the renderer.
     fn make(
         device: &wgpu::Device,
         output: wgpu::TextureFormat,
         blend: &pipelines::Awaited,
         between: &mut dyn FnMut(),
     ) -> Result<Kit, Refused> {
-        // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            pollster::block_on(refused_while(device, || {
-                Kit::new(device, output, |made| blend.ready(made), between)
-            }))
-        }))
-        // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
-        .unwrap_or_else(|_| {
-            Err(Refused {
+        let mut refused = None;
+        let mut in_host = false;
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // native wgpu answers its error scopes as they pop, and tells an error to those of the thread it is on
+            let mut scopes = Some(Scopes::open(device));
+            let mut close = |scopes: &mut Option<Scopes>| {
+                let error = scopes.take().and_then(|s| pollster::block_on(s.close()));
+                refused = refused.take().or(error);
+            };
+            let kit = Kit::new(device, output, |made| blend.ready(made), &mut || {
+                close(&mut scopes);
+                in_host = true;
+                between();
+                in_host = false;
+                scopes = Some(Scopes::open(device));
+            });
+            close(&mut scopes);
+            kit
+        }));
+        match made {
+            Ok(kit) => refused.map_or(Ok(kit), Err),
+            Err(panic) if in_host => std::panic::resume_unwind(panic),
+            // its host is told of a panic here as of a refusal: it would wait for an answer that never comes
+            Err(_) => Err(Refused {
                 message: "making its shaders panicked".into(),
                 memory: false,
-            })
-        })
+            }),
+        }
     }
 
     /// As [`Renderer::expect_blend_modes`], for the renderer being made.
@@ -4655,6 +4672,45 @@ mod tests {
         assert!(!drew.is_empty(), "no backend had a device");
     }
 
+    /// What goes wrong in the host's own work between two pipelines is not taken for a device that refused the
+    /// renderer: an error goes to the device's handler, a panic to the host.
+    #[test]
+    fn what_fails_between_two_pipelines_is_the_hosts_own() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+        let Some((_, device, queue)) = device_on(backends) else {
+            eprintln!("skipped: no device whose renderer is made on its host's thread");
+            return;
+        };
+        let (tell, heard) = std::sync::mpsc::channel();
+        device.on_uncaptured_error(std::sync::Arc::new(move |e: wgpu::Error| {
+            let _ = tell.send(e.to_string());
+        }));
+        let start = || Making::start(device.clone(), queue.clone(), FORMAT, || {});
+        let mut failed = 0;
+        let made = start().take(&mut || {
+            failed += 1;
+            let _ = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("the host's"),
+                source: wgpu::ShaderSource::Wgsl("fn f() -> f32 { return nothing; }".into()),
+            });
+        });
+        if let Err(e) = made.expect("made on this thread") {
+            panic!("the renderer was refused: {e}");
+        }
+        let heard: Vec<String> = heard.try_iter().collect();
+        assert!(failed > 0 && heard.len() == failed, "{heard:?}");
+        assert!(heard.iter().all(|e| e.contains("the host's")), "{heard:?}");
+
+        let mut making = start();
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            making.take(&mut || panic!("the host's"))
+        }));
+        assert!(panicked.is_err());
+        // no scope was left open to swallow what comes next
+        assert!(matches!(making.take(&mut || {}), Some(Ok(_))));
+    }
+
     /// Black and white columns a texel wide: what shimmers most when shrunk.
     fn stripes(n: u32) -> crate::media::Picture {
         let pixels = (0..n * n)
@@ -5956,29 +6012,50 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
-/// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
+/// The error scopes that hear what a device refuses on this thread, so it never reaches the uncaptured-error handler:
+/// out of memory, an internal error (a backend compiler's) or a validation error.
+struct Scopes {
+    // popped innermost first, dropped too
+    memory: wgpu::ErrorScopeGuard,
+    internal: wgpu::ErrorScopeGuard,
+    validation: wgpu::ErrorScopeGuard,
+}
+
+impl Scopes {
+    fn open(device: &wgpu::Device) -> Self {
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        Self {
+            memory,
+            internal,
+            validation,
+        }
+    }
+
+    /// The first error the device reported since they were opened.
+    async fn close(self) -> Option<Refused> {
+        let errors = [
+            self.memory.pop().await,
+            self.internal.pop().await,
+            self.validation.pop().await,
+        ];
+        let error = errors.into_iter().flatten().next()?;
+        Some(Refused {
+            memory: matches!(error, wgpu::Error::OutOfMemory { .. }),
+            message: error.to_string(),
+        })
+    }
+}
+
+/// `make`'s result, or what the device refused while it ran ([`Scopes`]).
 pub(crate) async fn refused_while<T>(
     device: &wgpu::Device,
     make: impl FnOnce() -> T,
 ) -> Result<T, Refused> {
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let scopes = Scopes::open(device);
     let made = make();
-    // scopes pop innermost first
-    let errors = [
-        memory.pop().await,
-        internal.pop().await,
-        validation.pop().await,
-    ];
-    match errors.into_iter().flatten().next() {
-        None => Ok(made),
-        Some(error) => Err(Refused {
-            memory: matches!(error, wgpu::Error::OutOfMemory { .. }),
-            message: error.to_string(),
-        }),
-    }
+    scopes.close().await.map_or(Ok(made), Err)
 }
 
 /// The process's one GPU instance; every device [`device`] opens is on it. The first look for GPUs on an instance has
