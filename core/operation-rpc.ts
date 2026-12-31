@@ -365,6 +365,13 @@ export const rpcInputs = {
   reveal: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
   list_projects: empty,
   working_projects: empty,
+  open_sample: {
+    type: 'object',
+    properties: {
+      dir: { type: 'string', description: 'A folder not there yet to put the copy in (default: one in the MOGA home)' },
+      lang: { type: 'string', description: "The person's language: zh (and zh-Hant) opens the Chinese sample, anything else the English one. Default en." },
+    },
+  },
   open_project: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
   indexed_folders: empty,
   index_folder: {
@@ -515,6 +522,7 @@ export type RpcResults = CurvePresetResults &
     list_references: (Reference & { good: string[]; bad: string[] })[];
     list_projects: (ProjectEntry & { working?: boolean })[];
     working_projects: { id: string; dir: string }[];
+    open_sample: ProjectEntry & { films: string[] };
     open_project: ProjectEntry;
     indexed_folders: string[];
     index_folder: string[];

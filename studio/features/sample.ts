@@ -5,7 +5,7 @@
 import { signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc, type ProjectEntry } from '../api';
-import { info, switchProject, timeline, uiLocale, tellError } from '../store';
+import { duration, info, switchProject, uiLocale, tellError } from '../store';
 import { here } from '../scope';
 import { openProjectFromHub } from './imports';
 import { errorWords } from './error-words';
@@ -43,7 +43,7 @@ export const sampling = signal(false);
 /** Opens (a copy of) the sample project in this window: a film, pictures, footage and music to try things on, and
  * nothing of the person's own is touched. A copy already on this computer, opened from the Marketplace's sample, opens
  * again, the person's changes kept; otherwise the official sample comes from the Marketplace, named as the sample is.
- * True once it is open and its timeline is in. */
+ * True once it is open and its film is in. */
 export async function openSample(): Promise<boolean> {
   sampling.set(true);
   const w = here();
@@ -52,7 +52,8 @@ export async function openSample(): Promise<boolean> {
     const p = mine ?? (await openProjectFromHub({ name: officialSample(), title: sampleName() }, { as: sampleName(), offline: tr('guide.sample_offline') }));
     if (!p) return false;
     await w.run(() => switchProject(p.id));
-    for (let k = 0; k < 100 && !(info.of(w)()?.id === p.id && timeline.of(w)()); k++) await wait(100);
+    // a copy from before 1.0 is written as TSX first, some seconds of work
+    for (let k = 0; k < 600 && !(info.of(w)()?.id === p.id && duration.of(w)()); k++) await wait(100);
     return true;
   } catch (e) {
     w.run(() => tellError(tr('guide.sample_failed', { why: errorWords(e) }), e));

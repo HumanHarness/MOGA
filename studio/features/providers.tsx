@@ -12,6 +12,7 @@ import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { ADD, bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
 import { inApp, rpc, WEB } from '../api';
 import { Icon } from '../ui/icon';
+import { spot } from '../ui/spot';
 import { engines, loadAgentModels, uiLocale } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { providerSetup, type Answer, type Setup } from './provider-setup';
@@ -564,7 +565,7 @@ export function KeySetup() {
     }
   };
   return (
-    <View class="gap-(--space-4) rounded-(--radius-lg) bg-surface-container-high p-(--space-4)" testID="chat-setup">
+    <View ref={spot('chat-setup')} class="gap-(--space-4) rounded-(--radius-lg) bg-surface-container-high p-(--space-4)" testID="chat-setup">
       <View class="flex-row items-center gap-(--space-3)">
         <View class="h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary-container">
           <Icon name="key-round" size={16} tone="on-primary-container" />

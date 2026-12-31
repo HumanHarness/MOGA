@@ -426,6 +426,7 @@ test/project-fonts.test.ts
 test/project-link.test.ts
 test/project-manage-rpc.test.ts
 test/project-now.test.ts
+test/open-sample.test.ts
 test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts

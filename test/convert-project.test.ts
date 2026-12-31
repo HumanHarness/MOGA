@@ -180,6 +180,28 @@ test('a nested composition that shares the depth around it becomes a folder, and
   assert.match(text, /<Layer id="card"/);
 });
 
+test("a component's page declares what every composition gives it, whichever is converted last", async () => {
+  const dir = jsonProject('components');
+  const tag = 'stat-tile';
+  // the component edited, so it stays a page of the project's own
+  const code = path.join(dir, 'components', tag, 'component.tsx');
+  fs.writeFileSync(code, fs.readFileSync(code, 'utf8').replace('label.textContent = p.label;', 'label.textContent = "EDITED " + p.label;'));
+  const film = (name: string, el: Record<string, unknown>) =>
+    fs.writeFileSync(
+      path.join(dir, 'compositions', name + '.json'),
+      JSON.stringify({
+        version: 2,
+        meta: { width: 640, height: 360, fps: 10, duration: 1 },
+        elements: [{ id: 'tile', type: 'component', props: { tag, w: 300, h: 300 }, ...el }],
+      }),
+    );
+  // words that change over time go as a parameter no schema has
+  film('aa-words', { anim: [{ prop: 'attr:label', at: 0.5, to: 'Later', dur: 0 }] });
+  film('zz-plain', {});
+  await registry.run('convert_project', {}, createContext(dir));
+  assert.match(fs.readFileSync(path.join(dir, 'compositions/aa-words.tsx'), 'utf8'), /param:__steps/);
+});
+
 test('a directly translated tag also uses the edited project definition', async () => {
   const dir = jsonProject('tobs');
   const ctx = createContext(dir);

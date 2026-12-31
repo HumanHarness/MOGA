@@ -357,7 +357,11 @@ export function keepBuilds(projectDir: string, built: [string, string, string][]
 }
 /** Downloads a version from the Hub (download.ts: progress, resumed after a dropped connection, retried, cancellable)
  * and checks it is that version: every file's hash and the package hash it is listed under. */
-export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d: Download) => void; signal?: AbortSignal } = {}): Promise<HubFetch> {
+export async function fetchFromHub(
+  p: Pick<Project, 'dir'>,
+  ref: string,
+  o: { onProgress?: (d: Download) => void; signal?: AbortSignal } = {},
+): Promise<HubFetch> {
   const { name, version } = parseRef(ref);
   const pkg = await info(name);
   const v = version ? pkg.versions.find((x) => x.version === version) : pkg.versions.find((x) => x.version === pkg.version);

@@ -432,15 +432,15 @@ home.cloud_signed_out_body:
   fr: 'Un projet dans le cloud s’ouvre sur tous tes appareils et se synchronise pendant que tu travailles.'
   pt: 'Um projeto na nuvem abre em qualquer dispositivo e sincroniza enquanto você trabalha.'
 home.first_time:
-  en: 'In the sample project a pointer shows you each thing on the real screen, then you do it: play a film, comment on it, have the AI change it. Six small steps; your own projects stay untouched.'
-  zh: '在样例工程里，指针先在真的界面上做一遍，再换你来：看片、写批注、让 AI 来改。一共六小步，不会动你自己的工程。'
-  zh-Hant: '在範例專案裡，指標先在真的介面上做一遍，再換你來：看片、寫批註、讓 AI 來改。一共六小步，不會動你自己的專案。'
-  ja: 'サンプルプロジェクトで、ポインターが実際の画面で見せたあと、あなたが試します。動画を見る、コメントを書く、AI に直してもらう。全部で六つの小さなステップで、自分のプロジェクトは変わりません。'
-  ko: '샘플 프로젝트에서 포인터가 실제 화면에서 먼저 보여 주고, 이어서 직접 해 봅니다. 영상 보기, 댓글 달기, AI에게 고치게 하기. 작은 여섯 단계이며 내 프로젝트는 그대로입니다.'
-  es: 'En el proyecto de ejemplo, un puntero te enseña cada cosa en la pantalla real y luego la haces tú: ver un vídeo, comentarlo y pedir a la IA que lo cambie. Seis pasos cortos; tus proyectos no se tocan.'
-  de: 'Im Beispielprojekt zeigt dir ein Zeiger alles auf der echten Oberfläche, dann bist du dran: Film ansehen, kommentieren, von der KI ändern lassen. Sechs kleine Schritte; deine eigenen Projekte bleiben unberührt.'
-  fr: "Dans le projet exemple, un pointeur vous montre chaque geste sur le vrai écran, puis c'est à vous : regarder un film, le commenter, le faire modifier par l'IA. Six petites étapes ; vos projets ne changent pas."
-  pt: 'No projeto de exemplo, um ponteiro mostra cada coisa na tela de verdade e depois é a sua vez: ver um filme, comentar, pedir à IA que mude. Seis passos curtos; seus projetos não são alterados.'
+  en: 'Open the sample film and learn by doing: click something in the picture, say what to change, hand it to an agent and see it change. Your own projects stay untouched.'
+  zh: '打开样例片子，边做边学：点中画面里的一样东西，说想怎么改，交给 Agent，看它改好。不会动你自己的工程。'
+  zh-Hant: '開啟範例片子，邊做邊學：點中畫面裡的一樣東西，說想怎麼改，交給 Agent，看它改好。不會動你自己的專案。'
+  ja: 'サンプルの映像を開いて、やりながら覚えます。画面の何かをクリックし、どう直したいかを伝え、エージェントに渡して、変わるのを見ます。自分のプロジェクトは変わりません。'
+  ko: '샘플 영상을 열고 직접 해 보며 배웁니다. 화면에서 무언가를 누르고, 바꿀 점을 말하고, 에이전트에게 넘기고, 바뀌는 것을 봅니다. 내 프로젝트는 그대로입니다.'
+  es: 'Abre el vídeo de ejemplo y aprende haciendo: haz clic en algo de la imagen, di qué cambiar, entrégalo a un agente y mira cómo cambia. Tus proyectos no se tocan.'
+  de: 'Öffne den Beispielfilm und lern beim Machen: Klick etwas im Bild an, sag, was sich ändern soll, übergib es einem Agenten und sieh die Änderung. Deine eigenen Projekte bleiben unberührt.'
+  fr: "Ouvrez le film d'exemple et apprenez en faisant : cliquez sur un élément de l'image, dites quoi changer, remettez-le à un agent et voyez le changement. Vos projets ne changent pas."
+  pt: 'Abra o filme de exemplo e aprenda fazendo: clique em algo na imagem, diga o que mudar, entregue a um agente e veja a mudança. Seus projetos não são alterados.'
 home.first_time_no:
   en: 'No thanks'
   zh: '不用了'

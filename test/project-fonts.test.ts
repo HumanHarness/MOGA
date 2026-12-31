@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Lint } from '../core/chat-rpc.ts';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import { tmpProject } from './helpers.ts';
 import { faceFile, readFaces } from '../ops/font-file.ts';
 import { addFont, installedFaces, projectFamilies, projectSheet } from '../ops/project-fonts.ts';
 
@@ -123,4 +127,27 @@ test("add_font copies a family installed here into the project's fonts/ and name
   assert.throws(() => addFont(project, 'Locked', installed), /licence does not allow it to be embedded/);
   assert.throws(() => addFont(project, 'Nowhere Grotesk', installed), /no font named Nowhere Grotesk is installed/);
   assert.deepEqual(projectFamilies(project), ['Field Sans']);
+});
+
+test('lint names a text set in a font the project does not carry, until it does', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const text = (id: string, font: string) => `<Text id="${id}" x={100} y={100} text="hi" size={20} font="${font}" />`;
+  fs.writeFileSync(
+    path.join(dir, 'compositions/film.tsx'),
+    `export default (<Composition id="film" width={320} height={180} fps={30} duration={1}>${[
+      text('ours', 'serif'),
+      text('stage', 'Noto Serif'),
+      text('stack', "Nowhere, 'JetBrains Mono', monospace"),
+      text('gone', 'Nowhere Serif'),
+    ].join('')}</Composition>);`,
+  );
+  const missing = async () => {
+    const { issues } = (await registry.run('lint', { composition: 'film' }, createContext(dir))) as Lint;
+    return issues.filter((i) => i.rule === 'font/missing').map((i) => i.element);
+  };
+  assert.deepEqual(await missing(), ['gone']);
+  fs.mkdirSync(path.join(dir, 'fonts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'fonts/fonts.css'), '@font-face { font-family: "Nowhere Serif"; src: url("a.ttf"); }');
+  assert.deepEqual(await missing(), []);
 });

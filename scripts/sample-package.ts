@@ -24,7 +24,7 @@ export const SAMPLES = [
     title: 'MOGA 样例工程',
     composition: 'promo',
     tags: ['product-demo', 'promo'],
-    description: 'MOGA 自己的宣传片：合成、组件、素材和音乐都在里面，跟着引导 6 步上手。',
+    description: 'MOGA 自己的宣传片：合成、组件、素材和音乐都在里面，跟着引导一步步上手。',
   },
   {
     dir: 'examples/sample-en',
@@ -32,7 +32,7 @@ export const SAMPLES = [
     title: 'MOGA sample project',
     composition: 'moga-promo',
     tags: ['product-demo', 'promo'],
-    description: "MOGA's own promo film, with its compositions, components, footage and music: the 6-step tour starts here.",
+    description: "MOGA's own promo film, with its compositions, components, footage and music: the guided tour starts here.",
   },
 ] as const;
 

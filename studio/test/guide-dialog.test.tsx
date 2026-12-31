@@ -9,7 +9,12 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`a guide stays over the dialog its demo opens (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
+      storage: {
+        'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
+        'moga.ask-analytics': 'off',
+        'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+        'moga.launcher': 'off',
+      },
       width: 1440,
       height: 900,
       colorScheme,

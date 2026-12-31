@@ -92,9 +92,15 @@ function describe(f: string, size: number): FontFace[] {
 }
 
 /** The families the project's fonts/fonts.css names, in its order. */
-export function projectFamilies(dir: string): string[] {
-  const css = readSheet(dir);
-  return [...new Set([...css.matchAll(/font-family\s*:\s*(["']?)([^;"'}]+)\1/g)].map((m) => m[2]!.trim()))];
+export const projectFamilies = (dir: string): string[] => sheetFamilies(readSheet(dir));
+
+/** The families the @font-face rules of a stylesheet name, in its order. */
+export const sheetFamilies = (css: string): string[] => [...new Set([...css.matchAll(/font-family\s*:\s*(["']?)([^;"'}]+)\1/g)].map((m) => m[2]!.trim()))];
+
+/** What the project's font sheet is now: another once a font is added, changed or taken out. */
+export function sheetStamp(dir: string): string {
+  const s = fs.statSync(path.join(dir, FONTS_SHEET), { throwIfNoEntry: false });
+  return s ? `${s.mtimeMs}:${s.size}` : '';
 }
 
 const readSheet = (dir: string) => {
