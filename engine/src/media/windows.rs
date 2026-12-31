@@ -54,7 +54,8 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11UnorderedAccessView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_P010, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM,
+    DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_WAS_STILL_DRAWING, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
@@ -237,6 +238,8 @@ fn gpu() -> Option<&'static Gpu> {
 /// knows it can sample this device's textures ([`allow_sharing`]); until then, and with `MOGA_ZERO_COPY=off`, frames
 /// are copied back into memory as before.
 static SHARING: AtomicBool = AtomicBool::new(false);
+/// As [`SHARING`], for 10-bit frames, whose planes the renderer reads as 16-bit textures.
+static SHARING_WIDE: AtomicBool = AtomicBool::new(false);
 
 /// The LUID of the GPU clips decode on (its DXGI adapter's): a renderer on another GPU cannot open its textures.
 pub fn decoder_luid() -> Option<i64> {
@@ -265,11 +268,12 @@ fn adapter_luid(device: &ID3D11Device) -> Option<(u32, i32)> {
 }
 
 /// Lets clips hand their frames over on the GPU: called by a renderer whose device is on the decoders' GPU and opens
-/// shared NV12 textures (`crate::windows_surface`).
-pub fn allow_sharing() {
+/// shared planes (`crate::windows_surface`), 16-bit ones too when `wide`.
+pub fn allow_sharing(wide: bool) {
     let off = std::env::var("MOGA_ZERO_COPY")
         .is_ok_and(|v| matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "0" | "no"));
     SHARING.store(!off, Ordering::Release);
+    SHARING_WIDE.store(!off && wide, Ordering::Release);
 }
 
 /// The fence the decoders' device signals once a frame is split into a [`Shared`] one. A clip's thread waits for its
@@ -327,7 +331,8 @@ fn decoder_fence() -> Option<&'static Fence> {
         .as_ref()
 }
 
-/// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
+/// A decoded frame left on the GPU: its two planes, Y′ (R8, or R16 for 10 bits; the frame's size) and CbCr (R8G8 or
+/// R16G16, half its size), in
 /// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
 /// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
 /// (`crate::windows_surface`). The clips share them ([`FRAMES`]): one no picture holds any more is used again.
@@ -344,6 +349,7 @@ pub struct Shared {
     pub height: u32,
     /// Y′, then CbCr
     pub planes: [Plane; 2],
+    depth: Depth,
 }
 
 /// Every clip's frames, used again by the next of their size. As many are in use as pictures hold at once (12 or 13 for a
@@ -351,10 +357,53 @@ pub struct Shared {
 /// for a cut and those drawn. A fixed ring of 8 a clip left half of one 4K clip's frames copied back, and keeping only
 /// two free made and imported some 17 frames a second again for six clips (#1587).
 static FRAMES: super::reuse::Reuse<Shared> = super::reuse::Reuse::new();
+/// The same for 10-bit clips' frames ([`Depth::Ten`]), of twice the bytes.
+static WIDE_FRAMES: super::reuse::Reuse<Shared> = super::reuse::Reuse::new();
 
 /// Lets go of the frames no picture holds: a preview rests, and may not decode again.
 pub fn free_frames() {
     FRAMES.free();
+    WIDE_FRAMES.free();
+}
+
+/// What a decoder puts a 4:2:0 frame out as: NV12, or P010 with its 10 bits in the top of 16.
+#[derive(Clone, Copy, PartialEq)]
+enum Depth {
+    Eight,
+    Ten,
+}
+
+impl Depth {
+    fn of(frame: DXGI_FORMAT) -> Option<Self> {
+        match frame {
+            DXGI_FORMAT_NV12 => Some(Self::Eight),
+            DXGI_FORMAT_P010 => Some(Self::Ten),
+            _ => None,
+        }
+    }
+
+    fn frame(self) -> DXGI_FORMAT {
+        match self {
+            Self::Eight => DXGI_FORMAT_NV12,
+            Self::Ten => DXGI_FORMAT_P010,
+        }
+    }
+
+    /// Its Y′ plane's format, then its CbCr one's.
+    fn planes(self) -> [DXGI_FORMAT; 2] {
+        match self {
+            Self::Eight => [DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM],
+            Self::Ten => [DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM],
+        }
+    }
+
+    /// Bytes a sample.
+    fn bytes(self) -> usize {
+        match self {
+            Self::Eight => 1,
+            Self::Ten => 2,
+        }
+    }
 }
 
 /// One plane of a [`Shared`] frame.
@@ -456,43 +505,50 @@ impl Plane {
 }
 
 impl Shared {
-    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self, Error> {
+    fn new(
+        device: &ID3D11Device,
+        (width, height): (u32, u32),
+        depth: Depth,
+    ) -> Result<Self, Error> {
+        let [luma, chroma] = depth.planes();
         static KEY: AtomicU64 = AtomicU64::new(1);
         Ok(Self {
             key: KEY.fetch_add(1, Ordering::Relaxed),
             width,
             height,
             planes: [
-                Plane::new(device, (width, height), DXGI_FORMAT_R8_UNORM)?,
-                Plane::new(device, (width / 2, height / 2), DXGI_FORMAT_R8G8_UNORM)?,
+                Plane::new(device, (width, height), luma)?,
+                Plane::new(device, (width / 2, height / 2), chroma)?,
             ],
+            depth,
         })
     }
 
-    /// Its planes copied back into memory, packed as [`Layout::Nv12`] lays them out for a `w` × `h` picture: for what
+    /// Its planes copied back into memory, packed as [`Layout::Nv12`] (for 10 bits, `Layout::Yuv`) lays them out for a `w` × `h` picture: for what
     /// needs bytes (a still read by the CPU, a renderer that cannot open it).
     pub fn packed(&self, w: u32, h: u32) -> Vec<u8> {
-        let (w, h) = (w as usize, h as usize);
-        let mut out = vec![0u8; Layout::Nv12(YuvMatrix::Bt709).bytes(w as u32, h as u32)];
-        let (y, uv) = out.split_at_mut(w * h);
-        self.planes[0].rows(w, h, y);
-        self.planes[1].rows(w.div_ceil(2) * 2, h.div_ceil(2), uv);
+        let (w, h, b) = (w as usize, h as usize, self.depth.bytes());
+        let mut out = vec![0u8; b * Layout::Nv12(YuvMatrix::Bt709).bytes(w as u32, h as u32)];
+        let (y, uv) = out.split_at_mut(w * h * b);
+        self.planes[0].rows(w * b, h, y);
+        self.planes[1].rows(w.div_ceil(2) * 2 * b, h.div_ceil(2), uv);
         out
     }
 }
 
-/// A clip's frames split into planes on the GPU ([`Shared`]): the decoder's frame copied into an NV12 texture the
+/// A clip's frames split into planes on the GPU ([`Shared`]): the decoder's frame copied into a texture of its format the
 /// shader reads, and the two planes it writes, copied from there into a shared frame. The decoder's own textures are
 /// bound for decoding only, and the shared ones for sampling only, as the renderer's import describes them.
 struct Split {
-    nv12: ID3D11Texture2D,
+    frame: ID3D11Texture2D,
     luma: ID3D11ShaderResourceView,
     chroma: ID3D11ShaderResourceView,
     planes: [(ID3D11Texture2D, ID3D11UnorderedAccessView); 2],
     size: (u32, u32),
+    depth: Depth,
 }
 
-/// The shader that splits an NV12 frame into its planes, compiled once.
+/// The shader that splits a frame into its planes, compiled once.
 fn splitter() -> Option<&'static ID3D11ComputeShader> {
     // SAFETY: the blob is the compiled shader, read while held
     static SPLIT: OnceLock<Option<ID3D11ComputeShader>> = OnceLock::new();
@@ -542,16 +598,17 @@ void main(uint3 id : SV_DispatchThreadID) {
 }
 
 impl Split {
-    fn new(device: &ID3D11Device, size: (u32, u32)) -> Result<Self, Error> {
+    fn new(device: &ID3D11Device, size: (u32, u32), depth: Depth) -> Result<Self, Error> {
         let (w, h) = size;
-        let nv12 = texture(
+        let [luma, chroma] = depth.planes();
+        let frame = texture(
             device,
             size,
-            DXGI_FORMAT_NV12,
+            depth.frame(),
             D3D11_BIND_SHADER_RESOURCE.0 as u32,
             false,
         )?;
-        // an NV12 texture is read by its planes: Y′ as R8, CbCr as R8G8
+        // read by its planes: Y′ as R8, CbCr as R8G8, or their 16-bit kin
         let srv = |format| -> Result<ID3D11ShaderResourceView, Error> {
             let d = D3D11_SHADER_RESOURCE_VIEW_DESC {
                 Format: format,
@@ -564,7 +621,7 @@ impl Split {
                 },
             };
             let mut v = None;
-            unsafe { device.CreateShaderResourceView(&nv12, Some(&d), Some(&mut v)) }
+            unsafe { device.CreateShaderResourceView(&frame, Some(&d), Some(&mut v)) }
                 .map_err(mf)?;
             v.ok_or_else(|| err("Media Foundation: no view of a frame's plane"))
         };
@@ -589,14 +646,12 @@ impl Split {
             Ok((t, v))
         };
         Ok(Self {
-            luma: srv(DXGI_FORMAT_R8_UNORM)?,
-            chroma: srv(DXGI_FORMAT_R8G8_UNORM)?,
-            planes: [
-                plane((w, h), DXGI_FORMAT_R8_UNORM)?,
-                plane((w / 2, h / 2), DXGI_FORMAT_R8G8_UNORM)?,
-            ],
-            nv12,
+            luma: srv(luma)?,
+            chroma: srv(chroma)?,
+            planes: [plane((w, h), luma)?, plane((w / 2, h / 2), chroma)?],
+            frame,
             size,
+            depth,
         })
     }
 
@@ -615,7 +670,7 @@ impl Split {
         into: &Shared,
     ) {
         unsafe {
-            context.CopySubresourceRegion(&self.nv12, 0, 0, 0, 0, tex, slice, Some(area));
+            context.CopySubresourceRegion(&self.frame, 0, 0, 0, 0, tex, slice, Some(area));
             context.CSSetShader(shader, None);
             context.CSSetShaderResources(
                 0,
@@ -1548,7 +1603,7 @@ impl Clip {
         unsafe { map_copy(&device, &tex, slice, &mut self.staging) }.map(Some)
     }
 
-    /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: split (on the GPU, the shown size
+    /// The decoded NV12 or P010 frame behind a sample, handed to the renderer on the GPU: split (on the GPU, the shown size
     /// only) into the planes of one of the [`Shared`] frames no picture holds, once that is done. None when
     /// sharing is off or the sample is in memory (then it is copied back into memory as before).
     fn share(&mut self, sample: &IMFSample, layout: Layout) -> Result<Option<Picture>, Error> {
@@ -1558,21 +1613,31 @@ impl Clip {
         let Some((tex, slice)) = texture_of(sample) else {
             return Ok(None);
         };
-        // NV12 is laid out in pairs of rows and columns
+        // 4:2:0 is laid out in pairs of rows and columns
         let (w, h) = (self.size.0.div_ceil(2) * 2, self.size.1.div_ceil(2) * 2);
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { tex.GetDesc(&mut desc) };
-        if desc.Format != DXGI_FORMAT_NV12 || desc.Width < w || desc.Height < h {
+        let Some(depth) = Depth::of(desc.Format) else {
+            return Ok(None);
+        };
+        if desc.Width < w
+            || desc.Height < h
+            || (depth == Depth::Ten && !SHARING_WIDE.load(Ordering::Acquire))
+        {
             return Ok(None);
         }
         let (Some(shader), Some(fence)) = (splitter(), decoder_fence()) else {
             return Ok(None);
         };
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;
-        let bytes = Layout::Nv12(YuvMatrix::Bt709).bytes(w, h) as u64;
-        let shared = FRAMES.take((w, h), bytes, || Shared::new(&device, w, h))?;
-        if self.split.as_ref().is_none_or(|s| s.size != (w, h)) {
-            self.split = Some(Split::new(&device, (w, h))?);
+        let frames = match depth {
+            Depth::Eight => &FRAMES,
+            Depth::Ten => &WIDE_FRAMES,
+        };
+        let bytes = layout.bytes(w, h) as u64;
+        let shared = frames.take((w, h), bytes, || Shared::new(&device, (w, h), depth))?;
+        if (self.split.as_ref()).is_none_or(|s| s.size != (w, h) || s.depth != depth) {
+            self.split = Some(Split::new(&device, (w, h), depth)?);
         }
         let split = self.split.as_ref().unwrap();
         let value = unsafe {
@@ -1616,12 +1681,10 @@ impl Clip {
     }
 
     /// A 4:2:0 sample's planes, packed as `layout` (NV12, or `Layout::Yuv`) lays them out: its Y′ rows, then its
-    /// CbCr rows, which start after the rows the decoder allocated (often more than shown: 1088 for 1080). An NV12
+    /// CbCr rows, which start after the rows the decoder allocated (often more than shown: 1088 for 1080). A
     /// frame on the GPU is handed over there when it can be ([`Clip::share`]).
     fn copy_out_planes(&mut self, sample: &IMFSample, layout: Layout) -> Result<Picture, Error> {
-        if let Layout::Nv12(_) = layout
-            && let Some(p) = self.share(sample, layout)?
-        {
+        if let Some(p) = self.share(sample, layout)? {
             return Ok(p);
         }
         let (w, h) = (self.size.0 as usize, self.size.1 as usize);

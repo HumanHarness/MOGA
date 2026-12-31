@@ -3400,9 +3400,7 @@ impl Renderer {
         pic: &crate::media::Picture,
     ) -> Option<(wgpu::Texture, bool)> {
         let s = pic.shared.as_ref()?;
-        let crate::media::Layout::Nv12(matrix) = pic.layout else {
-            return None;
-        };
+        let planes = pic.yuv()?.planes;
         let opened = self.opened.as_mut()?;
         // the imports of frames let go (`media::reuse`) go with them
         opened.retain(|_, (keep, _)| keep.strong_count() > 0);
@@ -3431,7 +3429,7 @@ impl Renderer {
             &y,
             &uv,
             None,
-            crate::yuv::Planes::nv12(matrix).reading(pic.colour),
+            planes,
             &target,
         );
         Some((target, true))
@@ -5161,8 +5159,16 @@ mod tests {
         use crate::media::Backend;
         let dir = std::env::temp_dir().join(format!("moga-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (w, h) in [(640, 360), (3840, 2160)] {
-            let path = dir.join(format!("bars-{w}.mp4"));
+        let h264 = ("libx264", "yuv420p", "avc1");
+        // 10 bits, as the decoder's P010: planes of 16-bit samples
+        let hevc = ("libx265", "yuv420p10le", "hvc1");
+        for ((w, h), (codec, format, tag)) in [
+            ((640, 360), h264),
+            ((3840, 2160), h264),
+            ((640, 360), hevc),
+            ((3840, 2160), hevc),
+        ] {
+            let path = dir.join(format!("bars-{w}-{codec}.mp4"));
             // colour everywhere, moving: a plane read at the wrong place or size shows
             let made = std::process::Command::new(
                 std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()),
@@ -5171,11 +5177,13 @@ mod tests {
             .arg(format!("testsrc2=s={w}x{h}:r=30:d=1"))
             .args([
                 "-c:v",
-                "libx264",
+                codec,
                 "-preset",
                 "ultrafast",
                 "-pix_fmt",
-                "yuv420p",
+                format,
+                "-tag:v",
+                tag,
             ])
             .args(["-colorspace", "bt709"])
             .arg(&path)
@@ -5195,14 +5203,21 @@ mod tests {
                     );
                     continue;
                 }
-                let mut clip = crate::media::windows::MediaFoundation
-                    .open_clip(&path, None)
-                    .unwrap();
+                let clip = crate::media::windows::MediaFoundation.open_clip(&path, None);
+                let mut clip = match clip {
+                    Ok(clip) => clip,
+                    // Windows' HEVC decoder is an extension of its own
+                    Err(e) if codec == "libx265" => {
+                        eprintln!("skipped {codec}: {e:?}");
+                        continue;
+                    }
+                    Err(e) => panic!("{codec}: {e:?}"),
+                };
                 for i in [10, 11, 25] {
                     let shared = clip.frame(i).unwrap();
                     assert!(
                         shared.shared.is_some(),
-                        "{backends:?} {w}x{h}: frame {i} was copied back, not shared"
+                        "{backends:?} {codec} {w}x{h}: frame {i} was copied back, not shared"
                     );
                     let copied = crate::media::Picture::new(
                         shared.width,
@@ -5215,17 +5230,17 @@ mod tests {
                     let a = drawn_by(&mut r, shared, 1.0, 640, black);
                     assert!(
                         r.opened.as_ref().is_some_and(|o| !o.is_empty()),
-                        "{backends:?} {w}x{h}: the frame was not opened"
+                        "{backends:?} {codec} {w}x{h}: the frame was not opened"
                     );
                     let b = drawn_by(&mut r, copied, 1.0, 640, black);
                     assert!(
                         b.iter().any(|&v| v > 32),
-                        "{w}x{h}: frame {i} came back blank"
+                        "{codec} {w}x{h}: frame {i} came back blank"
                     );
                     let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
                     assert!(
                         worst <= 1,
-                        "{backends:?} {w}x{h}: shared frame {i} differs from its copy by {worst}"
+                        "{backends:?} {codec} {w}x{h}: shared frame {i} differs from its copy by {worst}"
                     );
                 }
             }

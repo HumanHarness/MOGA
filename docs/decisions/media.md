@@ -63,7 +63,7 @@ key frame before its frame when that leaves out 8 frames or more (#3203). On BEA
 clip took 173 to 195 ms at the 90th percentile, against 250 to 269 (median 102 to 114 against 84 to 100), and of a 4K
 H.264 one 149 to 170 against 177 to 211 (median unchanged), the pictures the same. Its decoders do not offer
 `IMFQualityAdvise`, so frames nothing refers to cannot be left out. The rest of a jump is mostly the wait for the frames
-before it, and for 10 bits a copy back into memory: only 8-bit frames stay on the GPU.
+before it, and in `moga-media`, which compares bytes, a copy back into memory.
 
 On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
 compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
@@ -74,6 +74,8 @@ shifted blocks with a green bottom third, a 4K frame came out blank, and multi-c
 The textures belong to no clip: one no picture holds is used again by the next clip of its size (`media/reuse.rs`). Made
 anew for each clip opened, they left video memory behind that neither device gave back: an export that opened 4K clips
 over and over held 1.4 GB more for every minute of film, 16.6 GB after five (BEAR-PC, #3026).
+10-bit frames (P010: HEVC Main 10, AV1) stay on the GPU the same way, as R16 and R16G16 textures, where the renderer's
+device has them (`TEXTURE_FORMAT_16BIT_NORM`).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
 
