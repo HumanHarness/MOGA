@@ -1,3 +1,4 @@
+import { GUIDE_TASKS } from '../../core/guide-tasks.ts';
 import { attributeSchema, comparisonSchema } from '../../core/place-link.ts';
 // Who is on this project on this computer (docs/decisions/studio.md#presence): the people's Studio windows and the agents
 // calling operations. presence lists them; presence_set is how a Studio window says it is there and where; show_in_studio
@@ -127,43 +128,16 @@ export const PRESENCE_OPERATIONS: Operation[] = [
         element: { type: 'string', description: 'An element to pick (an element id is the same in every composition nested in it)' },
         guide: {
           type: 'string',
-          enum: ['onboarding', 'studio', 'library', 'timeline', 'preview', 'chat', 'comments', 'history', 'exports', 'projects'],
+          enum: Object.keys(GUIDE_TASKS),
           description:
-            "Plays a guide instead. onboarding (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it. library, timeline, preview, chat, comments (feedback), history, exports, projects: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
+            "Plays a guide instead. onboarding: a new person's tour (the panels, the tabs, picking on the frame, moving through time, a comment, the agent); in each task a pointer does it on the real Studio, then the person does it. library, preview, chat, exports: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
         },
         task: {
           type: 'string',
-          enum: [
-            'composition',
-            'agent',
-            'range',
-            'feedback',
-            'chat',
-            'mention',
-            'find',
-            'filter',
-            'pick',
-            'bring',
-            'scrub',
-            'zoom',
-            'brush',
-            'circle',
-            'write',
-            'model',
-            'say',
-            'narrow',
-            'go',
-            'read',
-            'back',
-            'snapshot',
-            'start',
-            'queue',
-            'switch',
-            'new',
-            'move',
-          ],
-          description:
-            'With guide: start at this task. onboarding: composition … mention; library: find, filter, pick, bring; timeline: scrub, zoom, brush; preview: scrub, pick, circle; chat: write, mention, model; comments: say, narrow, go; history: read, back, snapshot; exports: start, queue; projects: switch, new, move.',
+          enum: [...new Set(Object.values(GUIDE_TASKS).flat())],
+          description: `With guide: start at this task. ${Object.entries(GUIDE_TASKS)
+            .map(([g, tasks]) => `${g}: ${tasks.join(', ')}`)
+            .join('; ')}.`,
         },
         tour: TOUR_SCHEMA,
         auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },

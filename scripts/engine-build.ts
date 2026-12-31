@@ -85,6 +85,10 @@ const KEEP = [
   'onnxruntime-web',
 ];
 
+/** What Node runs of onnxruntime-web's dist/, 141 MB of builds for every browser backend: ort.node.min.mjs, which loads
+ * only the threaded SIMD WASM runtime (15 MB). */
+export const NODE_ORT = ['ort.node.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'];
+
 async function download(url: string): Promise<Buffer> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
@@ -131,9 +135,16 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   const moga = path.join(out, 'moga');
   fs.cpSync(path.join(ROOT, 'out', 'npm'), moga, { recursive: true });
   await bundlePrograms(path.join(moga, 'dist'), 'app');
-  const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as { dependencies: Record<string, string>; optionalDependencies?: object };
+  const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+    optionalDependencies?: object;
+    bundleDependencies?: string[];
+  };
   pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([n]) => KEEP.some((k) => n === k || n.startsWith(k))));
   delete pkg.optionalDependencies; // the engine is in the archive's bin/
+  // what the npm package carries inside is installed here like the rest
+  delete pkg.bundleDependencies;
+  fs.rmSync(path.join(moga, 'node_modules'), { recursive: true, force: true });
   fs.writeFileSync(path.join(moga, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
   // the Agent SDK's peers (its API client, the MCP SDK, zod) are types only to it: sdk.mjs carries what it runs
   run('npm', ['install', '--omit=dev', '--omit=optional', '--legacy-peer-deps', '--no-audit', '--no-fund', '--no-package-lock', '--ignore-scripts'], moga);
@@ -148,10 +159,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // fontsource ships woff beside woff2; Chromium reads woff2
   const fonts = path.join(moga, 'node_modules', '@fontsource');
   for (const f of fs.readdirSync(fonts, { recursive: true }) as string[]) if (f.endsWith('.woff')) fs.rmSync(path.join(fonts, f));
-  // onnxruntime-web ships 141 MB of builds for every browser backend; Node runs ort.node.min.mjs, which loads only the
-  // threaded SIMD WASM runtime (15 MB)
   const ort = path.join(moga, 'node_modules', 'onnxruntime-web', 'dist');
-  const NODE_ORT = ['ort.node.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'];
   for (const f of fs.readdirSync(ort)) if (!NODE_ORT.includes(f)) fs.rmSync(path.join(ort, f), { recursive: true });
 
   await installNode(out, target);

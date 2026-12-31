@@ -18,7 +18,9 @@ import { spot } from '../ui/spot';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
 import { fmt, noteComposition, noteOn, playhead, selection } from '../store';
+import { agentMode } from './agent-mode';
 import { frameRate } from './frame-rate';
+import { startGuide } from './guide';
 import { tellError } from '../error-notice';
 import { idOfPath } from '../../core/feedback-targets.ts';
 import { noteFocused, picksOf } from './feedback';
@@ -132,6 +134,19 @@ function List() {
           <Text class="p-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="feedback-none">
             {tr('feedback.none')}
           </Text>
+        </If>
+        {/* with an agent outside MOGA the conversation, whose empty page offers the tutorial (starters.tsx), is not here */}
+        <If when={!items().length && agentMode() === 'mcp'}>
+          <View class="flex-row px-(--space-1)">
+            <Button
+              label={tr('starter.tutorial')}
+              icon="mouse-pointer-click"
+              variant="text"
+              size="sm"
+              onPress={() => startGuide()}
+              testID="feedback-tutorial"
+            />
+          </View>
         </If>
       </Scroll>
     </View>

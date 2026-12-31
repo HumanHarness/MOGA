@@ -21,6 +21,8 @@ export const PROGRAMS = {
   'panel-guest': 'ops/panel/process.ts',
   broker: 'ops/broker/process.ts',
 };
+/** What the npm package has besides: the plug-in DeepSeek Harness loads. */
+const DSH = { dsh: 'integrations/dsh/plugin.ts' };
 
 /** Who carries the programs, and what of their packages comes inside. */
 const CARRIERS = {
@@ -70,7 +72,7 @@ export async function bundlePrograms(dist: string, carrier: keyof typeof CARRIER
   fs.rmSync(dist, { recursive: true, force: true });
   fs.mkdirSync(dist, { recursive: true });
   return Promise.all(
-    Object.entries(PROGRAMS).map(async ([program, entry]) => {
+    Object.entries(carrier === 'npm' ? { ...PROGRAMS, ...DSH } : PROGRAMS).map(async ([program, entry]) => {
       const r = await build({
         ...CARRIERS[carrier],
         absWorkingDir: ROOT,
@@ -88,7 +90,7 @@ export async function bundlePrograms(dist: string, carrier: keyof typeof CARRIER
         bundle: true,
         platform: 'node',
         format: 'esm',
-        target: 'node26',
+        target: 'node24',
         metafile: true,
         write: false,
         logLevel: 'warning',

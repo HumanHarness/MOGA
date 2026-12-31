@@ -10,6 +10,7 @@ import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import app from '../nsh.json';
 import log from '../changelog.json';
+import { onboardedBefore } from './onboarded';
 import { splashDone } from './splash';
 import { releasesSince, whatsNew, type Release, type Text as Words } from '../changelog';
 import { uiLocale } from '../store';
@@ -24,8 +25,6 @@ const said = (t: Words): string => t[uiLocale() as keyof Words] ?? t.en;
 const webUrl = (version: string) => `${uiLocale() === 'zh' ? CHANGELOG_URL : CHANGELOG_URL.replace('/changelog', '/en/changelog')}#v${version}`;
 const RELEASES = log.versions as Release[];
 const SEEN_KEY = 'moga.seen-version';
-// set once the onboarding has been offered: someone who has it but no seen version used MOGA before versions were kept
-const ONBOARDED_KEY = 'moga.onboarded';
 
 /** The versions the dialog lists, newest first; null while it is closed. `fresh` is true when it opened by itself. */
 const shown = signal<{ releases: Release[]; fresh: boolean } | null>(null);
@@ -45,8 +44,9 @@ export async function showWhatsNew() {
   if (inApp()) return;
   // over the app, not over the launch: wait for its zoom to end (a few seconds at most)
   for (let k = 0; k < 60 && !splashDone(); k++) await new Promise((r) => setTimeout(r, 100));
-  const [seen, onboarded] = await Promise.all([Storage.getItem(SEEN_KEY).catch(() => null), Storage.getItem(ONBOARDED_KEY).catch(() => null)]);
-  const releases = whatsNew(RELEASES, seen || null, VERSION, !!onboarded);
+  // someone past the onboarding with no seen version used MOGA before versions were kept
+  const [seen, before] = await Promise.all([Storage.getItem(SEEN_KEY).catch(() => null), onboardedBefore]);
+  const releases = whatsNew(RELEASES, seen || null, VERSION, before);
   void Storage.setItem(SEEN_KEY, VERSION);
   if (releases.length) shown.set({ releases, fresh: true });
 }

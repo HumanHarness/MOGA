@@ -114,7 +114,7 @@ test('show_in_studio points the Studio at a moment without changing the project'
   await assert.rejects(run('show_in_studio', { composition: 'nope' }), /no composition/);
   await assert.rejects(run('show_in_studio', {}), /say what to show/);
   // or a walk-through of the Studio, played by itself for a recording
-  const g = await run('show_in_studio', { guide: 'studio', auto: true });
+  const g = await run('show_in_studio', { guide: 'onboarding', auto: true });
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).guide, g.guide);
   await assert.rejects(run('show_in_studio', { guide: 'nope' }));
 });
@@ -152,7 +152,7 @@ test('show_in_studio pins an ordered comparison without writing history, even wi
   await assert.rejects(show([a, { ...b, version: first.slice(0, -1) }]), /full commit/);
   await assert.rejects(show([a, { ...c, version: first }]), /not in version/);
   await assert.rejects(show([a, { ...a, version: latest }]), /duplicate/);
-  await assert.rejects(show([a, b], { guide: 'studio' }), /give compare/);
+  await assert.rejects(show([a, b], { guide: 'onboarding' }), /give compare/);
   await assert.rejects(show([a, b], a), /give compare/);
   assert.deepEqual(notice(), result);
   fs.appendFileSync(path.join(local.project.dir, 'compositions/fresh.tsx'), '\n');

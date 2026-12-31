@@ -21,10 +21,12 @@ import {
 } from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { compositionTab, openComposition } from './open-composition';
+import { agentMode } from './agent-mode';
 import { settingsOpen } from './settings-open';
 import { showChat } from './hub-view';
 import { spots } from '../ui/spot';
 import type { Chat } from '../api';
+import type { TaskId } from '../../core/guide-tasks.ts';
 import { batch } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
@@ -117,7 +119,7 @@ export type Guide = {
 const GUIDES = new Map<string, Guide>();
 /** Adds a guide (a panel's, from features/panel-guides.ts). */
 export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);
-/** The guide by name: a panel's id, or the onboarding (onboarding, studio, or anything else). */
+/** The guide by name: a panel's id, or the onboarding (onboarding, or anything else). */
 export const guideNamed = (name: string): Guide => GUIDES.get(name) ?? ONBOARDING_GUIDE;
 export const hasGuide = (name: string) => GUIDES.has(name);
 
@@ -149,6 +151,8 @@ const filmTab = () => {
 const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;
 /** What is picked, as one value that changes when the pick does. */
 const picked = (s: Selection | null) => (s ? JSON.stringify([s.layer, s.layers, s.region, s.from, s.to, s.t]) : null);
+/** The person works with an agent outside MOGA (DeepSeek Harness, Claude Code…), not the conversation here. */
+const outside = () => agentMode() === 'mcp';
 const ready = () => engines().find((e) => e.ok);
 /** Messages the person sent in the conversation shown (their turn in the last task: sent is enough, no answer awaited). */
 const sent = () => chat()?.messages.filter((m) => m.role === 'user').length ?? 0;
@@ -306,14 +310,18 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         // the agent does the work: which one, where to say what to change; the person's own message ends it (no answer
         // is waited for)
         id: 'chat',
-        blocked: () => (ready() ? null : tr('guide.chat.blocked')),
+        blocked: () => (outside() || ready() ? null : tr('guide.chat.blocked')),
         demo: [
-          { do: 'point', target: 'engine-pick', say: () => tr('guide.chat.say1'), open: 'chat' },
-          { do: 'point', target: 'composer-box', say: () => tr('guide.chat.say2'), open: 'chat' },
+          // with an agent outside MOGA the conversation is over there: only watched
+          { do: 'point', target: 'hub-mode', say: () => tr('guide.chat.outside'), open: 'chat', skip: () => !outside() },
+          { do: 'point', target: 'engine-pick', say: () => tr('guide.chat.say1'), open: 'chat', skip: outside },
+          { do: 'point', target: 'composer-box', say: () => tr('guide.chat.say2'), open: 'chat', skip: outside },
         ],
-        yours: { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: sent },
+        get yours() {
+          return outside() ? undefined : { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: sent };
+        },
       },
-    ] as Omit<Task, 'title' | 'why'>[]
+    ] as (Omit<Task, 'title' | 'why'> & { id: TaskId<'onboarding'> })[]
   ).map(worded),
 };
 const ONBOARDING_GUIDE: Guide = {

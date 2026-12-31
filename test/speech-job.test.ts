@@ -260,7 +260,7 @@ test('the bundled program answers in a package with no sources', async () => {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node26',
+    target: 'node24',
     packages: 'external',
     logLevel: 'error',
   });
