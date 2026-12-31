@@ -233,6 +233,13 @@ wrap_app! {
             for s in ["disable-gpu-compositing", "enable-unsafe-swiftshader"] {
                 line.append_switch(Some(&s.into()));
             }
+            // Pages painted in software in tiles of 1024 pixels, not Chromium's 256: a blurred shadow is blurred anew for
+            // each tile it reaches, so a 4K page of wide ones took nearly twice as long (#3203). Larger tiles gain
+            // little more, and paint too much again where little of a page changes.
+            #[cfg(not(target_os = "macos"))]
+            for s in ["default-tile-width", "default-tile-height"] {
+                line.append_switch_with_value(Some(&s.into()), Some(&"1024".into()));
+            }
             // Windows leaves the GPU to WebGL: a heavy three.js page took 408 ms a frame on SwiftShader and 32 ms on
             // BEAR-PC's RTX 3090 (#2527). The page around it is still painted in software, pixel for pixel as before.
             #[cfg(target_os = "linux")]

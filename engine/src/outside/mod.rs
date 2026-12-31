@@ -191,7 +191,8 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 /// 2: Windows draws WebGL on the GPU, which rounds differently than SwiftShader did (#2527).
 /// 3: a page imports `three` by name (#3029), so the version MOGA ships is of its frames.
 /// 4: a page with a module that is not JavaScript fails (#3039), where its empty picture was kept.
-pub(crate) const FRAME_VERSION: &str = "moga-page-frame-4 three@0.187.0";
+/// 5: Linux and Windows paint larger tiles (#3203), and a blur differs a little where two tiles meet.
+pub(crate) const FRAME_VERSION: &str = "moga-page-frame-5 three@0.187.0";
 /// The `cef` this engine draws pages with, as engine/Cargo.toml pins it: another Chromium may draw the same page
 /// otherwise. Said by every build, as the engine that names a frame may be one without CEF.
 const RENDERER: &str = "158.1.1";
