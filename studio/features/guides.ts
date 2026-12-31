@@ -27,6 +27,7 @@ import { compositionTab, openComposition } from './open-composition';
 import { agentMode } from './agent-mode';
 import { settingsOpen } from './settings-open';
 import { handOpen } from './hand-open';
+import { errorWords } from './error-words';
 import { spots } from '../ui/spot';
 import { showChat } from './hub-view';
 import type { TaskId } from '../../core/guide-tasks.ts';
@@ -219,7 +220,7 @@ const takeBack = async () => {
     await w.run(refresh);
     k.wrote = null;
   } catch (e) {
-    w.run(() => tellError(e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     k.taking = false;
   }
