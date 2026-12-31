@@ -9,6 +9,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { head } from '../ops/history.ts';
+import { filesIn, folderName } from '../ops/kept-files.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
@@ -219,6 +220,19 @@ test('a folder of footage: its videos are linked where they are, the rest is cop
   // an agent is answered with what a composition writes for each
   const { compactEdit } = await import('../mcp/compact.ts');
   assert.ok((compactEdit(got, undefined) as any).items.every((x: any) => x.src && x.id));
+});
+
+test('a whole drive comes in under its letter, without what Windows keeps on it', () => {
+  assert.equal(folderName('D:\\', path.win32), 'D');
+  assert.equal(folderName('D:\\DCIM\\', path.win32), 'DCIM');
+  assert.equal(folderName('\\\\nas\\footage\\', path.win32), 'footage');
+  assert.throws(() => folderName('/', path.posix), /not a folder name/);
+  const drive = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-card-'));
+  for (const f of ['DCIM/a.jpg', '$RECYCLE.BIN/gone.mp4', 'System Volume Information/x.dat']) {
+    fs.mkdirSync(path.dirname(path.join(drive, f)), { recursive: true });
+    fs.writeFileSync(path.join(drive, f), 'x');
+  }
+  assert.deepEqual(filesIn(drive), [path.join('DCIM', 'a.jpg')]);
 });
 
 test('look shows files on this computer before they are imported, and brings nothing in', async () => {

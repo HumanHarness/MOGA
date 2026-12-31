@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
-import { filesIn, modelIn } from '../kept-files.ts';
+import { filesIn, folderName, modelIn } from '../kept-files.ts';
 import { awaited, broughtIn, idOf, tsxSrc } from '../media-ids.ts';
 import { halfCopy, relPath } from '../rel.ts';
 import { sameBytes } from './file-bytes.ts';
@@ -37,8 +37,7 @@ function putBack(to: string) {
  * and how many files it holds. The same folder again is the one already there; another of that name is refused unless
  * replace. Each file gets its id, so an element still finds it after the folder is moved. */
 export async function importFolder(dir: string, from: string, replace = false): Promise<ImportedFile> {
-  const name = path.basename(path.resolve(from));
-  if (!/^[^/\\\0]{1,128}$/.test(name) || name.startsWith('.')) throw new Error(`not a folder name: ${name}`);
+  const name = folderName(from);
   const files = filesIn(from);
   if (!files.length) throw new Error(`${name} holds no files`);
   const to = path.join(dir, 'media', name);
