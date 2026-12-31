@@ -353,7 +353,9 @@ impl App {
             Some(frame) if !cached => self.painter.paint(frame).0,
             _ => moga_gpu::Prims::default(),
         };
-        if let Some(what) = prims.missing.first() {
+        // a clip whose first frame is still being decoded is late, and counted as that (`videoWaiting`)
+        let gone = |what: &&String| !what.ends_with(moga_gpu::media::PENDING);
+        if let Some(what) = prims.missing.iter().find(gone) {
             return Err(format!("not drawn as it is: {what}"));
         }
         // shown from the cache in real time: the clips still follow the clock (Painter::follow_clips)
