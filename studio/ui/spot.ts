@@ -21,7 +21,8 @@ export type Spot = {
   ref: ViewRef;
   /** The panel it is drawn in, if any. */
   panel?: string;
-  press?: (keys?: Keys) => void;
+  /** Runs the control's action and gives what it gave (a promise, when the action goes on). */
+  press?: (keys?: Keys) => unknown;
   /** A field: what it holds, and the text to put in it. */
   value?: () => string;
   type?: (text: string) => void;
@@ -41,7 +42,7 @@ export const spots = perScope(() => new Map<string, Spot>());
 type Acts = Omit<Spot, 'ref' | 'press' | 'panel'>;
 
 /** A ref that files the view under `id` while it is mounted; `press` reads the control's current action. */
-export function spot(id: string | undefined, press?: () => ((keys?: Keys) => void) | undefined, acts: Acts = {}) {
+export function spot(id: string | undefined, press?: () => ((keys?: Keys) => unknown) | undefined, acts: Acts = {}) {
   if (!id) return undefined;
   let mine: Spot | undefined;
   const all = spots();

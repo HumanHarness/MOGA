@@ -110,6 +110,7 @@ studio/test/graph-select.test.tsx
 studio/test/graph-tools.test.tsx
 studio/test/graph-view.test.tsx
 studio/test/ground-shots.test.tsx
+studio/test/guide-demo-comment.test.tsx
 studio/test/guide-dialog.test.tsx
 studio/test/guide-panels.test.tsx
 studio/test/guide.test.tsx

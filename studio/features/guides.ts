@@ -28,6 +28,7 @@ import { agentMode } from './agent-mode';
 import { settingsOpen } from './settings-open';
 import { handOpen } from './hand-open';
 import { errorWords } from './error-words';
+import { followDemo, type DemoComment } from './demo-comment';
 import { spots } from '../ui/spot';
 import { showChat } from './hub-view';
 import type { TaskId } from '../../core/guide-tasks.ts';
@@ -63,8 +64,8 @@ export type Gesture = 'swipe' | 'pinch' | 'wheel';
 export type Beat = Common &
   (
     | { do: 'point'; target: Target }
-    /** `shift`: with Shift held, as a person adds to what is picked. */
-    | { do: 'press'; target: Target; shift?: boolean }
+    /** `shift`: with Shift held, as a person adds to what is picked. `pressed` gets what the control's action gave. */
+    | { do: 'press'; target: Target; shift?: boolean; pressed?: (gave: unknown) => void }
     | { do: 'type'; target: Target; text: string | (() => string) }
     /** A menu: the pointer clicks it and the item is picked, as the menu does. */
     | { do: 'choose'; target: Target; value: string | (() => string); item: string | (() => string) }
@@ -129,9 +130,7 @@ export const hasGuide = (name: string) => GUIDES.has(name);
 const kept = perScope(() => ({
   film: '',
   at: undefined as number | null | undefined,
-  had: new Set<string>(),
-  wrote: null as string | null,
-  taking: false,
+  demo: null as DemoComment | null,
   layout: null as LayoutSnapshot | null,
 }));
 /** The sample's film the tour runs on, and a second at which all it shows stands still: a title and a line under it, each
@@ -206,24 +205,14 @@ const told = () => (spots(here()).has('batch-nudge') ? 'batch-nudge' : 'stage-fr
 /** The comments an agent has answered: a fix waits for the person's look, or it is closed. */
 const answered = () => shownNotes().filter((n) => !n.held && (n.status !== 'open' || n.review === 'waiting')).length;
 const said = () => examples().length + shownNotes().length;
-/** The demo's comment, once it is saved: a kept one in its words that was not there before (`had`). */
-const wrote = () => (kept().wrote ??= shownNotes().find((n) => n.held && n.text === tr('guide.comment.text') && !kept().had.has(n.id))?.id ?? null);
-/** Takes the demo's comment back once it has been seen, so what is handed to an agent is only what the person wrote: the
- * film may be their own, and an agent would really make the change. */
-const takeBack = async () => {
+/** The demo's comment is followed from the press that sends it until it is taken back (demo-comment.ts). */
+const demoComment = (saving: unknown) => {
   const w = here();
-  const k = kept();
-  if (!k.wrote || k.taking) return;
-  k.taking = true;
-  try {
-    await rpc('remove_example', { id: k.wrote }, w);
+  const takeBack = async (id: string) => {
+    await rpc('remove_example', { id }, w);
     await w.run(refresh);
-    k.wrote = null;
-  } catch (e) {
-    w.run(() => tellError(errorWords(e), e));
-  } finally {
-    k.taking = false;
-  }
+  };
+  kept().demo = followDemo(saving, takeBack, (e) => w.run(() => tellError(errorWords(e), e)));
 };
 /** A task with its title and why read from `guide.<id>.*` in the language shown at the time (getters, never copied). */
 const worded = (t: Omit<Task, 'title' | 'why'>): Task =>
@@ -288,18 +277,24 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
           {
             do: 'type',
             target: 'toolbar-draft',
-            text: () => (Object.assign(kept(), { had: new Set(shownNotes().map((n) => n.id)), wrote: null }), tr('guide.comment.text')),
+            text: () => tr('guide.comment.text'),
             say: () => tr('guide.comment.say3'),
           },
-          { do: 'press', target: 'toolbar-send', say: () => tr('guide.comment.say4') },
+          { do: 'press', target: 'toolbar-send', pressed: demoComment, say: () => tr('guide.comment.say4') },
           // the save lands a moment later
-          { do: 'wait', target: 'playbar-row', until: () => !!wrote(), say: () => tr('guide.comment.say4') },
+          { do: 'wait', target: 'playbar-row', until: () => kept().demo?.saved !== false, say: () => tr('guide.comment.say4') },
           // gone before the person's turn, which counts the comments from there
-          { do: 'wait', target: 'playbar-row', until: () => (void takeBack(), !kept().wrote), say: () => tr('guide.comment.back') },
+          {
+            do: 'wait',
+            target: 'playbar-row',
+            until: () => (kept().demo?.seen(), kept().demo?.gone !== false),
+            timeout: 30000,
+            say: () => tr('guide.comment.back'),
+          },
         ],
         reset: () => {
           selection.set(null);
-          void takeBack();
+          kept().demo?.seen();
         },
         yours: { say: () => tr('guide.comment.say5'), target: 'stage-frame', film: true, done: said },
       },

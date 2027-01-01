@@ -306,7 +306,7 @@ export function SelectionToolbar() {
                     icon="feedback-pin"
                     size={WORDS_H}
                     disabled={!canSubmit()}
-                    onPress={() => void say('note', m.mentions())}
+                    onPress={() => say('note', m.mentions())}
                     testID="toolbar-send"
                   />
                   {/* good and bad keep a frame of what they judge: a composition or a video, not a picture, a sound or a text */}

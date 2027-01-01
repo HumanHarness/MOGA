@@ -231,7 +231,10 @@ async function beat(b: Beat, t: number) {
       await wait(160);
       check(t);
       await pressDown();
-      inG(() => spots(G()).get(target!)?.press?.({ shift: b.shift }));
+      inG(() => {
+        const gave = spots(G()).get(target!)?.press?.({ shift: b.shift });
+        b.pressed?.(gave);
+      });
       await wait(Math.max(500, reading(b.say) / 2));
       break;
     }
