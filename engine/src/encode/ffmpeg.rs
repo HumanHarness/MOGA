@@ -154,7 +154,7 @@ const NVENC_MAXRATE: &str = "250M";
 const NVENC_BUFSIZE: &str = "500M";
 /// What a CUDA context takes of the card, and how many frames NVENC keeps there beside it (p5, hq), measured.
 #[cfg(target_os = "linux")]
-const CUDA: u64 = 190 << 20;
+const CUDA: u64 = 210 << 20;
 #[cfg(target_os = "linux")]
 const NVENC_FRAMES: u64 = 24;
 /// More frames than ffmpeg reads before it opens the encoder, which then takes all its memory at once.
