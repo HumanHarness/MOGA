@@ -180,8 +180,8 @@ gives them.
 - **Closed in part** (#2380): every project's caches on a volume keep to one total and leave its floor free
   ([resources](resources.md#disk-device)). Open: one folder for all of them, and the engine's own pruning of a folder.
 - Evidence: `ops/disk-budget.ts` (direct) keeps `noteHeld` in a map per process; nothing spans projects (#2380);
-  (survey) pruning exists in Rust and in Node; `*.part` files are unseen by the engine's; `pruneBakedFrames` stats
-  the whole folder on every write and protects nothing in use; reads on the web never touch a file's time, so the
+  (survey) pruning exists in Rust and in Node; `*.part` files are unseen by the engine's; `pruneBakedFrames`
+  protects nothing in use (it read every file's size on every write until #3244); reads on the web never touch a file's time, so the
   oldest **written** goes, not the least **used**; the page cache's budget is fixed from the command line at
   start; `Disk.asked` and `Cached.files` grow without bound.
 - Recommendation: one pruner (`ops/cache-store.ts` `sweepFolder`, which already spares what was used in the last

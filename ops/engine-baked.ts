@@ -195,6 +195,7 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   } finally {
     if (!renamed) fs.rmSync(tmp, { force: true });
   }
+  sizes.get(path.dirname(file))?.delete(name);
   const out = path.join(projectDir, 'out');
   const as = kind === 'engine' ? 'baked' : 'pages';
   const pruned = pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind);
@@ -213,10 +214,19 @@ export function usedBakedFrame(file: string): void {
   }
 }
 
+/** What each frame weighs, by its folder and name. A frame is written whole under a name made of what it shows, so its
+ * size is asked of the disk once: asking it of every file after every write took longer than a frame lasts with 1500 of
+ * them on Windows (#3244). */
+const sizes = new Map<string, Map<string, number>>();
+/** This near its budget a folder's files are all asked again, as one may have been changed in place. */
+const NEAR = 16 * MIB;
+
 /** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it, and the
  * frames left on their way by a writer that stopped. */
 export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number; newest?: number } {
   const dir = path.join(projectDir, FOLDER[kind]);
+  const known = sizes.get(dir);
+  sizes.delete(dir);
   if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
   const names = fs.readdirSync(dir);
   const old = Date.now() - PART_AGE;
@@ -225,8 +235,21 @@ export function pruneBakedFrames(projectDir: string, budget: number, kind: Baked
     const st = fs.statSync(f, { throwIfNoEntry: false });
     if (st && st.mtimeMs < old) fs.rmSync(f, { force: true });
   }
-  const files = names
-    .filter((n) => NAME.test(n))
+  const frames = names.filter((n) => NAME.test(n));
+  // which other processes added or removed is in the names
+  const held = new Map<string, number>();
+  let total = 0;
+  for (const n of frames) {
+    const size = known?.get(n) ?? fs.statSync(path.join(dir, n), { throwIfNoEntry: false })?.size;
+    if (size === undefined) continue;
+    held.set(n, size);
+    total += size;
+  }
+  if (total <= budget - NEAR) {
+    sizes.set(dir, held);
+    return { bytes: total, removed: 0 };
+  }
+  const files = frames
     .flatMap((n) => {
       const st = fs.statSync(path.join(dir, n), { throwIfNoEntry: false });
       return st ? [{ file: path.join(dir, n), size: st.size, time: st.mtimeMs }] : [];
