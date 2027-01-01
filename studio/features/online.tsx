@@ -29,7 +29,7 @@ import { ask as cachedAsk, kept } from '../query';
 import { CardImport } from './card-import';
 import { cardJob, cardKey, importFromHub, openProjectFromHub } from './imports';
 import { goTo } from './projects';
-import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, type PackageFilter } from './package-kinds';
+import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, lookKey, type PackageFilter } from './package-kinds';
 import { copyMarketLink } from './market-link';
 import { spot } from '../ui/spot';
 
@@ -334,7 +334,9 @@ export function Cover(props: { c: HubCard; radius: number; thumb?: boolean }) {
  * chip's hint, read out and shown on hover, so a card's chips stay one short row in any language. */
 export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID?: string }) {
   const c = props.c;
-  const own = c.kind === 'media' ? null : c.kind === 'source' ? 'layer' : ((c.kind ?? 'component') as PackageFilter | 'component');
+  const look = lookKey(c.kind, c.contents);
+  // a package of one skill alone says so once, by its count
+  const own = c.kind === 'media' || look === 'skill' ? null : look;
   const held = Object.entries(c.contents ?? {}).filter((e): e is [Counted, number] => e[1] > 0 && (COUNTED as readonly string[]).includes(e[0]));
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-1)" testID={props.testID}>

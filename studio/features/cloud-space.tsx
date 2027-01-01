@@ -93,7 +93,7 @@ export function SpacePackages() {
             <ListRow
               index={k}
               count={all.length}
-              icon={kindIcon(c.kind)}
+              icon={kindIcon(c.kind, c.contents)}
               headline={c.title || c.name}
               supporting={`v${c.version}${c.size ? ` · ${size(c.size)}` : ''}`}
               chips={<Chip label={state(c)} icon={c.visibility === 'private' ? 'eye-off' : 'globe'} testID={`home-package-state-${c.name}`} />}
