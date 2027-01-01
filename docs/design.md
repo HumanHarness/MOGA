@@ -417,6 +417,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-export.ts`
   - `ops/loudness.ts`
   - `core/loudness-rpc.ts`
+  - `ops/baked-folder.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
   - `ops/page-domains.ts`

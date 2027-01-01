@@ -1,7 +1,7 @@
 // How much disk each of MOGA's caches may take, decided in one place. Every cache can be made again from the project,
 // so each keeps under its cap by letting go of what was used longest ago:
-// - out/baked/engine/: the preview's frames the engine baked (ops/engine-baked.ts), 2 GiB, never past 1 GiB in a
-//   browser tab, whose storage is the device's own (web/src/budget.ts); the frames `<Html>`
+// - out/baked/engine/: the preview's frames the engine baked (ops/engine-baked.ts), 5 % of the disk, 2–16 GiB
+//   (MOGA_BAKE_CACHE_MB sets it), 1 GiB in a browser tab, whose storage is the device's own (web/src/budget.ts); the frames `<Html>`
 //   pages gave (out/baked/pages/, kept by the engine itself) 1 GiB beside it;
 // - out/footage/: the stills, proxies and decoded sound of video and sound layers (ops/footage-cache.ts), as After
 //   Effects' and Premiere's disk cache: 10 % of the disk, 4–64 GiB (MOGA_FOOTAGE_CACHE_MB sets it);
@@ -27,16 +27,11 @@ export const GIB = 2 ** 30;
 /** A cache file asked for this recently is in use (a render reading it, the stage playing it): never swept. */
 export const IN_USE_MS = 5 * 60_000;
 
-/** What out/baked/engine/ holds. */
-export const BAKE_BUDGET = 2 * GIB;
 /** out/baked/ in a browser tab. */
 export const TAB_BUDGET = GIB;
 /** The frames `<Html>` pages gave, kept in out/baked/pages/ by the engine (engine/src/outside/cache.rs); the frames
  * used longest ago go first. */
 export const PAGE_FRAME_BUDGET = GIB;
-/** The bytes out/baked/engine/ may hold: BAKE_BUDGET, in a tab at most TAB_BUDGET. */
-export const bakeBudget = (inTab = false) => (inTab ? Math.min(BAKE_BUDGET, TAB_BUDGET) : BAKE_BUDGET);
-
 /** A share of the disk holding `dir`, rounded down to 256 MiB, within [least, most]; `env` (MB) sets it outright. */
 function diskShare(dir: string, share: number, least: number, most: number, env: string): number {
   const mb = Number(process.env[env]);
@@ -53,6 +48,10 @@ function diskShare(dir: string, share: number, least: number, most: number, env:
 
 /** The bytes out/footage/ may take on the disk holding `dir`: 10 % of it, 4–64 GiB. */
 export const footageBudget = (dir: string) => diskShare(dir, 0.1, 4 * GIB, 64 * GIB, 'MOGA_FOOTAGE_CACHE_MB');
+
+/** The bytes out/baked/engine/ may take on the disk holding `dir`: 5 % of it, 2–16 GiB, as the frames renders painted; in
+ * a tab TAB_BUDGET. A minute of a film takes 0.7 GiB in a preview of 1080p, and more in a larger one (#3242). */
+export const bakeBudget = (dir: string, inTab = false) => (inTab ? TAB_BUDGET : diskShare(dir, 0.05, 2 * GIB, 16 * GIB, 'MOGA_BAKE_CACHE_MB'));
 
 /** The bytes out/cache/frames/ may take on the disk holding `dir`: 5 % of it, 2–16 GiB. */
 export const renderFrameBudget = (dir: string) => diskShare(dir, 0.05, 2 * GIB, 16 * GIB, 'MOGA_FRAME_CACHE_MB');

@@ -242,7 +242,9 @@ export function createHandler(
         if (req.method === 'PUT') {
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
-          const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          // when the film the frame is of came to stand as it does (studio/ext/moga-native/src/stage.rs)
+          const since = Number(req.headers['x-moga-since']) || undefined;
+          const saved = await putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind, since);
           const gone = bakedLetGo(project.dir);
           const headers = { 'cache-control': 'no-store', ...(kind === 'engine' && gone !== undefined && { 'x-moga-let-go': Math.floor(gone) }) };
           return void res.writeHead(saved ? 204 : 507, headers).end();
