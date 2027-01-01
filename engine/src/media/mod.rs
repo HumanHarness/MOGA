@@ -1452,6 +1452,11 @@ impl Media {
         self.inputs.get(program)
     }
 
+    /// Lets go of every clip and picture it has open; the next frame opens what it shows again.
+    pub fn let_go_of_all(&mut self) {
+        self.forget_all();
+    }
+
     fn forget_all(&mut self) {
         self.clips.clear();
         self.opening.clear();

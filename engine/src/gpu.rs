@@ -1127,6 +1127,16 @@ impl Renderer {
         crate::media::windows::free_closed();
     }
 
+    /// Lets go of every texture kept for a next frame, when none is expected soon. The compiled programs stay: they are
+    /// what the next frame would wait for.
+    pub fn let_go_of_all(&mut self) {
+        self.stack.clear();
+        self.steps.clear();
+        self.layer_cache.clear();
+        (self.viewed, self.yuv) = (None, None);
+        self.let_go_of_pictures();
+    }
+
     /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in
     /// RGBA16F (encoded values of the output's space) for any other.
     pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {

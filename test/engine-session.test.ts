@@ -119,6 +119,29 @@ test('stills of a project are drawn by one engine kept running', { skip }, async
   assert.ok(q.data[i + 1]! > 200 && q.data[i]! < 60, 'drawn from the edited source');
 });
 
+test('of the projects drawn one after another only the last keeps its engine waiting', { skip }, async (t) => {
+  const [a, b] = [project(t), project(t)];
+  const still = (dir: string) => Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0], { outDir: out() }));
+  await still(a);
+  assert.equal(keptEngines(), 1);
+  const first = serving(a);
+  await still(b);
+  assert.equal(keptEngines(), 1);
+  for (let i = 0; i < 100 && serving(a).length; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual([first.length, serving(a).length], [1, 0]);
+  // drawing at once, neither ends the other's
+  const both = await Promise.all([still(a), still(b), still(a)]);
+  assert.ok(both.every((s) => s?.length === 1));
+  assert.equal(keptEngines(), 1);
+  // it draws the same after it let go of what it drew with
+  const last = serving(a).length ? a : b;
+  const before = fs.readFileSync((await still(last))![0]!.file);
+  await new Promise((r) => setTimeout(r, 1500));
+  const pids = serving(last);
+  assert.deepEqual(fs.readFileSync((await still(last))![0]!.file), before);
+  assert.deepEqual(serving(last), pids);
+});
+
 test('a font added to the project is drawn by the next still, and no engine is left over', { skip }, async (t) => {
   const dir = project(t, film.replace('size={28}', 'size={28} font="Mine"'));
   const draw = async () => {
