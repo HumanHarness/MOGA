@@ -1454,13 +1454,6 @@
       "file": "studio/features/tokens.tsx"
     },
     {
-      "id": "*-use",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Text",
-      "file": "studio/features/settings-memory.tsx"
-    },
-    {
       "id": "about-credits",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],

@@ -34,7 +34,14 @@ export function MemoryRows(props: { Row: (p: { title: string; body?: string; chi
   return (
     <>
       <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
-        <MemoryPick cap={() => state()?.cap} onPick={(gib) => rpc('set_memory', { gib })} caps={MEMORY_CAPS} line={line} testID="settings-memory" />
+        <MemoryPick
+          cap={() => state()?.cap}
+          onPick={(gib) => rpc('set_memory', { gib })}
+          caps={MEMORY_CAPS}
+          line={line}
+          testID="settings-memory"
+          useID="settings-memory-use"
+        />
       </Row>
       {() =>
         total() ? (
@@ -45,6 +52,7 @@ export function MemoryRows(props: { Row: (p: { title: string; body?: string; chi
               caps={MEMORY_CAPS.filter((g) => g < total())}
               line={videoLine}
               testID="settings-video-memory"
+              useID="settings-video-memory-use"
             />
           </Row>
         ) : null
@@ -53,7 +61,14 @@ export function MemoryRows(props: { Row: (p: { title: string; body?: string; chi
   );
 }
 /** A limit in GB, and what is used of it. */
-function MemoryPick(p: { cap: () => number | undefined; onPick: (gib: number) => Promise<unknown>; caps: number[]; line: () => string; testID: string }) {
+function MemoryPick(p: {
+  cap: () => number | undefined;
+  onPick: (gib: number) => Promise<unknown>;
+  caps: number[];
+  line: () => string;
+  testID: string;
+  useID: string;
+}) {
   // what was picked, until the engine says it
   const picked = signal<number | null>(null);
   const items = p.caps.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
@@ -68,7 +83,7 @@ function MemoryPick(p: { cap: () => number | undefined; onPick: (gib: number) =>
         items={items}
         testID={p.testID}
       />
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={`${p.testID}-use`}>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={p.useID}>
         {p.line()}
       </Text>
     </View>
