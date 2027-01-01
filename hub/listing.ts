@@ -23,7 +23,7 @@ const bundleOf = (r: Row) => {
   // and the skill that teaches an agent to use them
   if (r.kind === 'source' && r.manifest) {
     const m = JSON.parse(String(r.manifest)) as { components?: string[]; files?: Record<string, string> };
-    return { contents: { layer: m.components?.length ?? 0, ...(m.files?.[SOURCE_SKILL] ? { skill: 1 } : {}) } };
+    return { contents: { ...(m.components?.length ? { layer: m.components.length } : {}), ...(m.files?.[SOURCE_SKILL] ? { skill: 1 } : {}) } };
   }
   if ((r.kind !== 'bundle' && r.kind !== 'media') || !r.manifest) return {};
   const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string; media?: { type?: string } }[] };

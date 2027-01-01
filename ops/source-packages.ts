@@ -117,7 +117,7 @@ export function sourceStatus(p: Project): SourceStatus[] {
 export type SourceMeta = { name: string; version: string; title: string; description: string; license?: string; tags?: string[] };
 
 /**
- * A folder packed as a source package: each top-level .tsx is a component, and every other file the package may hold
+ * A folder packed as a source package: each top-level .tsx is a component (none when it is a skill alone), and every other file the package may hold
  * comes too (fonts.css, files the components import); hidden files and `skip`ped folders (a generator's) stay out.
  */
 export function packSource(
@@ -137,7 +137,7 @@ export function packSource(
       .sort();
   const components = named('.tsx');
   const presets = named(PRESET_EXT);
-  if (!components.length && !presets.length) throw new Error(`${dir} has no components (.tsx files at its top)`);
+  if (!components.length && !presets.length && !files[SOURCE_SKILL]) throw new Error(`${dir} has no components (.tsx files at its top) and no ${SOURCE_SKILL}`);
   const hashes = Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, sha(b)]));
   const manifest: SourceManifest = {
     format: 1,

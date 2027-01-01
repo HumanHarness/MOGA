@@ -20,6 +20,7 @@ import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { PACKS } from './official-package.ts';
+import { SKILL_PACKS, skillMeta, writeSkill } from './skill-packs.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -33,6 +34,11 @@ process.env.MOGA_HUB_TOKEN = 'local';
 for (const pack of Object.values(PACKS)) {
   const { name, title, description, tags } = pack;
   await publish(packSource(path.join(REPO, 'engine/library', pack.folder), { name, version: '2.0.0', title, description, tags }, { skip: ['generate'] }).bytes);
+}
+for (const name of Object.keys(SKILL_PACKS)) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-skill-')), name);
+  writeSkill(name, dir);
+  await publish(packSource(dir, skillMeta(name)).bytes);
 }
 
 /** What people who do not make videos write, and last a small shape, which needs nothing from anywhere. */

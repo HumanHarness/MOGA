@@ -782,7 +782,7 @@ Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every proj
 _Avoid_: prompt, recipe
 
 **Guide**:
-A skill (front matter `kind: guide`) listed to the agent on every turn, so it reads the ones that fit without being asked. MOGA's own say only how its files are written (`elements`, `html-page`). A project adds its own on how to make its films. Advice on making films is documentation for people, in `docs/guides/`.
+A skill (front matter `kind: guide`) listed to the agent on every turn, so it reads the ones that fit without being asked. MOGA's own say only how its files are written (`elements`, `html-page`). How to make a kind of film comes from the Marketplace when a film needs it (`docs/guides/` is the same advice as pages for people), or from the project's own.
 _Avoid_: handbook, craft, playbook
 
 **Tour**:

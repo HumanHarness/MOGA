@@ -31,8 +31,8 @@
     "out/**",
     "node_modules/**",
     "vendor/**",
-    "skills/extract-taste/measure.mjs",
-    "skills/extract-taste/canvas/**",
+    "market/extract-taste/measure.mjs",
+    "market/extract-taste/canvas/**",
     "studio/.nsh/**",
     "studio/target/**"
   ],

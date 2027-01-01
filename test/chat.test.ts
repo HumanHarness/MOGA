@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { REPO, filmProject } from './helpers.ts';
+import { filmProject } from './helpers.ts';
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -107,21 +107,13 @@ test("the agent is told how MOGA's files are written and the project's own guide
     assert.match(system, /search \{ ref: \["skill:<name>"/);
     assert.match(system, /^- our-promos: How we make promos\.$/m);
     // a skill that is not a guide is only /name
-    assert.doesNotMatch(system, /^- (mark|extract-taste):/m);
+    assert.doesNotMatch(system, /^- (mark|reuse):/m);
   } finally {
     fs.rmSync(own, { recursive: true, force: true });
   }
   const r = await run('search', { ref: 'skill:html-page' });
   const body = (Array.isArray(r) ? r[0] : r).detail.body as string;
   assert.ok(body.includes('window.moga') && !body.includes('more characters)'), 'a guide is read whole');
-});
-
-test('{skill_dir} in a skill names its own folder, so extract-taste runs the scripts beside it', () => {
-  const s = ctxRef.chats.skills().find((x: any) => x.name === 'extract-taste');
-  const dir = path.join(REPO, 'skills', 'extract-taste');
-  assert.ok(s.body.includes(`node ${dir}/measure.mjs`) && !s.body.includes('{skill_dir}'));
-  assert.ok(fs.existsSync(path.join(dir, 'measure.mjs')) && fs.existsSync(path.join(dir, 'canvas', 'canvas.js')));
-  assert.match(s.body, /## 7\. Write into MOGA/);
 });
 
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the feedback through MOGA', async () => {

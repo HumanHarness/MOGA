@@ -601,6 +601,18 @@ A source package carries the skill that teaches an agent to use it, `SKILL.md` a
 
 Enforced by [opening a package](../../test/open-package.test.ts), [market previews](../../test/market-preview.test.ts) and [source packages](../../test/source-packages.test.ts).
 
+<a id="film-skills"></a>
+
+## A new project has no skill on making films; they come from the Marketplace
+
+Decided 2027-01-01, from the owner's ask ([#3261](https://github.com/HumanHarness/MOGA/issues/3261)): a new project is blank, so it brings no opinion on how a film is made. MOGA carries only how its files are written (`component`, `elements`, `html-page`) and the steps of its own review (`fix-notes`, `lesson`, `mark`, `reuse`, `rule`).
+
+How to make a kind of film is a source package that holds a skill and no component (`@moga/promo`, `@moga/explainer`, `@moga/extract-taste`, …), so it is listed, found, imported, updated and removed as any other, and the agent reads it from `packages/` once it is in. `scripts/skill-packs.ts` packs them: a page of `docs/guides/` is packed from that page, its links to other guides turned into their skills, so people and agents read one text; the rest are folders of `market/`. Each carries the credits and, for text under someone else's licence, that licence. `motion-poster` is gone: it ran a script of this repository, which an installed MOGA does not have.
+
+They are published with 1.0, not before. Until then a 1.0 project finds none of them on the public Hub.
+
+Enforced by [film-making skills](../../test/skill-packs.test.ts).
+
 <a id="agents-look"></a>
 
 ## An agent looks on the Marketplace, offers what fits and brings in what the person says yes to

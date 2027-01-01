@@ -1,9 +1,10 @@
 ---
 name: extract-taste
+kind: guide
 description: The person gives a reference to look like (a film, a site, an image, an app, a brand) or asks for "this style". Read to measure its taste into a canvas, then write it into MOGA as tokens, TASTE.md rules and components before building.
 ---
 
-<!-- From ibelick/skills extract-taste (MIT, Julien Thibeaut; LICENSE beside this file), with MOGA's step 7 and paths.
+<!-- From ibelick/skills extract-taste (MIT, Julien Thibeaut; LICENSE.txt beside this file), with MOGA's step 7 and paths.
      measure.mjs and canvas/ are upstream's; measure.mjs adds --no-sandbox when run as root. -->
 
 # Extract taste

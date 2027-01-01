@@ -28,7 +28,11 @@ async function openPackage(bytes: Uint8Array, o: OpenOptions = {}): Promise<Proj
   // a project package is a project already: it opens as itself
   if (m.kind === 'project') return openProjectPackage(bytes, o);
   if (m.kind === 'source' && !m.components.length)
-    throw new Error(`${m.name} is a preset, which a layer takes: import it into a project (import_package), then apply it (apply_preset)`);
+    throw new Error(
+      m.presets?.length
+        ? `${m.name} is a preset, which a layer takes: import it into a project (import_package), then apply it (apply_preset)`
+        : `${m.name} is a skill, which an agent reads in a project: import it into one (hub_import, or import_package)`,
+    );
   if (componentFolders(m).length) await o.convertReady?.();
   const built = prebuild(bytes, o.builds);
   const proposed = (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'package';
