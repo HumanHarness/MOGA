@@ -249,7 +249,11 @@ export async function packed(dir: string, names: string[], frame = 32 * 1024 * 1
 /** Unpacks what `packed` gave into `dir`. */
 export async function unpacked(archive: Buffer, dir: string) {
   const tar = spawn(TAR, ['-xf', '-', '-C', dir], { stdio: ['pipe', 'inherit', 'inherit'] });
-  await Promise.all([pipeline([archive], createZstdDecompress(), tar.stdin), ended(tar)]);
+  const given = pipeline([archive], createZstdDecompress(), tar.stdin).catch((e: NodeJS.ErrnoException) => {
+    // tar is done at the archive's end and may close its input before the rest is taken: how it ended says if it unpacked
+    if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw e;
+  });
+  await Promise.all([given, ended(tar)]);
 }
 
 export const TEXT_FILM = `export default (
