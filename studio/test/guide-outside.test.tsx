@@ -43,7 +43,7 @@ for (const colorScheme of THEMES)
     await app.press('id:toolbar-send');
 
     // the person hands it over: the task ends with it, and the next says what comes of it
-    await says('你来：点「交给 Agent」，再点「外部 Agent」');
+    await says('你来：点「发送」，再点「外部 Agent」');
     await app.press('id:hand-feedback');
     await app.waitFor('id:batch-send-all');
     await app.screenshot(out(`guide-hand-${colorScheme}`));

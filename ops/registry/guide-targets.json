@@ -400,7 +400,21 @@
         "title": "播放",
         "what": "播放、暂停、循环播放，看时间，撤回和重做。"
       },
-      "controls": ["play", "loop", "clock", "playbar-undo", "playbar-redo"]
+      "controls": ["play", "loop", "clock", "preview-undo", "preview-redo"]
+    },
+    {
+      "id": "preview-full",
+      "panel": "preview",
+      "en": {
+        "title": "Full screen",
+        "what": "Watch the film over the whole screen; a press plays or pauses, Escape brings the panels back."
+      },
+      "zh": {
+        "title": "全屏预览",
+        "what": "让画面占满整个屏幕，点一下播放或暂停，按 Esc 回到原来的界面。"
+      },
+      "controls": ["preview-full", "full-picture", "full-strip", "full-play", "full-leave"],
+      "keywords": ["全屏", "看片", "fullscreen", "watch"]
     },
     {
       "id": "preview-pick",
@@ -834,11 +848,11 @@
       "panel": null,
       "en": {
         "title": "Panels",
-        "what": "The rail's switches open each panel; drag one out to put its panel where it lands."
+        "what": "The rail's switches open each panel; drag one out to put its panel where it lands. Right-click its blank space to choose which show, or to move the rail to the other side."
       },
       "zh": {
         "title": "面板",
-        "what": "左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。"
+        "what": "控制栏的按钮打开各个面板；拖出去可以把面板放到别的位置。在空白处点右键，可以选择显示哪些按钮，或把控制栏移到另一侧。"
       },
       "controls": ["rail-*"]
     },
@@ -5596,10 +5610,10 @@
       "id": "hand-feedback",
       "panel": null,
       "panels": ["chat", "preview"],
-      "kind": "IconButton",
+      "kind": "Button",
       "label": {
-        "en": "Notes",
-        "zh": "批注记录"
+        "en": "Send · %{n}",
+        "zh": "发送 · %{n}"
       },
       "file": "studio/features/hand-feedback.tsx"
     },
@@ -15330,7 +15344,7 @@
     {
       "id": "comment-frame",
       "panel": "preview",
-      "kind": "IconButton",
+      "kind": "Button",
       "label": {
         "en": "Comment",
         "zh": "批注"
@@ -15394,6 +15408,42 @@
       "panel": "preview",
       "kind": "View",
       "file": "studio/features/preview-document.tsx"
+    },
+    {
+      "id": "full-leave",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Exit full screen",
+        "zh": "退出全屏"
+      },
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
+      "id": "full-picture",
+      "panel": "preview",
+      "kind": "Press",
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
+      "id": "full-play",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Pause",
+        "zh": "暂停"
+      },
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
+      "id": "full-strip",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
     },
     {
       "id": "grid-cancel",
@@ -15650,6 +15700,12 @@
       "file": "studio/features/preview-media.tsx"
     },
     {
+      "id": "note-buttons",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/item-notes.tsx"
+    },
+    {
       "id": "open-tab",
       "panel": "preview",
       "kind": "Picker",
@@ -15860,29 +15916,7 @@
         "en": "Pause",
         "zh": "暂停"
       },
-      "file": "studio/features/preview.tsx",
-      "features": ["preview-play"]
-    },
-    {
-      "id": "playbar-redo",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Redo",
-        "zh": "重做"
-      },
-      "file": "studio/features/preview.tsx",
-      "features": ["preview-play"]
-    },
-    {
-      "id": "playbar-undo",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Undo",
-        "zh": "撤回"
-      },
-      "file": "studio/features/preview.tsx",
+      "file": "studio/features/play-row.tsx",
       "features": ["preview-play"]
     },
     {
@@ -15920,6 +15954,17 @@
       "file": "studio/features/preview-header.tsx"
     },
     {
+      "id": "preview-full",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Full screen",
+        "zh": "全屏预览"
+      },
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
       "id": "preview-history",
       "panel": "preview",
       "kind": "View",
@@ -15950,6 +15995,17 @@
       "panel": "preview",
       "kind": "View",
       "file": "studio/features/preview-quality-menu.tsx"
+    },
+    {
+      "id": "preview-redo",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Redo",
+        "zh": "重做"
+      },
+      "file": "studio/features/preview-header.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "preview-resolution",
@@ -15990,6 +16046,17 @@
       "panel": "preview",
       "kind": "View",
       "file": "studio/features/preview-tools.tsx"
+    },
+    {
+      "id": "preview-undo",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Undo",
+        "zh": "撤回"
+      },
+      "file": "studio/features/preview-header.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "proxy-action",
@@ -16436,19 +16503,19 @@
       "id": "tool-row",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/play-row.tsx"
     },
     {
       "id": "tool-row-rest",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/play-row.tsx"
     },
     {
       "id": "tool-row-start",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/play-row.tsx"
     },
     {
       "id": "tsx-code",

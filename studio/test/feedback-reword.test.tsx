@@ -35,10 +35,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:hub-feedback');
     await app.waitFor('id:feedback-say', { timeout: 5000 });
     // a batch an earlier run left is handed over first
-    if (app.texts().some((x) => x.startsWith('交给 Agent · '))) {
+    if (app.texts().some((x) => x.startsWith('发送 · '))) {
       await app.press('id:feedback-batch');
       await app.press('id:batch-send-all');
-      await app.waitUntil(() => !app.texts().some((x) => x.startsWith('交给 Agent · ')), { timeout: 5000 });
+      await app.waitUntil(() => !app.texts().some((x) => x.startsWith('发送 · ')), { timeout: 5000 });
     }
     const words = (i: number) => `第 ${i} 条 ${colorScheme} ${RUN}`;
     for (const i of [1, 2]) {
@@ -65,7 +65,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // saved in place: the field is empty and a new note again, the row reads the new words, the batch still holds two
     await app.waitUntil(() => !app.shows('id:feedback-say-editing') && app.value('id:feedback-say-input') === '', { timeout: 5000 });
     await app.waitFor(`id:feedback-batch-list >> text:${first} 改过`, { timeout: 5000 });
-    expect(app.texts().includes('交给 Agent · 2')).toBe(true);
+    expect(app.texts().includes('发送 · 2')).toBe(true);
 
     // handed while being reworded: the field lets go of it
     await app.press(`id:feedback-batch-list >> label:改写这条批注 >> nth=0`);
@@ -74,5 +74,5 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:feedback-say-editing'), { timeout: 5000 });
     expect(app.value('id:feedback-say-input')).toBe('');
     // and the batch is handed, so the next run starts with none kept
-    await app.waitUntil(() => !app.texts().some((x) => x.startsWith('交给 Agent · ')), { timeout: 5000 });
+    await app.waitUntil(() => !app.texts().some((x) => x.startsWith('发送 · ')), { timeout: 5000 });
   }, 90000);

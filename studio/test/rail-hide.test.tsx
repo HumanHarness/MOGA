@@ -51,11 +51,11 @@ test('rail: a switch taken off the rail closes its panel, and the blank space pu
   await app.rightClick('id:rail-blank');
   await app.wait(200);
   const shown = app.menu() ?? [];
-  for (const name of ['在控制栏显示', '对话', '素材', '素材市场', '预览']) expect(shown.map((m) => m.label)).toContain(name);
+  for (const name of ['在控制栏显示', '反馈', '素材', '素材市场', '预览']) expect(shown.map((m) => m.label)).toContain(name);
   expect(shown.map((m) => m.label)).not.toContain('设置');
 
   // the conversation taken off from there: its panel closes too
-  await app.chooseMenuItem('对话');
+  await app.chooseMenuItem('反馈');
   await app.wait(300);
   expect(app.shows('id:rail-chat')).toBe(false);
   expect(app.shows('id:panel-chat')).toBe(false);

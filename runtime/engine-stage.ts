@@ -20,6 +20,7 @@ import { regionOf, type Box, type Drawn, type Outline } from './region.ts';
 import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxes.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
+import type { PageLane } from '../core/page-parts.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
@@ -62,6 +63,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `parts`' */
+  lane?: PageLane;
   /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
   picked?: string[];
   layer?: string;
@@ -108,8 +111,6 @@ function applyView(m: Msg) {
 }
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
-/** The pages asked last what they draw, until they are asked again. */
-let asked: AbortController | undefined;
 let cacheSeq: number | undefined;
 const projectRoot = stageRoot();
 // A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
@@ -149,6 +150,8 @@ if (!served() || window.origin === 'null') {
     }),
   );
 }
+/** The asks out to pages for what they draw, by what each is for, until the next of its kind. */
+const asked: Partial<Record<PageLane, AbortController>> = {};
 let engine: Promise<EngineClient> | null = null;
 let ready: EngineClient | null = null;
 let duration = 0;
@@ -618,6 +621,7 @@ async function handle(m: Msg) {
       owners,
       m.picked ?? [],
       locked,
+      codeLayers,
     );
     return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
   }
@@ -640,19 +644,20 @@ async function handle(m: Msg) {
   if (m.type === 'parts' && m.region) {
     // what pages draw there, asked of the pages themselves: one may have a long way to step to its frame, so the last
     // ones asked are given up for these
-    asked?.abort();
-    const { signal } = (asked = new AbortController());
+    const lane = m.lane ?? 'pick';
+    asked[lane]?.abort();
+    const { signal } = (asked[lane] = new AbortController());
     const r = m.region;
     const t1 = at(typeof m.t === 'number' ? m.t : t);
     const parts = await Promise.all(
-      (m.layers ?? []).map((layer) =>
+      (m.layers ?? codeLayers).map((layer) =>
         e.parts(layer, t1, [r.x, r.y, r.w, r.h], signal).catch((err: Error) => {
           if (!signal.aborted) console.warn(`moga: html ${layer}: ${err.message}`);
           return null;
         }),
       ),
     );
-    return reply({ type: 'parts', seq: m.seq, parts });
+    return reply({ type: 'parts', seq: m.seq, lane, parts });
   }
   if (m.type === 'values') {
     const wants = m.wants ?? [];

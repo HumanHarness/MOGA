@@ -87,9 +87,9 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.press('id:tsx-value-bar-radius-key');
         await app.waitUntil(() => !app.shows('id:key-chip-badge/bar/radius'), { timeout: 15000 });
         await app.waitFor('id:playbar-toggle-key');
-        await app.press('id:playbar-undo');
+        await app.press('id:preview-undo');
         await app.waitFor('id:key-chip-badge/bar/radius', { timeout: 15000 });
-        await app.press('id:playbar-redo');
+        await app.press('id:preview-redo');
         await app.waitUntil(() => !app.shows('id:key-chip-badge/bar/radius'), { timeout: 15000 });
         await app.keyboard.press('f8');
         await app.waitFor('id:key-chip-badge/bar/radius', { timeout: 15000 });

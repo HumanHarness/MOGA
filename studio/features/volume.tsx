@@ -59,12 +59,13 @@ const icon = () => (heardVolume() === 0 ? 'volume-x' : heardVolume() < 0.5 ? 'vo
 const pct = () => `${Math.round(heardVolume() * 100)}%`;
 
 /** The speaker chip in the preview's play row: its icon (crossed out when muted) and how loud, in percent, lit while it
- * plays louder than the film. Held and dragged sideways it sets the level, 1% a point; a tap mutes, or unmutes at 100%. */
-export function VolumeControl() {
+ * plays louder than the film. Held and dragged sideways it sets the level, 1% a point; a tap mutes, or unmutes at 100%.
+ * Without room for `words`, its speaker alone. */
+export function VolumeControl(props: { words: boolean }) {
   return (
     <View class="shrink-0" tooltip={<Hint>{tr('preview.volume_chip_hint')}</Hint>}>
       <Chip
-        label={pct()}
+        label={props.words ? pct() : ''}
         icon={icon()}
         size="md"
         selected={heardVolume() > 1}

@@ -72,6 +72,11 @@ export const inPageField = {
 
 /** What the engine answers for a page under an area (`page`, engine/src/protocol.rs). */
 export type PageUnder<Wanted = object> = { wanted: Wanted & { src: string }; area: [number, number, number, number]; to: number[] };
+/** What a page is asked for: to be at a frame before anyone points (`ready`), for the pointer over it (`hover`), or for a
+ * click or a circle (`pick`). A newer ask takes the place of the last one of its kind only: a pointer that moves on never
+ * drops the circle still being read. */
+export type PageLane = 'ready' | 'hover' | 'pick';
+
 /** What a page answers; without `parts`, why it cannot now: `error`, or `waiting` while Chromium is still coming. */
 export type Said = { parts?: (Omit<PagePart, 'box'> & { box: [number, number, number, number] })[]; more?: number; error?: string; waiting?: string };
 

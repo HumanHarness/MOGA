@@ -20,6 +20,7 @@ import resolveIcon from '../presets/editors/resolve.webp';
 import finalcutIcon from '../presets/editors/finalcut.webp';
 import aftereffectsIcon from '../presets/editors/aftereffects.svg';
 import { track } from './consent';
+import { reviewing } from './incoming';
 
 export const APPEARANCES: { value: Appearance; label: string }[] = [
   {
@@ -336,6 +337,8 @@ const step = signal<'look' | 'layout'>('look');
 let answered: (() => void) | null = null;
 /** Asks for the look and the layout when they were never picked; resolves once they are (or right away). */
 export async function askLayout() {
+  // a page for looking has its own layout: asked when the Studio itself is first opened
+  if (reviewing) return;
   if ((await Storage.getItem('moga.setup').catch(() => 'done')) === 'done') return;
   step.set('look');
   setupOpen.set(true);

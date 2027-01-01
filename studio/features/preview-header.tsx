@@ -2,8 +2,10 @@ import { activeSource, ColourPicker } from './media-colour';
 import { HoldOriginal } from './hold-original';
 import { View } from 'nsh';
 import { canvasZoom, showTitleSafe } from './preview-zoom';
-import { Button, ButtonWords } from '../ui/button';
+import { Button, ButtonWords, IconButton } from '../ui/button';
 import { previewFormat } from './preview-format';
+import { withKeys } from '../key-store';
+import { step } from './undo-step';
 import { PreviewHistory } from './preview-history';
 import { lint, reference, shownComposition } from '../store';
 import { ReadOnlyChip } from './read-only';
@@ -32,8 +34,35 @@ import { LookNote } from './graph-look';
 import { lookingAt } from './held-mapping';
 import { tsxShown } from './stage-page';
 import { failed, refreshSlow, ready } from './preview-stage';
+import { FullPreviewButton } from './full-preview';
 
-export function Toolbar(props: { still: () => boolean }) {
+/** Undo and redo the project's last change, as their keys do; their keys on hover. */
+function Steps() {
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      <IconButton
+        size="sm"
+        icon="undo-2"
+        label={tr('shortcut.undo')}
+        hint={withKeys(tr('shortcut.undo'), 'undo')}
+        onPress={() => void step('undo')}
+        testID="preview-undo"
+      />
+      <IconButton
+        size="sm"
+        icon="redo-2"
+        label={tr('shortcut.redo')}
+        hint={withKeys(tr('shortcut.redo'), 'redo')}
+        onPress={() => void step('redo')}
+        testID="preview-redo"
+      />
+    </View>
+  );
+}
+
+/** `steps`: undo and redo show (never while the project is only viewed, a take is recorded or a source is edited);
+ * `film`: what shows plays, so it can take the whole screen. */
+export function Toolbar(props: { still: () => boolean; steps: () => boolean; film: () => boolean }) {
   const still = props.still;
   const frame = () => !!tsxShown() && !still();
   const picking = () => frame() && !comparing();
@@ -45,11 +74,16 @@ export function Toolbar(props: { still: () => boolean }) {
       title={tr('panel.preview')}
       handle={PREVIEW}
       end={() => (
-        <If when={canExport()}>
-          <View class="ml-(--space-2)">
-            <ExportButton />
-          </View>
-        </If>
+        <>
+          <If when={props.film()}>
+            <FullPreviewButton />
+          </If>
+          <If when={canExport()}>
+            <View class="ml-(--space-2)">
+              <ExportButton />
+            </View>
+          </If>
+        </>
       )}
       footer={(close) => (
         <View class="gap-(--space-2)">
@@ -107,6 +141,8 @@ export function Toolbar(props: { still: () => boolean }) {
         { leading: true, priority: 3, when: () => !!followedNow(), render: () => <FollowChip /> },
         { leading: true, pinned: true, priority: 18, when: () => !!lookingAt(), render: () => <LookNote /> },
         { leading: true, priority: 11, when: readerNow, render: () => <ReadOnlyChip />, compact: { width: 32, render: () => <ReadOnlyChip compact /> } },
+        // folds after all but the tools, who is here and the title: pressed again and again while a film is worked on
+        { priority: 15, pinned: true, words: true, when: props.steps, render: () => <Steps /> },
         { priority: 10, when: () => !!activeSource()?.colour, render: () => <HoldOriginal /> },
         { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },
         { priority: 7, when: () => !!comparing(), render: () => <CompareScope /> },

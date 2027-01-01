@@ -25,11 +25,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a comment made on the timeline goes into the composer as a chip of what and when
     await quiet(app);
     // notes an earlier run kept are dropped, so the batch handed below is this one note
-    while (app.texts().some((x) => x.startsWith('交给 Agent · '))) {
+    while (app.texts().some((x) => x.startsWith('发送 · '))) {
       if (!app.shows('id:batch-popup')) await app.press('id:hand-feedback');
-      const left = app.texts().find((x) => x.startsWith('交给 Agent · '));
+      const left = app.texts().find((x) => x.startsWith('发送 · '));
       await app.press('id:batch-popup >> label:删除这条批注 >> nth=0');
-      await app.waitUntil(() => app.texts().find((x) => x.startsWith('交给 Agent · ')) !== left, { timeout: 5000 });
+      await app.waitUntil(() => app.texts().find((x) => x.startsWith('发送 · ')) !== left, { timeout: 5000 });
     }
     if (app.shows('id:batch-popup')) await app.keyboard.press('escape');
     await app.clear('id:clock');

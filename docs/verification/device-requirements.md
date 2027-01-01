@@ -52,7 +52,9 @@ Each project is exported three times cold (a fresh copy of the project, an empty
 
 A run passes when it finishes, has all 600 frames, is 20 s long, has sound, matches the reference's frames (32 dB at the worst of seven, among them the cut's two sides) and fills at most 256 MiB more swap. Speed is recorded and never fails a run.
 
-To measure without the GPU, hide it from the system (on Linux `CUDA_VISIBLE_DEVICES= VK_DRIVER_FILES=<lavapipe's>.json`) and keep the results in a file of their own.
+On a Mac the GPU uses the computer's own memory, and the memory recorded holds it. Elsewhere the graphics card's memory is its own and is not in the number.
+
+To measure without the GPU, hide it from the system (on Linux `CUDA_VISIBLE_DEVICES= WGPU_BACKEND=vulkan VK_DRIVER_FILES=<lavapipe's>.json`; without the backend named, NVIDIA's OpenGL driver is taken, which cannot draw it) and keep the results in a file of their own.
 
 ## Preview
 

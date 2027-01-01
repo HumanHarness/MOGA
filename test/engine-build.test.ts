@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { zstdDecompressSync } from 'node:zlib';
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { blankHalves, installNode, nodeTarget, packed, unpacked } from '../scripts/engine-build.ts';
 
 test('desktop packages select the pinned Node distribution for the target even on a Node 24 build host', (t) => {
@@ -58,5 +58,9 @@ test('what is packed comes out the same, compressed in many frames, and a missin
   assert.ok(!zstdDecompressSync(archive).includes('GNUSparseFile'));
   await unpacked(archive, to);
   for (const name of [...Object.keys(files), 'bin/holes']) assert.ok(fs.readFileSync(path.join(from, name)).equals(fs.readFileSync(path.join(to, name))), name);
+  // tar stops reading at the archive's end, whatever follows it; an archive cut short is still an error
+  await unpacked(Buffer.concat([archive, zstdCompressSync(Buffer.alloc(4_000_000))]), to);
+  await assert.rejects(unpacked(archive.subarray(0, archive.length - 9), to));
+  await assert.rejects(unpacked(zstdCompressSync(zstdDecompressSync(archive).subarray(0, 100_000)), to), /tar ended/);
   await assert.rejects(packed(from, ['bin', 'gone'], 20_000), /tar ended/);
 });

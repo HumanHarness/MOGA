@@ -1,6 +1,6 @@
 import type { Point3, Under } from '../../core/pick-under.ts';
 import type { CameraPoses } from '../../core/viewpoint.ts';
-import type { InPage } from '../../core/page-parts.ts';
+import type { InPage, PageLane } from '../../core/page-parts.ts';
 import type { Box as Region } from '../../runtime/region.ts';
 
 /** What a region holds (runtime/region.ts regionOf); codeLayers: the code layers it lies on when it picks nothing. */
@@ -10,7 +10,7 @@ export type Hit = { scene: string; layers: string[]; boxes: Record<string, Regio
 export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
 /** A stage's `pick` (core/pick-under.ts `PickAnswer`): every element under the point, top first, with its box; what the
  * engine's stages say is drawn there and what holds each picked element (the DOM stage answers `layers` only). */
-export type Picked = { scene: string; layers: { layer: string; box: Region }[]; under?: Under[]; within?: Record<string, string[]> };
+export type Picked = { scene: string; layers: { layer: string; box: Region; page?: true }[]; under?: Under[]; within?: Record<string, string[]> };
 export type GeometryReply = Partial<Hit> & {
   type: string;
   seq?: number;
@@ -22,6 +22,7 @@ export type GeometryReply = Partial<Hit> & {
   point?: Point3 | null;
   /** a `parts`': what each page asked draws there, and where each of them is on the frame (core/page-parts.ts) */
   parts?: ({ inPage: InPage; at: Region[] } | null)[];
+  lane?: PageLane;
   /** a `poses`': where each camera stands at the frames asked (core/viewpoint.ts `CameraPoses`) */
   poses?: CameraPoses;
 };

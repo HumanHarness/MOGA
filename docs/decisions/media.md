@@ -130,6 +130,10 @@ quality of service on Apple (under the drawing thread's user-interactive, above 
 The Studio itself opts out as it starts (#2770): Windows takes a process whose window other windows cover for background
 work too, at whatever priority its threads run. On BEAR-PC with the efficiency cores kept busy, a project opened under
 another window took 59 s to over a minute, and 11 to 13 s with the throttling off.
+The browser that draws pages is kept to the performance cores too, the page server and each process Chromium starts
+(`on_fast_cores`, #3256): Chromium lowers some of them itself, which puts them in the efficiency cores' queue with the
+throttling off as well. With those cores kept full, a page took 4.4 to 5.5 s to say what it draws, and 0.8 s from the
+performance cores.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen

@@ -204,12 +204,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       // (a notice that stays, an engine built without pages says one, lies over the button)
       if (app.shows('id:notice-close')) await app.press('id:notice-close');
       await app.wait(400);
-      await app.press('id:playbar-undo');
+      await app.press('id:preview-undo');
       await app.waitFor('id:playbar-key-75', { timeout: 8000 });
       await app.screenshot(out(`key-edit-undo-${colorScheme}`));
       // what was undone is said over the bottom of the window, over the redo button, until it goes (store.ts tell)
       await app.wait(6500);
-      await app.press('id:playbar-redo');
+      await app.press('id:preview-redo');
       await app.waitFor('id:playbar-key-ghost', { timeout: 8000 });
       expect(app.shows('id:playbar-key-75')).toBe(false);
 

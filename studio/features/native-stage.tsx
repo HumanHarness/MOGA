@@ -13,7 +13,7 @@ import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
-import { inPage, type PageUnder, type Said } from '../../core/page-parts.ts';
+import { inPage, type PageLane, type PageUnder, type Said } from '../../core/page-parts.ts';
 import { regionOf, type Box, type Drawn, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
 import { onThisComputer } from '../../core/serve-info.ts';
@@ -164,6 +164,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `parts`' */
+  lane?: PageLane;
   /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
   picked?: string[];
   layer?: string;
@@ -271,8 +273,8 @@ export function EngineView(props: {
     playing.set(clock.playing);
   };
   let meta: Loaded | null = null;
-  /** the pages asked last what they draw, until they are asked again */
-  let asked: AbortController | undefined;
+  /** the asks out to pages for what they draw, by what each is for, until the next of its kind */
+  const asked: Partial<Record<PageLane, AbortController>> = {};
   let follow: Pick[] = [];
   let solo: string[] = [];
   let hidden: string[] = [];
@@ -363,6 +365,7 @@ export function EngineView(props: {
         owners(),
         m.picked ?? [],
         meta.locked,
+        meta.codeLayers,
       );
       return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
@@ -385,12 +388,13 @@ export function EngineView(props: {
     if (m.type === 'parts' && m.region) {
       // what pages draw there, asked of the pages themselves through the page server (server/pages.ts): one may have a
       // long way to step to its frame, so the last ones asked are given up for these
-      asked?.abort();
-      const { signal } = (asked = new AbortController());
+      const lane = m.lane ?? 'pick';
+      asked[lane]?.abort();
+      const { signal } = (asked[lane] = new AbortController());
       const { x, y, w, h } = m.region;
       const t = at(typeof m.t === 'number' ? m.t : clock.now);
       const parts = await Promise.all(
-        (m.layers ?? []).map(async (layer) => {
+        (m.layers ?? meta?.codeLayers ?? []).map(async (layer) => {
           try {
             return await pageParts(layer, await ask({ op: 'page', at: t, id: layer, area: [x, y, w, h] }), signal);
           } catch (e) {
@@ -399,7 +403,7 @@ export function EngineView(props: {
           }
         }),
       );
-      return say({ type: 'parts', seq: m.seq, parts });
+      return say({ type: 'parts', seq: m.seq, lane, parts });
     }
     if (m.type === 'values') {
       const wants = m.wants ?? [];

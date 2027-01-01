@@ -1,5 +1,5 @@
 // The batch of notes, by 批注 under the play bar (docs/decisions/studio.md#feedback-batch). Every note the person keeps
-// waits in it, unseen by any agent, the way a review's comments wait until it is sent. 交给 Agent · n opens the list: the
+// waits in it, unseen by any agent, the way a review's comments wait until it is sent. 发送 · n opens the list: the
 // notes still kept, each sent on its own or deleted, and the ones already handed with whether an agent has read them.
 // Two buttons send it, each to its own: the built-in agent (with the chat on the rail; its notes go into the chat's
 // composer as quotes, and no agent outside MOGA sees them), and agents outside MOGA (MCP, the CLI): one waiting in
@@ -262,8 +262,10 @@ export function Batch(props: {
   );
 }
 
-/** 交给 Agent · n by 批注 (a green dot: an agent waits for it), or 批注记录 with nothing kept; the list opens under it. */
-export function HandFeedback() {
+/** 发送 · n (a green dot: an agent waits for it), or 批注记录 with nothing kept; the list opens over it. The trailing half
+ * of the split button 批注 leads (item-notes.tsx), or `alone` where there is nothing to write on. Without room for
+ * `words`, its icon and the count. */
+export function HandFeedback(props: { words: boolean; alone?: boolean }) {
   const start = signal<'kept' | 'handed'>('kept');
   watchListeners();
   const toggle = () => {
@@ -283,12 +285,15 @@ export function HandFeedback() {
       popupClass="rounded-(--radius-lg) bg-surface-container-high shadow-lg"
       trigger={
         <View tooltip={<Hint off={handOpen()}>{waiting() ? tr('feedback.waiting_hint', { who: waiter() }) : tr('feedback.hand_hint')}</Hint>}>
-          <If
-            when={held()}
-            else={<IconButton icon="list" label={tr('feedback.batch')} variant={handOpen() ? 'tonal' : 'standard'} onPress={toggle} testID="hand-feedback" />}
-          >
-            <Button label={tr('feedback.hand', { n: held() })} icon="list" variant="filled" onPress={toggle} testID="hand-feedback" />
-          </If>
+          <Button
+            split={props.alone ? undefined : 'end'}
+            label={held() ? tr('feedback.hand', { n: held() }) : tr('feedback.batch')}
+            icon={held() ? 'send' : 'list'}
+            wordless={!props.words || !held()}
+            count={held()}
+            onPress={toggle}
+            testID="hand-feedback"
+          />
           {/* said by the button it names, not on the snack bar, which lies over this row */}
           <If when={keptFirst() && held() && !handOpen()}>
             <View

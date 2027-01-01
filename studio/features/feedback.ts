@@ -1,7 +1,7 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
-import { pagesOf } from './tab-views';
+import { pagesOf, partsPicked } from './tab-views';
 import { keyOf, keysInput } from './key-pick';
 import { keyPicked } from './key-picked';
 import { keyParams, loadPicked, rows, clipOf } from './timeline-rows';
@@ -48,7 +48,7 @@ import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
-/** The first note of a batch was just kept: 交给 Agent says it went to no agent yet (hand-feedback.tsx). */
+/** The first note of a batch was just kept: 发送 says it went to no agent yet (hand-feedback.tsx). */
 export const keptFirst = scoped(false);
 /** How long those words stay. */
 const KEPT_SAID = 10_000;
@@ -159,6 +159,9 @@ export function elementsOf(s: Selection | null | undefined): ElementPick[] {
  * change, until its own ✕ takes it out (said-moment.ts dropRegion), and a stretch the person set is kept.
  */
 export function toggleLayer(scene: string, layer: string, box?: Region) {
+  const now = untracked(selection);
+  // parts of a page picked with another element: the page whole, as the elements are
+  if (partsPicked(now)) pickMany(now!.codeLayers!.map((l) => ({ scene: now!.scene ?? '', layer: l })));
   const s = untracked(selection);
   const before = elementsOf(s);
   const one = { scene, layer };

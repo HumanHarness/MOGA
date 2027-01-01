@@ -72,6 +72,7 @@ studio/test/notify.test.tsx
 studio/test/operation-rpc.test.tsx
 studio/test/orchestration-settings-shots.test.tsx
 studio/test/over-notice.test.tsx
+studio/test/page-pick.test.tsx
 studio/test/palette-clip-shots.test.tsx
 studio/test/palette-quote.test.tsx
 studio/test/params-sync.test.tsx
@@ -81,6 +82,7 @@ studio/test/phone-start.test.tsx
 studio/test/phone-web.test.tsx
 studio/test/picture-effects.test.tsx
 studio/test/pin-windows.test.tsx
+studio/test/play-row.test.tsx
 studio/test/playbar-rows.test.tsx
 studio/test/popout.test.tsx
 studio/test/preview-top.test.tsx
@@ -102,6 +104,7 @@ studio/test/remote-delete.test.tsx
 studio/test/reopen-window.test.tsx
 studio/test/resize-preview.test.tsx
 studio/test/return-key.test.tsx
+studio/test/review-page.test.tsx
 studio/test/row-pick.test.tsx
 studio/test/save-preset.test.tsx
 studio/test/scope-close.test.tsx

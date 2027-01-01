@@ -449,6 +449,10 @@ fn main() {
         any(target_os = "macos", target_os = "linux", windows)
     ))]
     {
+        // a process of the browser's (`--type=…`) draws the page somebody waits for
+        if std::env::args().any(|a| a.starts_with("--type=")) {
+            moga_gpu::media::cpu::on_fast_cores();
+        }
         moga_gpu::outside::cef::prepare();
         if let Some(code) = moga_gpu::outside::cef::subprocess() {
             std::process::exit(code);
@@ -506,6 +510,7 @@ fn run() -> Result<(), String> {
         return serve(args.iter().any(|a| a == "--device-fonts"), media);
     }
     if mode.as_deref() == Some("--pages") {
+        moga_gpu::media::cpu::on_fast_cores();
         let project = std::env::args()
             .nth(2)
             .ok_or("--pages <the project's folder>")?;

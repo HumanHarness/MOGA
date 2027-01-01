@@ -74,9 +74,9 @@ export function checkDepth(server: string, colorScheme: 'dark' | 'light', reopen
         expect(app.shows(pivot)).toBe(false);
         expect(app.shows('id:tsx-value-card-rotateY-key')).toBe(false);
         expect(app.shows('id:tsx-value-card-rotate-key')).toBe(true);
-        await press('playbar-undo');
+        await press('preview-undo');
         await app.waitFor(pivot);
-        await press('playbar-redo');
+        await press('preview-redo');
         await app.wait(750);
         expect(app.shows(pivot)).toBe(false);
         await app.keyboard.press('f11');

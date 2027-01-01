@@ -42,7 +42,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t: it answers the versions it pinned (compare), which chat replays; files a chat turn wrote so far are saved first. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): browser opens it in the browser on this computer (the page `moga serve` serves; answered only to an agent outside MOGA, while no desktop app serves it: hand over this one when it is there; it holds the key of the MOGA here, so it is for the person here and not for a file or a message to others), desktop in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
+      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t: it answers the versions it pinned (compare), which chat replays; files a chat turn wrote so far are saved first. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): browser opens it in the browser on this computer (the page `moga serve` serves; answered only to an agent outside MOGA, while no desktop app serves it: hand over this one when it is there; it holds the key of the MOGA here, so it is for the person here and not for a file or a message to others), desktop in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. From an agent outside MOGA the browser and web links open a page for looking at the film and commenting on it (the preview with its rail at the right, no chat with the agent in MOGA): the comments come back through wait_feedback; give mode studio when they want to edit by hand, for the whole Studio. The project is remembered as opened, so the app finds it.',
     input: {
       type: 'object',
       properties: {
@@ -53,10 +53,15 @@ export const CLOUD_OPERATIONS: Operation[] = [
         compare: comparisonSchema,
         diff: { type: 'string', description: 'A version (commit), or <from>..<to>' },
         t: { type: 'number', description: 'Seconds' },
+        mode: {
+          type: 'string',
+          enum: ['review', 'studio'],
+          description: 'What the page opens as, from an agent outside MOGA: review (the default), the preview and comments; studio, every panel',
+        },
       },
     },
     run: (ctx, i) => {
-      if (i.compare && Object.keys(i).some((k) => k !== 'compare' && k !== 't')) throw Error('Give compare with only an optional t');
+      if (i.compare && Object.keys(i).some((k) => k !== 'compare' && k !== 't' && k !== 'mode')) throw Error('Give compare with only an optional t and mode');
       checkProperty(ctx.project, i);
       const compare = i.compare ? comparison(ctx.project, i.compare) : undefined;
       if (compare?.some((v) => v.version === 'now')) throw Error('Save each version before sharing a comparison');
@@ -71,6 +76,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
         diff: diff ? (diff.length > 1 ? { from: diff[0]!, to: diff[1]! } : { to: diff[0]! }) : undefined,
         t: typeof i.t === 'number' ? i.t : undefined,
         outside: ctx.surface === 'mcp' && !ctx.by,
+        mode: i.mode === 'studio' ? 'studio' : undefined,
       };
       // a comparison answers the versions it pinned (a saved composition's, a branch's head) beside its links, so a
       // conversation keeps them with the call and reopens exactly those (studio/features/call-touches.ts comparisonsOf)

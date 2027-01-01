@@ -19,9 +19,10 @@ export function parseTime(text: string): number | null {
 
 /**
  * The time under the preview as one chip: the left half switches what it counts (a timestamp or frames), the right
- * half shows where the playhead is and takes a time or a frame number to go to, following as it is typed.
+ * half shows where the playhead is and takes a time or a frame number to go to, following as it is typed. Without room
+ * for `words`, the left half is its icon.
  */
-export function Clock(props: { jump: string; onJump: (v: string) => void }) {
+export function Clock(props: { jump: string; onJump: (v: string) => void; words: boolean }) {
   const fps = () => frameRate();
   const d = () => duration();
   const frames = () => timeUnit() === 'frame';
@@ -44,9 +45,11 @@ export function Clock(props: { jump: string; onJump: (v: string) => void }) {
       >
         {/* the mark at the size of the unit beside it, not over it */}
         <Icon name={frames() ? 'film' : 'clock'} size={14} tone="muted-foreground" />
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
-          {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
-        </Text>
+        <If when={props.words}>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
+            {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
+          </Text>
+        </If>
       </Press>
       <Input
         value={editing() ? props.jump : now()}
@@ -71,7 +74,7 @@ export function Clock(props: { jump: string; onJump: (v: string) => void }) {
         // only while editing: each new placeholder makes NSH rewrite the field's keyboard attributes, every playhead step
         placeholder={editing() ? now() : ''}
         accessibilityLabel={frames() ? tr('preview.go_frame') : tr('preview.go_time')}
-        class="h-10 w-24 px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
+        class={`h-10 ${props.words ? 'w-24' : 'w-20'} px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground`}
         testID="clock"
       />
     </View>
