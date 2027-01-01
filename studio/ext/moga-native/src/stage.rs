@@ -1889,6 +1889,8 @@ impl Stage {
                 "locked": self.locked,
                 "codeLayers": self.code_layers,
                 "tracks": loaded.tracks,
+                // what draws, where that is the processor: the Studio says that the graphics card is not used
+                "processor": self.device.as_ref().and_then(|(d, _)| moga_gpu::gpu::processor(d)),
             }),
         ));
     }

@@ -12,6 +12,7 @@ import { Effect } from 'effect';
 import { downloadsCef, ensureCef } from './cef.ts';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
+import { log } from '../core/log.ts';
 import { ALPHA_CODECS, audioCodecOf, audioCodecRefusal, cropAt, ENCODE_DEFAULTS, videoExt } from './encode.ts';
 import { runEngine, type Heard, type Ran } from './engine-run.ts';
 import { ENGINE_MEMORY_UPGRADE, engineBinary, engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
@@ -320,6 +321,7 @@ async function makeVideo(
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());
   let ffmpegs: FfmpegJob | undefined;
+  let processor: string | undefined;
   // the picture and the sound are made beside each other: when one fails, or there is no room, the other stops
   const stop = new AbortController();
   const both = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
@@ -372,6 +374,9 @@ async function makeVideo(
       if (r.code && /segments made by another encoder/.test(r.err)) throw otherEncoder(lastLine(r));
       if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
       if (Number(m[1]) !== to - from) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${to - from}`);
+      const by = /^moga-gpu: no graphics card: (.+) draws$/m.exec(r.err)?.[1];
+      if (by && !processor) log('warn', 'export.processor', { msg: 'no graphics card could be used: the processor drew the film', data: { by } });
+      processor ??= by;
       done += to - from;
       made ??= run.parts()[0]?.made;
     }
@@ -432,6 +437,7 @@ async function makeVideo(
       rendered: total - had,
       cached: had,
       seconds: +((Date.now() - t0) / 1000).toFixed(1),
+      ...(processor && { processor }),
       ...(report && { sound: report }),
     };
   } finally {

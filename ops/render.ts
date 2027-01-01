@@ -43,6 +43,8 @@ export type VideoResult = {
   rendered: number;
   cached: number;
   seconds: number;
+  /** What drew it, where that is the processor: no graphics card could be used, and it took many times longer. */
+  processor?: string;
   /** The sound's loudness as written (docs/decisions/media.md#loudness), with a warning over 0 dBTP; none without sound. */
   sound?: SoundReport;
   missing?: string[]; // files its `<Html>` pages name that the project does not have

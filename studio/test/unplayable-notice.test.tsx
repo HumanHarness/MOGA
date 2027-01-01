@@ -23,4 +23,12 @@ for (const locale of ['zh-CN', 'en'] as const)
       // it stays over what is under it (the play bar), so a person can close it
       await app.press('id:notice-close');
       await app.waitFor('id:notice-text', { state: 'gone' });
+      await app.keyboard.press('f9');
+      await app.waitFor('id:notice-text');
+      await app.wait(400);
+      await picture(app, out(`processor-draws-${locale}-${colorScheme}`));
+      // said once: it is so until the computer is restarted
+      await app.press('id:notice-close');
+      await app.keyboard.press('f9');
+      await app.waitFor('id:notice-text', { state: 'gone' });
     });

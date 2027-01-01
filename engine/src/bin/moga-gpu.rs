@@ -886,6 +886,10 @@ fn run() -> Result<(), String> {
     let mut gpu = Renderer::new(device, queue);
     if export.path.is_some() {
         gpu.for_export();
+        // read by ops/engine-draw.ts
+        if let Some(name) = gpu::processor(&gpu.device) {
+            eprintln!("moga-gpu: no graphics card: {name} draws");
+        }
     }
     gpu.output = colour;
     painter.draws_with(&gpu);

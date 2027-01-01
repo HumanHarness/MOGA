@@ -6117,6 +6117,13 @@ pub(crate) fn device_on(
     pollster::block_on(on(adapter)).ok()
 }
 
+/// The name of what draws where that is the processor: the computer has no graphics card, or its driver cannot be used
+/// (one updated since the computer started, #3275). Everything is then many times slower, which a person is told.
+pub fn processor(device: &wgpu::Device) -> Option<String> {
+    let info = device.adapter_info();
+    (info.device_type == wgpu::DeviceType::Cpu).then_some(info.name)
+}
+
 pub(crate) async fn open(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,

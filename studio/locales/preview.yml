@@ -121,6 +121,16 @@ preview.kind.market:
   de: 'Marketplace-Vorschau'
   fr: 'Aperçu du Marketplace'
   pt: 'Prévia do Marketplace'
+preview.processor:
+  en: "MOGA cannot use this computer's graphics card, so playing and exporting are very slow. If the graphics driver was just updated, restart the computer."
+  zh: 'MOGA 用不了这台电脑的显卡，播放和导出会很慢。如果刚更新过显卡驱动，请重启电脑。'
+  zh-Hant: 'MOGA 無法使用這台電腦的顯示卡，播放和匯出會很慢。如果剛更新過顯示卡驅動程式，請重新啟動電腦。'
+  ja: 'このパソコンのグラフィックカードを使えないため、再生と書き出しがとても遅くなります。グラフィックドライバーを更新したばかりなら、パソコンを再起動してください。'
+  ko: '이 컴퓨터의 그래픽 카드를 쓸 수 없어 재생과 내보내기가 매우 느립니다. 그래픽 드라이버를 방금 업데이트했다면 컴퓨터를 다시 시작하세요.'
+  es: 'MOGA no puede usar la tarjeta gráfica de este equipo, así que reproducir y exportar va muy lento. Si acabas de actualizar el controlador gráfico, reinicia el equipo.'
+  de: 'MOGA kann die Grafikkarte dieses Computers nicht verwenden, daher sind Wiedergabe und Export sehr langsam. Wurde der Grafiktreiber gerade aktualisiert, starte den Computer neu.'
+  fr: "MOGA ne peut pas utiliser la carte graphique de cet ordinateur : la lecture et l'export sont très lents. Si le pilote graphique vient d'être mis à jour, redémarrez l'ordinateur."
+  pt: 'O MOGA não consegue usar a placa de vídeo deste computador, então reproduzir e exportar fica muito lento. Se o driver de vídeo acabou de ser atualizado, reinicie o computador.'
 preview.tsx_layers:
   en: 'Layers'
   zh: '图层'

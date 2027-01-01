@@ -22,6 +22,7 @@ import { cacheStrip } from './cache-state';
 import { compositionOf } from './history-list';
 import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
+import { processorDraws } from './processor-notice';
 import { AT_START, moved, type StageMove } from './stage-clock.ts';
 import { bind, here } from '../scope';
 
@@ -41,6 +42,8 @@ type Loaded = {
   tracks: boolean;
   /** The media files it names, as compiled; null when they cannot all be told. */
   media: string[] | null;
+  /** What draws, where that is the processor and no graphics card. */
+  processor?: string | null;
 };
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
 type EngineBox = PreviewBox;
@@ -557,6 +560,7 @@ export function EngineView(props: {
         if (closed || (d.seq !== undefined && d.seq !== (seq ?? 0))) return;
         meta = d;
         stageNames(d.media ?? null);
+        if (d.processor) processorDraws(d.processor);
         say({
           type: 'loaded',
           engine: true,
