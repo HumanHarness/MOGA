@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
+import { PNG } from 'pngjs';
 import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
@@ -49,6 +50,29 @@ function sample(ctx = createContext(tmpProject('sample'))) {
   fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ ...m, codebases: [{ name: 'app', path: '/Users/someone/app' }] }));
   return ctx;
 }
+
+test("a project package carries its cover composition's fullest frame", async () => {
+  const ctx = sample();
+  const drawn: Uint8Array[] = [];
+  // each frame is a picture with more drawn on it than the one before, the last one empty
+  ctx.renderer.stills = async (_target, frames, { outDir }) =>
+    frames.map((frame, i) => {
+      const png = new PNG({ width: 64, height: 36 });
+      png.data.fill(255);
+      const rows = i === frames.length - 1 ? 0 : 6 * (i + 1);
+      for (let at = 0; at < rows * 64; at++) png.data.set([20, 40, 90, 255], (at + 64) * 4);
+      const file = path.join(outDir, `${frame}.png`);
+      fs.mkdirSync(outDir, { recursive: true });
+      drawn.push(new Uint8Array(PNG.sync.write(png)));
+      fs.writeFileSync(file, drawn.at(-1)!);
+      return { frame, t: frame, file };
+    });
+  const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', composition: 'promo' });
+  assert.equal(r.warnings, undefined);
+  const { previews } = readAny(fs.readFileSync(r.file));
+  assert.deepEqual(Object.keys(previews), ['light.png']);
+  assert.deepEqual(Buffer.from(previews['light.png']!), Buffer.from(drawn[2]!));
+});
 
 test('pack_project_package takes the compositions and what they need, and says what it leaves out', async () => {
   const ctx = sample();
