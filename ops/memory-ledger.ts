@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { UI_GIB } from './memory.ts';
-import { home } from './home.ts';
+import { inMemoryFolder, leaveMemoryFolder, memoryFolder } from './memory-folder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 /** Display omits holdings older than this: every live process rewrites its file when it takes or gives back. */
@@ -26,7 +26,7 @@ export type Holding = { covered?: string[]; uncovered?: number; pid: number; mib
 /** What the Studio's native process, the window the preview plays in, writes as its `what`. */
 export const WINDOW = 'window';
 
-const dir = () => path.join(home(), 'memory');
+const dir = memoryFolder;
 const own = () => path.join(dir(), `${process.pid}.json`);
 
 export const alive = (pid: number) => {
@@ -45,9 +45,8 @@ const claimName = /^(\d+)\.(\d+)\.([a-f0-9-]+)\.claim$/;
 const active = new Set<string>();
 const started = Date.now() - (process.uptime?.() ?? 0) * 1000;
 function publish(amount: number, prefix = '') {
-  fs.mkdirSync(dir(), { recursive: true });
   const file = path.join(dir(), `${process.pid}.${amount}.${prefix}${crypto.randomUUID()}.claim`);
-  fs.writeFileSync(file, '', { flag: 'wx' });
+  inMemoryFolder(alive, () => fs.writeFileSync(file, '', { flag: 'wx' }));
   active.add(file);
   return file;
 }
@@ -319,8 +318,7 @@ const wantFile = () => path.join(dir(), `${process.pid}${thread ? `.${thread}` :
 function writeWants(): void {
   try {
     if (!wants) return void fs.rmSync(wantFile(), { force: true });
-    fs.mkdirSync(dir(), { recursive: true });
-    writeFileAtomic(wantFile(), JSON.stringify([...needs]));
+    inMemoryFolder(alive, () => writeFileAtomic(wantFile(), JSON.stringify([...needs])));
   } catch {
     // unseen: what the others keep ends by itself
   }
@@ -419,9 +417,8 @@ function say(): void {
   written = text;
   try {
     if (text) {
-      fs.mkdirSync(dir(), { recursive: true });
       const h: Holding = { pid: process.pid, covered, mib, ...(mine.cores ? { cores: mine.cores } : {}), what: mine.what, at: Date.now() };
-      writeFileAtomic(own(), JSON.stringify(h) + '\n');
+      inMemoryFolder(alive, () => writeFileAtomic(own(), JSON.stringify(h) + '\n'));
     } else fs.rmSync(own(), { force: true });
   } catch {
     // the MOGA home is not writable: this process holds as before, unseen by the others
@@ -446,6 +443,7 @@ process.once('exit', () => {
     try {
       fs.rmSync(file, { force: true });
     } catch {}
+  leaveMemoryFolder();
 });
 
 /** Forgets the last read (tests). */

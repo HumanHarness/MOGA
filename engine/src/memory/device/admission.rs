@@ -190,7 +190,7 @@ impl Claim {
             bytes / MIB,
             now_ms()
         ));
-        fs::File::create_new(&file).map(|_| Claim {
+        super::folder::within(dir, || fs::File::create_new(&file)).map(|_| Claim {
             file,
             bytes,
             left: left.clone(),
@@ -369,7 +369,7 @@ impl Grants {
         pool: u64,
         window: Option<u64>,
     ) -> io::Result<()> {
-        fs::create_dir_all(dir)?;
+        super::folder::make(dir)?;
         let pid = std::process::id();
         for i in (0..self.claims.len()).rev() {
             if !self.claims[i].file.try_exists()? {

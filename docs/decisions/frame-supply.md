@@ -598,6 +598,11 @@ tell by itself what it may have, and a process that dies leaves one file, which 
   own textures.
 - **What other programs hold comes off what is divided**, where the system says it (NVML does: the card's figure less
   MOGA's processes). Divided without that, the processes each give way for the same programs and then fill up again.
+- **Saying it does not wait for the disk.** On Linux `<MOGA home>/memory` is a link to a folder in the computer's memory
+  (#3272; `engine/src/memory/device/folder.rs`, `ops/memory-folder.ts`). ext4 writes out at once a file that replaces
+  another, so an entry waited up to a second behind the preview cache, and a clip's ask with it. The link says where
+  the folder is, so processes find each other whatever they were started with; whoever starts first makes it, and the
+  last to leave takes it along. A folder of an earlier version is moved once nobody alive is in it.
 - **What is needed is never asked back.** What is left of the limit is divided evenly among the processes for what they
   keep for later. A lower limit takes effect at everyone's next look; what is needed past it stays, and nothing is kept
   for later beside it.

@@ -179,6 +179,7 @@
         "ops/broker/messages.ts",
         "ops/broker/process.ts",
         "ops/memory-ledger.ts",
+        "ops/memory-folder.ts",
         "ops/trash.ts",
         "ops/reveal.ts",
         "ops/write-atomic.ts",

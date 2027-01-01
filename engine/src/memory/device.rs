@@ -19,6 +19,7 @@
 
 mod admission;
 mod broker;
+mod folder;
 mod parent;
 use super::{Class, DEFAULT_BUDGET, Ledger};
 use admission::Grants;
@@ -263,6 +264,7 @@ impl Device {
             wake: Condvar::new(),
         });
         let dir = home.join("memory");
+        folder::settle(&dir);
         ledger.set_budget(0);
         if window.is_some() {
             grants.refresh(&ledger, &dir, budget, window);
@@ -420,6 +422,8 @@ fn run(
     if wants {
         let _ = std::fs::remove_file(&want);
     }
+    drop(grants);
+    folder::leave(dir);
 }
 
 /// Writes `holding` whole: to a file of its own beside it, then renamed over it, so a reader never sees half.
@@ -428,12 +432,9 @@ pub(super) fn write_json(
     file: &Path,
     holding: &impl serde::Serialize,
 ) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
     let part = file.with_extension("json.part");
-    std::fs::write(
-        &part,
-        serde_json::to_vec(holding).map_err(std::io::Error::other)?,
-    )?;
+    let text = serde_json::to_vec(holding).map_err(std::io::Error::other)?;
+    folder::within(dir, || std::fs::write(&part, &text))?;
     std::fs::rename(&part, file)
 }
 

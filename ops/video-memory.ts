@@ -5,7 +5,7 @@
 // has no such limit: its textures are in MOGA's memory (ops/memory.ts), and no process says anything here.
 import fs from 'node:fs';
 import path from 'node:path';
-import { home } from './home.ts';
+import { memoryFolder } from './memory-folder.ts';
 import { alive } from './memory-ledger.ts';
 import { readSettings, writeSetting } from './memory.ts';
 
@@ -22,7 +22,7 @@ export const setVideoMemoryCap = (gib: number): void => writeSetting('videoMemor
 type Entry = { card: string; total: number; used: number; kept: number };
 
 function entries(): Entry[] {
-  const dir = path.join(home(), 'memory', 'gpu');
+  const dir = path.join(memoryFolder(), 'gpu');
   let names: string[];
   try {
     names = fs.readdirSync(dir);
