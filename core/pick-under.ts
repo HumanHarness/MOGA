@@ -83,9 +83,9 @@ export function pickableUnder(under: Under[], pickable: (id: string) => boolean,
 
 type Box = { x: number; y: number; w: number; h: number };
 /** What a stage answers a `pick` with (studio/features/geometry-queries.ts `Picked`): every element under the point,
- * top first (`stacked`), each with its box on the frame; what is drawn there (`under`); and for each element the Studio
+ * top first (`stacked`), each with its box on the frame, and whether it is a page (`<Html>`), which says itself what is under the point; what is drawn there (`under`); and for each element the Studio
  * has picked, the elements holding it (`within`), for `clicked`. */
-export type PickAnswer = { scene: string; layers: { layer: string; box: Box }[]; under: Under[]; within: Record<string, string[]> };
+export type PickAnswer = { scene: string; layers: { layer: string; box: Box; page?: true }[]; under: Under[]; within: Record<string, string[]> };
 
 /** The `pick` answer of a stage that draws with the engine (studio/features/native-stage.tsx, runtime/engine-stage.ts):
  * `hit` is the engine's answer for the point, `boxes` asks where elements are drawn and what holds them, `owners` names
@@ -98,13 +98,14 @@ export async function pickAnswer(
   owners: Record<string, string>,
   picked: string[],
   locked: readonly string[] = [],
+  pages: readonly string[] = [],
 ): Promise<PickAnswer> {
   const under = pickableUnder(hit, pickable, locked);
   const ids = stacked(under);
   const got = await boxes([...new Set([...ids, ...picked])]);
   const layers = ids.flatMap((id) => {
     const b = got.find((g) => g.id === id);
-    return b ? [{ layer: id, box: b.box }] : [];
+    return b ? [{ layer: id, box: b.box, ...(pages.includes(id) ? { page: true as const } : {}) }] : [];
   });
   const within = Object.fromEntries(picked.map((id) => [id, (got.find((g) => g.id === id)?.within ?? []).filter(pickable)]));
   return { scene: owners[layers[0]?.layer ?? ''] ?? '', layers, under, within };

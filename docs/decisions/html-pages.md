@@ -174,9 +174,12 @@ and gets none when it is loaded again is then said to have lost it, rather than 
 _Added 2027-01-01_ (Vain, #3247). A page is one element however much it draws, so a comment on it carried four numbers
 and a second. A person now points inside it, and what they point at goes with the comment:
 
-- **Circling** on a page names the parts inside the circle, the best fit for it first. A **double click** on a picked
-  page picks the one part under the pointer. Both stay a region on the frame: nothing in the page becomes an element,
-  has a transform box or is edited from a panel.
+- **A page is pointed at as any other element** (Vain, #3256: a person does not know which layer is code, and is not to
+  learn a gesture for it). The pointer over it outlines the part under it, with its name, and a **click** picks that
+  part. Shift adds another or takes it out. On nothing but the page's background, and beside other elements, the click
+  picks the page whole; 选择图层 and its row pick it whole anywhere. A double click opens its tab.
+- **Circling** on a page names the parts inside the circle, the best fit for it first. A picked part is, like a circle,
+  a region on the frame: nothing in the page becomes an element, has a transform box or is edited from a panel.
 - **The page is asked, not parsed.** What is there depends on the second and on what the page's code did, so the page is
   loaded once more, stepped to that frame by the same clock, and answers from inside
   (`engine/src/outside/pick.js`). That copy is only for asking: the page that draws the frames runs nothing new, its
@@ -184,7 +187,7 @@ and a second. A person now points inside it, and what they point at goes with th
 - **What a part is called** is what finds it in the page's file:
   - HTML and SVG: a selector that matches it alone, with its words.
   - three.js: its path in the scene, its geometry and material, and the page's line that added it. Haze (a glow, an
-    atmosphere) lets the double click through; a label drawn in space is called by its words.
+    atmosphere) lets the click through; a label drawn in space is called by its words.
   - 2D canvas: the lines that drew there, the caller first, and how many of the things they draw are in the circle. One
     line can draw a hundred dots, so a canvas is never said as if each were a thing of its own.
   - anything else (a worker, a frame inside the page, WebGPU, a shader that is the whole picture): the element, the
@@ -192,11 +195,18 @@ and a second. A person now points inside it, and what they point at goes with th
 - **It is a snapshot.** `inPage` on a note holds the page's file, the region in the page's own pixels and the parts as
   they were when it was written. An edit to the page does not update it, and it is never an address to follow.
 
-- **Asking never holds up the preview.** Stepping the copy to a late frame takes seconds and a page server answers one ask
-  at a time, so on the desktop the asks go to a process of their own (`projectPages`, server/pages.ts), released after
-  30 s without one. Only the last place pointed at is waited for: a newer one drops the one before it, in the page too. The
-  preview says it is reading at the place pointed at, and a double click that has no answer in 6 s opens the page's tab,
-  as it does where nothing is drawn.
+- **The copy is at the frame before anyone asks.** An answer takes 5–25 ms from a copy that is there; what takes long is
+  starting it and stepping it to a late frame. So once the pointer has been over the frame, the pages are sent to the
+  frame each time the playhead rests (200 ms, `getReady` in `studio/features/preview-stage.ts`), and the copies stay open 5 minutes after
+  the last ask (`ASKED_IDLE_MS`, server/pages.ts). That is memory given for time: a second browser beside the preview's.
+  A click that has no answer in 120 ms picks the page whole, and the part takes its place once the page says.
+- **The frames on the way are not looked at.** The copy runs the page's code for them and records nothing of its canvas;
+  three.js does not render them, as rendering changes no object. Recording them had been most of the wait: a page with
+  900 dots went from 0:10 to 1:00 in 2.4 s, and 0.35 s since (Linux).
+- **Asking never holds up the preview, nor one ask another.** On the desktop the asks go to a process of their own
+  (`projectPages`, server/pages.ts). Getting ready, the pointer and a click or a circle each have a lane
+  (`PageLane`, core/page-parts.ts): a newer ask drops the one before it in its lane only, in the page too, so a pointer
+  that moves on does not drop a circle still being read. The preview says it is reading when that takes over 300 ms.
 
 The element stays named as it was (`codeLayers`), and a client that does not know `inPage` still reads the note.
 
@@ -205,7 +215,7 @@ each way, with a comment that says only "this": the circle alone was done right 
 third of the input tokens (10.7k against 31.7k), 65% less cost and 5 s instead of 14. Saying in words what is meant did
 as well (46 of 48), which is the work this saves the person. On short pages (8 s) the parts made no difference.
 
-Enforced by: `test/page-parts.test.ts` (the web's pages), `test/pages-relay.test.ts` (asks beside the preview's), `engine/tests/outside_cef.rs`
+Enforced by: `studio/test/page-pick.test.tsx` (hover and click), `test/page-parts.test.ts` (the web's pages), `test/pages-relay.test.ts` (asks beside the preview's), `engine/tests/outside_cef.rs`
 (`the_page_server_says_what_a_page_draws_in_a_place`), `test/pointing-words.test.ts` (an agent reads it).
 
 ## 6. For agents

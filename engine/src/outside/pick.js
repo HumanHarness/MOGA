@@ -2,6 +2,7 @@
 // HTML and SVG elements, the objects of its three.js scenes, and the lines of code that drew on its 2D canvases. Run
 // after the clock shim (shim.js), before the page's own scripts, and only in a page opened to be asked: a page that is
 // drawn or kept never has it, so nothing here can change a picture or its name.
+// A point on nothing but the page's background has no part.
 //   __moga.parts([x, y, w, h]) → { parts: [{ is, name, what?, text?, at?, draws?, box }…], more? } in the page's pixels
 // A box with no size is a point.
 (() => {
@@ -53,11 +54,13 @@
     wanted = n;
     return goto(n, ...rest);
   };
+  /** Whether the page is on its way to the frame asked for: nobody sees or asks about the frames between. */
+  const passing = () => clock.frame() > 0 && clock.frame() < wanted;
   const logs = new WeakMap();
   const MAX_DRAWS = 20_000;
   const log = (ctx, box, text, hollow = false) => {
     const now = clock.frame();
-    if ((now > 0 && now < wanted) || ctx.globalAlpha < FAINT) return;
+    if (ctx.globalAlpha < FAINT) return;
     let l = logs.get(ctx.canvas);
     if (!l || l.frame !== now) logs.set(ctx.canvas, (l = { frame: now, draws: [] }));
     if (l.draws.length >= MAX_DRAWS) return;
@@ -76,12 +79,14 @@
     const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     if (b.every(Number.isFinite)) l.draws.push({ b, text, hollow, at: lines() });
   };
-  const wrap = (proto, name, before) => {
+  /** Calls `before` before the page's own call. What a frame on the way draws is not looked at; a path made there
+   * (`always`) may still be drawn at the frame asked for. */
+  const wrap = (proto, name, before, always = proto === window.Path2D?.prototype) => {
     const real = proto && proto[name];
     if (typeof real !== 'function') return;
     proto[name] = function (...a) {
       try {
-        before(this, a);
+        if (always || !passing()) before(this, a);
       } catch {
         // the page's own call says what is wrong with it
       }
@@ -151,7 +156,7 @@
         grow(out, i.a * x + i.c * y + i.e, i.b * x + i.d * y + i.f);
       return out;
     };
-    wrap(proto, 'beginPath', (ctx) => paths.delete(ctx));
+    wrap(proto, 'beginPath', (ctx) => paths.delete(ctx), true);
     const drawn = (ctx, a, wide, hollow) => {
       const own = window.Path2D && a[0] instanceof Path2D;
       const b = paths.get(own ? a[0] : ctx);
@@ -200,6 +205,14 @@
   };
   const observe = (e) => {
     const scene = e.detail;
+    if (scene?.isWebGLRenderer) {
+      // the page's own code moves its objects; drawing them in between changes none of them
+      const { render } = scene;
+      scene.render = function (...a) {
+        if (!passing()) return render.apply(this, a);
+      };
+      return;
+    }
     if (!scene?.isScene) return;
     watch(scene);
     let own = null;
@@ -600,7 +613,8 @@
         ground,
       );
       if (front && !found.some((n) => flat(n).includes(front))) found.push(front);
-      if (!found.length) {
+      // under a point with nothing but the page's background there is no part: that is the page itself
+      if (!found.length && w > 0 && h > 0) {
         const last = every.filter((n) => n.paints && holds(n.box, cx, cy)).at(-1);
         if (last) found = [last];
       }

@@ -91,6 +91,24 @@ pub fn never_throttled() {
     }
 }
 
+/// Keeps this process, with every thread it starts, on the performance cores and out of throttling: the processes of the
+/// browser that draws pages, and the page server they belong to (#3256). Chromium lowers its own processes as it sees
+/// fit, and Windows queues lowered work on the efficiency cores whether it is throttled or not ([`cores`]), so with those
+/// kept full by other programs a page took several seconds to open. Nothing to do on another system, or where the cores
+/// are alike.
+pub fn on_fast_cores() {
+    never_throttled();
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessDefaultCpuSets};
+        let fast = cores::fast();
+        if !fast.is_empty() {
+            // SAFETY: the pseudo handle of this process, always valid; the ids live as long as the process.
+            let _ = unsafe { SetProcessDefaultCpuSets(GetCurrentProcess(), Some(fast)) };
+        }
+    }
+}
+
 /// Takes a process off the system's execution speed throttling. One that Windows refuses runs on as it did.
 ///
 /// # Safety
@@ -162,6 +180,28 @@ pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::proces
 
 #[cfg(all(test, windows))]
 mod tests {
+    /// A process kept to the performance cores says so for every thread it starts.
+    #[test]
+    fn this_process_is_kept_to_the_fast_cores() {
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, GetProcessDefaultCpuSets, SetProcessDefaultCpuSets,
+        };
+        super::on_fast_cores();
+        let (mut ids, mut n) = ([0; 1024], 0);
+        // SAFETY: this process's pseudo handle, and live locals; the other tests run on any core again after.
+        let read = unsafe {
+            let read = GetProcessDefaultCpuSets(GetCurrentProcess(), Some(&mut ids), &mut n);
+            let _ = SetProcessDefaultCpuSets(GetCurrentProcess(), None);
+            read
+        };
+        assert!(read.as_bool());
+        let mut ids = ids[..n as usize].to_vec();
+        ids.sort();
+        let mut fast = super::cores::fast().to_vec();
+        fast.sort();
+        assert_eq!(ids, fast);
+    }
+
     /// The process says for itself that it is not throttled, and leaves nothing for Windows to judge.
     #[test]
     fn this_process_is_never_throttled() {

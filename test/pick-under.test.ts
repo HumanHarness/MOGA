@@ -110,6 +110,13 @@ test('a stage answers a pick with the stack, its boxes and what holds each eleme
     },
     owners,
     ['headline'],
+    [],
+    ['intro-ground'],
+  );
+  assert.deepEqual(
+    got.layers.filter((l) => l.page).map((l) => l.layer),
+    ['intro-ground'],
+    'a page says itself what is under the point',
   );
   assert.equal(got.scene, 'teaser');
   assert.deepEqual(

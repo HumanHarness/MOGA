@@ -2111,13 +2111,12 @@ impl OutsideRenderer for Cef {
         area: [f64; 4],
         left: &mut dyn FnMut() -> bool,
     ) -> Result<String, String> {
-        let key = self.open(request.src, request.css, request.scale, true)?;
+        // one copy however near the preview is zoomed: a page opened for each scale would start from its beginning
+        let key = self.open(request.src, request.css, 1.0, true)?;
         let page = self.pages.get_mut(&key).unwrap();
         page.used = self.frames;
         let id = page.id;
-        let size = request
-            .css
-            .map(|v| ((v as f32 * request.scale) as u32).max(1));
+        let size = request.css.map(|v| v.max(1));
         let target = Target::Pixels(super::Pixels::new(size[0], size[1]));
         self.exact(&key, request, &target, left)?;
         let page = self.pages.get_mut(&key).unwrap();

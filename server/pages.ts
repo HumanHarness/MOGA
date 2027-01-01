@@ -171,10 +171,13 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
 
 // As for a project's still engine (ops/engine-session.ts), keep it warm through a burst of edits.
 export const PAGE_IDLE_MS = 30_000;
+/** How long the pages that say what they draw stay where they are: while a person looks at a frame, the next hover finds
+ * its page there, and does not wait for a process to start and the page to get to the frame again. */
+export const ASKED_IDLE_MS = 300_000;
 
 /** Keep one relay while anyone is drawing. A retiring relay owns its own pipes and cannot
  * answer a later request. Project shutdown also waits for any relay already retiring. */
-export function releaseIdlePages(start: () => PageServer): PageServer {
+export function releaseIdlePages(start: () => PageServer, idleMs = PAGE_IDLE_MS): PageServer {
   let current: PageServer | undefined;
   let idle: NodeJS.Timeout | undefined;
   let users = 0;
@@ -197,7 +200,7 @@ export function releaseIdlePages(start: () => PageServer): PageServer {
         return await server.ask(body, hearing);
       } finally {
         users--;
-        if (!closed && !users) idle = setTimeout(retire, PAGE_IDLE_MS).unref();
+        if (!closed && !users) idle = setTimeout(retire, idleMs).unref();
       }
     },
     async close() {
@@ -215,7 +218,7 @@ export function releaseIdlePages(start: () => PageServer): PageServer {
  * starts with its first ask and is released on its own. */
 export type ProjectPages = { draws: PageServer; asked: PageServer; close(): Promise<void> };
 export function projectPages(start: () => PageServer): ProjectPages {
-  const [draws, asked] = [releaseIdlePages(start), releaseIdlePages(start)];
+  const [draws, asked] = [releaseIdlePages(start), releaseIdlePages(start, ASKED_IDLE_MS)];
   return { draws, asked, close: () => Promise.all([draws.close(), asked.close()]).then(() => {}) };
 }
 

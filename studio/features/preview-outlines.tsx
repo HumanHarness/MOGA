@@ -18,7 +18,7 @@ import { LitOnStage } from './feedback-lit';
 import { picksOf } from './feedback';
 import { hovered } from './element-hover';
 import { elementIcon, layerName } from './labels';
-import { readingPage } from './page-pick';
+import { partPicked, readingPage } from './page-pick';
 import { pickLabels } from './pick-labels';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { UnitsOnStage } from './preview-units';
@@ -59,6 +59,7 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
     h: previewFormat()?.height ?? 1080,
   }));
   const picks = computed(() => picksOf(selection()));
+  const part = computed(() => hovered()?.part ?? null);
   // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)
   const all = computed(() => {
     const f = followed();
@@ -89,11 +90,11 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
   });
   return (
     <>
-      <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
+      <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer) && !(part() && partPicked(selection(), part()!))}>
         <Box
-          box={hovered()!.box}
-          name={layerName(hovered()!.layer)}
-          icon={elementIcon(hovered()!.layer)}
+          box={part()?.at ?? hovered()!.box}
+          name={part() ? partName(part()!.inPage.parts[0]!) : layerName(hovered()!.layer)}
+          icon={part() ? PART_ICON[part()!.inPage.parts[0]!.is] : elementIcon(hovered()!.layer)}
           strong={false}
           k={k()}
           frame={frame()}
@@ -121,7 +122,7 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
       <JustChanged boxes={all()} k={k()} frame={frame()} />
       <LitOnStage boxes={all()} k={k()} />
       <UnitsOnStage boxes={all()} k={k()} />
-      {/* the parts of a page under the region or the double click, where they were at the moment they were read */}
+      {/* the parts of a page picked or under the region, where they were at the moment they were read */}
       {(partsShown() ?? []).map(({ part, at }) => (
         <Box box={at} name={partName(part)} icon={PART_ICON[part.is]} strong k={k()} frame={frame()} area={props.area} tab={pickLabels()} testID="page-part" />
       ))}

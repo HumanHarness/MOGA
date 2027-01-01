@@ -1,29 +1,40 @@
-// Picking what a page (`<Html>`) draws (docs/decisions/html-pages.md#picking-what-a-page-draws). A circled region that
-// lies on a page asks the page what it draws there; a double click on a picked page picks the part under the pointer, as
-// a region around it. What the page says is kept with the region, named in what is said about it and outlined.
+// Picking what a page (`<Html>`) draws (docs/decisions/html-pages.md#picking-what-a-page-draws), as any other element:
+// the part of it under the pointer is outlined, a click picks it, and a circled region that lies on a page asks the
+// page what it draws there. What the page says is kept with what is picked, named in what is said about it and outlined.
+// A page has to be at the frame shown before it can say: once the pointer has been over the frame, the pages are sent
+// there each time the playhead rests, before anyone asks (preview-stage.ts `getReady`).
 import { untracked } from 'nsh';
 import type { Region } from '../api';
 import { here, scoped } from '../scope';
 import { previewFormat } from './preview-format';
 import { circledText } from './describe';
-import { partsAt, stageOwner } from './preview-stage';
-import { selection, type Selection } from '../store';
-import { pagesAt } from './tab-views';
+import { partsAt } from './preview-stage';
+import { playhead, selection, type Selection } from '../store';
+import type { PagePick } from './element-hover';
+import { partOf } from './frame-pick';
+import { selectElement } from './feedback';
+import type { Picked } from './geometry-queries';
+import { pagesAt, partsPicked } from './tab-views';
 
 /** What is asked: the region on those pages at that moment. */
 const keyOf = (s: Selection | null) => (s?.region && s.codeLayers?.length ? JSON.stringify([s.region, s.codeLayers, pagesAt(s)]) : '');
 
-/** How long a double click waits for the page before it opens the page's tab, as it does where nothing is drawn. */
-const DOUBLE_MS = 6000;
+/** A page that says within this is waited for before a click picks anything; a slower one is picked whole meanwhile. */
+const SOON_MS = 120;
+/** A wait shorter than this is not mentioned. */
+const QUIET_MS = 300;
 
 /** Where a page is being asked what it draws, for the note the preview shows there; null: nowhere. */
 export const readingPage = scoped<Region | null>(null);
 
-/** Asks, with the note up at `region` until they answer. */
-async function read(layers: string[], region: Region, t: number, wait?: number) {
+/** Asks for what a person picks, with the note up at `region` once it takes a while, until they answer. */
+async function read(layers: string[], region: Region, t: number) {
   const w = here();
-  readingPage.set(region);
-  const said = await partsAt(layers, region, t, wait);
+  readingPage.set(null);
+  let answered = false;
+  setTimeout(() => answered || w.run(() => readingPage.set(region)), QUIET_MS);
+  const said = await partsAt(layers, region, t);
+  answered = true;
   // a newer ask has its own note up
   w.run(() => untracked(readingPage) === region && readingPage.set(null));
   return said;
@@ -44,30 +55,81 @@ export async function readParts() {
   });
 }
 
-/** Picks the part of the page `layer` under a point of the frame (composition pixels) at `t`; false when it is not a
- * page, draws nothing there or did not say in time. */
-export async function pickPart(scene: string, layer: string, x: number, y: number, t: number): Promise<boolean> {
-  const w = here();
-  const [current, picked] = [stageOwner(), untracked(selection)];
-  const said = (await read([layer], { x, y, w: 0, h: 0 }, t, DOUBLE_MS))?.[0];
-  return w.run(() => {
-    // picked something else meanwhile: that stands
-    if (!current() || untracked(selection) !== picked) return true;
-    const [part, at] = [said?.inPage.parts[0], said?.at[0]];
-    if (!said || !part || !at) return false;
-    const region = onFrame(at);
-    const codeLayers = [layer];
-    selection.set({
-      scope: 'frame',
+const samePart = (a: PagePick, b: PagePick) => {
+  const [p, q] = [a.inPage.parts[0]!, b.inPage.parts[0]!];
+  return a.layer === b.layer && a.t === b.t && p.is === q.is && p.name === q.name && JSON.stringify(p.box) === JSON.stringify(q.box);
+};
+/** The parts picked, each on its own. */
+const picked = (s: Selection | null): PagePick[] =>
+  partsPicked(s)
+    ? s!.pageParts!.in.flatMap(({ inPage, at }) =>
+        inPage.parts.map((part, i) => ({
+          scene: s!.scene ?? '',
+          layer: inPage.element,
+          t: s!.pageParts!.t,
+          inPage: { ...inPage, region: part.box, parts: [part] },
+          at: at[i]!,
+        })),
+      )
+    : [];
+/** Whether that part is picked now. */
+export const partPicked = (s: Selection | null, part: PagePick) => picked(s).some((p) => samePart(p, part));
+
+/** The box around them all. */
+function around(boxes: Region[]): Region {
+  const [x, y] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+}
+
+/** Picks these parts, as the region around them on the pages they are in. */
+function pickParts(parts: PagePick[]) {
+  if (!parts.length) return selection.set(null);
+  const region = onFrame(around(parts.map((p) => p.at)));
+  const codeLayers = [...new Set(parts.map((p) => p.layer))];
+  const { scene, t } = parts[0]!;
+  selection.set({
+    scope: 'frame',
+    t,
+    region,
+    layers: [],
+    codeLayers,
+    scene,
+    label: circledText(region, [], codeLayers),
+    pageParts: {
       t,
-      region,
-      layers: [],
-      codeLayers,
-      scene,
-      label: circledText(region, [], codeLayers),
-      pageParts: { t, in: [{ inPage: { ...said.inPage, region: part.box, parts: [part] }, at: [at] }] },
-    });
-    return true;
+      in: codeLayers.map((layer) => {
+        const own = parts.filter((p) => p.layer === layer);
+        const all = own.map((p) => p.inPage.parts[0]!);
+        return { inPage: { ...own[0]!.inPage, region: around(all.map((p) => p.box)), parts: all }, at: own.map((p) => p.at) };
+      }),
+    },
+  });
+}
+
+/** A click on the page `target` at a point of the frame (composition pixels): picks the part of it there, or the page
+ * whole where it draws only its background. `adds`: with the parts picked already at this moment, or taken out of them;
+ * beside other elements a page is picked whole, as they are. */
+export async function clickPart(scene: string, target: Picked['layers'][number], x: number, y: number, adds: boolean, current: () => boolean) {
+  const w = here();
+  const t = +untracked(playhead).toFixed(3);
+  const before = untracked(selection);
+  const parts = picked(before);
+  const held = adds ? parts.filter((p) => p.t === t) : [];
+  // parts picked at another moment give way: a pick is about one
+  const beside = adds && !!before && !parts.length;
+  const whole = () => selectElement(scene, target.layer, target.box, undefined, beside);
+  if (beside) return whole();
+  const asked = read([target.layer], { x, y, w: 0, h: 0 }, t).then((said) => partOf(scene, target.layer, t, said));
+  const pick = (part: PagePick) => pickParts(held.some((p) => samePart(p, part)) ? held.filter((p) => !samePart(p, part)) : [...held, part]);
+  const soon = await Promise.race([asked, new Promise<undefined>((done) => setTimeout(done, SOON_MS))]);
+  w.run(() => {
+    if (!current() || untracked(selection) !== before) return;
+    if (soon) return pick(soon);
+    if (soon === null) return held.length ? undefined : whole();
+    if (!held.length) whole();
+    // still on its way there: the part takes the page's place once it says, unless something else was picked meanwhile
+    const meanwhile = untracked(selection);
+    void asked.then((part) => w.run(() => part && current() && untracked(selection) === meanwhile && pick(part)));
   });
 }
 
