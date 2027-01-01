@@ -211,6 +211,21 @@ impl State {
         asking.map(|h| h.bytes).sum()
     }
 
+    /// What was asked for and is not taken yet.
+    fn coming(&self) -> u64 {
+        let coming = self.holds.iter().filter(|h| h.made == Made::No);
+        coming.map(|h| h.bytes).sum()
+    }
+
+    /// The one that asked has its answer: nobody gives way for it any more.
+    fn answered(&mut self, id: u64) {
+        for h in self.holds.iter_mut().filter(|h| h.id == id) {
+            h.answered = true;
+        }
+        let later = self.said.as_ref().map_or(0, |e| e.later);
+        self.say(later);
+    }
+
     fn need(&self) -> u64 {
         self.rest
             .saturating_add(self.empty)
@@ -409,8 +424,7 @@ impl Party {
             On::Process => kept,
             On::Card => kept.saturating_add(o.kept),
         };
-        let coming = s.holds.iter().filter(|h| h.made == Made::No);
-        let coming: u64 = coming.map(|h| h.bytes).sum();
+        let coming = s.coming();
         let fits = |kept: u64| {
             system
                 .is_none_or(|(used, most)| used.saturating_sub(kept).saturating_add(coming) <= most)
@@ -423,12 +437,16 @@ impl Party {
             Answer::Wait
         };
         if answer == Answer::Held {
-            for h in s.holds.iter_mut().filter(|h| h.id == id) {
-                h.answered = true;
-            }
-            s.say(later);
+            s.answered(id);
         }
         answer
+    }
+
+    /// Whether what was asked for is there, as `system` has it: [`Party::answer`]'s, where nobody is told no. What is
+    /// needed stays said either way.
+    fn there(&self, system: Option<(u64, u64)>) -> bool {
+        let s = self.lock();
+        system.is_none_or(|(used, most)| used.saturating_add(s.coming()) <= most)
     }
 
     /// Whether `pid` has an entry of its own.
@@ -515,13 +533,36 @@ pub(crate) fn ask(bytes: u64, on: On, system: impl Fn() -> Option<(u64, u64)>) -
         party,
     };
     let ledger = crate::memory::Ledger::shared();
+    let held_now = wait(|| (held.party).answer(held.id, on, system(), ledger.textures()));
+    held_now.then_some(held)
+}
+
+/// Room for `bytes` of the GPU that an export cannot do without: its encoder's. It is never told no, so that decoders
+/// asking later count with it; it waits, as long as a decoder does, for textures kept for later to go.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn need(bytes: u64, system: impl Fn() -> Option<(u64, u64)>) -> Held {
+    let party = party();
+    let held = Held {
+        id: party.say_ask(bytes),
+        party,
+    };
+    wait(|| match held.party.there(system()) {
+        true => Answer::Held,
+        false => Answer::Wait,
+    });
+    held.party.lock().answered(held.id);
+    held
+}
+
+/// Asks `answer` until it is no longer to wait, [`PATIENCE`] at the most: whether it was told it is held.
+fn wait(answer: impl Fn() -> Answer) -> bool {
     let since = Instant::now();
     let mut woken = false;
     loop {
-        match (held.party).answer(held.id, on, system(), ledger.textures()) {
-            Answer::Held => return Some(held),
-            Answer::No => return None,
-            Answer::Wait if since.elapsed() >= PATIENCE => return None,
+        match answer() {
+            Answer::Held => return true,
+            Answer::No => return false,
+            Answer::Wait if since.elapsed() >= PATIENCE => return false,
             Answer::Wait => {}
         }
         if !woken {
@@ -975,6 +1016,35 @@ mod tests {
         assert!(keeps.ledger.textures() >= FRAME);
         assert_eq!(answer(), Answer::Wait);
         asks.party.give_back(id);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// An export's encoder needs more than the limit has left: it goes on, and a clip opened in the Studio is what gives
+    /// way, until the export has ended.
+    #[test]
+    fn what_an_export_needs_is_there_before_a_decoders() {
+        let (home, dead) = (temp(), Dead::default());
+        set_limit(&home, 2.0);
+        let mut export = Process::new(&home, 1, 8 * GIB, 0, &dead);
+        let mut studio = Process::new(&home, 2, 8 * GIB, 0, &dead);
+        for p in [&mut export, &mut studio] {
+            p.look(0);
+        }
+        let free = || Some((0, 8 * GIB));
+        let encoder = export.party.say_ask(2 * GIB);
+        assert!(export.party.there(free()));
+        export.party.lock().answered(encoder);
+        assert!(!studio.party.wanted());
+        let clip = |from: &Process| {
+            let id = from.party.say_ask(FRAME);
+            let answer = from.party.answer(id, On::Card, free(), 0);
+            from.party.give_back(id);
+            answer
+        };
+        assert_eq!(clip(&studio), Answer::No);
+        assert_eq!(clip(&export), Answer::No);
+        export.party.give_back(encoder);
+        assert_eq!(clip(&studio), Answer::Held);
         std::fs::remove_dir_all(home).unwrap();
     }
 

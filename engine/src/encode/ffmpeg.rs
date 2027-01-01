@@ -34,6 +34,9 @@ pub struct Ffmpeg {
     child: process::Process,
     stdin: Option<ChildStdin>,
     frames: u64,
+    /// the encoder's memory on the card, said before it is taken (#3246)
+    #[cfg(target_os = "linux")]
+    memory: Option<crate::memory::video::share::Held>,
 }
 
 /// One frame down ffmpeg's pipe. It closes the pipe only as it ends, and then says why.
@@ -149,6 +152,14 @@ pub fn nvenc_cq_for_crf(codec: Codec, crf: f32) -> f32 {
 /// CRF 18 came out 7 dB under x265. Set this high, the cq alone decides.
 const NVENC_MAXRATE: &str = "250M";
 const NVENC_BUFSIZE: &str = "500M";
+/// What a CUDA context takes of the card, and how many frames NVENC keeps there beside it (p5, hq), measured.
+#[cfg(target_os = "linux")]
+const CUDA: u64 = 190 << 20;
+#[cfg(target_os = "linux")]
+const NVENC_FRAMES: u64 = 24;
+/// More frames than ffmpeg reads before it opens the encoder, which then takes all its memory at once.
+#[cfg(target_os = "linux")]
+const NVENC_OPENED: u64 = 16;
 
 /// VA-API's constant QP for an x264 CRF. Not yet measured on an Intel or AMD GPU: QP equal to CRF lands near it on
 /// x264's own scale.
@@ -165,6 +176,26 @@ const OPENH264_RATE: &str = "200M";
 /// clip).
 pub fn openh264_qp_for_crf(crf: f32) -> f32 {
     (1.2 * crf - 4.5).clamp(1.0, 51.0)
+}
+
+/// The card's memory in use and the most of it, for NVENC as for NVDEC.
+#[cfg(target_os = "linux")]
+fn card() -> Option<(u64, u64)> {
+    #[cfg(feature = "libav")]
+    {
+        let (used, all) = crate::media::nvml::gpu()?.memory()?;
+        Some((used, all - all / crate::memory::HEADROOM))
+    }
+    #[cfg(not(feature = "libav"))]
+    None
+}
+
+/// What ffmpeg takes of the card for NVENC at `size`: CUDA's context, and the frames the encoder works on.
+#[cfg(target_os = "linux")]
+fn on_nvenc(layout: Layout, size: (u32, u32)) -> u64 {
+    let deep = if layout == Layout::Nv12 { 1 } else { 2 };
+    let frame = u64::from(size.0) * u64::from(size.1) * 3 / 2 * deep;
+    CUDA + frame * NVENC_FRAMES
 }
 
 #[cfg(target_os = "linux")]
@@ -249,6 +280,11 @@ impl Ffmpeg {
         if found.is_empty() {
             return Err("no NVIDIA, Intel or AMD GPU for video".into());
         }
+        // said before it is tried: the trial takes as much
+        #[cfg(target_os = "linux")]
+        let memory = found.contains(&Hardware::Nvenc).then(|| {
+            crate::memory::video::share::need(on_nvenc(layout, (s.width, s.height)), card)
+        });
         let hw = found
             .iter()
             .find(|hw| works(hw, s.codec, layout, (s.width, s.height)))
@@ -258,7 +294,10 @@ impl Ffmpeg {
                     s.codec, s.width, s.height
                 )
             })?;
-        Self::with(device, queue, s, usage, Some(hw.clone()))
+        let nvenc = *hw == Hardware::Nvenc;
+        let mut encoder = Self::with(device, queue, s, usage, Some(hw.clone()))?;
+        encoder.memory = memory.filter(|_| nvenc);
+        Ok(encoder)
     }
 
     fn with(
@@ -487,6 +526,8 @@ impl Ffmpeg {
             child,
             stdin,
             frames: 0,
+            #[cfg(target_os = "linux")]
+            memory: None,
         })
     }
 }
@@ -512,7 +553,15 @@ impl Backend for Ffmpeg {
     fn submit(&mut self, n: u64) -> Result<(), String> {
         let (stdin, child, frames) = (&mut self.stdin, &mut self.child, &mut self.frames);
         self.planes
-            .push(n, |_, frame| write(stdin, child, frames, frame))
+            .push(n, |_, frame| write(stdin, child, frames, frame))?;
+        // from here on the driver's figure of ffmpeg has it
+        #[cfg(target_os = "linux")]
+        if *frames > NVENC_OPENED
+            && let Some(memory) = &self.memory
+        {
+            memory.made();
+        }
+        Ok(())
     }
 
     fn taken(&self) -> u64 {

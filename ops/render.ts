@@ -43,6 +43,8 @@ export type VideoResult = {
   rendered: number;
   cached: number;
   seconds: number;
+  /** The encoder that wrote it, as `moga-gpu` names it: one "(software)" is slower and writes a larger file. */
+  encoder?: string;
   /** The sound's loudness as written (docs/decisions/media.md#loudness), with a warning over 0 dBTP; none without sound. */
   sound?: SoundReport;
   missing?: string[]; // files its `<Html>` pages name that the project does not have

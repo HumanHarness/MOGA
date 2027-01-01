@@ -606,6 +606,10 @@ tell by itself what it may have, and a process that dies leaves one file, which 
 - **A decoder is always answered.** What fits once textures have gone waits for them; what does not fit even then is
   told no at once (`WaitsForGood`). On a card that is full what counts is the textures others do keep, not what they
   said they may: a wait for the latter ends after 1.5 s with a no. Of two that do not fit together the Studio's goes first.
+- **An export's encoder comes before the decoders.** On NVIDIA's Linux driver it is a process of its own that takes its
+  memory as it opens and ends where there is none, and the film was then encoded on the processor: slower, and 3.7
+  times the size at 4K. So what it takes is said before it is tried, room is waited for as a decoder waits, and it is
+  never told no: a clip opened later decodes in software instead. An export says which encoder wrote it.
 - **While a decoder waits everyone looks ten times a second**, as giving way takes three looks: asked, let go, and out of
   use. At the pace of a quiet process it took 1.1 s, and the film stood still for it; now 0.23 s.
 - **What is not being looked at is let go of, whoever has room.** A preview paused for 2 s keeps the picture on screen and

@@ -173,6 +173,8 @@ export type VideoResult = {
   rendered: number;
   cached: number;
   seconds: number;
+  /** The encoder that wrote it, as `moga-gpu` names it: one "(software)" is slower and writes a larger file. */
+  encoder?: string;
   /** The sound's loudness as written, after the composition's master (docs/decisions/media.md#loudness); a warning when
    * its true peak passes 0 dBTP (it clips once decoded). Left out of a video with no sound. */
   sound?: SoundReport;
