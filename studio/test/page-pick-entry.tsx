@@ -5,6 +5,7 @@ import { partName } from '../../core/page-parts.ts';
 import { beginHover, hoverAt, hovered } from '../features/element-hover';
 import { selectElement } from '../features/feedback';
 import { clickPart } from '../features/page-pick';
+import { Outlines } from '../features/preview-outlines';
 import { onMessage, ready, st } from '../features/preview-stage';
 import { playhead, selection } from '../store';
 
@@ -85,6 +86,7 @@ mount(() => {
   };
   return (
     <View>
+      <Outlines width={600} />
       <Text testID="over">{`over ${over()}`}</Text>
       <Text testID="sent">{`sent ${sent().join(', ') || 'nowhere'}`}</Text>
       <Text testID="picked">{`picked ${picked()}`}</Text>

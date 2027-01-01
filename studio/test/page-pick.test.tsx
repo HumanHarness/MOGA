@@ -73,3 +73,18 @@ test('once pointed at, the pages are sent to the frame the playhead rests on, an
   await key('f10');
   await sees('sent 1, 3');
 });
+
+test('a part is outlined under the pointer while its page is picked whole, and not once it is picked itself', async () => {
+  const { app, key, sees } = await start();
+  await key('f6');
+  await key('f4');
+  await sees('picked page');
+  await key('f1');
+  await key('f2');
+  await sees('over card 1');
+  expect(app.shows('id:hovered-box')).toBe(true);
+  await key('f3');
+  await key('f4');
+  await sees('picked card 1 in 100-180');
+  expect(app.shows('id:hovered-box')).toBe(false);
+});

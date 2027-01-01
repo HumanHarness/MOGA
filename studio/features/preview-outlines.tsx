@@ -60,6 +60,8 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
   }));
   const picks = computed(() => picksOf(selection()));
   const part = computed(() => hovered()?.part ?? null);
+  // what is picked has an outline already; a part of a page picked whole is still something else to click
+  const overPicked = computed(() => (part() ? partPicked(selection(), part()!) : picks().some((p) => p.layer === hovered()?.layer)));
   // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)
   const all = computed(() => {
     const f = followed();
@@ -90,7 +92,7 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
   });
   return (
     <>
-      <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer) && !(part() && partPicked(selection(), part()!))}>
+      <If when={hovered() && !overPicked()}>
         <Box
           box={part()?.at ?? hovered()!.box}
           name={part() ? partName(part()!.inPage.parts[0]!) : layerName(hovered()!.layer)}
