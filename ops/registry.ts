@@ -123,6 +123,7 @@ import { footageIn, importFootage } from './registry/footage-folder.ts';
 import { asksNoProject } from './registry/no-project.ts';
 import { searchAlone } from './registry/search-alone.ts';
 import { hubRows } from './registry/search-hub.ts';
+import { skillRows } from './registry/skill-rows.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -1259,15 +1260,7 @@ const LISTED: Operation[] = [
           ...(c.missing ? { gone: true } : {}),
         });
       // skills are part of the library too: what "/name" asks the agent to do, MOGA's own and the project's
-      for (const k of ctx.chats.skills())
-        rows.push({
-          kind: 'skill',
-          name: k.name,
-          title: '/' + k.name,
-          detail: `技能 · ${k.source === 'project' ? '这个工程的' : k.source === 'package' ? '来自素材包' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
-          folder: folderOf('skill', k.name),
-          tags: [],
-        });
+      rows.push(...skillRows(ctx.chats.skills(), folderOf));
       // the project's lint rules are 素材 too: code logic lint runs (TASTE.md rules:), each with the cases it came from
       const taste = ctx.project.taste();
       for (const r of taste.rules) {
