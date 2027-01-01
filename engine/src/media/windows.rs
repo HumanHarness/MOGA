@@ -1004,7 +1004,8 @@ fn gpu_reading(path: &Path, interpretation: Option<Source>, place: Option<Place>
                 .and_then(|t| shown_size(&t, true).ok())
                 .unwrap_or((3840, 2160));
             let bytes = u64::from(size.0) * u64::from(size.1) * 3 / 2 * KEPT;
-            let Some(memory) = crate::memory::video::share::ask(bytes, true, || video_memory(g))
+            let on = crate::memory::video::share::On::Process;
+            let Some(memory) = crate::memory::video::share::ask(bytes, on, || video_memory(g))
             else {
                 return OnGpu::NoPlace;
             };

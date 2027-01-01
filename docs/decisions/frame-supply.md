@@ -591,13 +591,21 @@ tell by itself what it may have, and a process that dies leaves one file, which 
 | landing    | let go, and the GPU has not finished with it                | the look after the next: until then it is still said                   | `LandingUnsaid`           |
 | lost       | its process died                                            | the next that looks drops the entry; the system took the memory back   | `DeadKept`                |
 
+- **What a process uses is what the system says, whoever asked for it in the process.** On NVIDIA's Linux driver that is
+  NVML's figure for each process: Vulkan's leaves out what CUDA and NVDEC hold (0.5 GB with four clips). A child that
+  has no entry of its own is its nearest ancestor's that has one: an export's ffmpeg encodes on the card (up to
+  0.47 GB). Empty blocks of a process's allocator are in use to the others and to a decoder, and room to the process's
+  own textures.
+- **What other programs hold comes off what is divided**, where the system says it (NVML does: the card's figure less
+  MOGA's processes). Divided without that, the processes each give way for the same programs and then fill up again.
 - **What is needed is never asked back.** What is left of the limit is divided evenly among the processes for what they
   keep for later. A lower limit takes effect at everyone's next look; what is needed past it stays, and nothing is kept
   for later beside it.
 - **Said, then looked, then taken**, for more textures as for a decoder: of two that reach for the same room at once,
   each sees the other.
 - **A decoder is always answered.** What fits once textures have gone waits for them; what does not fit even then is
-  told no at once (`WaitsForGood`). Of two that do not fit together the Studio's goes first.
+  told no at once (`WaitsForGood`). On a card that is full what counts is the textures others do keep, not what they
+  said they may: a wait for the latter ends after 1.5 s with a no. Of two that do not fit together the Studio's goes first.
 - **A window shown is not refused**, so the total may pass what is filled by as much as needs grew since the last look.
   The eighth is for that.
 

@@ -14,12 +14,15 @@
 //! - **A decoder waits for what others keep for later, never for what they need.** Where even all of the former is too
 //!   little it is told so at once, and its clip decodes in software.
 //!
+//! What a process uses is what the system says, with the children that say nothing themselves (an export's ffmpeg). What
+//! other programs hold of the GPU comes off what is divided, where the system says it.
+//!
 //! A GPU that shares the computer's memory has no limit here: its textures are in the one memory account already.
 
 // only Media Foundation's and NVDEC's decoders ask; AVFoundation's work in the computer's memory
 #![cfg_attr(not(any(windows, feature = "libav")), allow(dead_code))]
 
-use super::HEADROOM;
+use super::{Figure, HEADROOM};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -68,6 +71,7 @@ struct Others {
     need: u64,
     going: u64,
     later: u64,
+    kept: u64,
     /// how many they are
     count: u64,
     /// one asks that is told no before this process is
@@ -79,8 +83,6 @@ struct Others {
 struct Hold {
     id: u64,
     bytes: u64,
-    /// the system's figure of this process has its surfaces once they are made (not NVDEC's beside Vulkan's)
-    counts: bool,
     made: Made,
     answered: bool,
 }
@@ -104,6 +106,10 @@ struct State {
     going: u64,
     kept: u64,
     total: u64,
+    empty: u64,
+    foreign: u64,
+    /// the system's figure of this process has the decoders' surfaces once they are made (not NVDEC's beside Vulkan's)
+    decoders: bool,
     said: Option<Entry>,
     holds: Vec<Hold>,
     next: u64,
@@ -131,6 +137,17 @@ pub(super) struct Part {
     pub free: u64,
     /// what decoders asked for, here and elsewhere, that is in no figure yet
     pub asked: u64,
+}
+
+/// Whose the figure is that a decoder's own driver gives of the GPU's memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum On {
+    /// this process's
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Process,
+    /// the whole GPU's, with what every other process has
+    #[cfg_attr(windows, allow(dead_code))]
+    Card,
 }
 
 /// What a decoder that asked is told.
@@ -183,7 +200,7 @@ impl State {
     /// What decoders hold or asked for that the system's figure does not have.
     fn held(&self) -> u64 {
         let holds = self.holds.iter();
-        let holds = holds.filter(|h| !h.counts || h.made != Made::Yes);
+        let holds = holds.filter(|h| !self.decoders || h.made != Made::Yes);
         holds.map(|h| h.bytes).sum()
     }
 
@@ -193,12 +210,18 @@ impl State {
     }
 
     fn need(&self) -> u64 {
-        self.rest.saturating_add(self.held())
+        self.rest
+            .saturating_add(self.empty)
+            .saturating_add(self.held())
     }
 
-    /// The limit, less what stays free for what a process needs between two looks.
+    /// The limit, less what stays free for what a process needs between two looks; of the GPU, what other programs
+    /// leave.
     fn fill(&self) -> u64 {
-        self.limit.map_or(u64::MAX, |l| l - l / HEADROOM)
+        self.limit.map_or(u64::MAX, |l| {
+            let all = self.total - self.total / HEADROOM;
+            (l - l / HEADROOM).min(all.saturating_sub(self.foreign))
+        })
     }
 
     /// Says what this process needs and may keep for `later`.
@@ -211,12 +234,16 @@ impl State {
         let held = self
             .holds
             .iter()
-            .filter(|h| !h.counts && h.made != Made::No);
+            .filter(|h| !self.decoders && h.made != Made::No);
         let held: u64 = held.map(|h| h.bytes).sum();
         let entry = Entry {
             card: place.card.clone(),
             total: self.total,
-            used: self.rest.saturating_add(held).saturating_add(self.kept),
+            used: self
+                .rest
+                .saturating_add(self.empty)
+                .saturating_add(held)
+                .saturating_add(self.kept),
             kept: self.kept,
             need: self.need(),
             going: self.going,
@@ -281,6 +308,7 @@ impl Place {
             sum.need = sum.need.saturating_add(e.need);
             sum.going = sum.going.saturating_add(e.going);
             sum.later = sum.later.saturating_add(e.later);
+            sum.kept = sum.kept.saturating_add(e.kept);
             sum.count += 1;
             sum.asks = sum.asks.saturating_add(e.asks);
             sum.weaker |= e.asks > 0 && (!e.shows, pid) > (!self.shows, self.pid);
@@ -298,7 +326,8 @@ impl Party {
 
     /// This process's part for the textures it keeps, and says it. `rest`: what else it uses, by all that may be in
     /// use yet of what it let go, and by none of it; `kept`: what it keeps, with what it let go lately.
-    pub(super) fn divide(&self, total: u64, rest: (u64, u64), kept: u64) -> Part {
+    pub(super) fn divide(&self, figure: &Figure, rest: (u64, u64), kept: u64) -> Part {
+        let total = figure.total;
         let mut s = self.lock();
         s.limit = s.place.as_ref().map(|p| {
             let set = p.dir.parent().and_then(set_by_a_person);
@@ -306,6 +335,7 @@ impl Party {
         });
         (s.rest, s.going) = (rest.1, rest.0 - rest.1);
         (s.total, s.kept) = (total, kept);
+        (s.empty, s.foreign, s.decoders) = (figure.empty, figure.foreign, figure.decoders);
         let coming = s.holds.iter().filter(|h| h.made != Made::Yes);
         let coming: u64 = coming.map(|h| h.bytes).sum();
         for h in &mut s.holds {
@@ -318,11 +348,13 @@ impl Party {
             s.fill().saturating_sub(o.need).saturating_sub(rest + held)
         };
         let part = |s: &State, o: &Others, rest: u64| {
-            let part = left(s, o, rest) / (o.count + 1);
-            // needs move a little between everyone's looks: cut to the byte, the parts would leave a decoder short of a
-            // few for ever
-            let waited = s.asking() > 0 || o.asks > 0;
-            if waited { part - part / HEADROOM } else { part }
+            if s.asking() == 0 && o.asks == 0 {
+                return left(s, o, rest) / (o.count + 1);
+            }
+            // a decoder's surfaces have no place in the blocks this process's allocator holds empty; and needs move a
+            // little between everyone's looks: cut to the byte, the parts would leave a decoder short of a few for ever
+            let part = left(s, o, rest).saturating_sub(s.empty) / (o.count + 1);
+            part - part / HEADROOM
         };
         let o = s.others();
         let may = part(&s, &o, rest.1);
@@ -346,14 +378,13 @@ impl Party {
     }
 
     /// Says that a decoder needs `bytes`, before it is answered.
-    fn say_ask(&self, bytes: u64, counts: bool) -> u64 {
+    fn say_ask(&self, bytes: u64) -> u64 {
         let mut s = self.lock();
         s.next += 1;
         let id = s.next;
         s.holds.push(Hold {
             id,
             bytes,
-            counts,
             made: Made::No,
             answered: false,
         });
@@ -364,17 +395,16 @@ impl Party {
 
     /// What the decoder is told by what the others say now. `system`: what the GPU has in use and the most of it, as
     /// this process is to go by; `kept`: the textures it keeps, which go if that is what it takes.
-    fn answer(&self, id: u64, system: Option<(u64, u64)>, kept: u64) -> Answer {
+    fn answer(&self, id: u64, on: On, system: Option<(u64, u64)>, kept: u64) -> Answer {
         let mut s = self.lock();
         let o = s.others();
         let need = s.need().saturating_add(o.need);
         let later = s.said.as_ref().map_or(0, |e| e.later);
-        let whole = s.holds.iter().any(|h| h.id == id && !h.counts);
-        // a figure for the whole GPU has what the others keep as well
-        let kept = if whole {
-            kept.saturating_add(o.later)
-        } else {
-            kept
+        // what would go: a figure for the whole GPU has what the others keep as well. Not what they may keep: waiting for
+        // what nobody holds is for nothing
+        let kept = match on {
+            On::Process => kept,
+            On::Card => kept.saturating_add(o.kept),
         };
         let coming = s.holds.iter().filter(|h| h.made == Made::No);
         let coming: u64 = coming.map(|h| h.bytes).sum();
@@ -396,6 +426,13 @@ impl Party {
             s.say(later);
         }
         answer
+    }
+
+    /// Whether `pid` has an entry of its own.
+    #[cfg_attr(not(all(target_os = "linux", feature = "libav")), allow(dead_code))]
+    pub(super) fn says(&self, pid: u32) -> bool {
+        let s = self.lock();
+        (s.place.as_ref()).is_some_and(|p| p.dir.join(format!("{pid}.json")).exists())
     }
 
     fn give_back(&self, id: u64) {
@@ -461,23 +498,19 @@ pub(in crate::memory) fn on_ask(wake: &Arc<Wake>) {
 }
 
 /// Room for a decoder's `bytes` on the GPU, or None where it is to decode in software. Waits, [`PATIENCE`] at the most,
-/// while only textures kept for later are in its way. `counts`: the system's figure of this process has them once they
-/// are made ([`Held::made`]); `system`: what the GPU has in use and the most of it, as the decoder's own driver says.
-pub(crate) fn ask(
-    bytes: u64,
-    counts: bool,
-    system: impl Fn() -> Option<(u64, u64)>,
-) -> Option<Held> {
+/// while only textures kept for later are in its way. `system`: what is in use and the most of it, as the decoder's own
+/// driver says, and `on` whose that is.
+pub(crate) fn ask(bytes: u64, on: On, system: impl Fn() -> Option<(u64, u64)>) -> Option<Held> {
     let party = party();
     let held = Held {
-        id: party.say_ask(bytes, counts),
+        id: party.say_ask(bytes),
         party,
     };
     let ledger = crate::memory::Ledger::shared();
     let since = Instant::now();
     let mut woken = false;
     loop {
-        match held.party.answer(held.id, system(), ledger.textures()) {
+        match (held.party).answer(held.id, on, system(), ledger.textures()) {
             Answer::Held => return Some(held),
             Answer::No => return None,
             Answer::Wait if since.elapsed() >= PATIENCE => return None,
@@ -555,10 +588,21 @@ mod tests {
         decoders: Vec<Decoder>,
         place: Place,
         total: u64,
+        /// blocks its allocator holds empty
+        empty: u64,
+        /// its figure leaves out what the decoders hold
+        apart: bool,
+    }
+
+    /// What the whole GPU has in use, and the most of it.
+    #[derive(Clone, Copy)]
+    struct Whole {
+        used: u64,
+        most: u64,
     }
 
     impl Process {
-        fn new(home: &Path, pid: u32, total: u64, dead: &Dead) -> Self {
+        fn new(home: &Path, pid: u32, total: u64, foreign: u64, dead: &Dead) -> Self {
             let dead = dead.clone();
             let mut new = Self {
                 pid,
@@ -576,20 +620,21 @@ mod tests {
                     alive: Arc::new(move |pid| !dead.lock().unwrap().contains(&pid)),
                 },
                 total,
+                empty: 0,
+                apart: pid % 3 == 0,
             };
             // as soon as it has a device
-            new.look();
+            new.look(foreign);
             new
         }
 
+        fn in_decoders(&self) -> u64 {
+            let made = self.decoders.iter().filter(|d| d.made);
+            made.map(|d| d.bytes).sum()
+        }
+
         fn used(&self) -> u64 {
-            let decoders: u64 = self
-                .decoders
-                .iter()
-                .filter(|d| d.made)
-                .map(|d| d.bytes)
-                .sum();
-            self.rest + decoders + self.ledger.textures() + self.leaving
+            self.rest + self.in_decoders() + self.ledger.textures() + self.leaving + self.empty
         }
 
         /// What it may not be asked to give back.
@@ -603,13 +648,17 @@ mod tests {
                     .sum::<u64>()
         }
 
-        fn look(&mut self) {
+        fn look(&mut self, foreign: u64) {
             self.party.join(self.place.clone());
+            let apart = if self.apart { self.in_decoders() } else { 0 };
             let figure = Figure {
-                used: self.used(),
+                used: self.used() - self.empty - apart,
                 budget: self.total,
                 total: self.total,
                 card: Some(Card([1; 16])),
+                empty: self.empty,
+                foreign,
+                decoders: !self.apart,
             };
             fit(&self.ledger, Some(figure), &self.party);
         }
@@ -626,7 +675,7 @@ mod tests {
         }
 
         fn ask(&mut self, bytes: u64) {
-            let id = self.party.say_ask(bytes, true);
+            let id = self.party.say_ask(bytes);
             self.decoders.push(Decoder {
                 held: Held {
                     party: self.party.clone(),
@@ -638,16 +687,20 @@ mod tests {
             });
         }
 
-        /// The decoders that wait look again; answers how many were told no.
-        fn answers(&mut self) -> usize {
+        /// The decoders that wait look again, by the whole GPU's figure or this process's; answers how many were told no.
+        fn answers(&mut self, whole: Option<Whole>) -> usize {
             let before = self.decoders.len();
-            let (party, system) = (self.party.clone(), Some((self.used(), self.total)));
+            let party = self.party.clone();
+            let (on, system) = match whole {
+                Some(w) => (On::Card, (w.used, w.most)),
+                None => (On::Process, (self.used(), self.total)),
+            };
             let kept = self.ledger.textures();
             self.decoders.retain_mut(|d| {
                 let answer = if d.has {
                     Answer::Held
                 } else {
-                    party.answer(d.held.id, system, kept)
+                    party.answer(d.held.id, on, Some(system), kept)
                 };
                 d.has = answer == Answer::Held;
                 answer != Answer::No
@@ -675,6 +728,11 @@ mod tests {
         random: std::cell::RefCell<Random>,
         most: std::cell::Cell<u64>,
         grows: bool,
+        /// what other programs have of the GPU
+        foreign: std::cell::Cell<u64>,
+        total: u64,
+        /// what each was last seen to have
+        had: Vec<std::cell::Cell<u64>>,
         refused: std::cell::Cell<usize>,
         waited: std::cell::Cell<usize>,
     }
@@ -691,18 +749,19 @@ mod tests {
         /// A step of one process that is not in the middle of one.
         fn step(&self) {
             let i = self.below(self.all.len() as u64) as usize;
+            let whole = Some(self.whole());
             let Some(Ok(mut p)) = self.all[i].as_ref().map(|p| p.try_borrow_mut()) else {
                 return;
             };
             match self.below(14) {
-                0..=3 => p.look(),
+                0..=3 => p.look(self.foreign.get()),
                 4..=6 => p.draw(),
                 7 => p.leaving = 0,
                 8..=10 => {
                     if self.below(3) == 0 {
                         p.ask((1 + self.below(20)) * 64 * MIB);
                     }
-                    self.refused.set(self.refused.get() + p.answers());
+                    self.refused.set(self.refused.get() + p.answers(whole));
                     let waits = p.decoders.iter().filter(|d| !d.has).count();
                     self.waited.set(self.waited.get() + waits);
                 }
@@ -717,8 +776,33 @@ mod tests {
                     p.decoders.swap_remove(i);
                 }
                 // between two looks a need grows within what stays free for it
-                13 if self.grows => p.rest = self.below(3) * self.most.get() / HEADROOM / 8,
+                13 if self.grows => {
+                    let some = || self.below(3) * self.most.get() / HEADROOM / 16;
+                    (p.rest, p.empty) = (some(), some());
+                }
                 _ => {}
+            }
+        }
+
+        /// The most MOGA's processes may have.
+        fn fill(&self) -> u64 {
+            let (most, total) = (self.most.get(), self.total);
+            (most - most / HEADROOM)
+                .min((total - total / HEADROOM).saturating_sub(self.foreign.get()))
+        }
+
+        /// The whole GPU, as a decoder's driver gives it.
+        fn whole(&self) -> Whole {
+            for (p, had) in self.all.iter().zip(&self.had) {
+                // one in the middle of a step has what it had before it
+                if let Some(Ok(p)) = p.as_ref().map(|p| p.try_borrow()) {
+                    had.set(p.used());
+                }
+            }
+            let live = self.all.iter().zip(&self.had).filter(|(p, _)| p.is_some());
+            Whole {
+                used: self.foreign.get() + live.map(|(_, had)| had.get()).sum::<u64>(),
+                most: self.total - self.total / HEADROOM,
             }
         }
 
@@ -754,13 +838,17 @@ mod tests {
             };
             set_limit(&home, set);
             let count = 2 + random.below(3) as u32;
+            let foreign = random.below(4) * total / HEADROOM;
             let mut world = std::rc::Rc::new(World {
                 all: (1..=count)
-                    .map(|pid| Some(Process::new(&home, pid, total, &dead).into()))
+                    .map(|pid| Some(Process::new(&home, pid, total, foreign, &dead).into()))
                     .collect(),
                 random: random.into(),
                 most: most(set).into(),
                 grows: seed % 2 == 0,
+                foreign: foreign.into(),
+                total,
+                had: vec![0.into(); count as usize],
                 refused: 0.into(),
                 waited: 0.into(),
             });
@@ -776,12 +864,12 @@ mod tests {
                 })));
                 world.step();
                 MEANWHILE.set(None);
-                let (used, most_now) = (world.used(), world.most.get());
+                let used = world.used();
                 // what stays free is for needs that grow
                 let bound = if world.grows {
-                    most_now
+                    world.most.get().min(total - world.foreign.get())
                 } else {
-                    most_now - most_now / HEADROOM
+                    world.fill()
                 };
                 assert!(moved || used <= bound, "{seed}/{step}: {used} of {bound}");
                 match world.below(200) {
@@ -791,13 +879,20 @@ mod tests {
                         world.most.set(most(set));
                         moved = true;
                     }
+                    // another program takes some of the GPU, or gives it back
+                    8..=10 if seed % 5 == 0 => {
+                        world.foreign.set(world.below(6) * total / HEADROOM);
+                        moved = true;
+                    }
+                    11 | 12 => world.foreign.set(world.foreign.get() / 2),
                     2..=7 => {
                         let world = std::rc::Rc::get_mut(&mut world).unwrap();
                         let i = world.below(world.all.len() as u64) as usize;
                         let others = world.live().count() > usize::from(world.all[i].is_some());
                         if world.all[i].is_none() {
                             started += 1;
-                            let new = Process::new(&home, started, total, &dead);
+                            let foreign = world.foreign.get();
+                            let new = Process::new(&home, started, total, foreign, &dead);
                             world.all[i] = Some(new.into());
                             continue;
                         }
@@ -818,11 +913,11 @@ mod tests {
             }
             for _ in 0..60 {
                 for p in world.live() {
-                    let p = &mut *p.borrow_mut();
+                    let (whole, p) = (world.whole(), &mut *p.borrow_mut());
                     p.leaving = 0;
-                    p.look();
+                    p.look(world.foreign.get());
                     p.draw();
-                    p.answers();
+                    p.answers(Some(whole));
                 }
             }
             let all: Vec<_> = world.live().map(|p| p.borrow()).collect();
@@ -832,13 +927,15 @@ mod tests {
                 .filter(|d| !d.has)
                 .count();
             assert_eq!(waiting, 0, "{seed}: a clip has no answer");
-            let fill = world.most.get() - world.most.get() / HEADROOM;
+            let fill = world.fill();
             let needs: u64 = all.iter().map(|p| p.needs()).sum();
-            let part = fill.saturating_sub(needs) / all.len() as u64;
+            let empty: u64 = all.iter().map(|p| p.empty).sum();
             for p in &all {
+                // what its own allocator holds empty is its to fill, so each may have said a little of the same room
+                let part = fill.saturating_sub(needs - p.empty) / all.len() as u64;
                 let kept = p.ledger.textures();
                 assert!(
-                    kept <= part && kept + 2 * FRAME > part,
+                    kept <= part && kept + empty + 2 * FRAME > part,
                     "{seed}: {} keeps {kept} of {part}",
                     p.pid
                 );
@@ -852,6 +949,25 @@ mod tests {
             refused > 50 && waited > 50 && died > 20,
             "{refused} {waited} {died}"
         );
+    }
+
+    /// The GPU is full of what other programs have, which nobody says here. What another MOGA process may keep and does
+    /// not would not make room, what it keeps would.
+    #[test]
+    fn a_decoder_waits_only_for_what_is_there_to_go() {
+        let (home, dead) = (temp(), Dead::default());
+        let mut keeps = Process::new(&home, 1, 8 * GIB, 0, &dead);
+        let asks = Process::new(&home, 2, 8 * GIB, 0, &dead);
+        let full = || Some((7 * GIB, 7 * GIB));
+        let id = asks.party.say_ask(FRAME);
+        let answer = || asks.party.answer(id, On::Card, full(), 0);
+        assert_eq!(answer(), Answer::No);
+        keeps.draw();
+        keeps.look(0);
+        assert!(keeps.ledger.textures() >= FRAME);
+        assert_eq!(answer(), Answer::Wait);
+        asks.party.give_back(id);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     /// A GPU for real processes: what each has is in one file, changed under its lock, and it has no more than `most`.
@@ -894,21 +1010,22 @@ mod tests {
             file: home.join("gpu.json"),
             most: 4 * GIB,
         };
-        let mut p = Process::new(home, pid, 24 * GIB, &Dead::default());
+        let mut p = Process::new(home, pid, 24 * GIB, 0, &Dead::default());
         p.place.alive = Arc::new(super::super::super::device::alive);
-        p.look();
+        p.look(0);
         let (mut had, mut refused) = (0, 0);
         let end = Instant::now() + Duration::from_millis(2500);
-        while Instant::now() < end {
+        // a slow machine gets to as many clips, only later
+        while Instant::now() < end || had < 12 && Instant::now() < end + Duration::from_secs(20) {
             p.leaving = 0;
             gpu.set(p.used());
-            p.look();
+            p.look(0);
             p.draw();
             gpu.set(p.used());
             if p.decoders.len() < 3 && random.below(3) == 0 {
                 p.ask((1 + random.below(12)) * 64 * MIB);
             }
-            refused += p.answers();
+            refused += p.answers(None);
             for d in p.decoders.iter_mut().filter(|d| d.has && !d.made) {
                 d.made = true;
                 had += 1;

@@ -570,8 +570,8 @@ impl Clip {
                             Some((used, all - all / crate::memory::HEADROOM))
                         };
                         let bytes = unsafe { self.on_nvdec() };
-                        // Vulkan's figure of this process leaves out what NVDEC holds
-                        self.memory = Some(crate::memory::video::share::ask(bytes, false, memory)?);
+                        let on = crate::memory::video::share::On::Card;
+                        self.memory = Some(crate::memory::video::share::ask(bytes, on, memory)?);
                     }
                     return Some((d.ctx, c.pix_fmt, place));
                 }

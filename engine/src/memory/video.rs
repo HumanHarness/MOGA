@@ -31,6 +31,12 @@ pub struct Figure {
     pub total: u64,
     /// which GPU it is, the same to every process; None for one that works in the computer's memory
     pub card: Option<Card>,
+    /// in use to the system beside `used`: blocks the allocator keeps for the next textures
+    pub empty: u64,
+    /// what programs that are not MOGA hold of it; 0 where the system does not say
+    pub foreign: u64,
+    /// `used` has what the decoders hold
+    pub decoders: bool,
 }
 
 /// A GPU with a memory of its own, as its driver names it.
@@ -115,17 +121,13 @@ fn fit(ledger: &Ledger, figure: Option<Figure>, party: &share::Party) {
     let held = ledger.textures();
     let allowed = match figure {
         None => u64::MAX,
-        Some(Figure {
-            used,
-            budget,
-            total,
-            ..
-        }) => {
+        Some(figure) => {
+            let Figure { used, budget, .. } = figure;
             let (more, less) = (
                 used.saturating_sub(held),
                 used.saturating_sub(held.saturating_add(gone)),
             );
-            let part = party.divide(total, (more, less), held.saturating_add(gone));
+            let part = party.divide(&figure, (more, less), held.saturating_add(gone));
             // the rest grows between two looks as well
             let fill = (budget - budget / HEADROOM).saturating_sub(part.asked);
             let least = fill.saturating_sub(more).min(part.least);
@@ -166,7 +168,8 @@ pub fn figure(device: &wgpu::Device) -> Option<Figure> {
         let empty = report
             .total_reserved_bytes
             .saturating_sub(report.total_allocated_bytes);
-        figure.used = figure.used.saturating_sub(empty);
+        figure.empty = empty.min(figure.used);
+        figure.used -= figure.empty;
     }
     Some(figure)
 }
@@ -178,7 +181,69 @@ fn system(device: &wgpu::Device) -> Option<Figure> {
 
 #[cfg(target_os = "linux")]
 fn system(device: &wgpu::Device) -> Option<Figure> {
-    vulkan(device)
+    let figure = vulkan(device)?;
+    #[cfg(feature = "libav")]
+    if let Some(figure) = nvidia(figure) {
+        return Some(figure);
+    }
+    Some(figure)
+}
+
+/// What NVIDIA's driver says of the card Vulkan draws on, process by process. Vulkan's own figure leaves out what CUDA
+/// and NVDEC hold, and a child that is no MOGA process says nothing of itself: an export's ffmpeg encodes on the card.
+#[cfg(all(target_os = "linux", feature = "libav"))]
+fn nvidia(vulkan: Figure) -> Option<Figure> {
+    let gpu = crate::media::nvml::named(vulkan.card?.0)?;
+    let (taken, _) = gpu.memory()?;
+    let processes = gpu.processes()?;
+    let party = share::party();
+    let (used, moga) = shares(
+        &processes,
+        std::process::id(),
+        |pid| party.says(pid),
+        parent,
+    );
+    Some(Figure {
+        used,
+        // what other programs hold comes off what MOGA's processes divide
+        budget: vulkan.total,
+        foreign: taken.saturating_sub(moga),
+        decoders: true,
+        ..vulkan
+    })
+}
+
+/// What `me` has of what each process holds, and what all of MOGA has. A process that does not speak for itself
+/// (`says`) is its nearest ancestor's that does.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(feature = "libav"), allow(dead_code))]
+fn shares(
+    processes: &[(u32, u64)],
+    me: u32,
+    says: impl Fn(u32) -> bool,
+    parent: impl Fn(u32) -> Option<u32>,
+) -> (u64, u64) {
+    let (mut mine, mut moga) = (0u64, 0u64);
+    for &(pid, bytes) in processes {
+        let mut line = std::iter::successors(Some(pid), |&pid| parent(pid));
+        if let Some(of) = line.find(|&pid| pid == me || says(pid)) {
+            moga = moga.saturating_add(bytes);
+            if of == me {
+                mine = mine.saturating_add(bytes);
+            }
+        }
+    }
+    (mine, moga)
+}
+
+/// The process that started `pid`, while that runs.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(feature = "libav"), allow(dead_code))]
+fn parent(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // after the name, which may have anything in it: the state, then the parent
+    let parent = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?;
+    parent.parse().ok().filter(|&pid| pid > 0)
 }
 
 /// What DXGI says of a D3D12 device's adapter.
@@ -257,6 +322,9 @@ pub(crate) fn adapter(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter3) -
         // an integrated GPU has little of its own and works in the system's
         total: own.max(info.Budget),
         card: None,
+        empty: 0,
+        foreign: 0,
+        decoders: true,
     })
 }
 
@@ -325,6 +393,9 @@ fn vulkan(device: &wgpu::Device) -> Option<Figure> {
         budget: budget.heap_budget[i],
         total: heap.size,
         card,
+        empty: 0,
+        foreign: 0,
+        decoders: false,
     })
 }
 
@@ -345,6 +416,9 @@ fn system(device: &wgpu::Device) -> Option<Figure> {
         budget: metal.recommendedMaxWorkingSetSize(),
         total: metal.recommendedMaxWorkingSetSize(),
         card,
+        empty: 0,
+        foreign: 0,
+        decoders: true,
     })
 }
 
@@ -464,6 +538,9 @@ mod tests {
                     budget,
                     total,
                     card,
+                    empty: 0,
+                    foreign: 0,
+                    decoders: true,
                 }),
                 &self.party,
             );
@@ -481,6 +558,9 @@ mod tests {
                     budget,
                     total,
                     card,
+                    empty: 0,
+                    foreign: 0,
+                    decoders: true,
                 }),
                 &self.party,
             );
@@ -579,6 +659,42 @@ mod tests {
         c.look_at(8 * 3 * FRAME);
         assert!(c.ledger.textures_over(), "a view nobody draws is asked");
         drop(kept);
+    }
+
+    /// An export's ffmpeg is the exporter's, not the Studio's that started the exporter; what no MOGA process started is
+    /// another program's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_that_says_nothing_is_its_nearest_ancestors_that_does() {
+        let (studio, node, exporter, ffmpeg, pages, game) = (10, 11, 12, 13, 14, 20);
+        let parent = |pid| match pid {
+            11 | 14 => Some(studio),
+            12 => Some(node),
+            13 => Some(exporter),
+            10 | 20 => Some(1),
+            _ => None,
+        };
+        let says = |pid| pid == studio || pid == exporter;
+        let all = [
+            (studio, 1),
+            (exporter, 2),
+            (ffmpeg, 4),
+            (pages, 8),
+            (game, 16),
+        ];
+        assert_eq!(shares(&all, studio, says, parent), (9, 15));
+        assert_eq!(shares(&all, exporter, says, parent), (6, 15));
+        // before it said anything itself
+        assert_eq!(shares(&all, exporter, |pid| pid == studio, parent), (6, 15));
+        let me = std::process::id();
+        let mut child = std::process::Command::new("sleep")
+            .arg("9")
+            .spawn()
+            .unwrap();
+        let found = super::parent(child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(found, Some(me));
     }
 
     /// The GPU's figure bounds textures alone: a clip's frames decoded into memory go on finding room.

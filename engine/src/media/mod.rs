@@ -57,7 +57,7 @@ mod inputs;
 pub mod libav;
 mod moving;
 #[cfg(all(feature = "libav", target_os = "linux"))]
-mod nvml;
+pub(crate) mod nvml;
 #[cfg(any(windows, test))]
 mod pace;
 mod pictures;
