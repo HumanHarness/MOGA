@@ -1,7 +1,6 @@
 // The kinetic type components (examples/kinetic-type, the @moga/kinetic-type bundle): each folder builds alone with the
 // same kinetic.ts, every schema is valid with its keyable props marked, typing never adds a space, captions keep
-// their keywords whole and their cues, and the library folder packs into one bundle of the five components and their
-// guide. No browser; scene CI renders them (examples/kinetic-type/golden).
+// their keywords whole and their cues, and the library folder packs into one bundle of the five components. No browser; scene CI renders them (examples/kinetic-type/golden).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -103,8 +102,8 @@ test('captions keep [keywords] whole and start at their cues, cut at the next', 
   assert.equal(spans[1]!.to, 4);
 });
 
-test('the library folder packs as one bundle: five components and their guide', () => {
+test('the library folder packs as one bundle: five components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'kinetic-type');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:kinetic-type']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });

@@ -251,7 +251,7 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   assert.ok(!fs.existsSync(path.join(opened.dir, 'media', 'music.mp3')));
   await run(createContext(opened.dir), 'fetch_media', {});
   assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'music.mp3')).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', 'music.mp3'))));
-  await assert.rejects(run(user, 'hub_import', { name: 'moga-sample', items: ['component:m3e-button'] }), /opens whole/);
+  await assert.rejects(run(user, 'hub_import', { name: 'moga-sample', items: ['component:m3e-button'] }), /no item component:m3e-button/);
   // a name stays one kind
   await assert.rejects(run(ctx, 'hub_publish', { tag: 'm3e-button', version: '9.0.0', name: 'moga-sample', preview: false }), /is a project/);
 });

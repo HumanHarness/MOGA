@@ -14,6 +14,14 @@ const GROUPS: string[][] = [
   ['字幕', '字幕条', 'caption', 'subtitle', 'subtitles'],
   ['预告', '预告片', 'teaser', 'trailer'],
   ['宣传片', '宣传', '广告', 'promo', 'commercial'],
+  ['发布', '发布会', '上线', 'launch', 'release'],
+  ['讲解', '解说', '教程', '科普', 'explainer', 'tutorial'],
+  ['产品', 'product'],
+  ['数据', '统计', 'data'],
+  ['图表', 'chart', 'graph'],
+  ['手机', 'phone', 'mobile'],
+  ['电脑', '笔记本', 'laptop'],
+  ['界面', 'ui', 'interface'],
   ['章节', '章节卡', 'chapter'],
   ['标志', 'logo', '徽标'],
   ['标题', 'title', 'headline'],
@@ -153,6 +161,19 @@ export function pieces(word: string): string[] {
   }
   flush();
   return [...new Set(out.filter((p) => p.trim()))];
+}
+
+// English words that carry no ask in a sentence a person or an agent searches with
+const STOP_EN = new Set('a an and are as at be by can do for from i in is it like make me my of on or our that the this to we with you your'.split(' '));
+
+/** A sentence as the words it asks for, each with the words that ask for the same ("产品发布 video" → 产品 or product,
+ * 发布 or launch, video or clip): for a search that ranks by how many of them a thing holds. Words that ask for nothing
+ * are left out, unless there are no others. */
+export function askedFor(sentence: string): string[][] {
+  const words = joinPhrases(normalize(sentence).split(/\s+/).filter(Boolean));
+  const asking = words.filter((w) => !STOP_EN.has(w));
+  const all = (asking.length ? asking : words).flatMap((w) => pieces(w));
+  return [...new Set(all.length ? all : words)].map(alternatives);
 }
 
 /** The colour words a hex colour is found by: its hue (红, red), or black, white or gray. */

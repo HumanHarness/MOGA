@@ -18,7 +18,6 @@
     "component:terminal-card": "industrial-ui",
     "component:ticker-band": "industrial-ui",
     "component:wide-title": "industrial-ui",
-    "skill:industrial-ui": "industrial-ui",
     "token:iu.type.body": "industrial-ui",
     "token:iu.type.caption": "industrial-ui",
     "token:iu.type.display": "industrial-ui",

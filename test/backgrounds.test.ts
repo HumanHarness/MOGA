@@ -1,7 +1,7 @@
 // The background components (examples/backgrounds, the @moga/backgrounds bundle): each folder builds alone with the
 // same bg.ts, every schema is valid with its keyable props marked, colours parse from every form the scheme gives,
 // scheme roles and written colours mix in a list, fades meet at the element's ends, beats run once each, the shaders draw from a hash (never
-// a random source), and the library folder packs into one bundle of the five components and their guide.
+// a random source), and the library folder packs into one bundle of the five components.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -74,8 +74,8 @@ test('every frame comes from time alone: no random source in any component', () 
       assert.doesNotMatch(fs.readFileSync(path.join(DIR, 'components', tag, f), 'utf8'), /Math\.random|Date\.now|performance\.now/, `${tag}/${f}`);
 });
 
-test('the library folder packs as one bundle: five components and their guide', () => {
+test('the library folder packs as one bundle: five components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'backgrounds');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:backgrounds']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });

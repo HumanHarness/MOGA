@@ -8,7 +8,6 @@
     "component:laptop-frame": "product-ui",
     "component:phone-frame": "product-ui",
     "component:spot-light": "product-ui",
-    "component:toast-note": "product-ui",
-    "skill:product-ui": "product-ui"
+    "component:toast-note": "product-ui"
   }
 }

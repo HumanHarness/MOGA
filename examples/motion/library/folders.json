@@ -6,7 +6,6 @@
     "component:lower-third": "motion",
     "component:quote-card": "motion",
     "component:subtitle-track": "motion",
-    "component:title-card": "motion",
-    "skill:motion-cards": "motion"
+    "component:title-card": "motion"
   }
 }

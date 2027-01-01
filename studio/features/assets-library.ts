@@ -245,6 +245,7 @@ export const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^合成 · ([\d.]+) s · (\d+) 个元素/, (_, d, n) => tr('library.detail.composition', { d, n })],
   [/^技能 · 这个工程的/, () => tr('library.detail.skill_project')],
   [/^技能 · MOGA 自带/, () => tr('library.detail.skill_builtin')],
+  [/^技能 · 来自素材包/, () => tr('library.detail.skill_package')],
   [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],
   [/^规则 · 风格/, () => tr('library.detail.rule_style')],
   [/^规则 · 代码/, () => tr('library.detail.rule_code')],

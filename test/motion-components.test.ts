@@ -1,6 +1,6 @@
 // The motion components (examples/motion, the @moga/motion bundle): each folder builds alone with the same motion.ts,
 // every schema is valid with its keyable props marked, holds follow the element's end, and the library folder packs
-// into one bundle of the six components and their guide. No browser; scene CI renders them (examples/motion/golden).
+// into one bundle of the six components. No browser; scene CI renders them (examples/motion/golden).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,8 +45,8 @@ test('reading time and units follow the language', () => {
   assert.ok(staggerOf(30, false) * 29 <= 0.6 + 1e-9);
 });
 
-test('the library folder packs as one bundle: six components and their guide', () => {
+test('the library folder packs as one bundle: six components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'motion');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:motion-cards']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });
