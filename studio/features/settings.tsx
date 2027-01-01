@@ -7,7 +7,7 @@
 // open-source projects it is built on.
 import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { CloudSyncRow } from './cloud-sync';
-import { cleanup, computed, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { computed, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -36,6 +36,7 @@ import { actionsOf, choosePreset, custom, presetNow, keyLabel, keysAt, PRESETS, 
 import { CHOICES, SCOPES, slot, type Scope } from '../key-presets';
 import { UpdateRow } from './update';
 import { DiskCaches } from './settings-caches';
+import { MemoryRows } from './settings-memory';
 import { HalvesSwitch } from './timeline-halves';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
@@ -385,75 +386,6 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
     return tr(`settings.launch.${value}`);
   },
 }));
-const MEMORY_CAPS = [0, 2, 4, 8, 16];
-const gb = (n: number) => `${n.toFixed(1)} GB`;
-/** What MOGA may use of this device's memory and of its GPU's, and uses now (ops/memory.ts, ops/video-memory.ts). */
-function MemoryRows() {
-  const state = signal<Awaited<ReturnType<typeof read>> | null>(null);
-  const read = () => rpc('memory', {});
-  const look = () => void read().then((m) => state.set(m));
-  look();
-  // what is held moves as things run: read again while the page is shown
-  const timer = setInterval(look, 2000);
-  cleanup(() => clearInterval(timer));
-  const line = () => {
-    const u = state()?.in_use;
-    if (!u) return '';
-    const parts = { total: gb(u.total), preview: gb(u.preview), engines: gb(u.engines), rest: gb(u.rest) };
-    const now = tr('settings.memory_in_use', parts);
-    return u.spare ? `${now}${tr('settings.memory_spare', { spare: gb(u.spare) })}` : now;
-  };
-  const videoLine = () => {
-    const v = state()?.video;
-    if (!v?.total) return '';
-    const now = tr('settings.video_memory_in_use', { used: gb(v.in_use ?? 0), total: gb(v.total) });
-    return v.spare ? `${now}${tr('settings.memory_spare', { spare: gb(v.spare) })}` : now;
-  };
-  // a GPU with its own memory that MOGA draws on; one that works in the computer's has no limit of its own
-  const total = computed(() => state()?.video.total ?? 0);
-  return (
-    <>
-      <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
-        <MemoryPick cap={() => state()?.cap} onPick={(gib) => rpc('set_memory', { gib })} caps={MEMORY_CAPS} line={line} testID="settings-memory" />
-      </Row>
-      {() =>
-        total() ? (
-          <Row title={tr('settings.video_memory')} body={tr('settings.video_memory_body')}>
-            <MemoryPick
-              cap={() => state()?.video.cap}
-              onPick={(gib) => rpc('set_video_memory', { gib })}
-              caps={MEMORY_CAPS.filter((g) => g < total())}
-              line={videoLine}
-              testID="settings-video-memory"
-            />
-          </Row>
-        ) : null
-      }
-    </>
-  );
-}
-/** A limit in GB, and what is used of it. */
-function MemoryPick(p: { cap: () => number | undefined; onPick: (gib: number) => Promise<unknown>; caps: number[]; line: () => string; testID: string }) {
-  // what was picked, until the engine says it
-  const picked = signal<number | null>(null);
-  const items = p.caps.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
-  return (
-    <View class="gap-(--space-3)">
-      <Segmented
-        value={String(picked() ?? p.cap() ?? 0)}
-        onChange={(v) => {
-          picked.set(Number(v));
-          void p.onPick(Number(v));
-        }}
-        items={items}
-        testID={p.testID}
-      />
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={`${p.testID}-use`}>
-        {p.line()}
-      </Text>
-    </View>
-  );
-}
 const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 'fidelity'] as const).map((value) => ({
   value,
   get label() {
@@ -519,7 +451,7 @@ export function Page(props: { id: Section }) {
             <LanguagePick testID="settings-ui-lang" />
           </Row>
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
-          {WEB ? null : <MemoryRows />}
+          {WEB ? null : <MemoryRows Row={Row} />}
           {/* a tab's caches are in the browser's own storage, kept to its limit there */}
           {WEB ? null : (
             <Row title={tr('settings.caches')} body={tr('settings.caches_body')}>

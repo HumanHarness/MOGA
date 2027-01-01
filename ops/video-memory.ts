@@ -5,7 +5,6 @@
 // has no such limit: its textures are in MOGA's memory (ops/memory.ts), and no process says anything here.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { VideoMemory } from '../core/settings-rpc.ts';
 import { home } from './home.ts';
 import { alive } from './memory-ledger.ts';
 import { readSettings, writeSetting } from './memory.ts';
@@ -46,7 +45,7 @@ const gib = (bytes: number) => Math.round((bytes / 2 ** 30) * 10) / 10;
 
 /** The limit and what the GPU MOGA draws on has and holds of it now; without `total` where no MOGA process draws, or on
  * a GPU that works in the computer's memory. */
-export function videoMemoryState(): VideoMemory {
+export function videoMemoryState(): { cap: number; total?: number; in_use?: number; spare?: number } {
   const cap = videoMemoryCap();
   // a laptop's windows and exports draw on one of its GPUs; of several, the one most drawn on
   const cards = new Map<string, Entry[]>();
