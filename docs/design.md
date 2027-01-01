@@ -71,6 +71,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/note-frame-files.ts`
   - `ops/feedback.ts`
   - `core/feedback-targets.ts`
+  - `core/page-parts.ts`
   - `core/feedback-place.ts`
   - `core/feedback-carry.ts`
   - `ops/feedback-carry.ts`
@@ -416,6 +417,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-export.ts`
   - `ops/loudness.ts`
   - `core/loudness-rpc.ts`
+  - `ops/baked-folder.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
   - `ops/page-domains.ts`

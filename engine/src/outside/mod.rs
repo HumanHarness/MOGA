@@ -76,6 +76,9 @@ pub use moga_format::outside::ParamValue;
 /// The virtual clock and `window.moga`, run in each page before its scripts (docs/decisions/html-pages.md, sections 1
 /// and 3): by CEF ([`cef`]) and by a browser that draws pages itself with HTML-in-Canvas.
 pub const SHIM: &str = include_str!("shim.js");
+/// What a page draws in one place, for a page opened to be asked that and never drawn from
+/// (docs/decisions/html-pages.md#picking-what-a-page-draws). Apart from [`SHIM`], whose text names every kept frame.
+pub const PICK: &str = include_str!("pick.js");
 /// The version of MOGA's own style sheets (own_sheets.rs, by build.rs). They are in no page's folder.
 const OWN_SHEETS: &str = env!("MOGA_SHEETS");
 /// How long an export waits for a frame's promises before the page shows `LATE`.
@@ -418,6 +421,19 @@ pub trait OutsideRenderer {
     /// that it is sent on to its next at once and no page holds up another.
     fn pump(&mut self, budget: Duration, first: bool) {
         let _ = (budget, first);
+    }
+
+    /// What `request`'s page draws in `area` ([x, y, w, h] in its own pixels; no size: a point) at its time, as the page
+    /// says it ([`PICK`]), in JSON. Asked of a page of its own: the one drawn is left where it is.
+    /// Given up once `left` says that nobody waits for it.
+    fn parts(
+        &mut self,
+        request: &Request,
+        area: [f64; 4],
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<String, String> {
+        let _ = (request, area, left);
+        Err("this renderer does not say what a page draws".into())
     }
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.

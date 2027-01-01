@@ -12,12 +12,12 @@ import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { examplesFor, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
+import { examplesFor, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
 import { noteAttrs } from './note-attrs.ts';
 import { whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
 import { tsxWhere } from '../ops/tsx-where.ts';
-import { exampleAttrs, trailOf } from './pointed-context.ts';
+import { exampleAttrs, moreSaid, pagesSaid, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
@@ -294,7 +294,7 @@ export class Chats {
       const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
       const about = { t: q.t, to: q.to, layers: q.layers, nodes: q.nodes, track: q.track, region: q.region };
       const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${nodesAttr(q.nodes)}${q.track ? ` track="${q.track}"` : ''}/>`;
-      return (brief ? short : this.pointed('moment', attrs, q.composition, about, '', undefined, shown)) + keysTags(q.keys);
+      return (brief ? short : this.pointed('moment', attrs, q.composition, about, '', undefined, shown)) + moreSaid(q);
     }
     if (q.kind === 'note') {
       if (q.on) return noteOnTag(this.project, q.on, q.id);
@@ -302,7 +302,7 @@ export class Chats {
       return n ? this.noteRef('note', q.composition, n, brief, shown) : `<note id="${q.id}" composition="${q.composition}"/>`;
     }
     const e = new Library(this.project).examples().find((x) => x.id === q.id);
-    return e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`;
+    return e ? `<example ${exampleAttrs(e)}>${e.note}${pagesSaid(e.inPage)}</example>` : `<example id="${q.id}"/>`;
   }
 
   private current(name: string, pointed = false): string {
@@ -345,7 +345,7 @@ export class Chats {
 
   private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
     const [head, about] = [(tag === 'note' ? '' : 'kind="note" ') + noteAttrs(n, composition), { ...n, nodes: nodePaths(n.targets, composition) }];
-    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, about, n.text, n.id, shown)) + keysTags(n.targets);
+    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, about, n.text, n.id, shown)) + moreSaid(n);
   }
 
   /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
@@ -374,14 +374,14 @@ export class Chats {
       }
       if (r.kind === 'example') {
         const e = lib.examples().find((x) => x.id === r.id);
-        return e ? `<${tag} kind="example" ${exampleAttrs(e)}>${e.note}</${tag}>` : `<${tag} kind="example" id="${r.id}"/>`;
+        return e ? `<${tag} kind="example" ${exampleAttrs(e)}>${e.note}${pagesSaid(e.inPage)}</${tag}>` : `<${tag} kind="example" id="${r.id}"/>`;
       }
       if (r.kind === 'reference') {
         const v = probeReference(this.project.dir, filePath(this.project.dir, r.id));
         const es = examplesFor(this.project, 'chat', { reference: v.path });
         const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
         return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
-          .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
+          .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}${pagesSaid(e.inPage)}</example>`)
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'codebase') {

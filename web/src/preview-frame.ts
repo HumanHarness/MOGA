@@ -13,7 +13,7 @@ export async function storePreviewFrame(project: string, kind: 'engine' | 'pages
   const file = bakedFramePath(project, name, kind);
   if (local.memory || !file || !isProjectFolder(project) || !(await validFrame(name, bytes)) || signal.aborted || !fs.existsSync(project + '/moga.json'))
     return false;
-  if (!putBakedFrame(project, name, bytes, true, kind)) return false;
+  if (!(await putBakedFrame(project, name, bytes, true, kind))) return false;
   await flush();
   if (signal.aborted || pendingChange(file)) return false;
   const { dir, name: leaf } = await dirFor(await opfs(), file.slice(ROOT.length + 1), false);

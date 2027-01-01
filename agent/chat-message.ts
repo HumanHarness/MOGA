@@ -1,4 +1,5 @@
 import type { Ref } from '../core/chat-ref.ts';
+import type { InPage } from '../core/page-parts.ts';
 import type { Keys } from '../ops/feedback.ts';
 import type { EngineId, ToolCall } from './engines.ts';
 import type { Later } from './held.ts';
@@ -9,7 +10,18 @@ export type Region = { x: number; y: number; w: number; h: number };
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; nodes?: string[]; track?: string; keys?: Keys[] }
+  | {
+      kind: 'moment';
+      composition: string;
+      t: number;
+      to?: number;
+      region?: Region;
+      inPage?: InPage[];
+      layers?: string[];
+      nodes?: string[];
+      track?: string;
+      keys?: Keys[];
+    }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; on?: string /* a library item's comment: composition '' */; id: string };
 /** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */

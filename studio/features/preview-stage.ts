@@ -46,6 +46,8 @@ import { clearHover, hoverAgain } from './element-hover';
 import { hoverPick, pickedNow } from './frame-pick';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { stageTune, type Tuned } from './stage-tune';
+/** A page may seek its whole way to the moment before it says what it draws there (runtime/engine-client.ts PICK_MS). */
+const PAGE_MS = 35_000;
 
 export type { Hit, Near, Picked } from './geometry-queries';
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
@@ -61,6 +63,8 @@ export const st = perScope(() => ({
   componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   geometry: geometryQueries<GeometryReply>(),
+  /** What pages draw somewhere: a page seeks to the moment first, which the frame's own queries do not wait for. */
+  pages: geometryQueries<GeometryReply>(),
   queryTab: '',
   queryView: 0,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
@@ -186,6 +190,7 @@ function forget() {
   const own = st();
   own.headT = own.lastT = -1;
   own.geometry.reset();
+  own.pages.reset();
   own.frameHost = null;
   own.lastView = null;
   own.drawnKey = '';
@@ -503,6 +508,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     }
     playAt(from);
   } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
+  else if (m.type === 'parts') st().pages.receive(m as GeometryReply);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hoverPick(m.seq, r);
@@ -512,6 +518,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
 export function load() {
   const w = here();
   st().geometry.reset();
+  st().pages.reset();
   const seq = ++st().loadSeq;
   stageLoads().start(seq);
   st().loadAt = Date.now();
@@ -573,6 +580,7 @@ scopeEffect(() => {
     own.queryTab = key;
     own.queryView++;
     own.geometry.reset();
+    own.pages.reset();
   }
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;
@@ -655,16 +663,22 @@ export function stageOwner() {
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
 export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point' | 'poses', args: object) {
+  return sent('geometry', type, args);
+}
+function sent(queue: 'geometry' | 'pages', type: string, args: object, wait?: number) {
   const w = here();
   const own = st();
   const current = stageOwner();
-  return own.geometry
-    .ask(type, (seq) =>
-      w.run(() => {
-        if (!current() || !own.web || !untracked(ready) || comparing()) return false;
-        post({ type, seq, ...args });
-        return true;
-      }),
+  return own[queue]
+    .ask(
+      type,
+      (seq) =>
+        w.run(() => {
+          if (!current() || !own.web || !untracked(ready) || comparing()) return false;
+          post({ type, seq, ...args });
+          return true;
+        }),
+      wait,
     )
     .then((answer) => (current() ? answer : null));
 }
@@ -678,6 +692,15 @@ export async function pickAt(x: number, y: number) {
 export async function hit(t: number, region: Region, to?: number, path?: [number, number][]): Promise<Hit | null> {
   const m = await measure('hit', { t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
   return m && { scene: m.scene ?? '', layers: m.layers ?? [], boxes: m.boxes ?? {}, ...(m.codeLayers ? { codeLayers: m.codeLayers } : {}) };
+}
+
+/** What the pages those Html elements show draw in an area of the frame at t, in composition pixels (no size: a point),
+ * as the pages say (docs/decisions/html-pages.md#picking-what-a-page-draws), one answer for each: null for what is not a
+ * page or cannot be asked yet. Null for all when they did not answer in time, or a newer ask took this one's place:
+ * only the last place pointed at is waited for. */
+export async function partsAt(layers: string[], region: Region, t: number, wait = PAGE_MS) {
+  st().pages.reset();
+  return (await sent('pages', 'parts', { layers, region, t }, wait))?.parts ?? null;
 }
 
 /** What is drawn nearest to the picked elements at this frame or the ends of a note's stretch. */

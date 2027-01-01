@@ -9,6 +9,7 @@ import { pickedNodes } from './graph-select';
 import { keyOf } from './key-pick';
 import { keyPicked } from './key-picked';
 import { pickedLayers } from './tsx-pick';
+import { pagesOf } from './tab-views';
 import { tsxPick } from './tsx-picked';
 
 /** Puts what is selected into the composer, as a moment of the video with the component and the stretch named, and
@@ -40,7 +41,7 @@ function momentOf(s: Selection | null, picked: ReturnType<typeof pickedKeyInput>
     composition: noteComposition(),
     t: +t.toFixed(3),
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
-    ...(s?.region ? { region: s.region } : {}),
+    ...(s?.region ? { region: s.region, ...pagesOf(s) } : {}),
     ...(layers.length ? { layers } : {}),
     // nodes picked in the graph view: the quote is about them, in their layer
     ...(s?.layer && pickedNodes().length ? { nodes: pickedNodes().map((n) => `${s.layer}/${n}`) } : {}),
@@ -53,7 +54,7 @@ export const saidMoment = scopedComputed(() => (subject() || !noteComposition() 
 /** Takes the circled region out of what the words are about: what was in it stays picked. */
 export const dropRegion = () => {
   const s = selection();
-  if (s?.region) selection.set({ ...s, region: undefined });
+  if (s?.region) selection.set({ ...s, region: undefined, pageParts: undefined });
 };
 /** Takes one value's keyframes out of what the words are about, and lets them go on the timeline. */
 export const dropKeys = (index: number) => {

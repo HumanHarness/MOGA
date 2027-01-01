@@ -49,7 +49,7 @@ import { presenceHost } from '../ops/presence-agent.ts';
 import { idOf, onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
-import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
+import { closePages, frame, pagesFor, pagesWaiting, spoken } from './pages.ts';
 import { keepAlive } from './stream.ts';
 import { bakedFramePath, bakedLetGo, bakedStamp, keptFrames, namedStamp, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
@@ -242,7 +242,9 @@ export function createHandler(
         if (req.method === 'PUT') {
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
-          const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          // when the film the frame is of came to stand as it does (studio/ext/moga-native/src/stage.rs)
+          const since = Number(req.headers['x-moga-since']) || undefined;
+          const saved = await putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind, since);
           const gone = bakedLetGo(project.dir);
           const headers = { 'cache-control': 'no-store', ...(kind === 'engine' && gone !== undefined && { 'x-moga-let-go': Math.floor(gone) }) };
           return void res.writeHead(saved ? 204 : 507, headers).end();
@@ -377,16 +379,21 @@ export function createHandler(
         for await (const c of req) chunks.push(c as Buffer);
         const pages = pagesFor(project.dir);
         const waiting = pages && pagesWaiting();
-        const ask: unknown = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-        // sent as they come: each page frame is wanted as soon as it is drawn
+        const ask = JSON.parse(Buffer.concat(chunks).toString() || '{}') as { parts?: unknown };
         const left = new AbortController();
         res.on('close', () => left.abort());
+        // what a page draws in one place: words, not pictures
+        if (ask.parts) {
+          const said = waiting || (await pages?.asked.ask(ask, { part() {}, left: left.signal }).catch((e: Error) => frame({ error: e.message })));
+          return json(res, 200, said ? spoken(said) : { error: 'no moga-gpu built with --features cef: a page cannot be asked what it draws' });
+        }
+        // sent as they come: each page frame is wanted as soon as it is drawn
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
         const hearing = { part: (b: Buffer) => void res.write(b), left: left.signal };
         const answer = waiting
           ? waiting
           : pages
-            ? await pages.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
+            ? await pages.draws.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
             : frame({
                 error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing',
               });

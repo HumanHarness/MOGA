@@ -1,3 +1,4 @@
+import type { InPage } from './page-parts.ts';
 import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Label } from './labels.ts';
 import type { Attempt, CloseReason, FeedbackVersion, NoteReply, Who } from './types.ts';
@@ -175,6 +176,8 @@ export type Example = {
   from?: number;
   to?: number;
   region?: Region;
+  /** What the pages (Html elements) under the region drew there when it was written (core/page-parts.ts). */
+  inPage?: InPage[];
   /** A layer judged over part of its time: from/to on the element's own clock (0 is where it starts). */
   local?: { from: number; to: number };
   /** Layers inside the region when it was drawn. */

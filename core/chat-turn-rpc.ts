@@ -2,6 +2,7 @@
 // how full its context is, an orchestrator's assignment resolved, a note marked read, and a Studio window saying where it
 // is. The inputs the operation registry and the Studio's Hono client share for chat_send, withdraw_message, answer_agent,
 // chat_context, resolve_assignment, mark_read and presence_set, and what each answers.
+import { inPageField } from './page-parts.ts';
 import { CHAT_REF_KINDS } from './chat-ref.ts';
 import { ENGINE, MODEL, PROVIDER, type ContextUsage, type Message } from './chat-rpc.ts';
 import { noteOnField } from './note-rpc.ts';
@@ -58,6 +59,7 @@ export const QUOTES = {
       t: timeFields.t,
       to: timeFields.t,
       region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
+      inPage: inPageField,
       layers: { type: 'array', items: { type: 'string' } },
       nodes: { type: 'array', items: { type: 'string' }, description: 'Nodes of those layers it is about, each layer/node' },
       track: { type: 'string' },

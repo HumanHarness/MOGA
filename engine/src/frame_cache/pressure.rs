@@ -383,6 +383,136 @@ fn window_seed_2385() {
     assert!(seen.into_iter().all(|op| op));
 }
 
+/// With room in the budget and on the GPU, whole frames stop at their own limit: the film's rest is on the disk, and
+/// comes back from there without taking the window's frames.
+#[test]
+fn whole_frames_stop_at_their_limit_and_the_rest_comes_from_disk() {
+    let store = Arc::new(TestStore::default());
+    let mut cache = with_disk(&store);
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    let each = cache.cost((16, 8, format));
+    let ledger = cache.ledger.clone();
+    ledger.size_frames(24 * each * 8);
+    let place = |film: i64| Place {
+        at: film as u64,
+        film,
+    };
+    let red = frame("#ff0000", None);
+    for film in 0..96 {
+        cache.playhead(film, film + 15);
+        at_place(&mut cache, &mut gpu, &mut painter, &red, place(film));
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+        assert!(ledger.frames() <= ledger.frames_most());
+    }
+    let most = ledger.frames_most();
+    assert!(ledger.frames() + each > most, "{} of {most}", ledger.frames());
+    assert!(ledger.used() < ledger.fills_to() / 2, "the budget has room");
+    // dragged back to where nothing is in memory
+    let gone = (0..80).find(|f| !cache.holds_place(place(*f))).unwrap();
+    cache.playhead(gone, gone + 15);
+    for film in gone..gone + 16 {
+        cache.want(&gpu, place(film), (16, 8, format));
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while cache.reading_back() {
+        assert!(std::time::Instant::now() < end);
+        cache.tend(&gpu);
+        assert!(ledger.frames() <= ledger.frames_most());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!((gone..gone + 16).all(|f| cache.holds_place(place(f))));
+}
+
+/// A play longer than memory leaves every frame on the disk, though the writer falls behind now and then: a write put
+/// off is made as soon as it can be, not at the next rest, when its frame may be gone.
+#[test]
+fn a_play_longer_than_memory_leaves_every_frame_on_the_disk() {
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+    /// Writes nothing while it is held.
+    #[derive(Default)]
+    struct Held(TestStore, Mutex<bool>, Condvar);
+    impl Held {
+        fn hold(&self, held: bool) {
+            *self.1.lock().unwrap() = held;
+            self.2.notify_all();
+        }
+    }
+    impl disk::Store for Held {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.get(name)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            drop(self.2.wait_while(self.1.lock().unwrap(), |held| *held));
+            self.0.put(name, bytes)
+        }
+    }
+    let store = Arc::new(Held::default());
+    let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+    cache.keep_on_disk(store.clone(), "stamp-a");
+    cache.verify_writes();
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let ledger = cache.ledger.clone();
+    ledger.size_frames(32 * cache.cost(size) * 8);
+    let end = Instant::now() + Duration::from_secs(60);
+    for film in 0..160 {
+        // for less time than memory holds, and the writer keeps up the rest of the time, however slow the machine
+        let held = (8..20).contains(&(film % 40));
+        store.hold(held);
+        // the display shows each frame four times
+        for _ in 0..4 {
+            cache.playhead(film, film + 15);
+            cache.give_way();
+            cache.tend(&gpu);
+            let red = frame(&format!("#{:02x}0000", film + 1), None);
+            let at = film as u64;
+            at_place(&mut cache, &mut gpu, &mut painter, &red, Place { at, film });
+            while !held && cache.stats().disk.pending_writes > 0 {
+                assert!(Instant::now() < end, "{:?}", cache.stats());
+                cache.tend(&gpu);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+    let kept = |film: i64| {
+        let at = film as u64;
+        let key = cache.place_key(Place { at, film });
+        cache.kept.contains_key(&key)
+            || disk::Store::get(&*store, &disk::name(key, "stamp-a", 16, 8, size.2)).is_some()
+    };
+    let lost: Vec<_> = (0..160).filter(|f| !kept(*f)).collect();
+    assert!(cache.stats().evicted > 0 && cache.stats().disk.skipped > 0);
+    assert!(lost.is_empty(), "nowhere: {lost:?}, {:?}", cache.stats());
+}
+
+/// What the driver takes for a frame is what is counted, from the first one made on: more than its pixels.
+#[test]
+fn a_frame_is_counted_at_what_the_driver_takes_for_it() {
+    let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+    cache.measure = |_, texture| Some(u64::from(texture.width() * texture.height()) * 6);
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let pixels = cache.cost(size);
+    let ledger = cache.ledger.clone();
+    ledger.size_frames(8 * 8 * pixels);
+    let red = frame("#ff0000", None);
+    for film in 0..12 {
+        let at = film as u64;
+        at_place(&mut cache, &mut gpu, &mut painter, &red, Place { at, film });
+    }
+    assert!(cache.cost(size) > pixels);
+    let frames = cache.stats().frames as u64;
+    assert_eq!(ledger.frames(), frames * cache.cost(size));
+    assert!(frames > 0 && ledger.frames() <= ledger.frames_most());
+    drop(cache);
+    assert_eq!((ledger.frames(), ledger.used()), (0, 0));
+}
+
 #[test]
 fn a_loop_preserves_its_start_instead_of_reading_the_entire_film_again() {
     let store = Arc::new(TestStore::default());
@@ -1322,12 +1452,12 @@ fn rest_and_pressure(of: u32, again: bool) {
         at: film as u64,
         film,
     };
-    let mut seen = [false; 8];
+    let mut seen = [false; 10];
     let mut expected = HashMap::new();
     // as the stage's `PausedRead`: a wake does not ask again for what the pause asked for
     let mut asked = None;
     for step in 0..400 {
-        let op = random(8) as usize;
+        let op = random(10) as usize;
         seen[op] = true;
         match op {
             0 => film = i64::from(random(FILM as u32)),
@@ -1343,6 +1473,9 @@ fn rest_and_pressure(of: u32, again: bool) {
                 drop(block.take());
                 block = Some(ledger.charge(Class::Now, u64::from(random(60)) * 1024));
             }
+            // the whole frames' own limit, from none to more than the film
+            8 => ledger.size_frames(u64::from(random(24)) * 1024 * 8),
+            9 => ledger.size_frames(u64::MAX),
             _ => block = None,
         }
         let mut turn = |cache: &mut FrameCache, film: i64, playing: bool| {
@@ -1367,6 +1500,12 @@ fn rest_and_pressure(of: u32, again: bool) {
             assert_eq!(
                 px, want,
                 "seed {of} step {step} op {op} film {film} hit {hit}"
+            );
+            assert!(
+                ledger.frames() <= ledger.frames_most(),
+                "seed {of} step {step} op {op}: {} of {}",
+                ledger.frames(),
+                ledger.frames_most()
             );
             if again || paused.is_none() || paused != asked {
                 for f in film..(film + 15).min(FILM) {

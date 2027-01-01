@@ -534,7 +534,7 @@ memory account would lend the same bytes again to a decoder or a job. So:
 **Built so far** (`engine/src/memory/video.rs`): the figure as a second limit on the textures the preview keeps for
 later (whole frames, layers), on every device, beside the budget they are already counted in. Once a second the
 account's thread asks the system (Vulkan's memory budget, Direct3D 12's through DXGI, Metal's working set) and leaves the kept textures what the
-rest of the process does not use, an eighth of the figure kept free. Five rules:
+rest of the process does not use, an eighth of the figure kept free. Seven rules:
 
 - **What was let go is in use for a moment longer, and nobody says until when.** So after a give-back the rest is
   known only between two bounds, and the limit moves only as far as both agree. Counted as somebody else's it takes
@@ -548,6 +548,13 @@ rest of the process does not use, an eighth of the figure kept free. Five rules:
   difference in what is held, lends bytes the GPU still reads (`GrantLanding.tla`, `ByTheClock` and `ByDifference`).
 - **A full preview at rest is woken for a whole frame more, not for each byte.** The figure moves a little all the
   time. Only the limit that holds the cache back counts, against the least it has been since the cache was full.
+- **Whole frames have a limit of their own**: an eighth of the GPU's memory, 1 GB at most, whatever the budget and the
+  figure leave (#3236). With those two alone a card with room was filled for a second play that may never come: one play
+  of a 60 s film left 3.4 GB. The disk has every frame dear to draw, so past the limit a frame is read back rather than
+  drawn; on the drawing thread that costs a copy. Where the GPU works in the system's memory, the eighth is of what the
+  system lets it use. Layers are not in it: nothing on disk stands for them (`KeptShare` in `VideoMemory.tla`).
+- **A frame is counted at what the driver takes for it**, not at its pixels: rows and tiles are filled up, a third
+  more at 694×390 on an NVIDIA card. Layers are still counted at their pixels.
 - **Only what is kept for later goes.** Read-ahead and the frame shown are not bounded by it: a clip decoded into
   memory plays on whatever the GPU is short of.
 

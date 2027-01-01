@@ -2,7 +2,7 @@
 // read back once, kept losslessly as MOG2 (engine/src/baked.rs) under its key (the engine's `key`, an XXH3-128 of
 // everything it draws and the project's files), and shown from there the next time it plays. They live in
 // out/baked/engine/, this computer's cache (in OPFS on the web), kept to the preview's bake budget: past it, the
-// frames used (written or read) longest ago go first. The preview, and the desktop's native stage (the engine's frame
+// frames used (written or read) longest ago go first, but not those of the film being played (ops/baked-folder.ts). The preview, and the desktop's native stage (the engine's frame
 // cache, engine/src/frame_cache/disk.rs), read them as files (/baked/engine/<key>.rgba.z) and write them here (PUT);
 // `bakedStamp` is the word for the project's files that every key includes; the desktop's preview takes the files its
 // composition names one by one (`namedStamp`).
@@ -14,22 +14,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createXXHash128 } from 'hash-wasm';
 import crypto from 'node:crypto';
+import { BakedFolder } from './baked-folder.ts';
 import { frameReadBudget, GIB, MIB, bakeBudget, leavesRoom, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
 
 export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
 /** Which baked frames: the engine preview's whole frames, or `<Html>` pages' own. */
 export type BakedKind = 'engine' | 'pages';
 const FOLDER: Record<BakedKind, string> = { engine: BAKED_ENGINE, pages: path.join('out', 'baked', 'pages') };
-const budgetOf = (kind: BakedKind, inTab: boolean) =>
-  kind === 'engine' ? bakeBudget(inTab) : inTab ? Math.min(PAGE_FRAME_BUDGET, TAB_BUDGET) : PAGE_FRAME_BUDGET;
+const budgetOf = (projectDir: string, kind: BakedKind, inTab: boolean) =>
+  kind === 'engine' ? bakeBudget(projectDir, inTab) : inTab ? Math.min(PAGE_FRAME_BUDGET, TAB_BUDGET) : PAGE_FRAME_BUDGET;
 const NAME = /^[0-9a-f]{32}\.rgba\.z$/;
 /** A frame on its way to its name (`putBakedFrame`); one older than PART_AGE was left by a writer that stopped. */
 const PART = /^[0-9a-f]{32}\.rgba\.z\..+\.part$/;
 const PART_AGE = 60_000;
 /** What a baked frame may weigh: a 4K frame is 1.3–2.7 MB as MOG2; one stored raw is 33 MB. */
 const MOST = 64 * 2 ** 20;
-// past the budget the folder drops a fifth at once, so a long bake does not drop a frame for every frame it writes
-const LOW_WATER = 0.8;
 
 /** The file a baked frame named `name` is kept in, or null for a name that is not a key's. */
 export function bakedFramePath(projectDir: string, name: string, kind: BakedKind = 'engine'): string | null {
@@ -166,20 +165,54 @@ export function keptFrames(projectDir: string, names: string[], kind: BakedKind 
   });
 }
 
-const letGo = new Map<string, number>();
+/** What each folder holds, as this process counts it. */
+const folders = new Map<string, BakedFolder>();
+function folderOf(dir: string): BakedFolder {
+  let f = folders.get(dir);
+  if (!f) folders.set(dir, (f = new BakedFolder(dir, NAME, (names) => tidy(dir, names))));
+  return f;
+}
+
+/** Removes the frames left on their way by a writer that stopped. */
+function tidy(dir: string, names: string[]) {
+  const old = Date.now() - PART_AGE;
+  for (const n of names.filter((n) => PART.test(n))) {
+    const f = path.join(dir, n);
+    const st = fs.statSync(f, { throwIfNoEntry: false });
+    if (st && st.mtimeMs < old) fs.rmSync(f, { force: true });
+  }
+}
+
 /** When the preview's frame used last of those let go for room had been used (ms), if any was in this process: the
  * native stage fills no more of a film whose own frames have begun to go (engine/src/frame_cache/disk.rs `crowded`). */
-export const bakedLetGo = (projectDir: string): number | undefined => letGo.get(projectDir);
+export const bakedLetGo = (projectDir: string): number | undefined => folders.get(path.join(projectDir, FOLDER.engine))?.letGo;
 
-/** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
- * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). Returns true only if the frame survived pruning, false when
- * the volume has no room to spare for it. */
-export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false, kind: BakedKind = 'engine'): boolean {
+/** Keeps a baked frame within the folder's budget (the preview's bake budget; at most a tab's in a browser), making room
+ * for it first: written beside its name and renamed onto it, so a reader never finds half a file. `since` is when the
+ * film came to stand as it does, where the writer says so (ops/baked-folder.ts). False when it was not kept: the volume
+ * has no room to spare, or the folder is full of frames in use. */
+export async function putBakedFrame(
+  projectDir: string,
+  name: string,
+  bytes: Uint8Array,
+  inTab = false,
+  kind: BakedKind = 'engine',
+  since?: number,
+): Promise<boolean> {
   const file = bakedFramePath(projectDir, name, kind);
   if (!file) throw new Error(`not a baked frame's name: ${name}`);
   if (!bytes.length || bytes.length > MOST) throw new Error(`a baked frame of ${bytes.length} bytes`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (!inTab && !leavesRoom(path.dirname(file), bytes.length)) return false;
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const folder = folderOf(dir);
+  await folder.look();
+  // nothing waits from here on, so two writes never count on the same room
+  if (!inTab && !leavesRoom(dir, bytes.length)) return false;
+  const out = path.join(projectDir, 'out');
+  const as = kind === 'engine' ? 'baked' : 'pages';
+  const room = folder.makeRoom(name, bytes.length, within(out, as, budgetOf(projectDir, kind, inTab)), since);
+  noteHeld(out, as, folder.bytes);
+  if (!room) return false;
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
   let renamed = false;
   try {
@@ -195,13 +228,9 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   } finally {
     if (!renamed) fs.rmSync(tmp, { force: true });
   }
-  sizes.get(path.dirname(file))?.delete(name);
-  const out = path.join(projectDir, 'out');
-  const as = kind === 'engine' ? 'baked' : 'pages';
-  const pruned = pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind);
-  noteHeld(out, as, pruned.bytes);
-  if (kind === 'engine' && pruned.newest !== undefined) letGo.set(projectDir, Math.max(pruned.newest, letGo.get(projectDir) ?? 0));
-  return fs.existsSync(file);
+  folder.use(name, bytes.length);
+  noteHeld(out, as, folder.bytes);
+  return true;
 }
 
 /** A baked frame was read: its time is now, so the frames used longest ago go first past the budget. */
@@ -209,64 +238,10 @@ export function usedBakedFrame(file: string): void {
   const now = new Date();
   try {
     fs.utimesSync(file, now, now);
+    folders.get(path.dirname(file))?.use(path.basename(file));
   } catch {
     // gone since it was read: nothing to keep
   }
-}
-
-/** What each frame weighs, by its folder and name. A frame is written whole under a name made of what it shows, so its
- * size is asked of the disk once: asking it of every file after every write took longer than a frame lasts with 1500 of
- * them on Windows (#3244). */
-const sizes = new Map<string, Map<string, number>>();
-/** This near its budget a folder's files are all asked again, as one may have been changed in place. */
-const NEAR = 16 * MIB;
-
-/** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it, and the
- * frames left on their way by a writer that stopped. */
-export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number; newest?: number } {
-  const dir = path.join(projectDir, FOLDER[kind]);
-  const known = sizes.get(dir);
-  sizes.delete(dir);
-  if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
-  const names = fs.readdirSync(dir);
-  const old = Date.now() - PART_AGE;
-  for (const n of names.filter((n) => PART.test(n))) {
-    const f = path.join(dir, n);
-    const st = fs.statSync(f, { throwIfNoEntry: false });
-    if (st && st.mtimeMs < old) fs.rmSync(f, { force: true });
-  }
-  const frames = names.filter((n) => NAME.test(n));
-  // which other processes added or removed is in the names
-  const held = new Map<string, number>();
-  let total = 0;
-  for (const n of frames) {
-    const size = known?.get(n) ?? fs.statSync(path.join(dir, n), { throwIfNoEntry: false })?.size;
-    if (size === undefined) continue;
-    held.set(n, size);
-    total += size;
-  }
-  if (total <= budget - NEAR) {
-    sizes.set(dir, held);
-    return { bytes: total, removed: 0 };
-  }
-  const files = frames
-    .flatMap((n) => {
-      const st = fs.statSync(path.join(dir, n), { throwIfNoEntry: false });
-      return st ? [{ file: path.join(dir, n), size: st.size, time: st.mtimeMs }] : [];
-    })
-    .sort((a, b) => a.time - b.time);
-  let bytes = files.reduce((n, f) => n + f.size, 0);
-  let removed = 0;
-  let newest: number | undefined;
-  if (bytes <= budget) return { bytes, removed };
-  for (const f of files) {
-    if (bytes <= budget * LOW_WATER) break;
-    fs.rmSync(f.file, { force: true });
-    bytes -= f.size;
-    removed++;
-    newest = f.time;
-  }
-  return { bytes, removed, newest };
 }
 
 // The folders whose files a frame names without holding them: clips and pictures, faces, `<Html>` pages' sites

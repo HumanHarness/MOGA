@@ -421,7 +421,8 @@ size and format, so a clip or picture replaced under its name names new frames a
 file's checksum makes a damaged one a miss. The Studio's native stage keeps them through the project's server in
 `out/baked/engine/` (`PUT`/`GET /baked/engine/<name>`, `ops/engine-baked.ts`), the folder and budget the web version's
 baked frames already have (the preview's bake budget, `ops/disk-budget.ts`): past it the files used longest ago go,
-down to four fifths, a read counting as a use. Playing, the stage asks for the next half second of frames not held in
+a read counting as a use, but never one of the film as it stands used in the last five minutes
+([why](resources.md#baked-folder)). Playing, the stage asks for the next half second of frames not held in
 memory (`FrameCache::want`); a thread reads and decodes them (`baked::decode_bands`, the chunks on several threads) and
 the next draw takes them into the cache (`FrameCache::tend`) where there is room, so they count as kept when exact
 playing paces itself (#2093). Places are keyed by the composition's identity, which is its description hashed with its

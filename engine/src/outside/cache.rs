@@ -493,6 +493,23 @@ impl OutsideRenderer for Cached {
         Ok(got)
     }
 
+    fn parts(
+        &mut self,
+        request: &Request,
+        area: [f64; 4],
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<String, String> {
+        let files = self.files_of(request.src);
+        let inner = self.inner.as_mut().map_err(|error| error.clone())?;
+        // a page kept open since before an edit still says what it was opened from
+        if let Some(files) = files
+            && (self.opened.insert(request.src.to_owned(), files)).is_some_and(|was| was != files)
+        {
+            inner.edited(request.src);
+        }
+        inner.parts(request, area, left)
+    }
+
     fn pump(&mut self, budget: Duration, first: bool) {
         if std::mem::take(&mut self.asked)
             && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)

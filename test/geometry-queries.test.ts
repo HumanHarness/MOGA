@@ -67,3 +67,19 @@ test('a page that has detached before dispatch leaves the next measurement avail
   queue.receive(answer);
   assert.equal(await active, answer);
 });
+
+test('an ask may wait its own time, and one reset for a newer ask lets it go at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const queue = geometryQueries();
+  const first = queue.ask('parts', () => true, 35_000);
+  await Promise.resolve();
+  t.mock.timers.tick(34_000);
+  queue.reset();
+  assert.equal(await first, null);
+  const second = queue.ask('parts', () => true, 6000);
+  await Promise.resolve();
+  const late = { type: 'parts', seq: 1 };
+  queue.receive(late);
+  t.mock.timers.tick(6000);
+  assert.equal(await second, null, "the first ask's answer is not taken for this one");
+});
