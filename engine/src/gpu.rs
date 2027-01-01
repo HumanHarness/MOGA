@@ -4951,6 +4951,27 @@ mod tests {
         }
     }
 
+    /// The previews of two projects draw on one device: a clip's frame goes from its buffer to either's textures, and to
+    /// those of the one left when the other closes (#3266). Any other way it is read back from the GPU first.
+    #[test]
+    fn two_renderers_of_a_device_both_draw_staged_frames() {
+        use crate::media::{Layout, Picture, staging};
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let first = Renderer::new(device.clone(), queue.clone());
+        let second = Renderer::new(device, queue);
+        let staged = || {
+            let mut frame = Picture::new(64, 32, Layout::Rgba8, vec![255; 64 * 32 * 4], 0);
+            frame.opaque = true;
+            first.staging.stage(&mut frame);
+            frame
+        };
+        for r in [&first, &second] {
+            assert!(staging::take(&staged(), &r.staging).is_some());
+        }
+        drop(second);
+        assert!(staging::take(&staged(), &first.staging).is_some());
+    }
+
     /// A staged frame let go of after the last poll waits for its buffer to be mapped again, which holds no device: that
     /// goes with its renderer and frames (#2936).
     #[test]
