@@ -9,6 +9,7 @@ import { spot } from './spot';
 import { progressFrames } from './progress';
 import { KeyCap } from './keycap';
 import { carrying } from './carrying';
+import { railInward } from '../features/rail-side';
 
 /** danger-text: a text button for an action that ends something (退出登录), in the error colour. */
 type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger' | 'danger-text';
@@ -169,7 +170,7 @@ export function Hint(props: { children: string; off?: boolean; rail?: boolean; t
   return (
     <Tooltip
       class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
-      placement={props.rail ? 'right' : undefined}
+      placement={props.rail ? railInward() : undefined}
       delay={props.rail ? 600 : 400}
       testID={props.testID}
       disabled={props.off || menuShowing() || carrying()}

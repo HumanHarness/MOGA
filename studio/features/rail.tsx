@@ -1,4 +1,4 @@
-// The Control Rail: one full-height column at the window's left edge. The logo at its top leads out of the project, to
+// The Control Rail: one full-height column at the window's left edge, or its right (rail-side.ts). The logo at its top leads out of the project, to
 // every project (hovered, it plays and says so). Its switches show the panels (pressing the one already showing never
 // hides it: the panel flashes, so the eye finds it; it closes from its header's right-click menu, or its switch's), and
 // dragged out they put one where it is dropped: a side, or another panel's header as a tab; dragged along the rail, the
@@ -8,7 +8,8 @@
 // down the rail, and the header's moves. Search and Settings sit at the bottom, this project's cloud sync above them
 // (cloud-panel.tsx); on the web the desktop app's download above those.
 // Right-clicked, a switch also offers to take it off the rail (its panel closes with it); the rail's blank space lists
-// every switch, checked while it is on the rail, to take one off or put it back (panels.tsx setOnRail).
+// every switch, checked while it is on the rail, to take one off or put it back (panels.tsx setOnRail), and moves the
+// rail to the window's other side.
 // The logo and the bottom group (the download on the web, cloud sync, Search, Settings) never move; the switches fill
 // the room between them. When they do not all fit (an iPad held sideways, a short window), the ones at the bottom of
 // the rail's order go into 更多, the last spot, a list beside the rail of the panels it holds (issue 1394): the order
@@ -30,6 +31,7 @@ import { DownloadApp } from './download';
 import { RailCloud } from './cloud-panel';
 import { WEB } from '../api';
 import { launching, paletteOpen, showLauncher } from '../store';
+import { railInward, setRailSide } from './rail-side';
 import { settingsOpen } from './settings-open';
 import { draggingPanel, dropAt, isOpen, onRail, open, panels, pressSwitch, railChoices, railPanels, setOnRail, type PanelDef } from '../panels';
 import { keysOf, railAction, shown } from '../shortcuts';
@@ -126,7 +128,7 @@ function Switch(props: { p: PanelDef }) {
 }
 
 /** The rail's blank space's right-click menu: every switch it can have, checked while it is on the rail; pressed, one
- * comes back, or goes and its panel closes. */
+ * comes back, or goes and its panel closes. Under them, the rail to the window's other side. */
 function choices(): MenuEntries {
   return [
     { label: tr('rail.choices'), icon: 'eye', disabled: true },
@@ -138,6 +140,13 @@ function choices(): MenuEntries {
       onSelect: () => setOnRail(p.id, !onRail(p.id)),
       testID: `rail-choice-${p.id}`,
     })),
+    { type: 'separator' },
+    {
+      label: railInward() === 'right' ? tr('rail.to_right') : tr('rail.to_left'),
+      icon: railInward() === 'right' ? 'panel-right' : 'panel-left',
+      onSelect: () => setRailSide(railInward()),
+      testID: 'rail-side',
+    },
   ];
 }
 
@@ -155,7 +164,7 @@ function More(props: { held: () => PanelDef[] }) {
     <Popover
       open={list()}
       onOpenChange={({ open: o }) => list.set(o)}
-      placement="right"
+      placement={railInward()}
       align="end"
       offset={8}
       margin={8}
@@ -271,7 +280,7 @@ export function Rail() {
             // while a panel is moved it says what the target does, until the panel is over it (the drop then says it)
             <Tooltip
               open={target() ? !over() : hovered()}
-              placement="right"
+              placement={railInward()}
               class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
               testID="rail-home-hint"
             >

@@ -496,9 +496,12 @@ agent waiting in `wait_feedback`). The first run asks, and the header's menu cha
 own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
 each keep theirs, and every piece of feedback still says who handed it and to which agent. The first time an agent outside MOGA
 waits in `wait_feedback` while the person works with the built-in agent, the panel asks once on this device whether to
-show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking. Until the person chooses, the agent that sent
-them here is theirs: `link` marks the address an agent outside MOGA hands over (`by=agent`, `core/place-link.ts`), and a page
-opened from it starts with 批注 alone, not with a built-in agent they never signed in to. Any other page starts with the built-in one.
+show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking. A link says who sent the person: `link` marks
+the address an agent outside MOGA hands over (`by=agent`, `core/place-link.ts`), and what is opened from it, a page or a
+project in the desktop app, has 批注 alone until the person chooses otherwise there. _Changed 2027-01-01: the link goes over
+the choice kept on the device, and keeps nothing itself._ A person who works with the built-in agent in one project and an
+outside one in another got the built-in agent's chat from the outside one's link. Any other page starts with the kept
+choice, and at first the built-in one. What else such a page leaves out: [a page for looking](studio.md#review-page).
 That address holds the key of this computer's serve, which does not change, so an agent answering in one of MOGA's own
 conversations never gets it: what it says is kept in the project and synced to others.
 

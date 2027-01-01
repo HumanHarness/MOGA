@@ -54,7 +54,8 @@ const setView = (view: Span, d: number) => timeZoom.set(keep(view, fullRange(d),
 export const timeFull = () => fullRange(trackBox().d);
 export const setTimeView = (view: Span) => setView(view, trackBox().d);
 
-export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
+/** `bare`: the track alone, to only watch (full-preview.tsx). */
+export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean; bare?: boolean }) {
   const height = signal(0);
   const width = signal(0);
   // an element's own tab: the bar runs over its element's stretch only; zoomed in, over the window shown (time-view.ts)
@@ -100,9 +101,11 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
       {/* the rows over the track, top to bottom: what was said (playbar-ticks.tsx), then an element's tab's values with
       keyframes as chips in a line that scrolls sideways and its keyframes, one diamond per moment (param-keys.tsx), then
       the track */}
-      <Ticks from={from()} to={end()} />
-      <KeyChipLine />
-      <KeyRow from={from()} to={end()} />
+      <If when={!props.bare}>
+        <Ticks from={from()} to={end()} />
+        <KeyChipLine />
+        <KeyRow from={from()} to={end()} />
+      </If>
       {/* how time moves in the preview, on a pause over the bar */}
       <View
         ref={spot('playbar-row')}
@@ -141,10 +144,12 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           <NoteSpanBar from={from()} to={end()} />
         </If>
         {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
-        <OthersOnBar from={from()} to={end()} width={width()} />
+        <If when={!props.bare}>
+          <OthersOnBar from={from()} to={end()} width={width()} />
+        </If>
       </View>
       {/* Keep the frame's room as the zoom controls appear and disappear. */}
-      <View class="h-5">
+      <View class={props.bare && isWhole(view(), full()) ? 'hidden' : 'h-5'}>
         <If when={!isWhole(view(), full())}>
           <ZoomRow view={view()} full={full()} note={props.badge ? noteSpan() : null} onView={(v) => setView(v, props.d)} />
         </If>

@@ -18,6 +18,8 @@ import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
 import { chatOpen, openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
 import { settingsOpen } from './features/settings-open';
+import { layoutKey, reviewing } from './features/incoming';
+import { railSide } from './features/rail-side';
 import { t as tr } from 'nsh/i18n';
 
 /** One group moves as a unit. The same controls and state serve the row and More. */
@@ -78,7 +80,7 @@ const def = (id: string) => panels().find((p) => p.id === id);
 // rail goes in where it is let go, and that order is kept on this computer for every window. The panels pinned to the
 // bottom stay there. A panel the saved order does not name (one added since) keeps its place after the one before
 // it in the first order.
-const RAIL_KEY = 'moga.rail-order';
+const RAIL_KEY = layoutKey('moga.rail-order');
 const railOrder = signal<string[]>([]);
 void Storage.getItem(RAIL_KEY).then((v) => {
   try {
@@ -111,8 +113,9 @@ export const railPanels = () => railChoices().filter((p) => !railHidden().includ
 // the switch's right-click menu or the rail's blank space's (which lists every switch, checked while it is on the rail,
 // and puts one back). Taken off, the panel closes too, wherever it shows (a window of its own included); the palette
 // still finds it. Kept on this computer for every window, as the order is. The pinned ones (Settings) always stay.
-const HIDDEN_KEY = 'moga.rail-hidden';
-export const railHidden = signal<string[]>([]);
+// A page for looking (incoming.ts) starts with 批注, the library and the preview; the rest is put back from that menu.
+const HIDDEN_KEY = layoutKey('moga.rail-hidden');
+export const railHidden = signal<string[]>(reviewing ? ['market', 'exports', 'timeline', 'graph'] : []);
 void Storage.getItem(HIDDEN_KEY).then((v) => {
   try {
     const ids = v ? (JSON.parse(v) as unknown) : null;
@@ -174,7 +177,9 @@ const PRO = (): Node => ({
   axis: 'row',
   kids: [stack('chat'), { t: 'split', id: uid(), axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
 });
-const DEFAULT = SIMPLE;
+/** The preview alone: a page opened to look at the film, its comments in the picture until 批注 is opened beside it. */
+const REVIEW = (): Node => stack(PREVIEW);
+const DEFAULT = reviewing ? REVIEW : SIMPLE;
 
 /** Ways to lay the window out to start from, asked the first time a project opens. Both keep the conversation (反馈,
  * MOGA's own agent): beside the preview, or beside the preview over the timeline for editing by hand. Each is a place
@@ -216,7 +221,7 @@ const homes = scoped<Record<string, Target>>({});
 /** Panels popped out into windows of their own, in the order they popped out. */
 export const floating = scoped<string[]>([]);
 
-const KEY = 'moga.layout.v2';
+const KEY = layoutKey('moga.layout.v2');
 /** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
  * and their marks), removed, History (反馈与历史), now a popover in the preview header, the projects panel (工程),
  * now the start screen, and 批注 (once 评论, `comments`), now a side of 反馈 (feedback-hub.tsx). The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
@@ -449,7 +454,7 @@ function firstPlace(id: string): Target {
   if (id === PREVIEW) return { edge: 'right' };
   const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));
   if (side && p?.chrome !== false) return { near: side.tabs[0]!, where: 'tab' };
-  return { edge: 'left' };
+  return { edge: railSide() };
 }
 
 /** Shows a panel: in front of its place, or back where it was, or where it first goes; a popped-out one, its window
@@ -478,7 +483,7 @@ export function hide(id: string) {
   if (isFloating(id)) return dockBack(id, false);
   const home = homeOf(id);
   if (!isShown(id)) return;
-  homes.set({ ...homes(), [id]: home ?? { edge: 'left' } });
+  homes.set({ ...homes(), [id]: home ?? { edge: railSide() } });
   layout.set(tidy(without(layout(), id)));
   save();
 }

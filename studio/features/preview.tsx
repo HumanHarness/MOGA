@@ -9,7 +9,7 @@ import { Button } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
-import { previewHand, middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { previewHand, middleHeld, previewZoom, stir, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { frameLayout, noteFrame } from './pick-toolbar';
 import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
@@ -42,6 +42,8 @@ import { CurveArea } from './curve-area';
 import { ARROW, dragCursor, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayRow } from './play-row';
+import { FullPicture, FullStrip } from './full-preview';
+import { fullPreview, watchable } from './full-screen';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { LASSO_STEP, Marquee, MarqueeHits, framePath, marqueePath, Outline, outlineBox, pickTool } from './preview-pick';
@@ -578,21 +580,37 @@ const FRAME_TOP = 16;
  * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
-const CANVAS_INSET = { top: FRAME_TOP, left: FRAME_LEFT, right: FRAME_RIGHT };
+/** None of it over the whole screen (full-screen.ts). */
+const CANVAS_INSET = {
+  get top() {
+    return fullPreview() ? 0 : FRAME_TOP;
+  },
+  get left() {
+    return fullPreview() ? 0 : FRAME_LEFT;
+  },
+  get right() {
+    return fullPreview() ? 0 : FRAME_RIGHT;
+  },
+  get middle() {
+    return fullPreview();
+  },
+};
 
 export function PreviewPane() {
   const take = pointerTake();
   const recording = () => take.active() && !comparing() && !layerSource() && !!tsxShown();
+  const film = () => showing() && !recording() && !still();
+  watchable().now = film;
   /** The right group's free room at its left (its controls sit at its right end). */
   // the upper preview area: the canvas fills it edge-to-edge while fitted 1× starts inset by CANVAS_INSET
   const fullRoom = signal({ width: 0, height: 0 });
   const room = computed(() => ({
-    width: Math.max(0, fullRoom().width - FRAME_LEFT - FRAME_RIGHT),
-    height: Math.max(0, fullRoom().height - FRAME_TOP),
+    width: Math.max(0, fullRoom().width - CANVAS_INSET.left - CANVAS_INSET.right),
+    height: Math.max(0, fullRoom().height - CANVAS_INSET.top),
   }));
   const canvasMode = () => framed() && !comparing() && !soundTab();
   // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
-  const zoom = previewZoom(fullRoom, () => comparing() || !showing() || !!soundTab(), CANVAS_INSET);
+  const zoom = previewZoom(fullRoom, () => comparing() || !showing() || !!soundTab() || fullPreview(), CANVAS_INSET, fullPreview);
   const shown = zoom.shown;
   /** The canvas: the preview's whole room, in the frame's points from its top left (negative where it reaches past it). */
   const canvasArea = () => ({ x: -shown().image.x, y: -shown().image.y, w: shown().room.width, h: shown().room.height });
@@ -614,12 +632,14 @@ export function PreviewPane() {
   // or pauses, as around compare mode's frames; the canvas above keeps its presses
   const below = dragTime(frameWidth, () => showing() && !recording(), takeKeys);
   return (
-    <Panel id={PREVIEW} testID="panel-preview">
-      <Toolbar still={still} steps={() => showing() && !recording() && !layerSource() && !viewOnlyNow()} />
-      <CopyNote />
-      <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
+    <Panel id={PREVIEW} testID="panel-preview" square={fullPreview()}>
+      <View class={fullPreview() ? 'hidden' : ''}>
+        <Toolbar still={still} steps={() => showing() && !recording() && !layerSource() && !viewOnlyNow()} film={film} />
+        <CopyNote />
+      </View>
+      <View class={`flex-1 flex-row ${fullPreview() ? 'bg-scrim' : 'pr-(--space-3) pb-(--space-3)'}`} onMouseMove={() => fullPreview() && stir()}>
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
-        <TabSide>
+        <TabSide hidden={fullPreview()}>
           <If when={(!still() || layerSource()) && !fileWaiting()}>
             {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts); a pinch zooms, Space the hand */}
             <View
@@ -633,7 +653,11 @@ export function PreviewPane() {
               {/* the canvas fills this room (preview-zoom.tsx); around compare mode's frames, held and dragged sideways, time
             moves (a drag across a frame's width is the whole film) and a tap plays or pauses; a frame keeps its presses */}
               <View
-                class={canvasMode() ? 'flex-1 items-start justify-start' : 'flex-1 items-center justify-center pl-(--space-7) pr-(--space-5) pt-(--space-5)'}
+                class={
+                  canvasMode()
+                    ? 'flex-1 items-start justify-start'
+                    : `flex-1 items-center justify-center ${fullPreview() ? '' : 'pl-(--space-7) pr-(--space-5) pt-(--space-5)'}`
+                }
                 style={{ cursor: showing() && comparing() ? scrubCursor(around.held()) : 'auto' }}
                 onLayout={bind((e) => fullRoom.set({ width: Math.max(0, e.bounds.size.width), height: Math.max(0, e.bounds.size.height) }))}
                 {...around.props}
@@ -653,24 +677,27 @@ export function PreviewPane() {
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
                       <ZoomedFrame zoom={zoom} stage={<StageFrame gliding={zoom.gliding} />}>
                         <AloneSound />
-                        <PickedRegion width={shown().image.width} />
-                        <Canvas
-                          width={shown().image.width}
-                          height={shown().image.height}
-                          around={{ x: canvasArea().x, y: canvasArea().y, width: canvasArea().w, height: canvasArea().h }}
-                          onDown={takeKeys}
-                          zoom={zoom.onFrame}
-                        />
-                        {/* outlined, boxed and pathed over the whole canvas: an element off the frame shows its box there */}
-                        <Outlines width={shown().image.width} area={canvasArea()} />
-                        <MotionPathView width={shown().image.width} area={canvasArea()} />
-                        <ViewpointOverlay width={shown().image.width} area={canvasArea()} />
-                        <TransformBox width={shown().image.width} area={canvasArea()} />
-                        <AxisMarks width={shown().image.width} picked={pickedBoxes} />
-                        {/* what was said about this moment, over the handles so its icons take presses */}
-                        <SaidOnStage width={shown().image.width} />
-                        {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
-                        <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
+                        {/* over the whole screen only the film shows: nothing is outlined, picked or edited */}
+                        <If when={!fullPreview()}>
+                          <PickedRegion width={shown().image.width} />
+                          <Canvas
+                            width={shown().image.width}
+                            height={shown().image.height}
+                            around={{ x: canvasArea().x, y: canvasArea().y, width: canvasArea().w, height: canvasArea().h }}
+                            onDown={takeKeys}
+                            zoom={zoom.onFrame}
+                          />
+                          {/* outlined, boxed and pathed over the whole canvas: an element off the frame shows its box there */}
+                          <Outlines width={shown().image.width} area={canvasArea()} />
+                          <MotionPathView width={shown().image.width} area={canvasArea()} />
+                          <ViewpointOverlay width={shown().image.width} area={canvasArea()} />
+                          <TransformBox width={shown().image.width} area={canvasArea()} />
+                          <AxisMarks width={shown().image.width} picked={pickedBoxes} />
+                          {/* what was said about this moment, over the handles so its icons take presses */}
+                          <SaidOnStage width={shown().image.width} />
+                          {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
+                          <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
+                        </If>
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                         <If when={!ready()}>
@@ -683,13 +710,18 @@ export function PreviewPane() {
                     </If>
                   </If>
                 </If>
+                <If when={fullPreview() && !comparing()}>
+                  <FullPicture />
+                </If>
                 {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
-                <SaidCard />
+                <If when={!fullPreview()}>
+                  <SaidCard />
+                </If>
               </View>
               <If when={recording()}>
                 <TakeBar tool={take} />
               </If>
-              <If when={showing() && !recording()}>
+              <If when={showing() && !recording() && !fullPreview()}>
                 <View
                   class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
                   style={{ visibility: layerSource() ? 'hidden' : 'visible', cursor: ARROW }}
@@ -708,6 +740,9 @@ export function PreviewPane() {
                 </View>
               </If>
             </View>
+          </If>
+          <If when={fullPreview()}>
+            <FullStrip duration={d()} />
           </If>
           {/* Cover the paused stage at its existing size. Collapsing its web view also discards its painted frame. */}
           <If when={still() || fileWaiting()}>

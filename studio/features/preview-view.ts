@@ -18,8 +18,9 @@ import { LINE } from './wheel-scrub.ts';
 
 export type Size = { width: number; height: number };
 export type Point = { x: number; y: number };
-/** Inset from the canvas edges where the fitted whole frame sits at 1× (the canvas itself still reaches edge-to-edge). */
-export type Inset = { top?: number; left?: number; right?: number; bottom?: number };
+/** Inset from the canvas edges where the fitted whole frame sits at 1× (the canvas itself still reaches edge-to-edge);
+ * `middle`, in the middle of the height left rather than level with the top. */
+export type Inset = { top?: number; left?: number; right?: number; bottom?: number; middle?: boolean };
 /** How far in (1: the frame fitted to the body) and how far the frame is moved from where it sits fitted (the body's
  * points). */
 export type View = { zoom: number; pan: Point };
@@ -57,7 +58,7 @@ function fitted(room: Size, film: Size, inset?: Inset) {
   const fit = Math.max(0, Math.min(innerW / a.width, innerH / a.height));
   const width = a.width * fit,
     height = a.height * fit;
-  return { width, height, home: { x: left + innerW / 2, y: top + height / 2 } };
+  return { width, height, home: { x: left + innerW / 2, y: top + (inset?.middle ? innerH : height) / 2 } };
 }
 
 /** A centre along one axis kept so that `keep` points of a frame `size` long stay inside `0 … span`. */
