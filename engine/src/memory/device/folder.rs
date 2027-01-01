@@ -147,9 +147,11 @@ mod tests {
             }
             let start = Barrier::new(4);
             let me = std::process::id();
+            // sched: exempt stand in for processes
             std::thread::scope(|s| {
                 for n in 0..4 {
                     let (memory, start) = (&memory, &start);
+                    // sched: exempt stand in for processes
                     s.spawn(move || {
                         start.wait();
                         settle(memory);
