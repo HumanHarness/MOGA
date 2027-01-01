@@ -186,6 +186,21 @@ fn play_between_events(mut el: EventLoop<()>, app: &mut App) {
     app.close_pages();
 }
 
+/// Whether winit asks for a redraw only once the display has shown the frame before (Wayland's frame callback), so a
+/// play keeps the display's time without the driver's waiting for it. NVIDIA's driver, waiting on Wayland, gives each
+/// frame a time to be shown at, and GNOME now and then sleeps past that time, for up to 3 s, with nothing to wake it
+/// (#3233). The Studio's surfaces are presented so too.
+fn by_frame_callback(_el: &ActiveEventLoop) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        winit::platform::wayland::ActiveEventLoopExtWayland::is_wayland(_el)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 impl App {
     /// Draws one frame: false when the play is over, its time up or a frame failed.
     fn step(&mut self) -> bool {
@@ -255,7 +270,13 @@ impl App {
                 .unwrap_or(caps.formats[0])
         };
         let size = window.inner_size();
-        let present_mode = if self.vsync {
+        let paced =
+            by_frame_callback(el) && caps.present_modes.contains(&wgpu::PresentMode::Mailbox);
+        let present_mode = if self.vsync && paced {
+            // one redraw a frame callback, so nothing is there to do between two
+            el.set_control_flow(ControlFlow::Wait);
+            wgpu::PresentMode::Mailbox
+        } else if self.vsync {
             wgpu::PresentMode::AutoVsync
         } else if caps.present_modes.contains(&wgpu::PresentMode::Immediate) {
             wgpu::PresentMode::Immediate
