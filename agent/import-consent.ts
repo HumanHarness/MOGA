@@ -23,8 +23,10 @@ export function agreedTo(messages: Message[], name: string): boolean {
     // a late answer is read from its question above; an orchestrator's message and a report are not the person's
     if (m.from || isLateAnswer(m.text)) return false;
     if (namesPackage(m.text, name)) return true;
-    // offered in words, by an agent that cannot put up a card: their next message is the answer, which the agent reads
-    const before = messages[k - 1];
+    // offered in words, by an agent that cannot put up a card: their next message is the answer, which the agent reads.
+    // One sent while that reply was being written stands after it too, and answers nothing in it
+    if (m.later || m.early) return false;
+    const before = messages.slice(0, k).findLast((x) => x.later !== 'steered');
     return before?.role === 'agent' && !before.asks?.length && namesPackage(before.text, name);
   });
 }

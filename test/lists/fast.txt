@@ -370,6 +370,7 @@ test/note-where.test.ts
 test/notes.test.ts
 test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
+test/offer-monkey.test.ts
 test/on-path.test.ts
 test/open-sample.test.ts
 test/operation-words.test.ts

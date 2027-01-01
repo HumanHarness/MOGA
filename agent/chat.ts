@@ -802,10 +802,10 @@ export class Chats {
     this.asks.delete(id);
     const said = answers && Object.keys(answers).length ? answers : undefined;
     const marked = (m: Message) => (m.asks = m.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x)));
-    marked(q.reply);
-    // kept before the agent goes on: its tools run in another process and read it there (import-consent.ts)
-    if (this.running.has(chat)) this.save(this.held.running(chat) as Chat);
-    else this.save({ ...this.get(chat), messages: this.get(chat).messages.map((m) => (m.id === q.reply.id ? (marked(m), m) : m)) });
+    // also in a later turn's own copy of that reply, and kept before the agent goes on: its process reads it (import-consent.ts)
+    const c = this.held.running(chat) ?? this.get(chat);
+    for (const m of [q.reply, ...c.messages]) if (m.id === q.reply.id) marked(m);
+    this.save(c);
     q.answer(allow, said);
     log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow, answers: said ? Object.keys(said).length : 0 } });
     const live = this.live.get(chat);
