@@ -48,6 +48,7 @@ export function quoteParts(p: Project, q: Quote, text: string): PromptParts | nu
   return {
     time: head,
     ...(q.region ? { region: /\sregion="[^"]*"/.exec(head)?.[0].trim() ?? '' } : {}),
+    pages: text.match(/<in-page [\s\S]*?<\/in-page>/g) ?? [],
     elements,
     more,
     keys: text.match(/<keys [^>]*\/>/g) ?? [],

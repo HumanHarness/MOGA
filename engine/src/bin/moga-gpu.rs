@@ -1995,6 +1995,8 @@ fn pages(
         #[serde(default)]
         stop: bool,
         decimals: Option<Vec<Vec<String>>>,
+        /// what the one page named draws in this part of it, in its own pixels: answered `{ "parts": […] }`, no picture
+        parts: Option<[f64; 4]>,
     }
     use moga_gpu::outside::cef::{Cef, Shipped};
     let base = project.to_owned();
@@ -2038,6 +2040,18 @@ fn pages(
         let (json, _) = message?;
         let mut ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
         if ask.stop {
+            continue;
+        }
+        if let (Some(area), Some(w)) = (ask.parts, ask.pages.first()) {
+            let request = moga_gpu::outside::Request {
+                mode: moga_gpu::outside::Mode::Export,
+                ..page_request(w)
+            };
+            let said = (cef.parts(&request, area))
+                .and_then(|said| serde_json::from_str(&said).map_err(|e| e.to_string()))
+                .unwrap_or_else(|e| serde_json::json!({ "error": e }));
+            cef.end_frame();
+            put(&mut out, &said, &[])?;
             continue;
         }
         if ask.bake {

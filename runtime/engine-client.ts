@@ -2,12 +2,13 @@
 // (runtime/engine-worker.ts) with the page's canvas handed over as an OffscreenCanvas, and speaks the engine protocol
 // (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
 // (runtime/engine-serve.ts), behind the same calls.
-import { serveEngine, type Answered, type Ask, type DrawPages, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
+import { serveEngine, type Answered, type Ask, type At, type DrawPages, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
+import { inPage, type PageUnder } from '../core/page-parts.ts';
 import { pageFolder } from './engine-page-frames.ts';
 import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 import { threeFiles } from './page-files.ts';
 import { mogaSheets } from './stage-fonts.ts';
-import { stageRoot } from './stage-root.ts';
+import { atRoot, stageRoot } from './stage-root.ts';
 
 export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 
@@ -19,9 +20,15 @@ export type EngineClient = {
   pause(): Promise<number>;
   /** Draw a Hub item's pages from `files` (path to base64) only, before it is imported. */
   marketPages?(files: Record<string, string>): void;
+  /** What the page an `<Html>` element draws has in `area` (frame pixels; no size: a point) at `at`
+   * (docs/decisions/html-pages.md#picking-what-a-page-draws); null where it draws none. */
+  parts(element: string, at: At, area: [number, number, number, number]): Promise<ReturnType<typeof inPage> | null>;
   /** Where the engine runs: in its worker, or on this page. */
   where: 'worker' | 'page';
 };
+
+/** How long a page asked what it draws has to get to its frame, and how long it stays open after the last ask. */
+const PICK_MS = 30_000;
 
 const failed = (a: Answered) => {
   const err = (a.answer as { error?: unknown } | null)?.error;
@@ -46,12 +53,53 @@ export async function openEngine(
   let drawer: ReturnType<typeof pageDrawer> | null = null;
   let background: ReturnType<typeof pageDrawer> | null = null;
   let market: Record<string, string> | undefined;
+  // the pages asked what they draw are open apart from those drawn, and only while a person points at them
+  let picker: ReturnType<typeof pageDrawer> | null = null;
+  let scripts: Promise<string> | null = null;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const unpick = () => {
+    clearTimeout(quiet);
+    picker?.dispose();
+    picker = null;
+  };
+  type Asking = (req: Ask) => Promise<{ answer: unknown }>;
+  const partsBy =
+    (ask: Asking): EngineClient['parts'] =>
+    async (element, at, area) => {
+      const under = (await ask({ op: 'page', id: element, at, area })).answer as PageUnder<PageWanted> | null;
+      if (!under || engineOpts.pages === 'none') return null;
+      let said: unknown;
+      if (engineOpts.pages === 'canvas') {
+        const picking = await (scripts ??= ask({ op: 'pageScripts' }).then(({ answer }) => {
+          const { shim, pick } = answer as { shim: string; pick: string };
+          return `${shim}\n${pick}\n//# sourceURL=moga:pick\n`;
+        }));
+        picker ??= pageDrawer(pageUrl(engineOpts.pageBase), picking, undefined, { ...(market ? { ...shipped(), files: market } : own()), picks: true });
+        clearTimeout(quiet);
+        try {
+          said = JSON.parse(await picker.parts({ ...under.wanted, area: under.area }, PICK_MS));
+        } finally {
+          quiet = setTimeout(unpick, PICK_MS);
+        }
+      } else {
+        const r = await fetch(atRoot('/api/pages', engineOpts.root!), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ pages: [under.wanted], parts: under.area }),
+        });
+        said = await r.json();
+      }
+      const error = (said as { error?: string }).error;
+      if (error) throw new Error(error);
+      return inPage(element, under, said as Parameters<typeof inPage>[2]);
+    };
   const cancel = () => {
     background?.dispose();
     background = null;
   };
   const marketPages = (files: Record<string, string>) => {
     cancel();
+    unpick();
     drawer?.dispose();
     drawer = null;
     market = files;
@@ -76,6 +124,7 @@ export async function openEngine(
   const forDocument = (req: Ask) => {
     if (req.op !== 'load' && req.op !== 'tune' && req.op !== 'shown') return req;
     cancel();
+    if (req.op !== 'shown') unpick();
     drawer?.dispose();
     drawer = null;
     return market ? { ...req, market: true } : req;
@@ -145,15 +194,17 @@ export async function openEngine(
       worker.terminate();
       throw err;
     }
+    const ask = (req: Ask, bytes?: Uint8Array) =>
+      new Promise<Answered>((resolve) => {
+        const id = next++;
+        waiting.set(id, resolve);
+        worker.postMessage({ id, ask: forDocument(req), bytes }, bytes ? [bytes.buffer as ArrayBuffer] : []);
+      }).then(failed) as Promise<{ answer: never; bytes?: Uint8Array }>;
     return {
       marketPages,
       where: 'worker',
-      ask: (req, bytes) =>
-        new Promise<Answered>((resolve) => {
-          const id = next++;
-          waiting.set(id, resolve);
-          worker.postMessage({ id, ask: forDocument(req), bytes }, bytes ? [bytes.buffer as ArrayBuffer] : []);
-        }).then(failed) as Promise<{ answer: never; bytes?: Uint8Array }>,
+      ask,
+      parts: partsBy(ask),
       play: (from, follow, playId) => worker.postMessage({ moga: 'play', from, follow, playId }),
       pause: () =>
         new Promise<number>((resolve) => {
@@ -166,6 +217,7 @@ export async function openEngine(
   return {
     marketPages,
     where: 'page',
+    parts: partsBy((req) => s.ask(req).then(failed)),
     ask: (req, bytes) =>
       s.ask(forDocument(req), bytes).then(failed) as Promise<{
         answer: never;

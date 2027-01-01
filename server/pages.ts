@@ -20,6 +20,9 @@ export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buff
   return Buffer.concat([lengthOf(j), j, lengthOf(bytes), bytes]);
 }
 
+/** What a framed message says, its bytes left. */
+export const spoken = (message: Buffer): unknown => JSON.parse(message.subarray(4, 4 + message.readUInt32LE(0)).toString());
+
 /** A part's length as it is written before it. */
 function lengthOf(part: Uint8Array): Buffer {
   const b = Buffer.alloc(4);

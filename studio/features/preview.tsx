@@ -31,6 +31,7 @@ import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { AloneSound } from './alone-sound';
 import { selectElement, pickedHere, pickLayer, soundTab, withByHand, writing } from './feedback';
+import { pickPart, readParts } from './page-pick';
 import { openLayer } from './open-layer';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
@@ -120,6 +121,7 @@ scopeEffect(() => {
               scene: now.scene ?? (r.scene || undefined),
               label: circledText(now.region, layers, codeLayers),
             });
+            void readParts();
           }),
         );
       }),
@@ -258,6 +260,7 @@ function Canvas(props: {
         scene: r.scene || before[0]?.scene,
         label: circledText(region, layers, r.codeLayers),
       });
+      void readParts();
     });
   };
   // the guide draws a box whichever tool is on, so its demo looks as it says
@@ -373,7 +376,11 @@ function Canvas(props: {
           if (inner) pickLayer(item.answer.scene, inner.layer, inner.box);
           // on a text, the double click edits it where it is drawn (text-edit.tsx), as After Effects does
           if (editTextAt(item.answer, inner ?? item)) return;
-          if (!inner) openLayer(item.layer);
+          if (inner) return;
+          // on a page, the part of it there (page-pick.ts)
+          void pickPart(item.scene, item.layer, press.x / k(), press.y / k(), +playhead().toFixed(3)).then(
+            (part) => part || w.run(() => openLayer(item.layer)),
+          );
         });
       });
     }

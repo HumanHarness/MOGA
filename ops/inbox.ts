@@ -296,6 +296,7 @@ export async function inbox(ctx: Caller, i: { composition?: string; on?: string;
       ...(e.layers?.length ? { elements: e.layers } : {}),
       ...(e.track ? { track: e.track } : {}),
       ...(e.region ? { region: e.region } : {}),
+      ...(e.inPage?.length ? { inPage: e.inPage } : {}),
       ...(e.mentions?.length ? { mentions: e.mentions } : {}),
       where: whereOfNote(ctx.project, e),
       note: said(all[0]!),

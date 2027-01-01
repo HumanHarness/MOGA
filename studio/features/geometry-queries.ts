@@ -1,5 +1,6 @@
 import type { Point3, Under } from '../../core/pick-under.ts';
 import type { CameraPoses } from '../../core/viewpoint.ts';
+import type { InPage } from '../../core/page-parts.ts';
 import type { Box as Region } from '../../runtime/region.ts';
 
 /** What a region holds (runtime/region.ts regionOf); codeLayers: the code layers it lies on when it picks nothing. */
@@ -19,6 +20,8 @@ export type GeometryReply = Partial<Hit> & {
   values?: Record<string, unknown>;
   /** a `point`'s: the scene under it in the filming camera's space (core/pick-under.ts `pointUnder`) */
   point?: Point3 | null;
+  /** a `parts`': what the page draws there, and where each of them is on the frame (core/page-parts.ts) */
+  parts?: { inPage: InPage; at: Region[] } | null;
   /** a `poses`': where each camera stands at the frames asked (core/viewpoint.ts `CameraPoses`) */
   poses?: CameraPoses;
 };
@@ -26,7 +29,7 @@ export type GeometryReply = Partial<Hit> & {
 // The Studio measures hit regions, nearby elements and drawn boxes one at a time on each stage.
 // A timeout frees the next query; the old reply can still arrive. Reset retires the page's
 // outstanding measurement and every request queued against the old document.
-export function geometryQueries<T extends { type: string; seq?: number }>() {
+export function geometryQueries<T extends { type: string; seq?: number }>(late = 3000) {
   let generation = 0;
   let sequence = 0;
   let tail: Promise<unknown> = Promise.resolve();
@@ -41,7 +44,7 @@ export function geometryQueries<T extends { type: string; seq?: number }>() {
           pending = undefined;
           resolve(result);
         };
-        const timer = setTimeout(() => finish(null), type === 'pick' || type === 'point' ? 1500 : 3000);
+        const timer = setTimeout(() => finish(null), type === 'pick' || type === 'point' ? 1500 : late);
         const seq = ++sequence;
         pending = { type, seq, finish };
         try {

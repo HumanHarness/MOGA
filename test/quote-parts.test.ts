@@ -16,6 +16,14 @@ ${Array.from({ length: 16 }, (_, i) => `    <Rect id="r${i}" x={${i * 10}} y={20
 );
 `;
 
+/** What a page draws in the region: taken out with it. */
+const PAGE = {
+  element: 'page',
+  page: 'pages/a.html',
+  region: { x: 1, y: 2, w: 30, h: 40 },
+  parts: [{ is: 'html' as const, name: 'div#a', text: 'A', box: { x: 1, y: 2, w: 9, h: 9 } }],
+};
+
 test('seeded: every chip says what is sent, and taking one out takes exactly it out', async () => {
   const dir = tmpProject();
   fs.writeFileSync(path.join(dir, 'compositions/many.tsx'), SOURCE);
@@ -38,13 +46,13 @@ test('seeded: every chip says what is sent, and taking one out takes exactly it 
       t: at,
       ...(r.next() < 0.6 ? { to: at + r.int(1, 3) } : {}),
       ...(picks.length ? { layers: picks } : {}),
-      ...(r.next() < 0.5 ? { region: { x: 1, y: 2, w: 30, h: 40 } } : {}),
+      ...(r.next() < 0.5 ? { region: { x: 1, y: 2, w: 30, h: 40 }, inPage: [PAGE] } : {}),
       ...(picks.length && r.next() < 0.5 ? { keys: picks.map((id) => ({ keys: `many/${id}`, value: 'opacity', at: [0, 1] })) } : {}),
     };
     for (let step = 0; step < 6; step++) {
       const now = await read(q);
       const why = `seed ${seed} step ${step} ${JSON.stringify(q)}\n${now.text}`;
-      for (const words of [now.parts.time, now.parts.region, ...now.parts.keys, ...now.parts.elements.flatMap((e) => e.text.split('\n'))])
+      for (const words of [now.parts.time, now.parts.region, ...now.parts.pages, ...now.parts.keys, ...now.parts.elements.flatMap((e) => e.text.split('\n'))])
         if (words !== undefined) assert.ok(words && now.text.includes(words), `${words}\n${why}`);
       const here = names(now.parts);
       const choices: Part[] = [
@@ -61,6 +69,7 @@ test('seeded: every chip says what is sent, and taking one out takes exactly it 
         assert.deepEqual([...left].sort(), here.filter((x) => x !== part.id).sort(), why);
         assert.ok(!after.parts.keys.some((k) => k.includes(`many/${part.id}"`)), why);
       } else assert.deepEqual(left, here, why);
+      assert.equal(after.parts.pages.length, after.parts.region ? 1 : 0, why);
       assert.equal(!!after.parts.region, part.kind !== 'region' && !!q.region, why);
       if (part.kind === 'keys') assert.equal(after.parts.keys.length, now.parts.keys.length - 1, why);
       assert.equal(after.parts.time.includes(' to="'), now.parts.time.includes(' to="'), why);

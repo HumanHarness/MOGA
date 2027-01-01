@@ -5,11 +5,13 @@ import { previewFormat } from './preview-format';
 // moves).
 import { computed } from 'nsh';
 import { drawnBoxes } from '../../core/preview-boxes.ts';
+import { partName, type PagePart } from '../../core/page-parts.ts';
 import { transformShown } from './held-transform';
 import type { Region } from '../api';
 import { scoped } from '../scope';
-import { selection } from '../store';
+import { playhead, selection } from '../store';
 import { Box } from '../ui/pick-box';
+import type { IconName } from '../ui/icons';
 import { LitOnStage } from './feedback-lit';
 import { picksOf } from './feedback';
 import { hovered } from './element-hover';
@@ -18,6 +20,9 @@ import { pickLabels } from './pick-labels';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { UnitsOnStage } from './preview-units';
 import { drawnId, followed, followList, picksKey } from './stage-follow';
+
+/** A page's part by what it is: its markup, an object in space, or what code draws. */
+export const PART_ICON: Record<PagePart['is'], IconName> = { html: 'globe', three: 'box', canvas: 'file-code' };
 
 /** What a circled region holds at the frame shown, by element. */
 export const regionNow = scoped<Record<string, Region>>({});
@@ -55,6 +60,12 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
     return s.box && s.layer ? [{ layer: s.layer, box: s.box }] : [];
   });
   const shown = computed(() => (picks().length ? (live() ?? still()) : still()));
+  const partsShown = computed(() => {
+    const s = selection();
+    const p = s?.pageParts;
+    if (!p || !s?.codeLayers?.length || Math.abs(playhead() - p.t) > 1e-3) return null;
+    return p.in.flatMap(({ inPage, at }) => inPage.parts.map((part, i) => ({ part, at: at[i]! })));
+  });
   return (
     <>
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
@@ -89,6 +100,10 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
       <JustChanged boxes={all()} k={k()} frame={frame()} />
       <LitOnStage boxes={all()} k={k()} />
       <UnitsOnStage boxes={all()} k={k()} />
+      {/* the parts of a page under the region or the double click, where they were at the moment they were read */}
+      {(partsShown() ?? []).map(({ part, at }) => (
+        <Box box={at} name={partName(part)} icon={PART_ICON[part.is]} strong k={k()} frame={frame()} area={props.area} tab={pickLabels()} testID="page-part" />
+      ))}
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch; a
           picked one is outlined above where the stage draws it now (moved by a drag too), so not again where it was, and one a person took out of it is not outlined */}
       {Object.entries(regionNow())

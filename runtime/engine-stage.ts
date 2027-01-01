@@ -635,6 +635,15 @@ async function handle(m: Msg) {
     else frames.push(await drawnAt(typeof m.t === 'number' ? m.t : t));
     return reply({ type: 'hit', seq: m.seq, ...regionOf(frames, r, path, { codeLayers, locked }) });
   }
+  if (m.type === 'parts' && m.region && m.layer) {
+    // what the page draws there, asked of the page itself: it may have a long way to step to its frame
+    const r = m.region;
+    const got = await e.parts(m.layer, at(typeof m.t === 'number' ? m.t : t), [r.x, r.y, r.w, r.h]).catch((err: Error) => {
+      console.warn(`moga: html ${m.layer}: ${err.message}`);
+      return null;
+    });
+    return reply({ type: 'parts', seq: m.seq, parts: got });
+  }
   if (m.type === 'values') {
     const wants = m.wants ?? [];
     const got = (

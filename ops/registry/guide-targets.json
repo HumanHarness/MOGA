@@ -13469,6 +13469,12 @@
       "file": "studio/features/quote-group.tsx"
     },
     {
+      "id": "quote-page-*",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
       "id": "quote-region",
       "panel": "chat",
       "kind": "PartChip",
@@ -15653,6 +15659,12 @@
       },
       "file": "studio/features/tabs.tsx",
       "features": ["preview-tabs"]
+    },
+    {
+      "id": "page-part",
+      "panel": "preview",
+      "kind": "Box",
+      "file": "studio/features/preview-outlines.tsx"
     },
     {
       "id": "panel-preview",

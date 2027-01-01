@@ -1,4 +1,5 @@
 import { perScope } from '../scope';
+import type { InPage } from '../../core/page-parts.ts';
 import type { CompareView, Region } from '../api';
 
 export type Tab = {
@@ -31,6 +32,8 @@ export type Selection = {
   layers?: string[];
   /** The code layers a region that picks nothing lies on: said with it, and not picked, so a drag there circles again. */
   codeLayers?: string[];
+  /** What those pages draw in the region at `t`, as they said (page-pick.ts), and where each part is on the frame. */
+  pageParts?: { t: number; in: { inPage: InPage; at: Region[] }[] };
   /** The elements a person added to a circled region (true) or took out of it (false): so they stay when what the region
    * holds is read again. */
   byHand?: Record<string, boolean>;
@@ -42,6 +45,11 @@ export type Selection = {
    * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
   picks?: ElementPick[];
 } & ({ scope: 'layer'; layer: string } | { scope: 'composition' | 'range' | 'frame' });
+/** The moment a region's page parts are read at: where its stretch starts. */
+export const pagesAt = (s: Pick<Selection, 't' | 'from'>) => s.from ?? s.t ?? 0;
+/** What the pages under a region draw there, as a note or a quote keeps it. */
+export const pagesOf = (s: Pick<Selection, 'region' | 'codeLayers' | 'pageParts' | 't' | 'from'>): { inPage?: InPage[] } =>
+  s.region && s.codeLayers?.length && s.pageParts?.in.length && s.pageParts.t === pagesAt(s) ? { inPage: s.pageParts.in.map((p) => p.inPage) } : {};
 /** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
 export type ElementPick = { scene: string; layer: string };
 

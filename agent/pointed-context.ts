@@ -1,5 +1,7 @@
 // What a pointed moment or note brings beside its elements (agent/chat.ts pointed): the motion presets they use, and
 // the trail of the feedback on them.
+import { inPageText, type InPage } from '../core/page-parts.ts';
+import { keysTags, type Keys, type Target } from '../core/feedback-targets.ts';
 import { threadBrief } from './note-asks.ts';
 import type { Project } from '../ops/project.ts';
 import type { Example } from '../ops/library.ts';
@@ -52,3 +54,8 @@ export const exampleAttrs = (e: Example) =>
   ]
     .filter(Boolean)
     .join(' ');
+
+/** What the pages pointed at draw there, after the tag that points at them. */
+export const pagesSaid = (pages: InPage[] | undefined) => (pages?.length ? '\n' + inPageText(pages) : '');
+/** What follows the tag of a moment or a note: what the pages pointed at draw there, then its keyframes. */
+export const moreSaid = (q: { inPage?: InPage[]; keys?: Keys[]; targets?: Target[] }) => pagesSaid(q.inPage) + keysTags(q.keys ?? q.targets);

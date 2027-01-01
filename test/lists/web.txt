@@ -3,6 +3,7 @@ test/hub-worker.test.ts
 test/page-capture.test.ts
 test/page-chance.test.ts
 test/page-late-monkey.test.ts
+test/page-parts.test.ts
 test/page-self-draw.test.ts
 test/web-bake-cold.test.ts
 test/web-boot.test.ts

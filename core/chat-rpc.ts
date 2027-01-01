@@ -5,6 +5,7 @@
 import type { ComparisonSource } from './history.ts';
 import type { Ref } from './chat-ref.ts';
 import type { Keys } from './feedback-targets.ts';
+import type { InPage } from './page-parts.ts';
 import type { Region } from './frame-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import { timeFields } from './timeline-rpc.ts';
@@ -71,7 +72,18 @@ export type Lint = {
 };
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; nodes?: string[]; track?: string; keys?: Keys[] }
+  | {
+      kind: 'moment';
+      composition: string;
+      t: number;
+      to?: number;
+      region?: Region;
+      inPage?: InPage[];
+      layers?: string[];
+      nodes?: string[];
+      track?: string;
+      keys?: Keys[];
+    }
   | { kind: 'example'; id: string }
   /** composition '' with on: a comment on another library item (kind:name). */
   | { kind: 'note'; composition: string; on?: string; id: string };

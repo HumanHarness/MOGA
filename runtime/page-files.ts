@@ -262,8 +262,9 @@ const CSS_URL = /\/\*[\s\S]*?\*\/|(@import\s+)?(?:url\(\s*(?:"([^"]*)"|'([^']*)'
 const PATHS =
   /(["'`])((?:https:\/\/|\.{0,2}\/)?[\w@%+~./-]+\.(?:png|jpe?g|webp|avif|gif|svg|json|glb|gltf|bin|hdr|exr|ktx2|woff2?|ttf|otf|mp4|webm|mp3|wav|css|js|mjs|wasm|glsl|frag|vert|txt|csv))\1/g;
 
-/** The page at `src` (a project path, or an https address) with everything it names, ready to run under `shim`. */
-export async function readPage(html: string, at: URL, shim: string, files: ReturnType<typeof pageFiles>): Promise<PageParts> {
+/** The page at `src` (a project path, or an https address) with everything it names, ready to run under `shim`.
+ * `picks`: it is asked which of its lines drew something, so a script written in it has the lines it has in the file. */
+export async function readPage(html: string, at: URL, shim: string, files: ReturnType<typeof pageFiles>, picks = false): Promise<PageParts> {
   // loaded here and not above: the desktop's stage serves this file as it is, with no bundler to find a package by its
   // name, and never reads a page
   const { init, parse } = await import('es-module-lexer/minimal');
@@ -486,7 +487,11 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
     if (!isModule && type && !/^(text|application)\/(java|ecma|x-java)script$/.test(type)) continue;
     const src = el.getAttribute('src');
     if (src === null) {
-      waits.push(script(el.textContent ?? '', base, 'the page').then((t) => void (el.textContent = t.replace(/<\/script/gi, '<\\/script'))));
+      const own = el.textContent ?? '';
+      const unix = html.replace(/\r\n?/g, '\n');
+      const before = picks ? unix.slice(0, Math.max(0, unix.indexOf(own))).split('\n').length - 1 : 0;
+      const placed = (t: string) => (picks ? `${'\n'.repeat(before)}${t}\n//# sourceURL=${at.href}` : t);
+      waits.push(script(own, base, 'the page').then((t) => void (el.textContent = placed(t).replace(/<\/script/gi, '<\\/script'))));
       continue;
     }
     if (NOTHING.test(src)) continue;

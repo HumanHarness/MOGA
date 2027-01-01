@@ -1,3 +1,4 @@
+import { inPageField } from './page-parts.ts';
 import { timeFields } from './timeline-rpc.ts';
 import type { Note, Where } from './types.ts';
 
@@ -196,6 +197,7 @@ export const noteInputs = {
         properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
         description: "A region drawn on the frame it is about (composition pixels; with on, the picture's or video's own pixels)",
       },
+      inPage: inPageField,
       author: { type: 'string', description: 'Who wrote it (defaults to the caller)' },
       held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
       frame: {

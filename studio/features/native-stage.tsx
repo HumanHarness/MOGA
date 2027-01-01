@@ -13,6 +13,7 @@ import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
+import { inPage, type PageUnder } from '../../core/page-parts.ts';
 import { regionOf, type Box, type Drawn, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
 import { onThisComputer } from '../../core/serve-info.ts';
@@ -119,6 +120,19 @@ let generation = 0;
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
 const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
+
+/** What a page draws in the place the engine found on it. */
+async function pageParts(layer: string, under: PageUnder | null) {
+  if (!under) return null;
+  const r = await fetch(`${base()}/api/pages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pages: [under.wanted], parts: under.area }),
+  });
+  const said = (await r.json()) as Parameters<typeof inPage>[2] & { error?: string };
+  if (said.error) throw new Error(said.error);
+  return inPage(layer, under, said);
+}
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -366,6 +380,16 @@ export function EngineView(props: {
         for (let f = frameOf(m.t, rate()); f <= frameOf(m.to, rate()); f++) frames.push(await drawnAt(secondsOf(f, rate())));
       else frames.push(await drawnAt(typeof m.t === 'number' ? m.t : clock.now));
       return say({ type: 'hit', seq: m.seq, ...regionOf(frames, r, path, meta) });
+    }
+    if (m.type === 'parts' && m.region && m.layer) {
+      // what the page draws there, asked of the page itself through the page server (server/pages.ts)
+      const r = m.region;
+      const layer = m.layer;
+      const got = await pageParts(
+        layer,
+        await ask({ op: 'page', at: at(typeof m.t === 'number' ? m.t : clock.now), id: layer, area: [r.x, r.y, r.w, r.h] }),
+      ).catch((e: Error) => (console.warn(`moga: html ${layer}: ${e.message}`), null));
+      return say({ type: 'parts', seq: m.seq, parts: got });
     }
     if (m.type === 'values') {
       const wants = m.wants ?? [];
