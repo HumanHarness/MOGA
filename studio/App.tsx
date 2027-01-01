@@ -1,5 +1,5 @@
-// MOGA, the desktop app. The Control Rail on the left shows and hides the panels (the conversation, the library, the
-// preview, settings); right of it, the panels in a free layout (panels.tsx): columns
+// MOGA, the desktop app. The Control Rail on the left (or the right, rail-side.ts) shows and hides the panels (the conversation, the library, the
+// preview, settings); beside it, the panels in a free layout (panels.tsx): columns
 // and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
 // block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
 // window's darker tone (no lines). Panels come from the registry.
@@ -35,6 +35,8 @@ import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
+import { railSide } from './features/rail-side';
+import { fullPreview } from './features/full-screen';
 import { loadCamera } from './features/camera';
 import { PerfRecorder } from './features/perf-recorder';
 import {
@@ -232,13 +234,13 @@ function KeptPreview() {
   );
   let last: Box = { x: 0, y: 0, w: 0, h: 0 };
   const box = () => (last = previewAt() ?? last);
+  // over the whole screen it takes the layout's area, which is the window then (App)
+  const style = () =>
+    fullPreview() ? { left: 0, top: 0, width: '100%' as const, height: '100%' as const } : { left: box().x, top: box().y, width: box().w, height: box().h };
   // under Settings it is out of sight too: a page drawn by the system would show through
   const on = () => !!previewAt() && !settingsOpen();
   return (
-    <View
-      class={`absolute ${on() ? 'flex' : 'hidden'}`}
-      style={{ left: box().x, top: box().y, width: box().w, height: box().h, pointerEvents: on() ? 'box-none' : 'none' }}
-    >
+    <View class={`absolute ${on() ? 'flex' : 'hidden'}`} style={{ ...style(), pointerEvents: on() ? 'box-none' : 'none' }}>
       {preview}
     </View>
   );
@@ -491,7 +493,8 @@ function App() {
   const oldestOpen = () => scopes()[0] === window;
   return (
     <View
-      class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
+      // the rail at the window's left or right (features/rail-side.ts); over the whole screen, the preview alone
+      class={`flex-1 gap-(--panel-gap) bg-surface-container-highest ${railSide() === 'right' ? 'flex-row-reverse' : 'flex-row'} ${fullPreview() ? '' : 'p-(--panel-gap)'}`}
       onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
       onTouchStartCapture={bind(() => notePress())}
       onTouchEndCapture={bind((e) => noteHand(unzoom({ x: e.pageX, y: e.pageY })))}
@@ -507,12 +510,16 @@ function App() {
           when={phone()}
           else={
             <>
-              <Rail />
+              <If when={!fullPreview()}>
+                <Rail />
+              </If>
               <View class="flex-1 gap-(--panel-gap)">
                 {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
-                <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
-                {/* the web domains its HTML layers read from, while one was never shown on this device (page-domains.tsx) */}
-                <PageDomainsNote onSettings={() => void openProjectSettings()} />
+                <If when={!fullPreview()}>
+                  <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
+                  {/* the web domains its HTML layers read from, while one was never shown on this device (page-domains.tsx) */}
+                  <PageDomainsNote onSettings={() => void openProjectSettings()} />
+                </If>
                 <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
                   {/* each part is kept while its id is in the layout (Part); nothing of a project behind a start screen
                     that opened none: its panels would ask for one (start) */}
@@ -573,11 +580,11 @@ function App() {
       <SavePresetDialog />
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
-      <If when={!phone()}>
+      <If when={!phone() && !fullPreview()}>
         <SelectionToolbar />
       </If>
       {/* a pick's actions, 批注 and 引用, next to where the hand let go (pick-toolbar.tsx) */}
-      <If when={!phone()}>
+      <If when={!phone() && !fullPreview()}>
         <PickToolbar />
       </If>
       {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}

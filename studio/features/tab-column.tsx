@@ -59,8 +59,8 @@ function clicks(onClick: () => void) {
  * the handle). */
 const foldOnClick = clicks(() => queueMicrotask(toggleFold));
 
-/** The preview's content with the tab column beside it, on the side the person chose (none along the header). */
-export function TabSide(props: { children: JSX.Element }) {
+/** The preview's content with the tab column beside it, on the side the person chose (none while `hidden`). */
+export function TabSide(props: { children: JSX.Element; hidden?: boolean }) {
   // the pointer resting on the handle: after TIP_MS a tooltip says it drags and what a click does (the handle's band
   // takes the pointer, so the tooltip is opened from its state, not its own hover)
   const tip = signal(false);
@@ -97,8 +97,8 @@ export function TabSide(props: { children: JSX.Element }) {
   const room = signal(0);
   const most = () => (room() ? Math.max(TAB_MIN, Math.min(TAB_MAX, room() - STAGE_MIN)) : TAB_MAX);
   const side = (s: 'left' | 'right') => (
-    <ResizablePanel visible={tabsPlace() === s} size={Math.min(tabWidth(), most())} minSize={TAB_MIN} maxSize={most()} fixed class="flex">
-      <If when={tabsPlace() === s}>
+    <ResizablePanel visible={tabsPlace() === s && !props.hidden} size={Math.min(tabWidth(), most())} minSize={TAB_MIN} maxSize={most()} fixed class="flex">
+      <If when={tabsPlace() === s && !props.hidden}>
         <TabColumn side={s} />
       </If>
     </ResizablePanel>

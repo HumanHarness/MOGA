@@ -17,6 +17,9 @@ export const firstRun = signal(false);
 const device = signal<AgentMode | null>(null);
 /** The choice per person and project (`account:project`). */
 const modes = signal<Record<string, AgentMode>>({});
+/** What holds while MOGA runs, over what was kept: the agent whose link opened the project here. A person who mostly
+ * works with the built-in agent would otherwise get its chat from a link their other agent handed them. */
+const now = signal<Record<string, AgentMode>>({});
 const isMode = (v: unknown): v is AgentMode => v === 'builtin' || v === 'mcp';
 void Storage.getItem(KEY)
   .then((value) => {
@@ -33,11 +36,14 @@ void Storage.getItem(MODES)
     /* a broken entry: the device's choice */
   });
 const modeKey = () => `${account()?.id ?? 'local'}:${projectId() || info()?.id || ''}`;
-/** The agent this person works with on this project. Until they choose, the one that sent them here: a page opened from
- * a link an agent outside MOGA handed them starts with that agent, any other with the built-in one. */
-export const agentMode = (): AgentMode => modes()[modeKey()] ?? device() ?? (incoming.outside ? 'mcp' : 'builtin');
+/** The agent this person works with on this project: the one that sent them here (a link an agent outside MOGA handed
+ * them), until they choose another here; else the one they chose, and at first the built-in one. */
+export const agentMode = (): AgentMode => now()[modeKey()] ?? (incoming.outside ? 'mcp' : (modes()[modeKey()] ?? device() ?? 'builtin'));
+/** The project open now was opened from a link an agent outside MOGA handed over: it is that agent's, and nothing is kept. */
+export const openedByAgent = () => now.set({ ...now(), [modeKey()]: 'mcp' });
 /** Keeps `mode` as this person's agent on this project (and as the device's first choice, if it had none). */
 export function setAgentMode(mode: AgentMode) {
+  now.set({ ...now(), [modeKey()]: mode });
   const next = { ...modes(), [modeKey()]: mode };
   modes.set(next);
   void Storage.setItem(MODES, JSON.stringify(next));

@@ -10,6 +10,8 @@ import { activeTab, info, launching, loadVersions, openTab, playhead, tell, tell
 import { here } from '../scope';
 import { DESKTOP_LINK, opensProject, parsePlace, placeHref, type Place } from '../../core/place-link.ts';
 import { cloudProject } from './cloud-sync';
+import { openedByAgent } from './agent-mode';
+import { incoming } from './incoming';
 import { lookAt } from './history';
 import { openCompare } from './review';
 import { goTo, openLinkedCloud } from './projects';
@@ -33,6 +35,9 @@ export function placeNow(): Place {
   const t = activeTab();
   const c = t?.compare;
   return {
+    // a page an agent handed over stays one when it is read again
+    outside: incoming.outside,
+    mode: incoming.mode,
     project: cloudProject() ?? undefined,
     local,
     tab:
@@ -94,6 +99,7 @@ export async function goToPlace(p: Place): Promise<boolean> {
     w.run(() => tellError(errorWords(e), e));
     return false;
   }
+  if (p.outside) w.run(openedByAgent);
   await w.run(() => showPlace(p));
   return true;
 }

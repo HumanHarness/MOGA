@@ -69,12 +69,15 @@ test('an agent outside MOGA gets the address of the page served here, marked as 
   const was = process.env.MOGA_DESKTOP;
   try {
     const project = newProject('served', path.join(home, 'p'));
-    const link = (o: object) => registry.run('link', { composition: 'main', t: 1 }, { ...createContext(project.dir), surface: 'mcp', ...o });
+    const link = (o: object, i: object = {}) =>
+      registry.run('link', { composition: 'main', t: 1, ...i }, { ...createContext(project.dir), surface: 'mcp', ...o });
     servedAt('http://127.0.0.1:8790/k/abc/');
     delete process.env.MOGA_DESKTOP;
     const { browser } = (await link({})) as { browser: string };
     assert.ok(browser.startsWith('http://127.0.0.1:8790/k/abc/?'), browser);
     assert.deepEqual(parsePlace(browser), { local: project.id, tab: { kind: 'composition', name: 'main' }, t: 1, outside: true });
+    // for a person who edits by hand, the whole Studio instead of the page for looking
+    assert.equal(parsePlace(((await link({}, { mode: 'studio' })) as { browser: string }).browser).mode, 'studio');
     // a conversation in MOGA is synced with its project: the address, which holds this computer's key, stays out of it
     const own = (await link({ by: { chat: 'c1', message: 'm1' } })) as { browser?: string };
     assert.equal(own.browser, undefined);
