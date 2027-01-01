@@ -61,6 +61,7 @@ studio/test/live-page.test.tsx
 studio/test/logo.test.tsx
 studio/test/market-import.test.tsx
 studio/test/market-player.test.tsx
+studio/test/market-skill-package.test.tsx
 studio/test/media-state-window.test.tsx
 studio/test/mention.test.tsx
 studio/test/menus.test.tsx

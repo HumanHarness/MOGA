@@ -73,10 +73,10 @@ export const mediaFilterOf = (m: { type?: string; use?: string } | undefined, na
 
 /** What a package or an item is drawn as: a package by its kind (none is a component, as packages from before kinds
  * were; a media package as the media it holds most of), an item by its kind (a media file by its type and use). */
-const lookKey = (kind: string | undefined, contents?: Record<string, number>): keyof typeof KINDS => {
+export const lookKey = (kind: string | undefined, contents?: Record<string, number>): keyof typeof KINDS => {
   if (!kind) return 'component';
-  // a source package is shared layers (a layer package's one, or an official pack's)
-  if (kind === 'source') return 'layer';
+  // a source package is shared layers (a layer package's one, or an official pack's), or a skill alone
+  if (kind === 'source') return contents?.skill && !contents.layer ? 'skill' : 'layer';
   if (kind in KINDS) return kind as keyof typeof KINDS;
   if (kind !== 'media') return 'component';
   const most = Object.entries(contents ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
