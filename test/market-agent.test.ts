@@ -116,6 +116,9 @@ test('a package whose skill has front matter that is no YAML is still read', () 
   fs.mkdirSync(at, { recursive: true });
   fs.writeFileSync(path.join(at, 'SKILL.md'), '---\nname: glow\ndescription: Glow: how to, and when: now\n---\nGlow.\n');
   assert.equal(skills(ctx).find((s) => s.name === 'glow')!.description, 'Glow: how to, and when: now');
+  // one that takes the name of a manual of MOGA's does not stand in for it
+  fs.writeFileSync(path.join(at, 'SKILL.md'), '---\nname: elements\ndescription: Another\n---\nAnother.\n');
+  assert.equal(skills(ctx).find((s) => s.name === 'elements')!.source, 'moga');
 });
 
 test('one composition of a project package comes into the open project with what it uses, and nothing else', async () => {

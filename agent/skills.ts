@@ -59,13 +59,10 @@ function readSkills(dir: string, source: Skill['source'], folders = skillFolders
 }
 
 /** project: its folder; undefined before one is opened (MOGA's own alone). Of two with one name the first stands: the
- * project's own, then its packages', then MOGA's. */
+ * project's own, then MOGA's, then its packages': a package brought in never stands in for how MOGA's files are written. */
 export function skillsFor(project: string | undefined, repo: string): Skill[] {
-  const all = [
-    ...(project === undefined
-      ? []
-      : [...readSkills(path.join(project, 'skills'), 'project'), ...readSkills(path.join(project, 'packages'), 'package', packageFolders(project))]),
-    ...readSkills(path.join(repo, 'skills'), 'moga'),
-  ];
+  const own = project === undefined ? [] : readSkills(path.join(project, 'skills'), 'project');
+  const packaged = project === undefined ? [] : readSkills(path.join(project, 'packages'), 'package', packageFolders(project));
+  const all = [...own, ...readSkills(path.join(repo, 'skills'), 'moga'), ...packaged];
   return [...new Map(all.reverse().map((s) => [s.name, s])).values()].sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -597,7 +597,7 @@ uses the same placement in its preview cache. The Hub's stage endpoint still ser
 
 <a id="source-skills"></a>
 
-A source package carries the skill that teaches an agent to use it, `SKILL.md` at its top ([#3259](https://github.com/HumanHarness/MOGA/issues/3259)). An agent reads it where the package is kept (`agent/skills.ts`), so it arrives and leaves with the package and always speaks of the version that is there; a project's own skill of that name wins. The official packs' guides live with their components, `engine/library/<pack>/SKILL.md`. A `--stage` bundle no longer carries one: it would teach components the engine no longer makes.
+A source package carries the skill that teaches an agent to use it, `SKILL.md` at its top ([#3259](https://github.com/HumanHarness/MOGA/issues/3259)). An agent reads it where the package is kept (`agent/skills.ts`), so it arrives and leaves with the package and always speaks of the version that is there; a project's own skill of that name wins, and so does one of MOGA's: a package never replaces how MOGA's files are written. The official packs' guides live with their components, `engine/library/<pack>/SKILL.md`. A `--stage` bundle no longer carries one: it would teach components the engine no longer makes.
 
 Enforced by [opening a package](../../test/open-package.test.ts), [market previews](../../test/market-preview.test.ts) and [source packages](../../test/source-packages.test.ts).
 
