@@ -63,10 +63,17 @@ pub const FAILED: u32 = 0xffff;
 pub const LATE: u32 = 0xfffe;
 /// A marker a page shows once it lost a WebGL context ([`Loss::Context`]).
 const LOST: u32 = 0xfffd;
+/// How long a page asked what it draws has to say so, once it is at the frame.
+const PARTS_LIMIT: Duration = Duration::from_secs(5);
+/// Why a page asked for what it draws was given up.
+const LEFT: &str = "nobody waits for it";
+/// What a browser made to be asked what its page draws carries to its page's process.
+const PICKS: &str = "picks";
 /// How long an export waits, once a page shows [`FAILED`] or [`LATE`], for the message that says why.
 const SAID_LIMIT: Duration = Duration::from_secs(2);
 pub use super::PROMISE_LIMIT;
 
+use super::PICK;
 pub use super::SHIM;
 
 /// Makes this process ready to load CEF later, when it has threads, if its arguments say that it may (`--outside cef`,
@@ -196,16 +203,33 @@ fn load() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// In a page's process: the browsers made to be asked what their pages draw. Apart from the handler, which CEF asks the
+/// app for anew each time.
+static ASKED: std::sync::Mutex<std::collections::BTreeSet<i32>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 wrap_render_process_handler! {
     struct ShimHandler { _x: (), }
     impl RenderProcessHandler {
-        fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+        // said when the browser was made ([`Cef::open`]), and again in each process it is moved to
+        fn on_browser_created(&self, browser: Option<&mut Browser>, extra: Option<&mut DictionaryValue>) {
+            if let (Some(b), Some(extra)) = (browser, extra)
+                && extra.bool(Some(&PICKS.into())) == 1
+                && let Ok(mut asked) = ASKED.lock()
+            {
+                asked.insert(b.identifier());
+            }
+        }
+        fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
             if frame.is_main() != 1 {
                 return;
             }
             let (mut ret, mut exc) = (None, None);
             context.eval(Some(&SHIM.into()), Some(&"moga:clock".into()), 1, Some(&mut ret), Some(&mut exc));
+            if browser.is_some_and(|b| ASKED.lock().is_ok_and(|a| a.contains(&b.identifier()))) {
+                context.eval(Some(&PICK.into()), Some(&"moga:pick".into()), 1, Some(&mut ret), Some(&mut exc));
+            }
         }
     }
 }
@@ -370,6 +394,8 @@ struct PageState {
     said: Option<String>,
     /// why the browser last took a file for no module: its address and the browser's words, which only its console gets
     no_module: Option<String>,
+    /// what a page asked what it draws said, and which ask it answers
+    parts: Option<(u16, Result<String, String>)>,
     /// what it was seen doing that its clock does not reach ([`OutsideRenderer::live`])
     live: Option<String>,
     /// the URL of the folder of a page of the project: what its frames are named by
@@ -1168,6 +1194,13 @@ wrap_display_handler! {
                 }
                 return 1;
             }
+            if let Some((ask, said)) = m.strip_prefix("moga:parts ").and_then(|said| said.split_once(' ')) {
+                if let Ok(ask) = ask.parse() {
+                    let said = said.strip_prefix("failed ").map_or(Ok(said), Err);
+                    PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.parts = Some((ask, said.map(str::to_owned).map_err(str::to_owned))); });
+                }
+                return 1;
+            }
             if let Some(what) = m.strip_prefix("moga:live ") {
                 seen_live(b.identifier(), what);
                 return 1;
@@ -1286,6 +1319,10 @@ struct Shown {
     used: u64,
 }
 
+/// A browser of the renderer: its page, size and scale, and whether it is there to be asked what it draws
+/// ([`OutsideRenderer::parts`]).
+type Key = (String, [u32; 2], u32, bool);
+
 /// The CEF outside renderer: a browser per page (its source, size and scale), kept between frames.
 pub struct Cef {
     base: PathBuf,
@@ -1293,7 +1330,7 @@ pub struct Cef {
     own: std::sync::Arc<super::OwnSheets>,
     three: Option<PathBuf>,
     cache: PathBuf,
-    pages: HashMap<(String, [u32; 2], u32), Page>,
+    pages: HashMap<Key, Page>,
     reloads: usize,
     opened: usize,
     /// frames drawn so far ([`OutsideRenderer::end_frame`]): a page not asked for in [`IDLE_FRAMES`] of them is closed
@@ -1525,13 +1562,8 @@ impl Cef {
         Ok(file_url(&file.to_string_lossy()))
     }
 
-    fn open(
-        &mut self,
-        src: &str,
-        css: [u32; 2],
-        scale: f32,
-    ) -> Result<(String, [u32; 2], u32), String> {
-        let key = (src.to_string(), css, scale.to_bits());
+    fn open(&mut self, src: &str, css: [u32; 2], scale: f32, picks: bool) -> Result<Key, String> {
+        let key = (src.to_string(), css, scale.to_bits(), picks);
         if self.pages.contains_key(&key) {
             return Ok(key);
         }
@@ -1575,12 +1607,16 @@ impl Cef {
             )
         });
         foresee_nothing()?;
+        let mut extra = picks.then(dictionary_value_create).flatten();
+        if let Some(extra) = &extra {
+            extra.set_bool(Some(&PICKS.into()), 1);
+        }
         let browser = browser_host_create_browser_sync(
             Some(&info),
             Some(&mut client),
             Some(&url.as_str().into()),
             Some(&settings),
-            None,
+            extra.as_mut(),
             None,
         )
         .ok_or_else(|| format!("{src}: CEF made no browser"))?;
@@ -1615,7 +1651,7 @@ impl Cef {
         Ok(key)
     }
 
-    fn close(&mut self, key: &(String, [u32; 2], u32)) {
+    fn close(&mut self, key: &Key) {
         if let Some(page) = self.pages.remove(key) {
             if let Some(host) = page.browser.host() {
                 host.close_browser(1);
@@ -1624,7 +1660,7 @@ impl Cef {
         }
     }
 
-    fn wait_loaded(id: i32, limit: Duration) -> Result<(), String> {
+    fn wait_loaded(id: i32, limit: Duration, left: &mut dyn FnMut() -> bool) -> Result<(), String> {
         let start = Instant::now();
         loop {
             let (load, loss) = PAGES.with_borrow(|p| {
@@ -1642,18 +1678,16 @@ impl Cef {
             if start.elapsed() > limit {
                 return Err("the page did not load".into());
             }
+            if left() {
+                return Err(LEFT.into());
+            }
             do_message_loop_work();
         }
     }
 
     /// A preview's page, asked for `request` in `target`: its picture when `target` holds it already, else a turn of
     /// the page. The page goes on in [`Cef::step`]; nothing is waited for here.
-    fn preview(
-        &mut self,
-        key: &(String, [u32; 2], u32),
-        request: &Request,
-        target: &Target,
-    ) -> Result<Got, String> {
+    fn preview(&mut self, key: &Key, request: &Request, target: &Target) -> Result<Got, String> {
         let frames = self.frames;
         self.step(key);
         let Some(page) = self.pages.get_mut(key) else {
@@ -1718,7 +1752,7 @@ impl Cef {
 
     /// Moves a preview's page on: takes the picture that came, starts the turn after it, and asks Chromium for the
     /// next picture. True while there is something to wait for.
-    fn step(&mut self, key: &(String, [u32; 2], u32)) -> bool {
+    fn step(&mut self, key: &Key) -> bool {
         let Some(page) = self.pages.get_mut(key) else {
             return false;
         };
@@ -1818,6 +1852,149 @@ impl Cef {
         true
     }
 
+    /// The page `key` at exactly `request`'s frame, its picture in `target`; given up once nobody waits (`left`).
+    fn exact(
+        &mut self,
+        key: &Key,
+        request: &Request,
+        target: &Target,
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<Got, String> {
+        let mut start = Instant::now();
+        let n = frame_of(request);
+        let marker = marker_of(n);
+        let page = self.pages.get_mut(key).unwrap();
+        let id = page.id;
+        // a preview's turn is taken again after this
+        if let Some(mut turn) = page.turn.take() {
+            turn.after = None;
+            page.turns.push_front(turn);
+        }
+        PAGES.with_borrow_mut(|p| {
+            if let Some(s) = p.get_mut(&id) {
+                s.wants(None);
+            }
+        });
+        let state = super::page_state(request).to_string();
+        // the page at the frame: loaded, sent there, and its picture wanted. The ask it was sent as, and whether it was
+        // at that frame already, which changes nothing in the page: an export then asks for a repaint
+        let mut send = |page: &mut Page, left: &mut dyn FnMut() -> bool| {
+            page.go_back(n, &mut self.reloads);
+            Self::wait_loaded(id, Duration::from_secs(20), left)?;
+            let again = page.at == n;
+            page.send(n, rate_of(request), &state);
+            let ask = page.asks;
+            PAGES.with_borrow_mut(|p| {
+                if let Some(s) = p.get_mut(&id) {
+                    s.wants(Some(Want {
+                        asked: Seen { marker, ask },
+                        after: None,
+                        target: target.clone(),
+                    }));
+                }
+            });
+            Ok::<_, String>((ask, again))
+        };
+        let (mut ask, mut again) = send(page, left)?;
+        let host = page.browser.host().ok_or("the page has no host")?;
+        let mut lost = false;
+        let result = loop {
+            // a file asked for while it draws did not come, or its project does not let it read there
+            if let Some(why) = PAGES.with_borrow(|p| match &p.get(&id)?.load {
+                Load::Failed(why) => Some(why.clone()),
+                _ => None,
+            }) {
+                break Err(why);
+            }
+            let (done, last, seen) = PAGES.with_borrow(|p| {
+                p.get(&id)
+                    .map(|s| (s.done, s.last_paint, s.marker_of(ask)))
+                    .unwrap_or((false, None, 0))
+            });
+            if done {
+                break Ok(Got::Fresh);
+            }
+            if left() {
+                break Err(LEFT.into());
+            }
+            if let Some(loss) = PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.loss)) {
+                if lost {
+                    break Err(format!("frame {n}: {}", loss.again()));
+                }
+                lost = true;
+                // it steps to the frame from its beginning
+                start = Instant::now();
+                (ask, again) = send(page, left)?;
+                continue;
+            }
+            if seen == FAILED || seen == LATE {
+                // the page logs why before its marker shows it, but the log comes over its own channel and can land
+                // after the paint: an export waits a moment for it
+                let said_now = || PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
+                let asked = Instant::now();
+                while said_now().is_none() && asked.elapsed() < SAID_LIMIT {
+                    do_message_loop_work();
+                }
+                let why = said_now().unwrap_or_else(|| {
+                    if seen == LATE {
+                        format!(
+                            "moga.onFrame or a video did not settle in {} s",
+                            PROMISE_LIMIT.as_secs()
+                        )
+                    } else {
+                        "its seek or moga.onFrame failed".into()
+                    }
+                });
+                break Err(format!("frame {n}: {why}"));
+            }
+            // a page that shows LOST says so too, on a channel of its own
+            if seen > marker && seen != LOST {
+                break Err(format!(
+                    "the page went past frame {n} (it shows frame {})",
+                    seen as i64 - 1
+                ));
+            }
+            if start.elapsed() > EXPORT_LIMIT {
+                break Err(format!(
+                    "the page did not reach frame {n} (it shows frame {})",
+                    seen as i64 - 1
+                ));
+            }
+            // its picture is there: what is waited for is the page's word on it, not another
+            if PAGES.with_borrow(|p| p.get(&id).is_some_and(|s| s.unsure.is_some())) {
+                do_message_loop_work();
+                continue;
+            }
+            // a begin-frame too soon after the last paint is dropped
+            if let Some(last) = last {
+                let since = last.elapsed();
+                if since < GAP {
+                    Self::pump(GAP - since);
+                }
+            }
+            if again {
+                host.invalidate(PaintElementType::default());
+            }
+            let before = PAGES.with_borrow(|p| p.get(&id).map(|s| s.paints).unwrap_or(0));
+            host.send_external_begin_frame();
+            let sent = Instant::now();
+            while sent.elapsed() < RESEND {
+                do_message_loop_work();
+                let (paints, done) = PAGES
+                    .with_borrow(|p| p.get(&id).map(|s| (s.paints, s.done)).unwrap_or((0, false)));
+                if done || paints > before {
+                    break;
+                }
+            }
+        };
+        PAGES.with_borrow_mut(|p| {
+            if let Some(s) = p.get_mut(&id) {
+                s.want = None;
+            }
+        });
+        result
+    }
+
     /// Pumps CEF for `d`.
     fn pump(d: Duration) {
         let start = Instant::now();
@@ -1908,8 +2085,8 @@ impl Page {
 
 impl OutsideRenderer for Cef {
     fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
-        let mut start = Instant::now();
-        let key = self.open(request.src, request.css, request.scale)?;
+        let start = Instant::now();
+        let key = self.open(request.src, request.css, request.scale, false)?;
         self.pages.get_mut(&key).unwrap().used = self.frames;
         if let Mode::Preview { budget } = request.mode {
             let mut moved = false;
@@ -1925,135 +2102,44 @@ impl OutsideRenderer for Cef {
                 do_message_loop_work();
             }
         }
-        let n = frame_of(request);
-        let marker = marker_of(n);
+        self.exact(&key, request, target, &mut || false)
+    }
+
+    fn parts(
+        &mut self,
+        request: &Request,
+        area: [f64; 4],
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<String, String> {
+        let key = self.open(request.src, request.css, request.scale, true)?;
         let page = self.pages.get_mut(&key).unwrap();
+        page.used = self.frames;
         let id = page.id;
-        // a preview's turn is taken again after this
-        if let Some(mut turn) = page.turn.take() {
-            turn.after = None;
-            page.turns.push_front(turn);
+        let size = request
+            .css
+            .map(|v| ((v as f32 * request.scale) as u32).max(1));
+        let target = Target::Pixels(super::Pixels::new(size[0], size[1]));
+        self.exact(&key, request, &target, left)?;
+        let page = self.pages.get_mut(&key).unwrap();
+        let asked = page.asks;
+        let frame = page.browser.main_frame().ok_or("the page is gone")?;
+        PAGES.with_borrow_mut(|p| p.get_mut(&id).map(|s| s.parts = None));
+        let js = format!(
+            "window.__moga?.tell ? window.__moga.tell({asked}, {}) : console.debug('moga:parts {asked} failed the page has no picker')",
+            serde_json::json!(area)
+        );
+        frame.execute_java_script(Some(&js.as_str().into()), Some(&"moga:ask".into()), 0);
+        let start = Instant::now();
+        while start.elapsed() < PARTS_LIMIT {
+            do_message_loop_work();
+            let said = PAGES.with_borrow_mut(|p| p.get_mut(&id).and_then(|s| s.parts.take()));
+            match said {
+                Some((of, Ok(parts))) if of == asked => return Ok(parts),
+                Some((of, Err(why))) if of == asked => return Err(why),
+                _ => {}
+            }
         }
-        PAGES.with_borrow_mut(|p| {
-            if let Some(s) = p.get_mut(&id) {
-                s.wants(None);
-            }
-        });
-        let state = super::page_state(request).to_string();
-        // the page at the frame: loaded, sent there, and its picture wanted. The ask it was sent as, and whether it was
-        // at that frame already, which changes nothing in the page: an export then asks for a repaint
-        let mut send = |page: &mut Page| {
-            page.go_back(n, &mut self.reloads);
-            Self::wait_loaded(id, Duration::from_secs(20))?;
-            let again = page.at == n;
-            page.send(n, rate_of(request), &state);
-            let ask = page.asks;
-            PAGES.with_borrow_mut(|p| {
-                if let Some(s) = p.get_mut(&id) {
-                    s.wants(Some(Want {
-                        asked: Seen { marker, ask },
-                        after: None,
-                        target: target.clone(),
-                    }));
-                }
-            });
-            Ok::<_, String>((ask, again))
-        };
-        let (mut ask, mut again) = send(page)?;
-        let host = page.browser.host().ok_or("the page has no host")?;
-        let mut lost = false;
-        let result = loop {
-            // a file asked for while it draws did not come, or its project does not let it read there
-            if let Some(why) = PAGES.with_borrow(|p| match &p.get(&id)?.load {
-                Load::Failed(why) => Some(why.clone()),
-                _ => None,
-            }) {
-                break Err(why);
-            }
-            let (done, last, seen) = PAGES.with_borrow(|p| {
-                p.get(&id)
-                    .map(|s| (s.done, s.last_paint, s.marker_of(ask)))
-                    .unwrap_or((false, None, 0))
-            });
-            if done {
-                break Ok(Got::Fresh);
-            }
-            if let Some(loss) = PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.loss)) {
-                if lost {
-                    break Err(format!("frame {n}: {}", loss.again()));
-                }
-                lost = true;
-                // it steps to the frame from its beginning
-                start = Instant::now();
-                (ask, again) = send(page)?;
-                continue;
-            }
-            if seen == FAILED || seen == LATE {
-                // the page logs why before its marker shows it, but the log comes over its own channel and can land
-                // after the paint: an export waits a moment for it
-                let said_now = || PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
-                let asked = Instant::now();
-                while said_now().is_none() && asked.elapsed() < SAID_LIMIT {
-                    do_message_loop_work();
-                }
-                let why = said_now().unwrap_or_else(|| {
-                    if seen == LATE {
-                        format!(
-                            "moga.onFrame or a video did not settle in {} s",
-                            PROMISE_LIMIT.as_secs()
-                        )
-                    } else {
-                        "its seek or moga.onFrame failed".into()
-                    }
-                });
-                break Err(format!("frame {n}: {why}"));
-            }
-            // a page that shows LOST says so too, on a channel of its own
-            if seen > marker && seen != LOST {
-                break Err(format!(
-                    "the page went past frame {n} (it shows frame {})",
-                    seen as i64 - 1
-                ));
-            }
-            if start.elapsed() > EXPORT_LIMIT {
-                break Err(format!(
-                    "the page did not reach frame {n} (it shows frame {})",
-                    seen as i64 - 1
-                ));
-            }
-            // its picture is there: what is waited for is the page's word on it, not another
-            if PAGES.with_borrow(|p| p.get(&id).is_some_and(|s| s.unsure.is_some())) {
-                do_message_loop_work();
-                continue;
-            }
-            // a begin-frame too soon after the last paint is dropped
-            if let Some(last) = last {
-                let since = last.elapsed();
-                if since < GAP {
-                    Self::pump(GAP - since);
-                }
-            }
-            if again {
-                host.invalidate(PaintElementType::default());
-            }
-            let before = PAGES.with_borrow(|p| p.get(&id).map(|s| s.paints).unwrap_or(0));
-            host.send_external_begin_frame();
-            let sent = Instant::now();
-            while sent.elapsed() < RESEND {
-                do_message_loop_work();
-                let (paints, done) = PAGES
-                    .with_borrow(|p| p.get(&id).map(|s| (s.paints, s.done)).unwrap_or((0, false)));
-                if done || paints > before {
-                    break;
-                }
-            }
-        };
-        PAGES.with_borrow_mut(|p| {
-            if let Some(s) = p.get_mut(&id) {
-                s.want = None;
-            }
-        });
-        result
+        Err("the page did not say what it draws there".into())
     }
 
     fn pump(&mut self, budget: Duration, first: bool) {

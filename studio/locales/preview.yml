@@ -504,6 +504,16 @@ preview.loading:
   de: 'Vorschau lädt…'
   fr: "Chargement de l'aperçu…"
   pt: 'Carregando a prévia…'
+preview.reading_page:
+  en: 'Reading the page…'
+  zh: '正在读取网页…'
+  zh-Hant: '正在讀取網頁…'
+  ja: 'ページを読み取り中…'
+  ko: '페이지 읽는 중…'
+  es: 'Leyendo la página…'
+  de: 'Seite wird gelesen…'
+  fr: 'Lecture de la page…'
+  pt: 'Lendo a página…'
 preview.refreshing:
   en: 'Updating the preview…'
   zh: '正在更新预览…'

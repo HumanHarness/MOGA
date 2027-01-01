@@ -2,6 +2,7 @@
 // words. The first says when and where; after it each element, the region and the keyframes, each its own chip, and
 // taking one out takes it out of what is sent. Resting on a chip, or pressing it (a finger, Space), opens the very words
 // the agent gets for that part (prompt_preview, cut from what chat_send sends), under a line that says it plainly.
+import { partName } from '../../core/page-parts.ts';
 import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { Button as Press, HoverCard } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -93,7 +94,9 @@ export function PartChip(props: {
   );
 }
 
-/** The circled region and each value's keyframes of a moment, a chip each. */
+/** How many of a page's parts its chip names; its card says them all. */
+const PARTS_NAMED = 2;
+/** The circled region, what each page under it draws there, and each value's keyframes of a moment, a chip each. */
 function RegionAndKeys(props: {
   quote: Moment;
   parts: PromptParts | null | undefined;
@@ -117,6 +120,19 @@ function RegionAndKeys(props: {
           />
         )}
       </If>
+      {(props.quote.inPage ?? []).map((p, i) => (
+        <PartChip
+          label={[
+            ...p.parts.slice(0, PARTS_NAMED).map(partName),
+            ...(p.parts.length > PARTS_NAMED ? [`+${p.parts.length - PARTS_NAMED + (p.more ?? 0)}`] : []),
+          ].join(tr('common.list_sep'))}
+          icon="globe"
+          say={tr('quote.say_page_parts', { name: layerName(p.element), count: p.parts.length + (p.more ?? 0) })}
+          text={props.words(props.parts?.pages[i])}
+          onOpen={props.onOpen}
+          testID={`quote-page-${i}`}
+        />
+      ))}
       {(props.quote.keys ?? []).map((k, i) => (
         <PartChip
           // whose keyframes, when no chip beside it says so

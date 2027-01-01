@@ -1,5 +1,6 @@
 // The MOGA document model (DP1). These types describe the JSON files in a project and what compile() makes of them.
 import type { CompositionIcon, Label } from './labels.ts';
+import type { InPage } from './page-parts.ts';
 import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Placed } from './feedback-place.ts';
 import type { Sound } from './sound-clip.ts';
@@ -280,6 +281,9 @@ export type Note = {
   track?: string;
   /** A region drawn on the frame, in composition pixels. */
   region?: { x: number; y: number; w: number; h: number };
+  /** What the pages (Html elements) under the region drew there when it was written: each named as the page names it, in
+   * the page's own pixels (docs/decisions/html-pages.md#picking-what-a-page-draws). */
+  inPage?: InPage[];
   /** The frame as it was when the note was written, its region boxed (a stretch: its first and last), relative to the
    * project; kept with the note, seen with look { example }. None until it is rendered, just after the note is saved. */
   frames?: string[];
@@ -739,4 +743,11 @@ export type HubPlan = {
 export type PromptElement = Pick<WhereElement, 'id' | 'type' | 'start' | 'end' | 'inRange' | 'own'> & { text: string };
 /** What the agent reads for one quoted moment, by part: when and where it is, its region, each element (the picked ones,
  * else those on screen then) and the ones past the first few by name, and its keyframes, one line per element and value. */
-export type PromptParts = { time: string; region?: string; elements: PromptElement[]; more: string[]; keys: string[] };
+export type PromptParts = {
+  time: string;
+  region?: string;
+  /** each page's parts under the region */ pages: string[];
+  elements: PromptElement[];
+  more: string[];
+  keys: string[];
+};

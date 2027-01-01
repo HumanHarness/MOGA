@@ -591,6 +591,64 @@ fn read_framed(r: &mut impl std::io::Read) -> Option<(serde_json::Value, Vec<u8>
 
 #[test]
 #[ignore = "needs CEF"]
+fn the_page_server_says_what_a_page_draws_in_a_place() {
+    // docs/decisions/html-pages.md#picking-what-a-page-draws: asked at a later second, it answers from where things are then
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = scratch("pages-parts");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("site.html"),
+        "<!doctype html><style>div{position:absolute;top:20px;width:60px;height:60px;background:#36c}</style>\
+         <div id=still style='left:10px'></div><div id=mover>数据库</div>\
+         <script>const draw=()=>{mover.style.left=performance.now()/10+'px';requestAnimationFrame(draw)};draw()</script>",
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&dir)
+        .args(["--memory-budget", "4294967296", "0"])
+        .env("MOGA_HOME", scratch("pages-parts-home"))
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let ask = serde_json::json!({ "parts": [190.0, 0.0, 90.0, 120.0], "pages": [{
+        "key": "site.html#pick", "src": "site.html", "t": 2.0, "frame": 60, "fps": 30.0,
+        "css": [320, 180], "scale": 1.0, "width": 320, "height": 180, "params": [], "duration": 3.0, "owed": true,
+    }]});
+    stdin.write_all(&framed(&ask, &[])).unwrap();
+    stdin.flush().unwrap();
+    let said = read_framed(&mut stdout).expect("an answer").0;
+    // far on, it takes minutes to get there: told that nobody waits, it answers the next ask, back where it was
+    let mut far = ask.clone();
+    (far["pages"][0]["t"], far["pages"][0]["frame"]) = (20_000.0.into(), 600_000.into());
+    let stop = serde_json::json!({ "stop": true });
+    for message in [&far, &stop, &ask] {
+        stdin.write_all(&framed(message, &[])).unwrap();
+        stdin.flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let left = read_framed(&mut stdout).expect("an answer").0;
+    assert_eq!(left["error"], "nobody waits for it", "{left}");
+    let again = read_framed(&mut stdout).expect("an answer").0;
+    assert_eq!(again, said);
+    drop(stdin);
+    let _ = child.wait();
+    let parts = said["parts"].as_array().unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(parts.len(), 1, "{said}");
+    assert_eq!(
+        (&parts[0]["name"], &parts[0]["text"]),
+        (&"div#mover".into(), &"数据库".into()),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn the_page_server_hands_back_a_page_at_its_frame() {
     // the desktop Studio's page server (docs/decisions/gpu-engine.md, "Html pages in the Studio"): asked for the
     // fixture page at frame 3, it answers that frame's pixels once the page has loaded and reached it

@@ -16,7 +16,7 @@ plain web (a JSON block, CSS custom properties, one global object). No library a
 
 <a id="when-a-page"></a>
 
-**When a page is used** (_added 2026-12-31_, Vain, #3221). A person can point at an element and at nothing inside a page, so
+**When a page is used** (_added 2026-12-31_, Vain, #3221). A person moves, times and styles an element and nothing inside a page, so
 agents build 2D pictures from elements, however long or continuous, and use a page only for what elements cannot make: a
 3D model, a shader, a fluid or physics simulation, a library the brief names. The page draws that one object in a box its
 own size; the background, the words and the rest are elements. The outside agent's guide (`mcp/server.ts`), the built-in
@@ -166,6 +166,47 @@ opens more than it keeps (Chromium: 16). The page runs on and its clock steps, b
 
 Chromium stops giving WebGL after its GPU process ended a few times in a row (three on Linux). A page that had a context
 and gets none when it is loaded again is then said to have lost it, rather than drawn without.
+
+<a id="picking-what-a-page-draws"></a>
+
+## Picking what a page draws
+
+_Added 2027-01-01_ (Vain, #3247). A page is one element however much it draws, so a comment on it carried four numbers
+and a second. A person now points inside it, and what they point at goes with the comment:
+
+- **Circling** on a page names the parts inside the circle, the best fit for it first. A **double click** on a picked
+  page picks the one part under the pointer. Both stay a region on the frame: nothing in the page becomes an element,
+  has a transform box or is edited from a panel.
+- **The page is asked, not parsed.** What is there depends on the second and on what the page's code did, so the page is
+  loaded once more, stepped to that frame by the same clock, and answers from inside
+  (`engine/src/outside/pick.js`). That copy is only for asking: the page that draws the frames runs nothing new, its
+  pixels and the names of its kept frames stay as they were, and nothing is asked of what a page may contain.
+- **What a part is called** is what finds it in the page's file:
+  - HTML and SVG: a selector that matches it alone, with its words.
+  - three.js: its path in the scene, its geometry and material, and the page's line that added it. Haze (a glow, an
+    atmosphere) lets the double click through; a label drawn in space is called by its words.
+  - 2D canvas: the lines that drew there, the caller first, and how many of the things they draw are in the circle. One
+    line can draw a hundred dots, so a canvas is never said as if each were a thing of its own.
+  - anything else (a worker, a frame inside the page, WebGPU, a shader that is the whole picture): the element, the
+    region and the second, as before.
+- **It is a snapshot.** `inPage` on a note holds the page's file, the region in the page's own pixels and the parts as
+  they were when it was written. An edit to the page does not update it, and it is never an address to follow.
+
+- **Asking never holds up the preview.** Stepping the copy to a late frame takes seconds and a page server answers one ask
+  at a time, so on the desktop the asks go to a process of their own (`projectPages`, server/pages.ts), released after
+  30 s without one. Only the last place pointed at is waited for: a newer one drops the one before it, in the page too. The
+  preview says it is reading at the place pointed at, and a double click that has no answer in 6 s opens the page's tab,
+  as it does where nothing is drawn.
+
+The element stays named as it was (`codeLayers`), and a client that does not know `inPage` still reads the note.
+
+Measured on two 30 s pages written by models (six scenes of SVG; a three.js film), 12 changes, two models twice, 48 runs
+each way, with a comment that says only "this": the circle alone was done right 37 times, with the parts 45 times, on a
+third of the input tokens (10.7k against 31.7k), 65% less cost and 5 s instead of 14. Saying in words what is meant did
+as well (46 of 48), which is the work this saves the person. On short pages (8 s) the parts made no difference.
+
+Enforced by: `test/page-parts.test.ts` (the web's pages), `test/pages-relay.test.ts` (asks beside the preview's), `engine/tests/outside_cef.rs`
+(`the_page_server_says_what_a_page_draws_in_a_place`), `test/pointing-words.test.ts` (an agent reads it).
 
 ## 6. For agents
 

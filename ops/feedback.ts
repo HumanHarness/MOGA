@@ -55,6 +55,7 @@ export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
     ...(e.layers?.length ? { layers: e.layers } : {}),
     ...(e.track ? { track: e.track } : {}),
     ...(e.region ? { region: e.region } : {}),
+    ...(e.inPage?.length ? { inPage: e.inPage } : {}),
     ...(e.still ? { frames: [e.still, ...(e.stillEnd ? [e.stillEnd] : [])] } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
     ...(e.mentions?.length ? { mentions: e.mentions } : {}),

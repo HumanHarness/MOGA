@@ -11,10 +11,10 @@ export const lastOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 /** The quote without `part`. `here` is every element the agent gets for it now: a stretch quoted with none picked brings
  * all on screen in it, so taking one out names the rest. An element takes its nodes and keyframes with it. */
 export function without(q: Moment, part: Part, here: readonly string[]): Moment {
-  const { region, track, keys, layers, nodes, ...rest } = q;
+  const { region, inPage, track, keys, layers, nodes, ...rest } = q;
   const keep = (m: Moment): Moment => ({
     ...m,
-    ...(part.kind !== 'region' && region ? { region } : {}),
+    ...(part.kind !== 'region' && region ? { region, ...(inPage ? { inPage } : {}) } : {}),
     ...(part.kind !== 'track' && track ? { track } : {}),
   });
   if (part.kind !== 'element') {

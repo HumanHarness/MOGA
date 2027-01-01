@@ -131,6 +131,16 @@ quote.say_more:
   de: '%{count} weitere Elemente'
   fr: '%{count} autres éléments'
   pt: 'Mais %{count} elementos'
+quote.say_page_parts:
+  en: 'In the page %{name}: %{count} picked'
+  zh: '网页 %{name} 里选中的 %{count} 处'
+  zh-Hant: '網頁 %{name} 裡選取的 %{count} 處'
+  ja: 'ページ %{name} の中の %{count} か所'
+  ko: '페이지 %{name} 안에서 선택한 %{count}곳'
+  es: 'En la página %{name}: %{count} seleccionados'
+  de: 'In der Seite %{name}: %{count} ausgewählt'
+  fr: 'Dans la page %{name} : %{count} sélectionnés'
+  pt: 'Na página %{name}: %{count} selecionados'
 quote.say_region:
   en: 'x %{x}, y %{y}, %{w}×%{h} (composition pixels)'
   zh: 'x %{x}，y %{y}，%{w}×%{h}（合成像素）'
