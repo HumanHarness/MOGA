@@ -23,6 +23,7 @@ import { commentOnFrame, commentOnPick } from './start-words';
 import { quoteSelection } from './said-moment';
 import { hovered, underPointer } from './element-hover';
 import { elementIcon } from './labels';
+import { partPicked } from './page-pick';
 import { precomposable, precomposePicked } from './precompose';
 import { tsxShown } from './stage-page';
 
@@ -30,7 +31,8 @@ import { tsxShown } from './stage-page';
 export function pickUnderPointer() {
   const h = untracked(hovered);
   if (!h) return;
-  if (picksOf(untracked(selection)).some((p) => p.layer === h.layer)) return;
+  const s = untracked(selection);
+  if (picksOf(s).some((p) => p.layer === h.layer) || (h.part && partPicked(s, h.part))) return;
   pickLayer(untracked(underPointer)?.scene ?? '', h.layer, h.box);
 }
 

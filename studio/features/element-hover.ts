@@ -1,8 +1,14 @@
+import type { InPage } from '../../core/page-parts.ts';
 import type { Region } from '../api';
+import { untracked } from 'nsh';
 import { here, perScope, scoped } from '../scope';
 import { layoutDragging } from '../panels';
+import { playhead } from '../store';
 
-export type HoveredElement = { layer: string; box: Region } | null;
+/** One part of what a page draws (page-pick.ts): what the page says of it, and where it is on the frame, at `t`. */
+export type PagePick = { scene: string; layer: string; t: number; inPage: InPage; at: Region };
+/** What the pointer is over; `part`: on a page, the part of it there, which is outlined instead of the whole. */
+export type HoveredElement = { layer: string; box: Region; part?: PagePick } | null;
 export const hovered = scoped<HoveredElement>(null);
 /** Everything stacked under the pointer on the frame, top first, as the stage last answered a hover: what the
  * right-click menu's 选择图层 lists (preview-menu.ts). */
@@ -10,7 +16,7 @@ export type Stack = { scene: string; layers: { layer: string; box: Region }[] };
 export const underPointer = scoped<Stack | null>(null);
 /** The changed element under the pointer in compare mode; it can exist only on the before side. */
 export const diffHovered = scoped<string | null>(null);
-const requests = perScope((): { latest: number; again?: () => void } => ({ latest: 0 }));
+const requests = perScope((): { latest: number; at?: { x: number; y: number }; again?: () => void } => ({ latest: 0 }));
 
 /** The stage or a row may answer after the pointer left it, or after a panel was dragged and released. */
 export function beginHover(): number | undefined {
@@ -21,6 +27,19 @@ export function showHover(request: number | undefined, element: HoveredElement, 
   if (request !== requests().latest || layoutDragging()) return;
   hovered.set(element);
   if (stack) underPointer.set(stack);
+}
+
+/** Where on the frame (composition pixels) the last ask is about. */
+export const hoverAt = (x: number, y: number) => void (requests().at = { x, y });
+/** The pointer is over a page: the page outlined whole, or the part of it outlined already, until the page says what is
+ * at the point returned. None for an ask the pointer has left since. */
+export function showPage(request: number | undefined, page: { layer: string; box: Region }, stack: Stack) {
+  const { latest, at } = requests();
+  if (request === undefined || request !== latest || layoutDragging()) return;
+  const part = untracked(hovered)?.part;
+  const stays = part?.layer === page.layer && part.t === +untracked(playhead).toFixed(3);
+  showHover(request, { layer: page.layer, box: page.box, ...(stays ? { part } : {}) }, stack);
+  return at;
 }
 
 /** The surface the pointer rests on, and how it asks again what is under it; until the answer given is called. */

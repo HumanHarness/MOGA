@@ -28,8 +28,10 @@ export type EngineClient = {
   where: 'worker' | 'page';
 };
 
-/** How long a page asked what it draws has to get to its frame, and how long it stays open after the last ask. */
+/** How long a page asked what it draws has to get to its frame. */
 const PICK_MS = 30_000;
+/** How long it stays open after the last ask, as on the desktop (server/pages.ts ASKED_IDLE_MS). */
+const PICK_IDLE_MS = 300_000;
 
 const failed = (a: Answered) => {
   const err = (a.answer as { error?: unknown } | null)?.error;
@@ -81,7 +83,7 @@ export async function openEngine(
           said = JSON.parse(await picker.parts({ ...under.wanted, area: under.area }, PICK_MS, left));
         } finally {
           clearTimeout(quiet);
-          quiet = setTimeout(unpick, PICK_MS);
+          quiet = setTimeout(unpick, PICK_IDLE_MS);
         }
       } else {
         const r = await fetch(atRoot('/api/pages', engineOpts.root!), {

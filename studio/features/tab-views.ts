@@ -50,6 +50,8 @@ export const pagesAt = (s: Pick<Selection, 't' | 'from'>) => s.from ?? s.t ?? 0;
 /** What the pages under a region draw there, as a note or a quote keeps it. */
 export const pagesOf = (s: Pick<Selection, 'region' | 'codeLayers' | 'pageParts' | 't' | 'from'>): { inPage?: InPage[] } =>
   s.region && s.codeLayers?.length && s.pageParts?.in.length && s.pageParts.t === pagesAt(s) ? { inPage: s.pageParts.in.map((p) => p.inPage) } : {};
+/** Whether what is picked is parts of pages, clicked one by one: a circled region keeps how it was drawn (`path`). */
+export const partsPicked = (s: Selection | null | undefined) => !!(s?.region && !s.path && s.codeLayers?.length && s.pageParts?.in.length);
 /** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
 export type ElementPick = { scene: string; layer: string };
 

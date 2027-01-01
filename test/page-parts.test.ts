@@ -43,8 +43,10 @@ const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, 640 / 360
 const sky = new THREE.Mesh(new THREE.SphereGeometry(50), new THREE.MeshBasicMaterial({ side: THREE.BackSide })); scene.add(sky);
 const ball = new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial({ color: 0xff0000 })); ball.name = 'ball'; scene.add(ball);
 const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()); box.position.x = -4; scene.add(box);
+let drawn = 0;
+sky.onBeforeRender = () => { count.textContent = 'drawn ' + ++drawn; };
 window.moga.onFrame((t) => { ball.position.x = t * 4; r.render(scene, cam); });
-</script>`,
+</script><p id="count" style="position:absolute;left:0;top:0;margin:0"></p>`,
 };
 
 test('a page says what it draws in a place, by element, object or line of code', { timeout: 90_000 }, async (t) => {
@@ -122,10 +124,12 @@ test('a page says what it draws in a place, by element, object or line of code',
   assert.equal(both!.length, 2);
   assert.deepEqual(names(circle!), ['g#dot']);
 
-  const [server_, dots] = await ask('pages/draws.html', 40, [
+  const [server_, dots, ground] = await ask('pages/draws.html', 40, [
     [250, 90, 140, 100],
     [10, 290, 240, 30],
+    [600, 30, 0, 0],
   ]);
+  assert.deepEqual(ground, [], 'on the background alone a point is on no part: that is the page itself');
   assert.equal(server_!.length, 1);
   assert.equal(server_![0]!.text, 'server', 'a card and its words are one thing');
   assert.deepEqual(server_![0]!.at!.slice(0, 1), ['draws.html:11 draw'], 'the line that asked for this card, not the helper that draws every card');
@@ -137,4 +141,7 @@ test('a page says what it draws in a place, by element, object or line of code',
   ]);
   for (const parts of [ball!, far!]) assert.deepEqual(names(parts), ['scene > "ball"'], 'where it is at that frame, and not the sky around it');
   assert.match(ball![0]!.at![0]!, /^scene\.html:6/);
+  const [count] = await ask('pages/scene.html', 300, [[5, 5, 0, 0]]);
+  const drawn = Number(/\d+/.exec(count![0]!.text!)![0]);
+  assert.ok(drawn < 10, `the frames between are stepped through and not drawn: ${drawn} of 300 were`);
 });

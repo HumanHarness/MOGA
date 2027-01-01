@@ -45,6 +45,7 @@ import { holdWhile } from '../background';
 import { clearHover, hoverAgain } from './element-hover';
 import { hoverPick, pickedNow } from './frame-pick';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
+import type { PageLane } from '../../core/page-parts.ts';
 import { stageTune, type Tuned } from './stage-tune';
 /** A page may seek its whole way to the moment before it says what it draws there (runtime/engine-client.ts PICK_MS). */
 const PAGE_MS = 35_000;
@@ -63,8 +64,13 @@ export const st = perScope(() => ({
   componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   geometry: geometryQueries<GeometryReply>(),
-  /** What pages draw somewhere: a page seeks to the moment first, which the frame's own queries do not wait for. */
-  pages: geometryQueries<GeometryReply>(),
+  /** What pages draw somewhere, by what it is asked for (core/page-parts.ts `PageLane`): a page seeks to the moment
+   * first, which the frame's own queries do not wait for. */
+  pages: { ready: geometryQueries<GeometryReply>(), hover: geometryQueries<GeometryReply>(), pick: geometryQueries<GeometryReply>() },
+  /** Whether the pointer has been over the frame, and the frame the pages were last sent to (getReady). */
+  pointed: false,
+  readyAt: '',
+  readyWait: undefined as ReturnType<typeof setTimeout> | undefined,
   queryTab: '',
   queryView: 0,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
@@ -185,12 +191,13 @@ export function usesStageComponent(tag: string): boolean {
   const own = st();
   return comparing() || own.drawnKey !== target() || (own.componentTags?.has(tag) ?? true);
 }
+const resetPages = () => Object.values(st().pages).forEach((lane) => lane.reset());
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
   own.headT = own.lastT = -1;
   own.geometry.reset();
-  own.pages.reset();
+  resetPages();
   own.frameHost = null;
   own.lastView = null;
   own.drawnKey = '';
@@ -460,6 +467,7 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     shown(request, t);
     heldAt(request, t);
     if (!playing()) hoverAgain();
+    getReady();
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', m.message ?? '');
   } else if (m.type === 'time') {
@@ -508,17 +516,20 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     }
     playAt(from);
   } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
-  else if (m.type === 'parts') st().pages.receive(m as GeometryReply);
+  else if (m.type === 'parts') st().pages[(m as GeometryReply).lane ?? 'pick'].receive(m as GeometryReply);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) hoverPick(m.seq, r);
-    else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
+    if (r.hover) {
+      hoverPick(m.seq, r, (layer, at, t) => partsAt([layer], { ...at, w: 0, h: 0 }, t, 'hover'));
+      st().pointed = true;
+      getReady();
+    } else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
   }
 }
 export function load() {
   const w = here();
   st().geometry.reset();
-  st().pages.reset();
+  resetPages();
   const seq = ++st().loadSeq;
   stageLoads().start(seq);
   st().loadAt = Date.now();
@@ -580,7 +591,7 @@ scopeEffect(() => {
     own.queryTab = key;
     own.queryView++;
     own.geometry.reset();
-    own.pages.reset();
+    resetPages();
   }
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;
@@ -663,13 +674,13 @@ export function stageOwner() {
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
 export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point' | 'poses', args: object) {
-  return sent('geometry', type, args);
+  return sent(st().geometry, type, args);
 }
-function sent(queue: 'geometry' | 'pages', type: string, args: object, wait?: number) {
+function sent(queue: ReturnType<typeof st>['geometry'], type: string, args: object, wait?: number) {
   const w = here();
   const own = st();
   const current = stageOwner();
-  return own[queue]
+  return queue
     .ask(
       type,
       (seq) =>
@@ -696,11 +707,35 @@ export async function hit(t: number, region: Region, to?: number, path?: [number
 
 /** What the pages those Html elements show draw in an area of the frame at t, in composition pixels (no size: a point),
  * as the pages say (docs/decisions/html-pages.md#picking-what-a-page-draws), one answer for each: null for what is not a
- * page or cannot be asked yet. Null for all when they did not answer in time, or a newer ask took this one's place:
- * only the last place pointed at is waited for. */
-export async function partsAt(layers: string[], region: Region, t: number, wait = PAGE_MS) {
-  st().pages.reset();
-  return (await sent('pages', 'parts', { layers, region, t }, wait))?.parts ?? null;
+ * page or cannot be asked yet; `layers` null: every page of the composition. Null for all when they did not answer in
+ * time, or a newer ask in the same lane took this one's place: only the last place pointed at is waited for. */
+export async function partsAt(layers: string[] | null, region: Region, t: number, lane: PageLane = 'pick') {
+  const queue = st().pages[lane];
+  queue.reset();
+  return (await sent(queue, 'parts', { ...(layers ? { layers } : {}), region, t, lane }, PAGE_MS))?.parts ?? null;
+}
+
+/** How long the playhead rests before the pages are sent to its frame: a scrub passes frames nobody points at. */
+const REST_MS = 200;
+/** Sends the composition's pages to the frame the playhead rests on, so that what is under the pointer is said at once
+ * when it comes: getting there is what takes a page long. From when the pointer has been over the frame: until then
+ * nobody points, and the pages stay unopened. */
+function getReady() {
+  const own = st();
+  clearTimeout(own.readyWait);
+  if (!own.pointed || untracked(playing)) return;
+  const w = here();
+  own.readyWait = setTimeout(
+    () =>
+      w.run(() => {
+        const t = +untracked(playhead).toFixed(3);
+        const key = `${own.loadSeq} ${t}`;
+        if (w.closed || key === own.readyAt || untracked(playing) || untracked(comparing)) return;
+        own.readyAt = key;
+        void partsAt(null, { x: 0, y: 0, w: 0, h: 0 }, t, 'ready');
+      }),
+    REST_MS,
+  );
 }
 
 /** What is drawn nearest to the picked elements at this frame or the ends of a note's stretch. */

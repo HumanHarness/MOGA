@@ -242,8 +242,8 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   words went out with four numbers and no element. When a region picks nothing, the code layers it lies on are said with
   it (`Selection.codeLayers`): the note, the quote and the mark name them as they name a picked element, and the words' card shows each. They are not
   picked, so no transform box takes the next drag and a second circle on the same page works. What the page draws there is
-  asked of the page and goes with the words as `inPage`, and a double click on a picked page picks the part under the
-  pointer (#3247, [html-pages](html-pages.md#picking-what-a-page-draws)).
+  asked of the page and goes with the words as `inPage` (#3247). The pointer over a page outlines the part under it and a
+  click picks that part, as for any element (#3256, [html-pages](html-pages.md#picking-what-a-page-draws)).
 
   Enforced by: `regionOf` in `runtime/region.ts` (`test/region.test.ts`), which both stages answer a region with.
 

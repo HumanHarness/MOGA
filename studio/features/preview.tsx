@@ -31,7 +31,8 @@ import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { AloneSound } from './alone-sound';
 import { selectElement, pickedHere, pickLayer, soundTab, withByHand, writing } from './feedback';
-import { pickPart, readParts } from './page-pick';
+import { clickPart, readParts } from './page-pick';
+import { pagesAt, partsPicked } from './tab-views';
 import { openLayer } from './open-layer';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
@@ -78,7 +79,7 @@ import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
 import { tsxShown, stageHtml } from './stage-page';
 import { tsxFormat, tsxState } from './tsx-open';
-import { canvasHover, clearHover } from './element-hover';
+import { canvasHover, clearHover, hoverAt } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
 import { SLOW_MS, copyDiagnosis, drawn, failed, hit, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
@@ -90,6 +91,8 @@ import type { Ending } from './frame-gesture';
 scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
+  // the parts of a page picked are about the moment they were picked at, until the stretch begins elsewhere
+  if (partsPicked(s) && s.pageParts!.t === pagesAt(s)) return;
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
   const key = `${JSON.stringify(s.region)}|${JSON.stringify(s.path ?? null)}|${from}|${to}`;
@@ -148,6 +151,8 @@ function PickedRegion(props: { width: number }) {
   const s = computed(() => {
     const pick = selection();
     // An element pick keeps its region for a reference screenshot. Show the region again while writing a note.
+    // parts of a page picked have outlines of their own where they were (preview-outlines.tsx)
+    if (partsPicked(pick) && Math.abs(playhead() - pick!.pageParts!.t) <= 1e-3) return null;
     return !writing() && pick?.layers?.length && (pick.to ?? 0) <= (pick.from ?? pick.t ?? 0) ? null : pick;
   });
   const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
@@ -199,7 +204,12 @@ function Canvas(props: {
   const from = signal<{ x: number; y: number } | null>(null);
   // not while a press holds the frame: the pointer is not where it last rested
   // (its points are the canvas's own, which stay under a still pointer while the frame is zoomed or moved in it)
-  const hover = canvasHover((x, y, seq) => from() || post({ type: 'pick', x: (x + ax()) / k(), y: (y + ay()) / k(), hover: true, seq, picked: pickedNow() }));
+  const hover = canvasHover((cx, cy, seq) => {
+    if (from()) return;
+    const [x, y] = [(cx + ax()) / k(), (cy + ay()) / k()];
+    hoverAt(x, y);
+    post({ type: 'pick', x, y, hover: true, seq, picked: pickedNow() });
+  });
   let mounted = true;
   cleanup(
     bind(() => {
@@ -228,11 +238,13 @@ function Canvas(props: {
       only = single;
     const r = await pickAt(x / k(), y / k());
     if (!r || !mounted || !current()) return null;
-    return w.run(() => {
+    return w.run(async () => {
       // Ctrl/⌘ picks the element drawn there, past its groups; Shift adds it, as anywhere else
       const target = clickTarget(r, !!(keys?.platform || keys?.control));
       if (!target) return (selection.set(null), null);
-      selectElement(r.scene, target.layer, target.box, keys?.shift ? { shift: true } : undefined, !only && !keys?.shift);
+      // on a page, the part of it there (page-pick.ts)
+      if (target.page) await clickPart(r.scene, target, x / k(), y / k(), !only, current);
+      else selectElement(r.scene, target.layer, target.box, undefined, !only);
       return { scene: r.scene, layer: target.layer, box: target.box, answer: r };
     });
   };
@@ -373,14 +385,11 @@ function Canvas(props: {
         if (!item || !mounted || !previous.current()) return;
         w.run(() => {
           const inner = enterTarget(item.answer);
+          if (inner?.page) return void clickPart(item.answer.scene, inner, press.x / k(), press.y / k(), false, previous.current);
           if (inner) pickLayer(item.answer.scene, inner.layer, inner.box);
           // on a text, the double click edits it where it is drawn (text-edit.tsx), as After Effects does
           if (editTextAt(item.answer, inner ?? item)) return;
-          if (inner) return;
-          // on a page, the part of it there (page-pick.ts)
-          void pickPart(item.scene, item.layer, press.x / k(), press.y / k(), +playhead().toFixed(3)).then(
-            (part) => part || w.run(() => openLayer(item.layer)),
-          );
+          if (!inner) openLayer(item.layer);
         });
       });
     }
