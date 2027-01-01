@@ -8,7 +8,7 @@
 //   node scripts/bench-devices.ts export --projects <dir> --out <results.jsonl> [--runs 3] [--only cut-1080] [--moga "<command>"]
 //   node scripts/bench-devices.ts preview --projects <dir> --out <results.jsonl> --play <moga-play> [--media <moga-media>] [--runs 3]
 //   node scripts/bench-devices.ts studio --log <Studio log> --project cut-1080 --out <results.jsonl>
-//   node scripts/bench-devices.ts watch --pid <the Studio's> --project cut-1080 --out <results.jsonl> [--seconds 60]
+//   node scripts/bench-devices.ts watch --pid <the Studio's>,<its server's> --project cut-1080 --out <results.jsonl> [--seconds 60]
 //   node scripts/bench-devices.ts report <results.jsonl>…           the evidence table, in Markdown
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -548,15 +548,17 @@ export function studioPlays(log: string) {
 }
 
 /** The Studio's memory while a person opens a project, plays it and closes it again: before, at most, and after. */
-async function watch(o: { pid: number; project: string; seconds: number; add: (row: Row) => void }) {
+async function watch(o: { pids: number[]; project: string; seconds: number; add: (row: Row) => void }) {
   const swap = swapUsed();
-  const before = treeMiB(o.pid);
-  if (!before) throw new Error(`no process ${o.pid}`);
+  const held = () => o.pids.reduce((sum, pid) => sum + treeMiB(pid), 0);
+  const gone = () => o.pids.filter((pid) => !treeMiB(pid));
+  if (gone().length) throw new Error(`no process ${gone().join(', ')}`);
+  const before = held();
   console.log(`open ${o.project} now, play it to its end and close it: ${o.seconds} s`);
   let peak = before;
-  for (const end = performance.now() + o.seconds * 1000; performance.now() < end; await wait(250)) peak = Math.max(peak, treeMiB(o.pid));
-  const after = treeMiB(o.pid);
-  if (!after) throw new Error('the Studio ended meanwhile');
+  for (const end = performance.now() + o.seconds * 1000; performance.now() < end; await wait(250)) peak = Math.max(peak, held());
+  if (gone().length) throw new Error('the Studio or its server ended meanwhile');
+  const after = held();
   const swapMiB = Math.round(swapUsed() - swap);
   const missed: string[] = [];
   if (after - before > LIMITS.kept) missed.push(`${Math.round(after - before)} MiB not given back`);
@@ -695,7 +697,8 @@ if (import.meta.main) {
     const plays = studioPlays(fs.readFileSync(need('log'), 'utf8'));
     if (!plays.length) throw new Error('the log has no finished play: start the Studio with RUST_LOG=moga_native=info');
     plays.forEach((p, k) => add({ what: 'studio', project: need('project'), run: `${k + 1}`, machine: machine('.'), ...p }));
-  } else if (command === 'watch') await watch({ pid: Number(need('pid')), project: need('project'), seconds: Number(flag('seconds') ?? 60), add });
+  } else if (command === 'watch')
+    await watch({ pids: need('pid').split(',').map(Number), project: need('project'), seconds: Number(flag('seconds') ?? 60), add });
   else if (command === 'report') console.log(report(rest.flatMap((f) => lines(fs.readFileSync(f, 'utf8')).map((l) => JSON.parse(l) as Row))));
   else usage('say what to do');
 }

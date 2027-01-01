@@ -70,10 +70,10 @@ Sound and memory given back are the Studio's own. Start it with `RUST_LOG=moga_n
 
 ```sh
 node scripts/bench-devices.ts studio --log studio.log --project cut-1080 --out results.jsonl
-node scripts/bench-devices.ts watch --pid <the Studio's> --project cut-1080 --out results.jsonl
+node scripts/bench-devices.ts watch --pid <the Studio's>,<its server's> --project cut-1080 --out results.jsonl
 ```
 
-A play passes when it skips at most 1% of its frames, 95% of the new frames come within one and a half frames of the last, and the sound is never moved to catch up with the picture. The Studio passes `watch` when it gives back all but 200 MiB after the project is closed.
+A play passes when it skips at most 1% of its frames, 95% of the new frames come within one and a half frames of the last, and the sound is never moved to catch up with the picture. The Studio passes `watch` when it gives back all but 200 MiB after the project is closed. Its server is a program of its own that outlives it, so name both (the server's pid is in `serve/serve.json` of the MOGA home); pages are drawn by the server. Close the project in the Studio, with Remove from list on the start screen: asking the server to forget it leaves it open in the window.
 
 ## What a result may be called
 
