@@ -29,21 +29,29 @@ function withoutLabels(e: unknown): false {
   throw e;
 }
 
-// Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack).
+// Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack), a row as tall as the tallest
+// frame is at the tile's width.
 export async function contactSheet(files: Still[], out: string, cols = 4, signal?: AbortSignal): Promise<string> {
   const rows = Math.ceil(files.length / cols),
     cells = rows * cols,
     pad = cells - files.length;
+  const W = 480;
+  const H = Math.max(
+    ...files.map((f) => {
+      const { w, h } = pictureSize(f.file);
+      return Math.round((W * h) / w);
+    }),
+  );
   const inputs = files.flatMap((f) => ['-i', f.file]);
   // an ffmpeg built without freetype has no drawtext: the sheet is then made without the labels
   const lbl = (labels: boolean) =>
     files.map(
       (f, i) =>
-        `[${i}:v]scale=480:-1${labels ? `,drawtext=text='${f.t.toFixed(2)}s  f${f.frame}':x=10:y=10:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6` : ''}[v${i}]`,
+        `[${i}:v]scale=${W}:-1${labels ? `,drawtext=text='${f.t.toFixed(2)}s  f${f.frame}':x=10:y=10:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6` : ''}[v${i}]`,
     );
-  const fill = Array.from({ length: pad }, (_, i) => `color=c=gray:s=480x270:d=1[p${i}]`);
+  const fill = Array.from({ length: pad }, (_, i) => `color=c=gray:s=${W}x${H}:d=1[p${i}]`);
   const all = files.map((_, i) => `[v${i}]`).join('') + Array.from({ length: pad }, (_, i) => `[p${i}]`).join('');
-  const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
+  const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * W}_${Math.floor(i / cols) * H}`).join('|');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tile = (labels: boolean) =>
     runFfmpeg(
