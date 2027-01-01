@@ -20,6 +20,7 @@ import { commit } from './baseline.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
+const mac = process.platform === 'darwin' ? await import('./bench-mac.ts') : undefined;
 
 /** What a run must reach. Changing one means measuring every computer again. */
 export const LIMITS = {
@@ -131,8 +132,8 @@ function swapUsed(): number {
   return Number(powershell('(Get-CimInstance Win32_PageFileUsage | Measure-Object CurrentUsage -Sum).Sum') || NaN);
 }
 
-/** The memory a process and everything it started hold, in MiB. On macOS and Linux a page two processes share counts
- * in each, so it is never less than what they take. */
+/** The memory a process and everything it started hold, in MiB. On Linux a page two processes share counts in each, so it
+ * is never less than what they take. On macOS the GPU's memory is the computer's own and counts too. */
 function treeMiB(root: number): number {
   if (windows) {
     try {
@@ -153,6 +154,7 @@ function treeMiB(root: number): number {
         grew = true;
       }
   }
+  if (mac) return [...mine].reduce((sum, pid) => sum + mac.footprint(pid), 0) / 2 ** 20;
   return rows.filter(([pid]) => mine.has(pid)).reduce((sum, r) => sum + r[2], 0) / 1024;
 }
 
