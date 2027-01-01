@@ -42,22 +42,18 @@ export async function coverOf(ctx: Context, tag: string, warnings: string[]): Pr
   }
 }
 
-/** A project's light and dark covers: of four frames across its cover composition (a quarter in, half, three
- * quarters, near the end), the one that shows the most in both themes together, so a card shows the same moment in
- * light and dark. A failure is a warning: it goes without one. */
+/** A project's cover: of four frames across its cover composition (a quarter in, half, three quarters, near the end), the
+ * one that shows the most. One picture, for both themes: a composition is drawn in the theme it is written with, and a
+ * card with no dark cover shows the light one. A failure is a warning: it goes without one. */
 export async function compositionCover(ctx: Context, composition: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
     const dur = tsxSummary(ctx.project, composition).duration;
     const t = [0.25, 0.5, 0.75, 0.95].map((f) => +(dur * f).toFixed(3));
-    const shots = {} as Record<'light' | 'dark', Uint8Array[]>;
-    for (const theme of ['light', 'dark'] as const) {
-      // kept as covers (ops/covers.ts): publishing again draws only what changed
-      const stills = (await runOperation('still', { composition, t, theme, cover: true }, ctx)) as { file: string }[];
-      shots[theme] = stills.map((s) => new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, s.file))));
-    }
-    const ink = t.map((_, i) => inkOf(shots.light[i]).ink + inkOf(shots.dark[i]).ink);
-    const best = ink.indexOf(Math.max(...ink));
-    return { 'light.png': shots.light[best], 'dark.png': shots.dark[best] };
+    // kept as covers (ops/covers.ts): publishing again draws only what changed
+    const stills = (await runOperation('still', { composition, t, cover: true }, ctx)) as { file: string }[];
+    const shots = stills.map((s) => new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, s.file))));
+    const ink = shots.map((png) => inkOf(png).ink);
+    return { 'light.png': shots[ink.indexOf(Math.max(...ink))]! };
   } catch (e) {
     warnings.push(`packed without a cover: ${(e as Error).message}`);
     return undefined;
@@ -131,8 +127,8 @@ export function fit(png: Uint8Array, max = 2 * 1024 * 1024): Uint8Array {
   return out;
 }
 
-/** The covers of what a bundle in this project holds: each component's and composition's (light and dark) and each
- * colour look's (one picture, for both themes). One that cannot be made is a warning, not a failure. */
+/** The covers of what a bundle in this project holds: each component's (light and dark), and each composition's
+ * and colour look's (one picture, for both themes). One that cannot be made is a warning, not a failure. */
 export async function itemCovers(ctx: Context, items: { kind: string; name: string }[], warnings: string[]): Promise<ItemCover[]> {
   const out: ItemCover[] = [];
   for (const it of items) {
