@@ -30,6 +30,8 @@ export type PageWanted = {
   /** the hash of the page's folder those names were made with (`pageFolders`) */
   folder?: string;
   owed: boolean;
+  /** not its picture: what it draws in this part of it, in its own pixels (`parts`) */
+  area?: [number, number, number, number];
 };
 /** The pages drawn, and those that could not be, with why. */
 export type PagesDrawn = {
@@ -126,6 +128,7 @@ function captureDocument(html: string, shim: string, nonce: string) {
         try {
           if (presented !== frame) return fail('${unpresented}');
           if (!clock.whole()) return lost(job);
+          if (job.data.area) { job.over = true; return port.postMessage({generation,frame,parts:JSON.stringify(clock.parts(job.data.area))}); }
           if (!complete(surface)) return fail('${unsupported}');
           active = false;
           job.drawn = true;
@@ -204,6 +207,8 @@ export type DrawerOptions = {
   folder?: (src: string) => Promise<string | null>;
   /** For an export: a page read once is that page to the end, wherever it is shown, though its files change. */
   fixed?: boolean;
+  /** Its pages are asked what they draw (`parts`), and `shim` has the picker after the clock. */
+  picks?: boolean;
   /** Hosts that are MOGA's own, beside this page's: a page's files never come from them as the web. */
   own?: string[];
   /** The web's fetch: another one in tests. */
@@ -231,7 +236,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
     if (!document.hidden) for (const p of pages.values()) if (!p.shown) p.opened = performance.now();
   };
   document.addEventListener('visibilitychange', shownAgain);
-  type Job = { key: string; id: number; picture: Promise<ImageBitmap>; end(bitmap?: ImageBitmap, error?: string): void };
+  type Job = { key: string; id: number; picture: Promise<ImageBitmap | string>; end(got?: ImageBitmap | string, error?: string): void };
   type Page = {
     src: string;
     iframe: HTMLIFrameElement;
@@ -342,6 +347,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
       const [, , width, height, frame] = JSON.parse(job.key) as [number, unknown, number, number, number];
       const b: unknown = data?.bitmap;
       const said = data?.width === width && data?.height === height;
+      if (typeof data?.parts === 'string' && data.frame === frame) return job.end(data.parts);
       if (typeof data?.live === 'string') p.live ??= data.live.slice(0, 200);
       if (b instanceof ImageBitmap && said && data.frame === frame && b.width === width && b.height === height) return job.end(b);
       if (b instanceof ImageBitmap) b.close();
@@ -380,7 +386,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
         return;
       }
       if (bound || !drawsPages()) throw new Error(unsupported);
-      const parts = await (r.parts ??= readPage(r.html, r.from, shim, r.files!));
+      const parts = await (r.parts ??= readPage(r.html, r.from, shim, r.files!, o.picks));
       if (controller.signal.aborted) throw new Error(letGo);
       for (const name of parts.missing) p.missing.add(name);
       p.port.postMessage({ parts });
@@ -406,30 +412,30 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
     p.job = undefined;
     job?.end(undefined, letGo);
     job?.picture.then(
-      (b) => b.close(),
+      (b) => typeof b === 'string' || b.close(),
       () => {},
     );
   };
 
   /** Asks `p` for a frame, unless it is on it already: a page that needs longer than one asking goes on with it. */
   const ask = (p: Page, w: PageWanted): Job => {
-    const key = JSON.stringify([w.fps, w.css, w.width, w.height, w.frame, w.state ?? null]);
+    const key = JSON.stringify([w.fps, w.css, w.width, w.height, w.frame, w.state ?? null, w.area]);
     if (p.job?.key === key) return p.job;
     drop(p);
     const id = ++generation;
-    let resolve!: (b: ImageBitmap) => void, reject!: (e: Error) => void;
-    const picture = new Promise<ImageBitmap>((a, b) => ([resolve, reject] = [a, b]));
+    let resolve!: (b: ImageBitmap | string) => void, reject!: (e: Error) => void;
+    const picture = new Promise<ImageBitmap | string>((a, b) => ([resolve, reject] = [a, b]));
     let taken = false;
     const job: Job = {
       key,
       id,
       picture,
-      end(bitmap, error) {
-        if (taken) return bitmap?.close();
+      end(got, error) {
+        if (taken) return typeof got === 'object' ? got.close() : undefined;
         taken = true;
-        if (bitmap) {
+        if (got) {
           p.shown = true;
-          resolve(bitmap);
+          resolve(got);
         } else {
           reject(new Error(error));
           if (p.job === job) p.job = undefined;
@@ -448,7 +454,17 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
         if (p.onward && w.frame < p.at) return job.end(undefined, 'again');
         p.at = w.frame;
         try {
-          p.port.postMessage({ id, generation: id, frame: w.frame, fps: w.fps, state: w.state ?? null, css: w.css, width: w.width, height: w.height });
+          p.port.postMessage({
+            id,
+            generation: id,
+            frame: w.frame,
+            fps: w.fps,
+            state: w.state ?? null,
+            css: w.css,
+            width: w.width,
+            height: w.height,
+            area: w.area,
+          });
         } catch {
           job.end(undefined, 'page capture failed');
         }
@@ -459,7 +475,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
   };
 
   /** One page at its frame, as the browser paints it; an error (`unfinished`) if it did not come within `budget` ms. */
-  const one = async (w: PageWanted, budget: number): Promise<ImageBitmap> => {
+  const one = async (w: PageWanted, budget: number): Promise<ImageBitmap | string> => {
     if (disposed) throw new Error(letGo);
     if (typeof MessageChannel !== 'function') throw new Error(unsupported);
     if (
@@ -539,6 +555,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
         if (!w.owed) continue;
         try {
           const bitmap = await one(w, budget);
+          if (typeof bitmap === 'string') continue;
           if (disposed) bitmap.close();
           else out.drawn.push({ key: w.key, frame: w.frame, bitmap, ...(o.folder ? { folder: pages.get(w.key)?.folder } : {}), ...without(w.key) });
         } catch (e) {
@@ -558,6 +575,29 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
     return run;
   };
 
+  /** What the page draws in `w.area` at its frame, in JSON: for a drawer whose `shim` has the picker after the clock. Once
+   * nobody waits for it (`left`) it is given up, and the next one is asked at once. */
+  const parts = (w: PageWanted & { area: NonNullable<PageWanted['area']> }, budget: number, left?: AbortSignal): Promise<string> => {
+    const run = chain.then(async () => {
+      if (left?.aborted) throw new Error(letGo);
+      const leave = () => {
+        const p = pages.get(w.key);
+        if (p) drop(p);
+      };
+      left?.addEventListener('abort', leave);
+      try {
+        const said = await one(w, budget);
+        if (typeof said === 'string') return said;
+        said.close();
+        throw new Error('the page gave a picture');
+      } finally {
+        left?.removeEventListener('abort', leave);
+      }
+    });
+    chain = run.catch(() => {});
+    return run;
+  };
+
   /** Lets every page go. */
   const dispose = () => {
     disposed = true;
@@ -568,5 +608,5 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
     holder.remove();
   };
 
-  return { draw, dispose };
+  return { draw, parts, dispose };
 }

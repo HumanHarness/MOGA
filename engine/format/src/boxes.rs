@@ -777,6 +777,54 @@ pub fn hit(
     out
 }
 
+/// A page under an area of the frame ([`page`]): its item, the part of it there in its own pixels, and the projective
+/// map from those to the frame's, row by row.
+pub struct PageUnder {
+    pub item: usize,
+    pub area: [f64; 4],
+    pub to: [f64; 9],
+}
+
+/// The item of `frame` that is the page the element `id` draws, and the part of it under `area` ([x, y, w, h] in frame pixels; no size: a
+/// point), in the page's own pixels, cut to the page: what the page itself is then asked about
+/// (docs/decisions/html-pages.md#picking-what-a-page-draws). None when it draws no page there.
+pub fn page(frame: &Frame, marks: &[Mark], id: &str, area: [f64; 4]) -> Option<PageUnder> {
+    let space = spaces(&frame.items, None);
+    let [x, y, w, h] = area;
+    marks
+        .iter()
+        .filter(|m| m.id == id)
+        .flat_map(|m| m.start..m.end)
+        .find_map(|k| {
+            let item = &frame.items[k];
+            let Item::Outside {
+                place,
+                w: pw,
+                h: ph,
+                ..
+            } = item
+            else {
+                return None;
+            };
+            let to = mul3(&space[k].proj, &of_affine(crate::placed(place, *pw, *ph)));
+            let back = inv3(&to)?;
+            let mut under: Option<Rect> = None;
+            for (x, y) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
+                let [x, y] = project(&back, x, y)?;
+                let p = Rect::new(x, y, x, y);
+                under = Some(under.map_or(p, |b| b.union(p)));
+            }
+            let cut = under?.intersect(Rect::new(0.0, 0.0, *pw, *ph));
+            (cut.x1 >= cut.x0 && cut.y1 >= cut.y0 && (w <= 0.0 || cut.area() > 0.0)).then(|| {
+                PageUnder {
+                    item: k,
+                    area: [cut.x0, cut.y0, cut.width(), cut.height()],
+                    to,
+                }
+            })
+        })
+}
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
@@ -961,6 +1009,36 @@ mod tests {
 
     fn near(a: [f64; 2], b: [f64; 2]) -> bool {
         (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6
+    }
+
+    #[test]
+    fn an_area_on_a_page_is_said_in_the_pages_own_pixels() {
+        // a 400 × 200 page, a quarter turned around (300, 200): its left is the frame's top
+        let comp = compile(
+            r##"export default <Composition id="c" width={600} height={400} duration={2} fps={30}>
+            <Rect id="back" x={300} y={200} w={600} h={400} fill="#fff"/>
+            <Html id="site" src="site.html" x={300} y={200} w={400} h={200} rotate={90}/>
+        </Composition>"##,
+        )
+        .comp
+        .unwrap();
+        let asked =
+            |id: &str, area: [f64; 4]| comp.page(0.0, id, area, None).map(|(_, under)| under);
+        let under = asked("site", [200.0, 0.0, 200.0, 100.0]).unwrap();
+        let [x, y, w, h] = under.area;
+        assert!(
+            near([x, y], [0.0, 0.0]) && near([w, h], [100.0, 200.0]),
+            "{:?}",
+            under.area
+        );
+        // and back: the page's corner is where it is drawn
+        assert!(near(
+            super::project(&under.to, 0.0, 200.0).unwrap(),
+            [200.0, 0.0]
+        ));
+        // off the page, and on something that is no page
+        assert!(asked("site", [0.0, 0.0, 50.0, 50.0]).is_none());
+        assert!(asked("back", [200.0, 0.0, 200.0, 100.0]).is_none());
     }
 
     #[test]

@@ -44,11 +44,14 @@ export type PageJob = {
   css: [number, number];
   width: number;
   height: number;
+  /** not a picture: what the page draws in this part of it ([x, y, w, h], engine/src/outside/pick.js) */
+  area?: [number, number, number, number];
 };
-/** What a page says: a picture, why there is none, that it must be opened again to go back or because it lost its WebGL
+/** What a page says: a picture, or what it draws in a place, why there is none, that it must be opened again to go back or because it lost its WebGL
  * context, or a file it needs. */
 export type PageSays =
   | { id: number; frame: number; width: number; height: number; bitmap: ImageBitmap; live?: string | null }
+  | { id: number; frame: number; parts: string }
   | { id: number; error: string }
   | { id: number; again: true }
   | { id: number; lost: true }
@@ -106,7 +109,14 @@ const BODY = '__mogaBody';
 export const bodyScript = `<script>${BODY}();document.currentScript.remove()</script>`;
 export const headScript = (shim: string, base: string) => `<base href="${inAttribute(base)}"><script>${inScript(shim)}</script>`;
 
-type Shim = { goto(n: number, fps: number, state: unknown): void; shown(): number; frame(): number; live(): string | null; whole(): boolean };
+type Shim = {
+  goto(n: number, fps: number, state: unknown): void;
+  shown(): number;
+  frame(): number;
+  live(): string | null;
+  whole(): boolean;
+  parts?(area: number[]): unknown;
+};
 type Kit = { PROJECT: string; MARKER: number; FAILED: number; LATE: number; LOST: number; CELLS: number; PAINTS: number; BODY: string };
 
 function realm(k: Kit) {
@@ -346,6 +356,8 @@ function realm(k: Kit) {
   /** The file each script the page runs is a copy of: the shim can name only the copy. */
   const copies = new Map<string, string>();
   const named = (text: string) => text.replace(/blob:[^\s:]+/g, (copy) => copies.get(copy) ?? copy);
+  // for the picker, which says which of the page's lines drew something (engine/src/outside/pick.js)
+  w.__mogaNamed = named;
   const error = console.error.bind(console);
   console.error = (...a: unknown[]) => {
     if (typeof a[0] === 'string' && a[0].startsWith('moga: ')) said = named(a[0].slice(6).split('\n')[0]!);
@@ -630,6 +642,10 @@ function realm(k: Kit) {
         if (shown === k.FAILED) throw new Error(d.documentElement.dataset.mogaComponentError || said || `frame ${m.frame}: its seek or moga.onFrame failed`);
         if (shown === k.LATE) throw new Error(`frame ${m.frame}: moga.onFrame or a video did not settle`);
         await next();
+      }
+      if (m.area) {
+        const parts = JSON.stringify(clock.parts!(m.area));
+        return port.postMessage({ id: m.id, frame: m.frame, parts });
       }
       asRoot();
       inPlace();

@@ -13,6 +13,7 @@ import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import { calledIn, drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
+import { inPage, type PageUnder, type Said } from '../../core/page-parts.ts';
 import { regionOf, type Box, type Drawn, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
 import { onThisComputer } from '../../core/serve-info.ts';
@@ -119,6 +120,18 @@ let generation = 0;
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
 const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
+
+/** What a page draws in the place the engine found on it. */
+async function pageParts(layer: string, under: PageUnder | null, signal: AbortSignal) {
+  if (!under) return null;
+  const r = await fetch(`${base()}/api/pages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pages: [under.wanted], parts: under.area }),
+    signal,
+  });
+  return inPage(layer, under, (await r.json()) as Said);
+}
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -258,6 +271,8 @@ export function EngineView(props: {
     playing.set(clock.playing);
   };
   let meta: Loaded | null = null;
+  /** the pages asked last what they draw, until they are asked again */
+  let asked: AbortController | undefined;
   let follow: Pick[] = [];
   let solo: string[] = [];
   let hidden: string[] = [];
@@ -366,6 +381,25 @@ export function EngineView(props: {
         for (let f = frameOf(m.t, rate()); f <= frameOf(m.to, rate()); f++) frames.push(await drawnAt(secondsOf(f, rate())));
       else frames.push(await drawnAt(typeof m.t === 'number' ? m.t : clock.now));
       return say({ type: 'hit', seq: m.seq, ...regionOf(frames, r, path, meta) });
+    }
+    if (m.type === 'parts' && m.region) {
+      // what pages draw there, asked of the pages themselves through the page server (server/pages.ts): one may have a
+      // long way to step to its frame, so the last ones asked are given up for these
+      asked?.abort();
+      const { signal } = (asked = new AbortController());
+      const { x, y, w, h } = m.region;
+      const t = at(typeof m.t === 'number' ? m.t : clock.now);
+      const parts = await Promise.all(
+        (m.layers ?? []).map(async (layer) => {
+          try {
+            return await pageParts(layer, await ask({ op: 'page', at: t, id: layer, area: [x, y, w, h] }), signal);
+          } catch (e) {
+            if (!signal.aborted) console.warn(`moga: html ${layer}: ${(e as Error).message}`);
+            return null;
+          }
+        }),
+      );
+      return say({ type: 'parts', seq: m.seq, parts });
     }
     if (m.type === 'values') {
       const wants = m.wants ?? [];

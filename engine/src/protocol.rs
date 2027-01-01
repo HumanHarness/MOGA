@@ -329,6 +329,16 @@ pub enum Request {
         x: f64,
         y: f64,
     },
+    /// The page an `<Html>` element draws at `at` under `area` (frame pixels; no size: a point), as a page that is asked
+    /// what it draws there is wanted (`wanted`), that part of it in its own pixels (`area`), and the
+    /// projective map from those to the frame's (`to`, row by row). Null where it draws none.
+    Page {
+        at: At,
+        id: String,
+        area: [f64; 4],
+    },
+    /// What a browser that draws pages itself runs in a page it asks what it draws: the clock, then the picker.
+    PageScripts,
     Values {
         at: At,
         wants: Vec<Want>,
@@ -877,6 +887,44 @@ impl Session {
                     &hidden,
                     Some(measure)
                 )))
+            }
+            Request::Page { at, id, area } => {
+                let t = at.seconds()?;
+                let comp = self.comp.as_ref().ok_or("no source loaded")?;
+                let found = comp.with_lay(&mut self.painter, |measure| {
+                    comp.page(t, &id, area, Some(measure))
+                });
+                match found {
+                    Some((
+                        crate::scene::Item::Outside {
+                            w,
+                            h,
+                            src,
+                            t,
+                            fps,
+                            params,
+                            duration,
+                            ..
+                        },
+                        under,
+                    )) => {
+                        let wanted = self.handed.borrow().picked(&crate::outside::Request {
+                            src: &src,
+                            t,
+                            fps,
+                            css: [w, h].map(|v| (v.round() as u32).clamp(1, 4096)),
+                            scale: 1.0,
+                            params: &params,
+                            duration,
+                            mode: crate::outside::Mode::Export,
+                        });
+                        json!({ "wanted": wanted, "area": under.area, "to": under.to })
+                    }
+                    _ => Value::Null,
+                }
+            }
+            Request::PageScripts => {
+                json!({ "shim": crate::outside::SHIM, "pick": crate::outside::PICK })
             }
             Request::Clip {
                 src,

@@ -13469,6 +13469,12 @@
       "file": "studio/features/quote-group.tsx"
     },
     {
+      "id": "quote-page-*",
+      "panel": "chat",
+      "kind": "PartChip",
+      "file": "studio/features/quote-group.tsx"
+    },
+    {
       "id": "quote-region",
       "panel": "chat",
       "kind": "PartChip",
@@ -15655,6 +15661,12 @@
       "features": ["preview-tabs"]
     },
     {
+      "id": "page-part",
+      "panel": "preview",
+      "kind": "Box",
+      "file": "studio/features/preview-outlines.tsx"
+    },
+    {
       "id": "panel-preview",
       "panel": "preview",
       "kind": "Panel",
@@ -16070,6 +16082,12 @@
       "panel": "preview",
       "kind": "View",
       "file": "studio/features/proxy-controls.tsx"
+    },
+    {
+      "id": "reading-page",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/preview-outlines.tsx"
     },
     {
       "id": "real-time",

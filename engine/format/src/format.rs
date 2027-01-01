@@ -12539,6 +12539,19 @@ impl Comp {
         )
     }
 
+    /// The page the element `id` draws at `t` and the part of it under `area` ([`crate::boxes::page`]).
+    pub fn page(
+        &self,
+        t: f64,
+        id: &str,
+        area: [f64; 4],
+        measure: Option<&Measure>,
+    ) -> Option<(Item, crate::boxes::PageUnder)> {
+        let (mut frame, marks) = self.marked(t, measure);
+        let under = crate::boxes::page(&frame, &marks, id, area)?;
+        Some((frame.items.swap_remove(under.item), under))
+    }
+
     /// What is drawn under a frame point at `t`, front to back, as solo and hide show it ([`crate::boxes::hit`]).
     pub fn hit(
         &self,

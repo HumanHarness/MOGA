@@ -307,6 +307,11 @@ impl Handed {
             .collect()
     }
 
+    /// A page to be asked what it draws, not for a picture (`pick.js`): at its own size, named by none of the frame's.
+    pub fn picked(&self, request: &Request) -> Wanted {
+        self.wanting(format!("{}#pick", request.src), request, request.css, true)
+    }
+
     /// The page `key` as it is wanted for `request`.
     fn wanting(
         &self,

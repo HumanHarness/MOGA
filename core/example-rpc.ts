@@ -1,3 +1,4 @@
+import { inPageField } from './page-parts.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 export const exampleInputs = {
@@ -21,6 +22,7 @@ export const exampleInputs = {
         description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
       },
       elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
+      inPage: inPageField,
       note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
       mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
       held: { type: 'boolean', description: "A person's mark kept for a batch: no agent sees it until hand_feedback" },

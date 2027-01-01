@@ -14,12 +14,22 @@ import { noteInputs } from '../core/note-rpc.ts';
 /** A field either said (`said`: what the words must hold, brief and in full) or carried another way (`by`: why). */
 type Rule = { said: RegExp; full?: RegExp } | { by: string };
 
+const IN_PAGE = [
+  {
+    element: 'chart',
+    page: 'pages/chart.html',
+    region: { x: 5, y: 10, w: 150, h: 100 },
+    parts: [{ is: 'html', name: 'rect.bar', text: '2024', box: { x: 20, y: 30, w: 40, h: 50 } }],
+  },
+];
+const PAGE_SAID = /<in-page element="chart" page="pages\/chart\.html" region="5,10,150,100[^]*rect\.bar "2024" box 20,30,40,50/;
 const MOMENT = {
   kind: 'moment',
   composition: 'layers',
   t: 1,
   to: 2,
   region: { x: 10, y: 20, w: 300, h: 200 },
+  inPage: IN_PAGE,
   layers: ['title'],
   nodes: ['title/title-shadow'],
   track: 'V1',
@@ -35,6 +45,7 @@ const QUOTE_RULES: Record<string, Rule> = {
   t: { said: /t="1\.000"/ },
   to: { said: /to="2\.000"/ },
   region: { said: /region="x 10, y 20, w 300, h 200/ },
+  inPage: { said: PAGE_SAID },
   layers: { said: /elements="title"/, full: /<element id="title"/ },
   nodes: { said: /nodes="title\/title-shadow"/, full: /<element id="title" tag="Layer" nodes="title-shadow \(line 25\)"/ },
   track: { said: /track="V1"/, full: /<moment / },
@@ -49,6 +60,7 @@ const NOTE = {
   element: 'title',
   node: 'title-shadow',
   nodes: ['title-glow'],
+  inPage: IN_PAGE,
   text: '影子再淡一点',
   refines: 'n-earlier',
   tags: ['色彩', '暗部'],
@@ -59,6 +71,7 @@ const NOTE_RULES: Record<string, Rule> = {
   composition: { said: /composition="layers"/ },
   t: { said: /t="1"/ },
   to: { said: /to="2"/ },
+  inPage: { said: PAGE_SAID },
   text: { said: /影子再淡一点/ },
   element: { said: /element="title"/, full: /<element id="title"/ },
   elements: { by: 'several layers: elements="…" (chat.test.ts)' },

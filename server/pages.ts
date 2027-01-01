@@ -2,11 +2,13 @@
 // engine's Wasm build cannot draw itself, drawn by `moga-gpu --pages` (CEF, off screen) in a process of its own, one
 // per project, started the first time a preview asks and released after the last request goes quiet. The engine says which
 // pages a frame wanted (`pages` in a draw's answer, engine/src/outside/handed.rs); the preview posts them to
-// /api/pages and hands the frames back to the engine (`outside`). Nothing here knows how a page is drawn.
+// /api/pages and hands the frames back to the engine (`outside`). Nothing here knows how a page is drawn. What a page
+// draws in a place is asked of a second process of the same kind (`projectPages`).
 //   POST /api/pages  { pages: [Wanted…], budget: ms } → the page server's answer: [u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]
 //   JSON: { pages: [{ key, frame, width, height, offset, len }…], errors: [{ key, error }…] } or { error }
 //   With `gone: [ms…]` (a film that plays: several frames of each page, engine/src/bin/moga-gpu.rs) one such message for
 //   each frame, as soon as it is drawn, until one with `last: true`. A client that leaves before ends the ask.
+//   With `parts: [x, y, w, h]`: what the one page named draws there, in plain JSON: { parts: […] }, { error } or { waiting }.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +21,9 @@ export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buff
   const j = Buffer.from(JSON.stringify(json));
   return Buffer.concat([lengthOf(j), j, lengthOf(bytes), bytes]);
 }
+
+/** What a framed message says, its bytes left. */
+export const spoken = (message: Buffer): unknown => JSON.parse(message.subarray(4, 4 + message.readUInt32LE(0)).toString());
 
 /** A part's length as it is written before it. */
 function lengthOf(part: Uint8Array): Buffer {
@@ -204,10 +209,20 @@ export function releaseIdlePages(start: () => PageServer): PageServer {
   };
 }
 
-const servers = new Map<string, PageServer>();
+/** A project's page servers: one draws the preview's pages, the other is asked what a page draws in a place (`parts`).
+ * That steps a page of its own to its frame, seconds into a long one, and a page server answers one ask at a time: in
+ * one process every frame of the preview would wait behind it, and a page stuck there would end the preview's too. Each
+ * starts with its first ask and is released on its own. */
+export type ProjectPages = { draws: PageServer; asked: PageServer; close(): Promise<void> };
+export function projectPages(start: () => PageServer): ProjectPages {
+  const [draws, asked] = [releaseIdlePages(start), releaseIdlePages(start)];
+  return { draws, asked, close: () => Promise.all([draws.close(), asked.close()]).then(() => {}) };
+}
 
-/** The page server of the project in `dir`; undefined when no moga-gpu is built. */
-export function pagesFor(dir: string): PageServer | undefined {
+const servers = new Map<string, ProjectPages>();
+
+/** The page servers of the project in `dir`; undefined when no moga-gpu is built. */
+export function pagesFor(dir: string): ProjectPages | undefined {
   const key = path.resolve(dir);
   if (!servers.has(key)) {
     if (!fs.existsSync(pagesBinary())) return undefined;
@@ -219,7 +234,7 @@ export function pagesFor(dir: string): PageServer | undefined {
     };
     servers.set(
       key,
-      releaseIdlePages(() => pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key), ...engineMemoryArgs()], key, env)),
+      projectPages(() => pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key), ...engineMemoryArgs()], key, env)),
     );
   }
   return servers.get(key);
@@ -245,7 +260,7 @@ export function pagesWaiting(): Buffer | undefined {
   return frame({ waiting: `Chromium for <Html> pages is downloading (${pct}%)`, progress });
 }
 
-/** Stops the page server of a project no longer served. */
+/** Stops the page servers of a project no longer served. */
 export function closePages(dir: string) {
   const key = path.resolve(dir);
   void servers.get(key)?.close();

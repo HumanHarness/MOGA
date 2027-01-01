@@ -35,6 +35,9 @@ onRows((before, after) => {
     ...(s.layer ? { layer: to(s.layer) } : {}),
     ...(s.layers ? { layers: s.layers.map(to) } : {}),
     ...(s.codeLayers ? { codeLayers: s.codeLayers.map(to) } : {}),
+    ...(s.pageParts
+      ? { pageParts: { ...s.pageParts, in: s.pageParts.in.map((p) => ({ ...p, inPage: { ...p.inPage, element: to(p.inPage.element) } })) } }
+      : {}),
     ...(s.byHand ? { byHand: Object.fromEntries(Object.entries(s.byHand).map(([l, on]) => [to(l), on])) } : {}),
     ...(s.picks ? { picks: s.picks.map((p) => ({ ...p, layer: to(p.layer) })) } : {}),
   };

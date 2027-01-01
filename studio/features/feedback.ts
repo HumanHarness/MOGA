@@ -1,6 +1,7 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
+import { pagesOf } from './tab-views';
 import { keyOf, keysInput } from './key-pick';
 import { keyPicked } from './key-picked';
 import { keyParams, loadPicked, rows, clipOf } from './timeline-rows';
@@ -166,7 +167,7 @@ export function toggleLayer(scene: string, layer: string, box?: Region) {
   if (s?.scope === 'frame' && s.region) {
     const layers = picks.map((k) => k.layer);
     const label = circledText(s.region, layers);
-    selection.set({ ...s, scene: s.scene || scene, layers, codeLayers: undefined, byHand: { ...s.byHand, [layer]: adds }, label });
+    selection.set({ ...s, scene: s.scene || scene, layers, codeLayers: undefined, pageParts: undefined, byHand: { ...s.byHand, [layer]: adds }, label });
     return loadPicked(untracked(selection));
   }
   const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
@@ -531,7 +532,16 @@ function markInput(sel: Selection, verdict: 'good' | 'bad', note: string, rating
 
   const film = noteComposition();
   const element = sel.layer ?? sel.scene;
-  const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.codeLayers ?? sel.layers, track: sel.track };
+  const where = {
+    region: sel.region,
+    ...pagesOf(sel),
+    t: sel.t,
+    from: sel.from,
+    to: sel.to,
+    element,
+    elements: sel.codeLayers ?? sel.layers,
+    track: sel.track,
+  };
   if (sel.scope === 'layer') {
     // A whole element needs no stretch. For part of it the library also records its local seconds.
     if (where.from !== undefined) {
@@ -599,7 +609,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             ...(item ? {} : { layer: about ? about.element : s.layer }),
             // nodes picked in the graph view: the note is about them too, after their layer
             ...(!item && !about && s.layer && pickedNodes().length ? { nodes: pickedNodes() } : {}),
-            ...(!about && s.region ? { region: s.region } : {}),
+            ...(!about && s.region ? { region: s.region, ...(item ? {} : pagesOf(s)) } : {}),
             ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
           },
           text,
