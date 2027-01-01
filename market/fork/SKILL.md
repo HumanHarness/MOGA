@@ -1,5 +1,6 @@
 ---
 name: fork
+kind: guide
 description: Fork a reference video like a repository - keep its timing and motion, swap in this product's own UI from its codebase and the project's assets.
 ---
 

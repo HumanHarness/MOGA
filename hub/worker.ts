@@ -65,7 +65,18 @@
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
 // A person's own curve presets are curve-presets.ts's: /v1/me/curve-presets.
 import { coverRoute, PLACEHOLDER, placeholdersJson } from './covers.ts';
-import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
+import {
+  CHUNK,
+  checkLicense,
+  itemsOf,
+  MAX_PACKAGE_BYTES,
+  NAME,
+  PACKAGE_KINDS,
+  readAny,
+  SOURCE_SKILL,
+  VERSION,
+  type PackageItem,
+} from '../ops/package-format.ts';
 import {
   avatarUrl,
   cors,
@@ -224,8 +235,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     return fail(400, (e as Error).message);
   }
   const m = pkg.manifest;
-  // what the Marketplace lists of a source package is its layers (itemsOf): one of presets alone would be a card of none
-  if (m.kind === 'source' && !m.components.length)
+  // what the Marketplace lists of a source package is its layers and its skill (itemsOf): one of presets alone would
+  // be a card of none
+  if (m.kind === 'source' && !m.components.length && !m.files[SOURCE_SKILL])
     return fail(400, `${m.name} holds only presets, which the Marketplace does not list yet: share the file itself, imported with import_package`);
   try {
     checkLicense(m.license);

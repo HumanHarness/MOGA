@@ -95,6 +95,7 @@ test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-length.test.ts
 test/composition-rpc.test.ts
+test/contact-sheet.test.ts
 test/context-usage.test.ts
 test/convert-core.test.ts
 test/convert-formats.test.ts
@@ -490,6 +491,7 @@ test/shapes.test.ts
 test/share-rpc.test.ts
 test/shared-serve-monkey.test.ts
 test/shared-serve.test.ts
+test/skill-packs.test.ts
 test/sound-heard.test.ts
 test/sound-mux.test.ts
 test/source-covers.test.ts

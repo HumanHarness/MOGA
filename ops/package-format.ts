@@ -550,7 +550,7 @@ function checkSource(m: SourceManifest, files: Record<string, Uint8Array>, remot
   if (typeof m.engine !== 'string' || !FORMAT_VERSION.test(m.engine))
     throw new Error('the package does not say which format version it is written in (engine)');
   if (!Array.isArray(m.components) || (m.presets !== undefined && !Array.isArray(m.presets))) throw new Error('the package does not list its components');
-  if (!m.components.length && !m.presets?.length) throw new Error('the package lists no components');
+  if (!m.components.length && !m.presets?.length && !files[SOURCE_SKILL]) throw new Error('the package lists no components and carries no skill');
   for (const c of m.components) {
     if (typeof c !== 'string' || !SOURCE_COMPONENT.test(c))
       throw new Error(`invalid component name ${JSON.stringify(c)}: lowercase letters, digits and hyphens`);
