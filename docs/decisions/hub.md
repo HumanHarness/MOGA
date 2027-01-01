@@ -120,7 +120,11 @@ Enforced by: [auto sync](../../test/cloud-sync.test.ts).
 
 A project goes to the market as a package of its own kind (`kind: "project"` in the same `.mogapkg` format, `ops/project-package.ts`), so it is listed, ranked, favorited, versioned, yanked and imported exactly as components and bundles are, under the same open licences. It holds the project's documents and what its compositions need: moga.json without this computer's paths (linked codebases, references outside it), TASTE.md, its tokens, compositions, assets and locales, its own components, skills, code rules and colour looks, how its library files them (`library/folders.json`, `library/media.json`), and the media its compositions use. Media no composition uses, renders, chats, the version history, golden frames, documents, feedback and judgements stay with the project, and packing lists them (`skipped`, with why). Media have the bundle's limits (256 MB a file, 1 GB together) and travel the same way: in the zip when packed by hand, as chunks beside a slim package on the Hub. The cover is a still of one composition (the first unless `composition` names another), the frame of four across it that shows the most: one picture for both themes, since a composition is drawn in the theme it is written with.
 
-Importing one (`hub_import`, `open_pack`, the market's open link) always makes a new project under the MOGA home, named after it, and never touches the open one; moga.json `from` names the package, version, hash and licence. Every file is checked against its hash first, and the package is never read again.
+Opening one whole (`hub_import`, `open_pack`, the market's open link) always makes a new project under the MOGA home, named after it, and never touches the open one; moga.json `from` names the package, version, hash and licence. Every file is checked against its hash first, and the package is never read again.
+
+<a id="project-items"></a>
+
+What a project holds can also come into the open project one at a time ([#3260](https://github.com/HumanHarness/MOGA/issues/3260)): `hub_info` lists its compositions, components, skills, code rules, colour looks and tokens, and `hub_import { name, items: ["composition:intro"] }` brings in those, a composition with everything it draws. `ops/project-items.ts` opens the package in a throwaway folder, fetches only the media those items use, and packs them as a folder is packed (`packFolder`), so they arrive by the one way a bundle's items do: placed, filed under the project's title, recorded in moga.json `bundles`, offered again by `hub_outdated` when the project has a newer version. The package itself is unchanged and the Hub still lists it whole: its items are read where it is imported.
 
 The Hub lists projects only when asked (`kind=project` on `/v1/packages`, `hub_search { kind: "project" }`); a search with no kind keeps listing components and bundles, the packages one imports into a project. A MOGA from before this change refuses a project package ("this MOGA imports components, bundles and projects" names what it reads), so it must never be offered one. A project is listed whole: it has no items (`/v1/items`), no live preview of its own and no registry items.
 
@@ -591,7 +595,24 @@ build. Checking the package against its own hash would lose edits made before a 
 Old TypeScript components still need a prebuilt module in the browser. A bundle's own compositions retain their names. The native Marketplace
 uses the same placement in its preview cache. The Hub's stage endpoint still serves 0.x clients.
 
-Enforced by [opening a package](../../test/open-package.test.ts) and [market previews](../../test/market-preview.test.ts).
+<a id="source-skills"></a>
+
+A source package carries the skill that teaches an agent to use it, `SKILL.md` at its top ([#3259](https://github.com/HumanHarness/MOGA/issues/3259)). An agent reads it where the package is kept (`agent/skills.ts`), so it arrives and leaves with the package and always speaks of the version that is there; a project's own skill of that name wins. The official packs' guides live with their components, `engine/library/<pack>/SKILL.md`. A `--stage` bundle no longer carries one: it would teach components the engine no longer makes.
+
+Enforced by [opening a package](../../test/open-package.test.ts), [market previews](../../test/market-preview.test.ts) and [source packages](../../test/source-packages.test.ts).
+
+<a id="agents-look"></a>
+
+## An agent looks on the Marketplace, offers what fits and brings in what the person says yes to
+
+Decided 2027-01-01, from the owner's ask ([#3259](https://github.com/HumanHarness/MOGA/issues/3259)): a beginner writes what they want to make and does not know what there is to make it with. So for something new, with nothing in the project made for it, an agent searches the Marketplace once, asks by name whether to use what fits, and imports it only then; for an edit, or when the person said what to use, it does not.
+
+- **One search.** `search { kind: "hub_package" | "hub_item" }` is the same tool the project is searched with, so an agent holds no second list of tools for the Marketplace; `hub_import` is the one it gains. Packages the engine cannot use yet without conversion (components and 0.x bundles) are left out unless asked for.
+- **Words, not a phrase.** The Hub finds a package by any of the words asked, and by their synonyms in Chinese and English (`ops/search-words.ts`), most words held first and then the order asked for. A phrase match found nothing for a sentence a beginner writes.
+- **The question is `ask_person`'s.** In a chat left alone it goes on with its first option after its countdown, as every question there does. An import can be undone.
+- **Measured.** `pnpm bench:market` gives a real model three beginners' briefs and one that needs nothing from the Marketplace, and records whether it looked, offered, imported and used what it imported.
+
+Enforced by [an agent on the Marketplace](../../test/market-agent.test.ts) and [the Hub's search](../../test/hub.test.ts).
 
 ## Exporting a placed layer
 

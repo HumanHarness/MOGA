@@ -34,6 +34,6 @@ Rail → 素材市场 → a chip, the order, words + Enter → press a card's pi
 ## Gotchas
 
 - trymoga.app builds the market pages when the site deploys, so a package published since has no page until the next site build; the Studio's 分享 copies the URL it will have.
-- Words searched match the item's or package's name, title or words as one phrase: `whoosh-deep` finds it, `whoosh deep` does not (the Hub's search, the site's too).
+- Any word searched matches, and its synonyms in Chinese and English (`ops/search-words.ts`); what holds the most of them comes first. A Hub deployed before this change still matches the whole phrase.
 - A component's or a composition's own view shows its cover; playing it there with its default params is the market preview tab's (next change).
 - Seeing or hearing an item before `?preview=1` reached the deployed Hub counts one download a day per visitor (as the site's item pages do).

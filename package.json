@@ -28,6 +28,7 @@
     "bench:stills": "node scripts/bench-clip-stills.ts",
     "bench:agent": "node scripts/agent-tokens.ts",
     "bench:empty": "node scripts/agent-empty.ts",
+    "bench:market": "node scripts/agent-market.ts",
     "bench:usage": "node scripts/agent-usage.ts",
     "bench:tools": "node scripts/bench-tools.ts",
     "bench:select": "node scripts/agent-select.ts",

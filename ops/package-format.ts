@@ -20,7 +20,7 @@
 // A project package is a whole project's compositions and what they need: { format: 1, kind: "project", name, version,
 // title, description, license, compositions: [<name>, …] (the cover's first), files, remote?, hash }, its files under
 // project/ at the paths they take in a project (moga.json, TASTE.md, compositions/…, components/…, media/…). It is
-// never imported into a project: it opens as a new one (project-package.ts).
+// never merged whole into a project: it opens as a new one (project-package.ts), or gives single items (project-items.ts).
 // A media package is pictures, video and sound only: a bundle's shape ({ format: 1, kind: "media", …, folder, items,
 // files, remote?, hash }) whose items are all media, its files under media-package/ at media/<path>, each item with
 // what it is (media: type, use, duration, size, loop, credit…, media-meta.ts), under an open media licence. The Hub

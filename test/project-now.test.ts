@@ -23,7 +23,7 @@ test('a new project is said to be empty, with nothing to read and where to start
   const s = projectNow(emptyProject());
   assert.match(s, /^<project-now compositions="0" media="0">\nThis project is new and empty: /);
   assert.match(s, /Do not explore it\./);
-  assert.match(s, /start it: write compositions\/<name>\.tsx/);
+  assert.match(s, /first search the Marketplace once .* then build it: write compositions\/<name>\.tsx/);
 });
 
 test('a project with media but no composition starts with a new TSX file', () => {

@@ -155,7 +155,7 @@ A package that holds a library folder's worth of items (compositions, components
 _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 
 **Project package**:
-A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; importing one always opens it as a new project, never into an open one.
+A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; opening one makes a new project, and single items of it (a composition, a component, a skill) can be imported into the open one.
 _Avoid_: template, project bundle, public project (the older way to share a project, moved into the Marketplace as project packages)
 
 **Media package**:
@@ -163,7 +163,7 @@ A package of pictures, video and sound only, each file with what it is (picture,
 _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in Chinese copy is fine)
 
 **Source package**:
-A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
+A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). Its `SKILL.md`, when it has one, teaches an agent to use it. MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
 _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
 
 **Layer package** (图层包; 图层 or 片段 in the Marketplace):
@@ -778,7 +778,7 @@ A message sent while the agent answers that waits for a turn of its own once thi
 _Avoid_: backlog, pending
 
 **Skill**:
-Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every project has, and the project's own): a person asks for one with "/name" in a message.
+Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every project has, and the project's own) or in a source package the project holds: a person asks for one with "/name" in a message.
 _Avoid_: prompt, recipe
 
 **Guide**:
