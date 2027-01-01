@@ -1401,6 +1401,36 @@ settings.memory_spare:
   de: ' Davon bleiben %{spare} für mehr Tempo erhalten und werden bei Bedarf freigegeben.'
   fr: " Dont %{spare} gardés pour aller plus vite, rendus dès qu'il le faut."
   pt: ' %{spare} disso ficam guardados para ir mais rápido e são devolvidos quando preciso.'
+settings.video_memory:
+  en: 'Video memory limit'
+  zh: '显存上限'
+  zh-Hant: '顯示記憶體上限'
+  ja: 'ビデオメモリの上限'
+  ko: '비디오 메모리 상한'
+  es: 'Límite de memoria de vídeo'
+  de: 'Grafikspeicherlimit'
+  fr: 'Limite de mémoire vidéo'
+  pt: 'Limite de memória de vídeo'
+settings.video_memory_body:
+  en: "All MOGA may use of the graphics card's memory, for every open project, preview and export together. Automatic goes by what the card has. With a low limit fewer drawn frames are kept, and clips that do not fit are decoded by the processor. What is open, playing or exporting still gets what it cannot do without, even past the limit."
+  zh: 'MOGA 最多能用的显卡内存，所有打开的工程、预览和导出合在一起算。自动按显卡的大小来定。上限低时，留着的画面会变少，放不下的视频改由处理器解码。打开、播放和导出时少不了的部分不受上限限制。'
+  zh-Hant: 'MOGA 最多能用的顯示卡記憶體，所有開啟的專案、預覽和匯出合在一起算。自動依顯示卡的大小來定。上限低時，留著的畫面會變少，放不下的影片改由處理器解碼。開啟、播放和匯出時少不了的部分不受上限限制。'
+  ja: 'MOGA が使えるグラフィックカードのメモリの上限です。開いているすべてのプロジェクト、プレビュー、書き出しの合計です。自動ではカードの容量に合わせます。上限が低いと残しておく描画済みフレームが減り、収まらないクリップはプロセッサでデコードします。表示、再生、書き出しにどうしても必要な分は、上限を超えても使います。'
+  ko: 'MOGA가 쓸 수 있는 그래픽 카드 메모리의 상한으로, 열려 있는 모든 프로젝트와 미리보기, 내보내기를 합친 값입니다. 자동은 카드 용량에 맞춥니다. 상한이 낮으면 보관하는 프레임이 줄고, 들어가지 않는 클립은 프로세서가 디코딩합니다. 열기, 재생, 내보내기에 꼭 필요한 만큼은 상한을 넘어도 씁니다.'
+  es: 'Toda la memoria de la tarjeta gráfica que MOGA puede usar, sumando todos los proyectos abiertos, las vistas previas y las exportaciones. En automático, según la que tenga la tarjeta. Con un límite bajo se guardan menos fotogramas ya dibujados, y los clips que no caben los decodifica el procesador. Lo imprescindible para lo que está abierto, se reproduce o se exporta se usa aunque pase del límite.'
+  de: 'Der gesamte Speicher der Grafikkarte, den MOGA nutzen darf, für alle offenen Projekte, Vorschauen und Exporte zusammen. Automatisch richtet es sich nach der Karte. Bei einem niedrigen Limit bleiben weniger gezeichnete Bilder erhalten, und Clips, die nicht hineinpassen, dekodiert der Prozessor. Was Geöffnetes, Wiedergabe und Export unbedingt brauchen, bekommen sie auch über dem Limit.'
+  fr: "Toute la mémoire de la carte graphique que MOGA peut utiliser, pour tous les projets ouverts, les aperçus et les exports réunis. En automatique, selon ce que la carte possède. Avec une limite basse, moins d'images déjà dessinées sont gardées, et les clips qui n'y tiennent pas sont décodés par le processeur. Ce dont ce qui est ouvert, lu ou exporté ne peut se passer est utilisé même au-delà de la limite."
+  pt: 'Toda a memória da placa de vídeo que o MOGA pode usar, somando todos os projetos abertos, prévias e exportações. No automático, conforme o que a placa tem. Com um limite baixo, menos quadros já desenhados são guardados, e os clipes que não cabem são decodificados pelo processador. O indispensável para o que está aberto, tocando ou exportando é usado mesmo acima do limite.'
+settings.video_memory_in_use:
+  en: 'In use now: %{used} of %{total}.'
+  zh: '正在使用 %{used}，显卡共有 %{total}。'
+  zh-Hant: '正在使用 %{used}，顯示卡共有 %{total}。'
+  ja: '現在の使用量は %{used}（カードの容量は %{total}）。'
+  ko: '현재 사용량 %{used}, 카드 전체 %{total}.'
+  es: 'En uso ahora: %{used} de %{total}.'
+  de: 'Derzeit belegt: %{used} von %{total}.'
+  fr: 'Utilisée en ce moment : %{used} sur %{total}.'
+  pt: 'Em uso agora: %{used} de %{total}.'
 settings.caches:
   en: 'Disk caches'
   zh: '磁盘缓存'

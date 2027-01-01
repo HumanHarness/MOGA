@@ -64,6 +64,8 @@ struct Run {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Renderer,
+    /// what the system says of the GPU's memory, asked for as long as it draws there
+    _figure: Arc<moga_gpu::memory::video::Ask>,
     adapter: String,
 }
 
@@ -304,6 +306,7 @@ impl App {
             window,
             surface,
             config,
+            _figure: moga_gpu::memory::video::watch(&device),
             gpu: {
                 let mut gpu = Renderer::with_output(device, queue, format);
                 if wide {

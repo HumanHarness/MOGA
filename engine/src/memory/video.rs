@@ -15,6 +15,8 @@
 //! A system that says nothing (or a device whose driver does not) sets no limit here. There, and where the figure
 //! promises more than the device has, a texture the device refuses halves what is kept ([`Ledger::refused`]).
 
+pub(crate) mod share;
+
 use super::{HEADROOM, Ledger};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
@@ -27,23 +29,68 @@ pub struct Figure {
     pub budget: u64,
     /// all the memory the GPU has, for every process together
     pub total: u64,
+    /// which GPU it is, the same to every process; None for one that works in the computer's memory
+    pub card: Option<Card>,
+    /// in use to the system beside `used`: blocks the allocator keeps for the next textures
+    pub empty: u64,
+    /// what programs that are not MOGA hold of it; 0 where the system does not say
+    pub foreign: u64,
+    /// `used` has what the decoders hold
+    pub decoders: bool,
+}
+
+/// A GPU with a memory of its own, as its driver names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Card(pub [u8; 16]);
+
+impl std::fmt::Display for Card {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+    }
 }
 
 /// Asks the system for a device's [`Figure`].
 pub type Ask = dyn Fn() -> Option<Figure> + Send + Sync;
 static ASKED: Mutex<Vec<Weak<Ask>>> = Mutex::new(Vec::new());
 
-/// Has the account's thread ask `figure` of the device the process draws on, for as long as the caller keeps it.
-pub fn on_look(figure: &Arc<Ask>) {
-    let mut all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
-    all.retain(|a| a.strong_count() > 0);
-    all.push(Arc::downgrade(figure));
+/// The ledger and the folder this process's account is kept in, and whether it is the Studio: once there is one.
+type Account = (Arc<Ledger>, std::path::PathBuf, bool);
+static ACCOUNT: Mutex<Option<Account>> = Mutex::new(None);
+
+pub(super) fn set_account(account: Option<Account>) {
+    *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = account;
 }
 
-/// Sizes what `ledger` may hold in textures to what the system says now. Looks are long apart beside the frames in
+/// Has the account's thread ask what the system says of `device`, which the process draws on, for as long as the caller
+/// keeps what this answers.
+#[must_use]
+pub fn watch(device: &wgpu::Device) -> Arc<Ask> {
+    let device = device.clone();
+    let ask: Arc<Ask> = Arc::new(move || figure(&device));
+    on_look(&ask);
+    ask
+}
+
+/// Has the account's thread ask `figure` of the device the process draws on, for as long as the caller keeps it. Looks
+/// at once: until then nothing says what a clip may take, or a cache keep.
+fn on_look(figure: &Arc<Ask>) {
+    {
+        let mut all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|a| a.strong_count() > 0);
+        all.push(Arc::downgrade(figure));
+    }
+    look();
+}
+
+/// Sizes what the account's ledger may hold in textures to what the system says now. Looks are long apart beside the frames in
 /// flight (the account's thread takes one a second, however often it reads the account), so what was let go before the
 /// last one is out of use. On a GPU that takes longer more goes than had to, and comes back with the next looks.
-pub fn look(ledger: &Ledger) {
+pub fn look() {
+    // held throughout: a device made meanwhile looks as well
+    let account = ACCOUNT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((ledger, memory, shows)) = &*account else {
+        return;
+    };
     let asked: Vec<_> = {
         let all = ASKED.lock().unwrap_or_else(|e| e.into_inner());
         all.iter().filter_map(Weak::upgrade).collect()
@@ -52,14 +99,18 @@ pub fn look(ledger: &Ledger) {
     let figure = asked.iter().rev().find_map(|ask| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ask())).unwrap_or(None)
     });
-    fit(ledger, figure);
+    match figure.and_then(|f| f.card) {
+        Some(card) => share::join(memory, &card.to_string(), *shows),
+        None => share::leave(),
+    }
+    fit(ledger, figure, &share::party());
 }
 
 /// How much of what a refusal took one look gives back: a sixteenth of what is left, and this much where little is.
 // sched: later via ledger
 const REGAIN: u64 = 16 << 20;
 
-fn fit(ledger: &Ledger, figure: Option<Figure>) {
+fn fit(ledger: &Ledger, figure: Option<Figure>, party: &share::Party) {
     if let Some(figure) = figure {
         ledger.size_frames(figure.total);
     }
@@ -70,12 +121,24 @@ fn fit(ledger: &Ledger, figure: Option<Figure>) {
     let held = ledger.textures();
     let allowed = match figure {
         None => u64::MAX,
-        Some(Figure { used, budget, .. }) => {
+        Some(figure) => {
+            let Figure { used, budget, .. } = figure;
+            let (more, less) = (
+                used.saturating_sub(held),
+                used.saturating_sub(held.saturating_add(gone)),
+            );
+            let part = party.divide(&figure, (more, less), held.saturating_add(gone));
             // the rest grows between two looks as well
-            let fill = budget - budget / HEADROOM;
-            let least = fill.saturating_sub(used.saturating_sub(held));
-            let most = fill.saturating_sub(used.saturating_sub(held.saturating_add(gone)));
-            textures.allowed.load(Ordering::Relaxed).clamp(least, most)
+            let fill = (budget - budget / HEADROOM).saturating_sub(part.asked);
+            let least = fill.saturating_sub(more).min(part.least);
+            let most = fill.saturating_sub(less).min(part.most);
+            let was = match textures.allowed.load(Ordering::Relaxed) {
+                u64::MAX => held,
+                was => was,
+            };
+            let may = was.clamp(least, most);
+            // no more than the others were told of, nor than they leave
+            may.min(part.said).min(was.max(part.free))
         }
     };
     textures.allowed.store(allowed, Ordering::Relaxed);
@@ -105,7 +168,8 @@ pub fn figure(device: &wgpu::Device) -> Option<Figure> {
         let empty = report
             .total_reserved_bytes
             .saturating_sub(report.total_allocated_bytes);
-        figure.used = figure.used.saturating_sub(empty);
+        figure.empty = empty.min(figure.used);
+        figure.used -= figure.empty;
     }
     Some(figure)
 }
@@ -117,24 +181,124 @@ fn system(device: &wgpu::Device) -> Option<Figure> {
 
 #[cfg(target_os = "linux")]
 fn system(device: &wgpu::Device) -> Option<Figure> {
-    vulkan(device)
+    let figure = vulkan(device)?;
+    #[cfg(feature = "libav")]
+    if let Some(figure) = nvidia(figure) {
+        return Some(figure);
+    }
+    Some(figure)
+}
+
+/// What NVIDIA's driver says of the card Vulkan draws on, process by process. Vulkan's own figure leaves out what CUDA
+/// and NVDEC hold, and a child that is no MOGA process says nothing of itself: an export's ffmpeg encodes on the card.
+#[cfg(all(target_os = "linux", feature = "libav"))]
+fn nvidia(vulkan: Figure) -> Option<Figure> {
+    let gpu = crate::media::nvml::named(vulkan.card?.0)?;
+    let (taken, _) = gpu.memory()?;
+    let processes = gpu.processes()?;
+    let party = share::party();
+    let (used, moga) = shares(
+        &processes,
+        std::process::id(),
+        |pid| party.says(pid),
+        parent,
+    );
+    Some(Figure {
+        used,
+        // what other programs hold comes off what MOGA's processes divide
+        budget: vulkan.total,
+        foreign: taken.saturating_sub(moga),
+        decoders: true,
+        ..vulkan
+    })
+}
+
+/// What `me` has of what each process holds, and what all of MOGA has. A process that does not speak for itself
+/// (`says`) is its nearest ancestor's that does.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(feature = "libav"), allow(dead_code))]
+fn shares(
+    processes: &[(u32, u64)],
+    me: u32,
+    says: impl Fn(u32) -> bool,
+    parent: impl Fn(u32) -> Option<u32>,
+) -> (u64, u64) {
+    let (mut mine, mut moga) = (0u64, 0u64);
+    for &(pid, bytes) in processes {
+        let mut line = std::iter::successors(Some(pid), |&pid| parent(pid));
+        if let Some(of) = line.find(|&pid| pid == me || says(pid)) {
+            moga = moga.saturating_add(bytes);
+            if of == me {
+                mine = mine.saturating_add(bytes);
+            }
+        }
+    }
+    (mine, moga)
+}
+
+/// The process that started `pid`, while that runs.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(feature = "libav"), allow(dead_code))]
+fn parent(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // after the name, which may have anything in it: the state, then the parent
+    let parent = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?;
+    parent.parse().ok().filter(|&pid| pid > 0)
 }
 
 /// What DXGI says of a D3D12 device's adapter.
 #[cfg(windows)]
 fn direct3d(device: &wgpu::Device) -> Option<Figure> {
+    // SAFETY: the hal device is only read for its adapter's LUID, and only while wgpu keeps it alive
+    let luid = unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Dx12>()?
+            .raw_device()
+            .GetAdapterLuid()
+    };
+    let figure = named(luid)?;
+    let card = (!shares_memory(device)?).then(|| {
+        let mut name = [0; 16];
+        name[..4].copy_from_slice(&luid.LowPart.to_ne_bytes());
+        name[4..8].copy_from_slice(&luid.HighPart.to_ne_bytes());
+        Card(name)
+    });
+    Some(Figure { card, ..figure })
+}
+
+/// What DXGI says of the adapter with this LUID.
+#[cfg(windows)]
+fn named(luid: windows::Win32::Foundation::LUID) -> Option<Figure> {
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIFactory4,
     };
-    // SAFETY: the hal device is only read for its adapter's LUID, and only while wgpu keeps it alive
+    // SAFETY: plain calls; what they return is owned here
     unsafe {
-        let luid = device
-            .as_hal::<wgpu::hal::api::Dx12>()?
-            .raw_device()
-            .GetAdapterLuid();
         let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
         adapter(&factory.EnumAdapterByLuid(luid).ok()?)
     }
+}
+
+/// Whether a D3D12 device works in the computer's memory.
+#[cfg(windows)]
+fn shares_memory(device: &wgpu::Device) -> Option<bool> {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_FEATURE_ARCHITECTURE, D3D12_FEATURE_DATA_ARCHITECTURE,
+    };
+    let mut kind = D3D12_FEATURE_DATA_ARCHITECTURE::default();
+    // SAFETY: the hal device is only read, while wgpu keeps it alive; the structure it fills is a live local
+    unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Dx12>()?
+            .raw_device()
+            .CheckFeatureSupport(
+                D3D12_FEATURE_ARCHITECTURE,
+                (&raw mut kind).cast(),
+                size_of::<D3D12_FEATURE_DATA_ARCHITECTURE>() as u32,
+            )
+            .ok()?;
+    }
+    Some(kind.UMA.as_bool())
 }
 
 /// What DXGI lets this process use of an adapter's own memory (an integrated GPU's: what it shares of the system's).
@@ -157,6 +321,10 @@ pub(crate) fn adapter(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter3) -
         budget: info.Budget,
         // an integrated GPU has little of its own and works in the system's
         total: own.max(info.Budget),
+        card: None,
+        empty: 0,
+        foreign: 0,
+        decoders: true,
     })
 }
 
@@ -166,7 +334,7 @@ fn vulkan(device: &wgpu::Device) -> Option<Figure> {
     use ash::vk;
     // SAFETY: the hal device is only read, and only while wgpu keeps it alive; the structures the driver fills are
     // live locals, and the budget one is chained only when the extension that defines it is enabled.
-    let (budget, memory) = unsafe {
+    let (budget, memory, kind, name) = unsafe {
         let hal = device.as_hal::<wgpu::hal::api::Vulkan>()?;
         if !hal
             .enabled_device_extensions()
@@ -180,16 +348,54 @@ fn vulkan(device: &wgpu::Device) -> Option<Figure> {
             .raw_instance()
             .get_physical_device_memory_properties2(hal.raw_physical_device(), &mut memory);
         let memory = memory.memory_properties;
-        (budget, memory)
+        let mut name = vk::PhysicalDeviceIDProperties::default();
+        let mut kind = vk::PhysicalDeviceProperties2::default().push_next(&mut name);
+        hal.shared_instance()
+            .raw_instance()
+            .get_physical_device_properties2(hal.raw_physical_device(), &mut kind);
+        let kind = kind.properties.device_type;
+        (budget, memory, kind, name)
     };
+    // an integrated GPU's heap is the computer's memory, whatever the driver calls it
+    let card = (kind == vk::PhysicalDeviceType::DISCRETE_GPU).then(|| {
+        // on Windows the name Direct3D has for it too
+        if name.device_luid_valid == vk::TRUE {
+            let mut luid = [0; 16];
+            luid[..8].copy_from_slice(&name.device_luid);
+            Card(luid)
+        } else {
+            Card(name.device_uuid)
+        }
+    });
     let heaps = memory.memory_heaps_as_slice().iter().enumerate();
     let (i, heap) = heaps
         .filter(|(_, h)| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
         .max_by_key(|(_, h)| h.size)?;
+    // Direct3D's figure has the decoders' surfaces too, which a process's Vulkan device knows nothing of
+    #[cfg(windows)]
+    if name.device_luid_valid == vk::TRUE {
+        let [a, b, c, d, high @ ..] = name.device_luid;
+        let luid = windows::Win32::Foundation::LUID {
+            LowPart: u32::from_ne_bytes([a, b, c, d]),
+            HighPart: i32::from_ne_bytes(high),
+        };
+        if let Some(figure) = named(luid) {
+            let total = heap.size;
+            return Some(Figure {
+                total,
+                card,
+                ..figure
+            });
+        }
+    }
     Some(Figure {
         used: budget.heap_usage[i],
         budget: budget.heap_budget[i],
         total: heap.size,
+        card,
+        empty: 0,
+        foreign: 0,
+        decoders: false,
     })
 }
 
@@ -200,10 +406,19 @@ fn system(device: &wgpu::Device) -> Option<Figure> {
     // SAFETY: the hal device is only read, and only while wgpu keeps it alive.
     let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>()? };
     let metal = hal.raw_device();
+    let card = (!metal.hasUnifiedMemory()).then(|| {
+        let mut name = [0; 16];
+        name[..8].copy_from_slice(&metal.registryID().to_ne_bytes());
+        Card(name)
+    });
     Some(Figure {
         used: metal.currentAllocatedSize() as u64,
         budget: metal.recommendedMaxWorkingSetSize(),
         total: metal.recommendedMaxWorkingSetSize(),
+        card,
+        empty: 0,
+        foreign: 0,
+        decoders: true,
     })
 }
 
@@ -283,6 +498,7 @@ mod tests {
         ledger: Arc<Ledger>,
         kept: Vec<Charge>,
         gpu: Gpu,
+        party: share::Party,
     }
 
     /// A kept frame's size here.
@@ -293,6 +509,7 @@ mod tests {
             Self {
                 ledger: Arc::new(Ledger::new(1 << 40)),
                 kept: Vec::new(),
+                party: share::Party::default(),
                 gpu: Gpu {
                     budget,
                     rest,
@@ -313,13 +530,19 @@ mod tests {
             let used = self.gpu.rest + self.ledger.textures() + self.gpu.leaving;
             let budget = self.gpu.budget;
             let total = u64::MAX;
+            let card = None;
             fit(
                 &self.ledger,
                 Some(Figure {
                     used,
                     budget,
                     total,
+                    card,
+                    empty: 0,
+                    foreign: 0,
+                    decoders: true,
                 }),
+                &self.party,
             );
             self.gpu.late = std::mem::take(&mut self.gpu.leaving);
         }
@@ -327,13 +550,19 @@ mod tests {
         /// A look at a GPU of `total` bytes.
         fn look_at(&mut self, total: u64) {
             let (used, budget) = (self.gpu.rest + self.ledger.textures(), self.gpu.budget);
+            let card = None;
             fit(
                 &self.ledger,
                 Some(Figure {
                     used,
                     budget,
                     total,
+                    card,
+                    empty: 0,
+                    foreign: 0,
+                    decoders: true,
                 }),
+                &self.party,
             );
         }
 
@@ -432,6 +661,42 @@ mod tests {
         drop(kept);
     }
 
+    /// An export's ffmpeg is the exporter's, not the Studio's that started the exporter; what no MOGA process started is
+    /// another program's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_that_says_nothing_is_its_nearest_ancestors_that_does() {
+        let (studio, node, exporter, ffmpeg, pages, game) = (10, 11, 12, 13, 14, 20);
+        let parent = |pid| match pid {
+            11 | 14 => Some(studio),
+            12 => Some(node),
+            13 => Some(exporter),
+            10 | 20 => Some(1),
+            _ => None,
+        };
+        let says = |pid| pid == studio || pid == exporter;
+        let all = [
+            (studio, 1),
+            (exporter, 2),
+            (ffmpeg, 4),
+            (pages, 8),
+            (game, 16),
+        ];
+        assert_eq!(shares(&all, studio, says, parent), (9, 15));
+        assert_eq!(shares(&all, exporter, says, parent), (6, 15));
+        // before it said anything itself
+        assert_eq!(shares(&all, exporter, |pid| pid == studio, parent), (6, 15));
+        let me = std::process::id();
+        let mut child = std::process::Command::new("sleep")
+            .arg("9")
+            .spawn()
+            .unwrap();
+        let found = super::parent(child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(found, Some(me));
+    }
+
     /// The GPU's figure bounds textures alone: a clip's frames decoded into memory go on finding room.
     #[test]
     fn a_full_gpu_leaves_read_ahead_its_room() {
@@ -451,7 +716,13 @@ mod tests {
             if !told {
                 c.ledger.set_budget(2048 * MIB);
             }
-            let look = |c: &mut Cache| if told { c.look() } else { fit(&c.ledger, None) };
+            let look = |c: &mut Cache| {
+                if told {
+                    c.look()
+                } else {
+                    fit(&c.ledger, None, &c.party)
+                }
+            };
             look(&mut c);
             c.draw();
             let full = c.ledger.textures();

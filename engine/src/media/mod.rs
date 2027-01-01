@@ -57,7 +57,7 @@ mod inputs;
 pub mod libav;
 mod moving;
 #[cfg(all(feature = "libav", target_os = "linux"))]
-mod nvml;
+pub(crate) mod nvml;
 #[cfg(any(windows, test))]
 mod pace;
 mod pictures;
@@ -285,6 +285,16 @@ impl Pool {
 pub struct PictureFile {
     backend: Arc<dyn Backend>,
     path: PathBuf,
+}
+
+#[cfg(test)]
+impl Picture {
+    /// As read from a picture file, not a clip's.
+    pub(crate) fn of_a_file(mut self) -> Self {
+        let (backend, path) = (native().into(), PathBuf::from("photo.png"));
+        self.file = Some(PictureFile { backend, path });
+        self
+    }
 }
 
 impl Drop for Picture {
@@ -1450,6 +1460,11 @@ impl Media {
     /// The config's input a picture's [`crate::colour::InputRef::program`] names.
     pub(crate) fn input(&self, program: u64) -> Option<&Arc<moga_format::ocio::Input>> {
         self.inputs.get(program)
+    }
+
+    /// Lets go of every clip and picture it has open; the next frame opens what it shows again.
+    pub fn let_go_of_all(&mut self) {
+        self.forget_all();
     }
 
     fn forget_all(&mut self) {

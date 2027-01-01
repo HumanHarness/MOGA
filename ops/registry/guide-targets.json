@@ -10836,15 +10836,8 @@
       "id": "settings-memory",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Segmented",
-      "file": "studio/features/settings.tsx"
-    },
-    {
-      "id": "settings-memory-use",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Text",
-      "file": "studio/features/settings.tsx"
+      "kind": "MemoryPick",
+      "file": "studio/features/settings-memory.tsx"
     },
     {
       "id": "settings-model-id",
@@ -11007,6 +11000,13 @@
         "zh": "接口地址"
       },
       "file": "studio/features/providers.tsx"
+    },
+    {
+      "id": "settings-video-memory",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "MemoryPick",
+      "file": "studio/features/settings-memory.tsx"
     },
     {
       "id": "settings-zoom",

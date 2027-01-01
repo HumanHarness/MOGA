@@ -6,7 +6,8 @@
 //   project's pictures and clips and finds the faces a source draws with as `--source` does, so a still drawn here is
 //   the one the command line draws.
 // - Kept while it is used and let go of IDLE_MS after the last still: its input closed, it ends. A project not drawn
-//   for a while holds no GPU memory, and one that is drawn again starts it once. Neither an engine waiting nor its
+//   for a while holds no GPU memory, and one that is drawn again starts it once. One waits at most, the last used, and
+//   a second after its last still it keeps its compiled programs and no pictures, clips or targets. Neither an engine waiting nor its
 //   timer keeps this process running (a command line ends once its still is drawn): only a request asked does.
 // - One request at a time (the engine is borrowed for the whole of each). A still that is stopped (its fiber
 //   interrupted) asks nothing more; an answer already asked for is read and dropped, so the next one reads its own.
@@ -154,6 +155,7 @@ const engineOf = (dir: string) =>
         e = undefined;
       }
       if (!e) kept.set(dir, (e = start(dir, memory)));
+      letGoOfOthers(dir);
       clearTimeout(e.idle);
       e.users++;
       return e;
@@ -165,12 +167,19 @@ const engineOf = (dir: string) =>
         // kept, nor a timer for it (#1805: each project drawn held one for IDLE_MS)
         if (e.retired) return;
         if (kept.get(dir) !== e) return e.close();
+        letGoOfOthers(dir);
         e.idle = setTimeout(() => {
           if (kept.get(dir) === e) kept.delete(dir);
           e.close();
         }, IDLE_MS).unref();
       }),
   );
+
+/** Engines that wait are let go of but for `dir`'s. The project list asks each project for a cover once, and an engine
+ * waiting for each held up to 1.6 GB of video memory apiece for a still that did not come (#3246). */
+function letGoOfOthers(dir: string): void {
+  for (const other of kept.keys()) if (other !== dir) letGoOfEngine(other);
+}
 
 /** Let go of the engine of the project in `dir` now, not IDLE_MS after its last still: for a project closed or
  * deleted. One still drawing keeps it until that still is done. */

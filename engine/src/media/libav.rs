@@ -231,9 +231,9 @@ struct Clip {
     ctx: *mut ff::AVCodecContext,
     /// on a hardware device, with its pixel format there and its place among the sessions
     hw: Option<(ff::AVPixelFormat, Session)>,
-    /// the video memory its decoder is to take, until its first picture has taken it
+    /// the video memory its decoder has or is to take
     #[cfg(target_os = "linux")]
-    promise: Option<super::nvml::Promise>,
+    memory: Option<crate::memory::video::share::Held>,
     /// its place among the software decoders ([`super::places::software`]) while it decodes in software
     cpu: Option<super::places::Place>,
     packet: *mut ff::AVPacket,
@@ -297,7 +297,7 @@ impl Clip {
             ctx: ptr::null_mut(),
             hw: None,
             #[cfg(target_os = "linux")]
-            promise: None,
+            memory: None,
             cpu: None,
             packet: unsafe { ff::av_packet_alloc() },
             frame: unsafe { ff::av_frame_alloc() },
@@ -505,7 +505,7 @@ impl Clip {
             self.hw = None;
             #[cfg(target_os = "linux")]
             {
-                self.promise = None;
+                self.memory = None;
             }
             self.ctx = ff::avcodec_alloc_context3(self.codec);
             let st = *(*self.fmt).streams.add(self.stream as usize);
@@ -570,7 +570,8 @@ impl Clip {
                             Some((used, all - all / crate::memory::HEADROOM))
                         };
                         let bytes = unsafe { self.on_nvdec() };
-                        self.promise = Some(super::nvml::room().promise(bytes, memory)?);
+                        let on = crate::memory::video::share::On::Card;
+                        self.memory = Some(crate::memory::video::share::ask(bytes, on, memory)?);
                     }
                     return Some((d.ctx, c.pix_fmt, place));
                 }
@@ -715,8 +716,8 @@ impl Clip {
     /// `self.frame` as a picture in the clip's layout and size.
     unsafe fn picture(&mut self) -> Result<Picture, Error> {
         #[cfg(target_os = "linux")]
-        {
-            self.promise = None;
+        if let Some(memory) = &self.memory {
+            memory.made();
         }
         #[cfg(target_os = "linux")]
         if let Some(p) = self.on_gpu() {

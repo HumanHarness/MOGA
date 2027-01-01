@@ -32,6 +32,7 @@ const PERSON_ONLY = new Set([
   'index_folder',
   'memory',
   'set_memory',
+  'set_video_memory',
   'caches',
   'empty_caches',
   'export_project',

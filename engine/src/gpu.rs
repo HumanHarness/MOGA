@@ -1127,6 +1127,32 @@ impl Renderer {
         crate::media::windows::free_closed();
     }
 
+    /// Lets go of every texture kept for a next frame, when none is expected soon. The compiled programs stay: they are
+    /// what the next frame would wait for.
+    pub fn let_go_of_all(&mut self) {
+        self.stack.clear();
+        self.steps.clear();
+        self.layer_cache.clear();
+        (self.viewed, self.yuv) = (None, None);
+        self.let_go_of_pictures();
+    }
+
+    /// How many frames it has drawn.
+    pub fn drawn_frames(&self) -> u64 {
+        self.frame
+    }
+
+    /// Lets go of what only the next frame of a film that plays has a use for, when none is coming: the spare textures,
+    /// those of the frame before, and the clips', whose next frame is another picture. What else is on screen stays:
+    /// twenty photos would be uploaded again at the first move of the playhead.
+    pub fn let_go_of_passing_pictures(&mut self) {
+        let frame = self.frame;
+        self.let_go(|_, t| t.source.is_none() && t.used == frame);
+        self.spare.drain(..).for_each(discard);
+        // the device frees what nothing holds when it is polled
+        let _ = self.device.poll(wgpu::PollType::Poll);
+    }
+
     /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in
     /// RGBA16F (encoded values of the output's space) for any other.
     pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {
@@ -2523,11 +2549,7 @@ impl Renderer {
         let mut copies = 0;
         // every picture's copies, conversions and mip chain
         let mut on = Recording::new(&self.device);
-        let halvings = if self.export {
-            halvings(prims)
-        } else {
-            HashMap::new()
-        };
+        let halvings = halvings(prims);
         if self.export {
             // Its next frame's pictures are made in the textures of this one's. Kept as long as a preview keeps them, 40
             // clips of 4K, a quarter as large on screen, held 120 of them and 1.3 GB (#3177).
@@ -2549,10 +2571,12 @@ impl Renderer {
             // one that let go of its pixels has them for as long as this takes
             let again = pic.whole().map_err(|e| e.to_string())?;
             let whole = again.as_ref().unwrap_or(pic);
+            // A preview keeps photos whole: one scrubbed or zoomed would be decoded again. A clip's next frame is another
+            // picture in any case: ten of four 4K clips, each with its chain, were 1.5 GB (#3246)
+            let clip = pic.file.is_none();
             if let Some(halved) = halved
-                && (pic.file.is_some() || halved > 0)
+                && (if clip { halved > 0 } else { self.export })
             {
-                let clip = pic.file.is_none();
                 // One size more than it needs, short of the whole: a picture that grows has its file decoded once for
                 // every fourfold, not for every size it grows through. A film of 100 photos zooming in decoded each 3.6
                 // times (#3026). A clip's next frame is another picture.
@@ -5523,7 +5547,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Four clips playing, each a new picture every frame drawn at a quarter size (a copy and its mip chain each): once
+    /// Four clips playing, each a new picture every frame drawn at an eighth of its size: once
     /// playing, every frame's textures come from the spare ones the frame two before let go, so no new texture is made
     /// and none waits for a collector to be freed (on WebGPU a dropped one held its memory until then).
     #[test]
@@ -5582,6 +5606,9 @@ mod tests {
                     .all(|t| t.mip_level_count() > 1 || t.width() == 128),
                 "frame {frame}: another texture"
             );
+            // only the sizes a clip is drawn from are kept of it: one copy and one chain serve all four (#3246)
+            let whole = all.iter().filter(|t| t.width() == 128).count();
+            assert!(whole <= 2, "frame {frame}: {whole} whole");
             if frame >= 4 {
                 assert!(r.spare.len() <= 8, "frame {frame}: {} spare", r.spare.len());
                 for t in all {
@@ -5591,12 +5618,64 @@ mod tests {
                 }
             }
         }
-        // two frames of four pictures live, a copy and a mip chain each, and the eight let go two frames before
+        // two frames of four pictures live, the four let go two frames before, and the copy and chain all are made in
         assert!(
-            seen.len() <= 24,
+            seen.len() <= 14,
             "{} textures made while playing",
             seen.len()
         );
+    }
+
+    /// A film paused on a clip beside a photo: all but the photo's texture goes, and the frame is drawn again the same.
+    #[test]
+    fn a_paused_film_keeps_what_stays_on_screen_alone() {
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let picture = |v: u8| {
+            let px = [v, v / 2, 255 - v, 255].repeat(128 * 128);
+            crate::media::Picture::new(128, 128, crate::media::Layout::Rgba8, px, 0)
+        };
+        let photo = std::sync::Arc::new(picture(200).of_a_file());
+        let draw = |r: &mut Renderer, clip: &std::sync::Arc<crate::media::Picture>| {
+            let at = |x: f64, picture| {
+                Op::Picture(PicturePrim {
+                    log: None,
+                    cst: None,
+                    paint: None,
+                    stroke_paint: None,
+                    transform: Affine::translate((x, 0.0)) * Affine::scale(0.25),
+                    size: [128.0, 128.0],
+                    radius: 0.0,
+                    border: 0.0,
+                    fill: [0.0; 4],
+                    stroke: [0.0; 4],
+                    opacity: 1.0,
+                    picture,
+                    uv: [1.0 / 128.0, 0.0, 0.0, 1.0 / 128.0, 0.0, 0.0],
+                    dest: [0.0, 0.0, 128.0, 128.0],
+                })
+            };
+            let prims = Prims {
+                width: 64,
+                height: 64,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                ops: vec![at(0.0, 0), at(32.0, 1)],
+                pictures: vec![clip.clone(), photo.clone()],
+                ..Default::default()
+            };
+            read_square(r, &prims, 64)
+        };
+        let mut clip = std::sync::Arc::new(picture(0));
+        let mut shown = vec![];
+        for n in 0..8 {
+            clip = std::sync::Arc::new(picture(n * 20));
+            shown = draw(&mut r, &clip);
+        }
+        assert!(r.textures.len() > 2 && !r.spare.is_empty());
+        r.let_go_of_passing_pictures();
+        assert!(r.spare.is_empty());
+        assert_eq!(r.textures.keys().collect::<Vec<_>>(), [&photo.id]);
+        assert_eq!(draw(&mut r, &clip), shown);
     }
 
     /// Many photos on screen, one leaving and one coming every third frame: each is copied once, so the spare textures

@@ -14,6 +14,8 @@
 //   ops/broker/ (the book, the thread, the client) and ops/memory-pool.ts.
 // - VideoMemory.tla: what one process keeps on the GPU under the figure the system gives it. It stands for
 //   engine/src/memory/video.rs and the caches that fill to what it allows.
+// - VideoShare.tla: one GPU's memory divided among the processes that draw on it. It stands for
+//   engine/src/memory/video/share.rs.
 // - GrantLanding.tla: when a grant goes back after the textures it covered. It stands for
 //   engine/src/memory/device/admission.rs refresh and studio/ext/moga-native/src/stage.rs prepare.
 // - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
@@ -130,6 +132,31 @@ const VIDEO_MEMORY = {
   NeverRegains: 'temporal',
 };
 
+const VIDEO_SHARE = {
+  // the design: two that keep frames and one that only decodes
+  VideoShare: 'pass',
+  // two that keep frames, more steps, and one dies
+  SharePlayer: 'pass',
+  // one that keeps frames and one that only decodes, more steps, and one dies
+  ShareExport: 'pass',
+  // the limit goes down and up
+  LimitMoves: 'pass',
+  // a decoder takes its room by what it read, and says so afterwards: two take the same
+  TakenUnsaid: 'Within violated',
+  // more is kept in the same look that says it, while another has not let go of its own
+  KeptAtOnce: 'Within violated',
+  // what was let go is no longer said, while the GPU is still at it
+  LandingUnsaid: 'Within violated',
+  // what is kept for later stays whatever others need: a decoder waits for good
+  KeepsAll: 'temporal',
+  // who came first keeps all there is: one started later gets nothing
+  FirstHasAll: 'temporal',
+  // a dead process's entry is dropped by nobody
+  DeadKept: 'temporal',
+  // a decoder that cannot fit is not told
+  WaitsForGood: 'temporal',
+};
+
 const GRANT_LANDING = {
   // the design
   GrantLanding: 'pass',
@@ -192,6 +219,7 @@ check(here, 'FrameSupply', FRAMES, [
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
   { module: 'VideoMemory', expect: VIDEO_MEMORY },
+  { module: 'VideoShare', expect: VIDEO_SHARE },
   { module: 'GrantLanding', expect: GRANT_LANDING },
   { module: 'DiskTotal', expect: DISK_TOTAL },
   { module: 'BakedFolder', expect: BAKED_FOLDER },

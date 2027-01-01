@@ -1,6 +1,6 @@
 // What MOGA keeps for the person outside any project and Settings shows: the memory it may use, orchestration, usage
 // analytics and feedback sharing, and the time spent on the start screen's card. The inputs the operation registry and
-// the Studio's Hono client share for memory, set_memory, caches, empty_caches, orchestration, set_orchestration, analytics, set_analytics,
+// the Studio's Hono client share for memory, set_memory, set_video_memory, caches, empty_caches, orchestration, set_orchestration, analytics, set_analytics,
 // set_feedback_text, track, activity and record_activity, and what each answers.
 
 /** Every usage event the app may record, in ops/analytics.ts EVENTS's order (test/settings-rpc.test.ts keeps them one). */
@@ -27,6 +27,11 @@ export type TrackedEvent = (typeof TRACKED)[number];
 export const settingsInputs = {
   memory: { type: 'object', properties: {} },
   set_memory: { type: 'object', required: ['gib'], properties: { gib: { type: 'number', minimum: 0, maximum: 256, description: 'GiB, or 0 for automatic' } } },
+  set_video_memory: {
+    type: 'object',
+    required: ['gib'],
+    properties: { gib: { type: 'number', minimum: 0, maximum: 256, description: 'GiB, or 0 for all the GPU has' } },
+  },
   caches: { type: 'object', properties: {} },
   empty_caches: {
     type: 'object',
@@ -88,6 +93,9 @@ export type MemoryState = {
 /** GiB every MOGA process on this device holds now, by what it is for; `spare`, a part of these, is given back when
  * something needs it. */
 export type MemoryInUse = { preview: number; engines: number; rest: number; spare: number; total: number };
+/** The memory of the GPU MOGA draws on, in GiB: the limit a person set (0: none), what the GPU has, what MOGA's processes
+ * use of it now and the part of that kept for later. Only the limit where no process draws on a GPU with its own. */
+export type VideoMemory = { cap: number; total?: number; in_use?: number; spare?: number };
 /** How much an assignment's model thinks. */
 export type Thinking = 'off' | 'low' | 'medium' | 'high';
 /** Whether the Studio offers orchestrators, and the model their assignments answer with (none: the orchestrator's). */
@@ -130,8 +138,9 @@ export type ActivityReport = {
 };
 
 export type SettingsResults = {
-  memory: MemoryState & { in_use: MemoryInUse };
+  memory: MemoryState & { in_use: MemoryInUse; video: VideoMemory };
   set_memory: MemoryState;
+  set_video_memory: VideoMemory;
   caches: CachesHeld;
   empty_caches: CachesHeld & { freed: number };
   orchestration: Orchestration;

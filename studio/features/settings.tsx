@@ -7,7 +7,7 @@
 // open-source projects it is built on.
 import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { CloudSyncRow } from './cloud-sync';
-import { cleanup, computed, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { computed, effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -36,6 +36,7 @@ import { actionsOf, choosePreset, custom, presetNow, keyLabel, keysAt, PRESETS, 
 import { CHOICES, SCOPES, slot, type Scope } from '../key-presets';
 import { UpdateRow } from './update';
 import { DiskCaches } from './settings-caches';
+import { MemoryRows } from './settings-memory';
 import { HalvesSwitch } from './timeline-halves';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
@@ -385,42 +386,6 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
     return tr(`settings.launch.${value}`);
   },
 }));
-const MEMORY_CAPS = [0, 2, 4, 8, 16];
-/** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
-function MemoryPick() {
-  const cap = signal<number | null>(null);
-  const use = signal<Awaited<ReturnType<typeof read>>['in_use'] | null>(null);
-  const read = () => rpc('memory', {});
-  void read().then((m) => (cap.set(m.cap), use.set(m.in_use)));
-  // what is held moves as things run: read again while the page is shown
-  const timer = setInterval(() => void read().then((m) => use.set(m.in_use)), 2000);
-  cleanup(() => clearInterval(timer));
-  const gb = (n: number) => `${n.toFixed(1)} GB`;
-  const line = () => {
-    const u = use();
-    if (!u) return '';
-    const parts = { total: gb(u.total), preview: gb(u.preview), engines: gb(u.engines), rest: gb(u.rest) };
-    const now = tr('settings.memory_in_use', parts);
-    return u.spare ? `${now}${tr('settings.memory_spare', { spare: gb(u.spare) })}` : now;
-  };
-  const items = MEMORY_CAPS.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
-  return (
-    <View class="gap-(--space-3)">
-      <Segmented
-        value={String(cap() ?? 0)}
-        onChange={(v) => {
-          cap.set(Number(v));
-          void rpc('set_memory', { gib: Number(v) });
-        }}
-        items={items}
-        testID="settings-memory"
-      />
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="settings-memory-use">
-        {line()}
-      </Text>
-    </View>
-  );
-}
 const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 'fidelity'] as const).map((value) => ({
   value,
   get label() {
@@ -486,11 +451,7 @@ export function Page(props: { id: Section }) {
             <LanguagePick testID="settings-ui-lang" />
           </Row>
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
-          {WEB ? null : (
-            <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
-              <MemoryPick />
-            </Row>
-          )}
+          {WEB ? null : <MemoryRows Row={Row} />}
           {/* a tab's caches are in the browser's own storage, kept to its limit there */}
           {WEB ? null : (
             <Row title={tr('settings.caches')} body={tr('settings.caches_body')}>

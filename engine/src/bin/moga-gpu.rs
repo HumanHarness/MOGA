@@ -883,6 +883,7 @@ fn run() -> Result<(), String> {
     let t0 = Instant::now();
     let (adapter, device, queue) = pollster::block_on(gpu::device(None))?;
     let info = adapter.get_info();
+    let _figure = moga_gpu::memory::video::watch(&device);
     let mut gpu = Renderer::new(device, queue);
     if export.path.is_some() {
         gpu.for_export();
@@ -1744,10 +1745,14 @@ fn view_program(spec: &str) -> Result<moga_gpu::ocio::Program, String> {
     Ok(processor.program())
 }
 
+/// How long after its last answer an engine that waits keeps what it drew with: the stills of one sheet come closer.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// The engine protocol on standard input and output (`--serve`), headless.
 fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     use moga_gpu::protocol::{self, Request, Session, Step};
     let (_, device, queue) = pollster::block_on(gpu::device(None))?;
+    let _figure = moga_gpu::memory::video::watch(&device);
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
     session.painter.draws_with(&gpu);
@@ -1769,8 +1774,32 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     // an `<Html>` page is drawn from the frames the host hands in (`outside`)
     session.attach(&mut gpu);
     let mut convert = None;
-    let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
-    while let Some((json, bytes)) = take(&mut input)? {
+    let (asks, asked) = std::sync::mpsc::channel();
+    // sched: exempt it only waits on stdin and hands on what came
+    std::thread::spawn(move || {
+        let mut input = std::io::stdin().lock();
+        loop {
+            let ask = take(&mut input);
+            let more = matches!(ask, Ok(Some(_)));
+            if asks.send(ask).is_err() || !more {
+                return;
+            }
+        }
+    });
+    let mut out = std::io::stdout().lock();
+    loop {
+        let ask = asked.recv_timeout(QUIET).or_else(|_| {
+            // it is kept for the next still, which may be long in coming or never come: what the last one was drawn
+            // from is the GPU's memory of every other MOGA process meanwhile
+            if let Some(media) = &mut session.painter.media {
+                media.let_go_of_all();
+            }
+            gpu.let_go_of_all();
+            asked.recv()
+        });
+        let Some((json, bytes)) = ask.map_err(|e| format!("serve: {e}"))?? else {
+            break;
+        };
         let answered = serde_json::from_slice::<Request>(&json)
             .map_err(|e| format!("request: {e}"))
             .and_then(|req| {

@@ -6,7 +6,7 @@
 //! 10 cores for one 4K clip. So the places follow two measurements of the machine itself:
 //!
 //! - **Video memory** bounds them: a clip takes a place only while the adapter's budget has room for the frames it
-//!   keeps ([`fits`]): DXGI's figure on Windows, NVML's for NVDEC on Linux.
+//!   keeps (`memory::video::share::ask`): DXGI's figure on Windows, NVML's for NVDEC on Linux.
 //! - **The decoder's busy share** caps them: the backend samples the decode engine's utilization once a second
 //!   ([`Places::busy`], all processes on that engine: the GPU engine counters on Windows, NVML's decoder utilization
 //!   for libav's NVDEC on Linux). With room for a whole clip more ([`ROOM`]) in [`ROOM_FOR`] samples in a row since one
@@ -40,12 +40,6 @@ pub const FULL_FOR: u32 = 2;
 /// those holding a place are not all decoding yet: six 4K clips showed an RTX 3090's engine 20 to 60 % busy then, and 92
 /// to 99 % a second later. All but one of the 107 rises logged on it came from such a second (#2986).
 pub const ROOM_FOR: u32 = 2;
-
-/// Whether the adapter's video memory has room for the `bytes` a clip keeps, given its usage and budget (None when it
-/// cannot say). Asked once the clip's reader is open and its size known.
-pub fn fits(bytes: u64, memory: Option<(u64, u64)>) -> bool {
-    memory.is_none_or(|(used, budget)| used.saturating_add(bytes) <= budget)
-}
 
 /// A clip's place on the hardware decoder, given back when dropped.
 pub struct Place {
@@ -165,7 +159,7 @@ impl Places {
         }
     }
 
-    /// A place, taken before the clip's reader is opened ([`fits`] then checks its frames against video memory).
+    /// A place, taken before the clip's reader is opened (its frames are checked against video memory after).
     /// `extra` places past the cap are given to clips read ahead for a coming cut, as the clips they replace are about
     /// to let go of theirs.
     pub fn take(&'static self, extra: usize) -> Option<Place> {
@@ -529,13 +523,5 @@ mod tests {
         }
         assert_eq!(p.cap(), 2);
         drop(held);
-    }
-
-    #[test]
-    fn video_memory_bounds_a_place_whatever_the_decoder_allows() {
-        const GB: u64 = 1 << 30;
-        assert!(fits(GB, Some((5 * GB, 6 * GB))));
-        assert!(!fits(GB, Some((6 * GB, 6 * GB))));
-        assert!(fits(GB, None));
     }
 }

@@ -370,7 +370,7 @@ export const prior = {
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',
     'beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset track',
     'duplicate_project export_logs export_feedback set_orchestration e2ee_setup e2ee_unlock set_provider',
-    'add_model remove_model remove_provider set_memory record_activity set_analytics set_feedback_text',
+    'add_model remove_model remove_provider set_memory set_video_memory record_activity set_analytics set_feedback_text',
     'set_price index_folder reveal move_project forget_project delete_project project_cover live_sync_status',
     'e2ee_status hub_orgs hub_org cloud_share_info hub_sign_in hub_sign_in_check hub_sign_out hub_me',
     'hub_profile hub_billing_portal hub_test_portal hub_mine hub_favorites hub_favorite hub_unfavorite',
