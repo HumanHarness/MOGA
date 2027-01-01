@@ -111,6 +111,8 @@ struct State {
     /// the system's figure of this process has the decoders' surfaces once they are made (not NVDEC's beside Vulkan's)
     decoders: bool,
     said: Option<Entry>,
+    /// others were there at the last look
+    company: bool,
     holds: Vec<Hold>,
     next: u64,
 }
@@ -362,6 +364,7 @@ impl Party {
         s.say(may.min(more).max(kept));
         // whoever said something before this was written is read now; whoever says it later reads this
         let o = s.others();
+        s.company = o.count > 0;
         Part {
             least: part(&s, &o, rest.0.saturating_add(o.going)),
             most: part(&s, &o, rest.1),
@@ -459,7 +462,7 @@ impl State {
         if let Some(place) = self.place.take() {
             let _ = std::fs::remove_file(place.file());
         }
-        (self.said, self.limit) = (None, None);
+        (self.said, self.limit, self.company) = (None, None, false);
     }
 }
 
@@ -487,6 +490,11 @@ pub(in crate::memory) fn leave() {
 
 pub(in crate::memory) fn wanted() -> bool {
     party().wanted()
+}
+
+/// Another process draws on this GPU: its decoder's ask is looked for more often than the system's figure moves.
+pub(in crate::memory) fn company() -> bool {
+    party().lock().company
 }
 
 type Wake = dyn Fn() + Send + Sync;
@@ -968,6 +976,77 @@ mod tests {
         assert_eq!(answer(), Answer::Wait);
         asks.party.give_back(id);
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    const ALONE: &str = "MOGA_TEST_SHARE_ALONE";
+
+    /// A cache has filled the GPU and a clip is opened: the account's own thread has the cache give way, and the clip
+    /// has its room before it stops waiting. In a process of its own, as there is one account for each.
+    #[test]
+    fn a_clip_opened_on_a_full_gpu_does_not_wait_in_vain() {
+        let Some(home) = std::env::var_os(ALONE) else {
+            let home = temp();
+            set_limit(&home, 2.0);
+            let name = std::thread::current().name().unwrap().to_owned();
+            let done = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([&name, "--exact", "--nocapture"])
+                .env(ALONE, &home)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.success(), "{said}");
+            std::fs::remove_dir_all(home).unwrap();
+            return;
+        };
+        let ledger = Ledger::shared();
+        // a player's: where nobody waits it looks once a second
+        let _device =
+            super::super::super::device::Device::alone_in(ledger.clone(), Path::new(&home));
+        let figure: Arc<super::super::Ask> = Arc::new({
+            let ledger = ledger.clone();
+            move || {
+                Some(Figure {
+                    used: ledger.textures(),
+                    budget: 8 * GIB,
+                    total: 8 * GIB,
+                    card: Some(Card([1; 16])),
+                    empty: 0,
+                    foreign: 0,
+                    decoders: true,
+                })
+            }
+        });
+        super::super::on_look(&figure);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let draws = {
+            let (ledger, stop) = (ledger.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let mut kept = vec![];
+                while !stop.load(Ordering::Relaxed) {
+                    while ledger.textures_over() {
+                        kept.pop();
+                    }
+                    if ledger.textures() + FRAME <= ledger.textures.most() {
+                        kept.push(ledger.charge_texture(Class::Later, FRAME));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            })
+        };
+        let full = Instant::now() + Duration::from_secs(20);
+        while ledger.textures() < GIB + GIB / 2 && Instant::now() < full {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ledger.textures() >= GIB + GIB / 2, "{}", ledger.textures());
+        let used = || Some((ledger.textures(), 8 * GIB));
+        let asked = Instant::now();
+        let held = ask(GIB, On::Process, used);
+        let waited = asked.elapsed();
+        stop.store(true, Ordering::Relaxed);
+        draws.join().unwrap();
+        assert!(held.is_some());
+        // not at the last moment: the film stands still for as long
+        assert!(waited < PATIENCE / 2, "{waited:?}");
     }
 
     /// A GPU for real processes: what each has is in one file, changed under its lock, and it has no more than `most`.

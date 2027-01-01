@@ -233,7 +233,7 @@ impl Device {
         Some(Self::alone_in(Ledger::shared(), &home))
     }
 
-    fn alone_in(ledger: Arc<Ledger>, home: &Path) -> Self {
+    pub(super) fn alone_in(ledger: Arc<Ledger>, home: &Path) -> Self {
         // no pool to run out of: what it takes is bounded by the read-ahead ceiling every engine has
         let grants = Grants::with_floor(DEFAULT_BUDGET);
         Self::start_with(ledger, home, u64::MAX, "engine", Some(0), grants)
@@ -392,9 +392,13 @@ fn run(
         if due && write_json(dir, &file, &holding).is_ok() {
             said = Some(holding);
         }
-        let every = if grants.owes() {
+        let every = if grants.owes() || super::video::share::wanted() {
+            // textures are given back in three looks: asked, let go, and out of use
             SOON
-        } else if wants || (window.is_none() && ledger.budget() > DEFAULT_BUDGET) {
+        } else if wants
+            || super::video::share::company()
+            || (window.is_none() && ledger.budget() > DEFAULT_BUDGET)
+        {
             LOOK
         } else {
             EVERY

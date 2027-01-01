@@ -582,14 +582,14 @@ the textures it keeps, and what its decoders asked for) and what it may keep for
 and works out its own part. There is no broker: what is asked for is small beside the memory account's, each process can
 tell by itself what it may have, and a process that dies leaves one file, which whoever looks next drops.
 
-| State      | What it is                                                  | It leaves by                                                           | Without the rule          |
-| ---------- | ----------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------- |
-| free       | nobody says it                                              | a process says it may keep more, or a decoder asks                     |                           |
-| asked      | a decoder said what it needs and holds nothing yet          | held, or a no: the clip decodes in software                            | `TakenUnsaid`             |
-| held       | taken after a look at the others that came after the asking | the clip closes, the cache lets go                                     | `KeptAtOnce`              |
-| asked back | kept for later, past a process's part                       | let go at its next look: within a second, at once when a decoder waits | `KeepsAll`, `FirstHasAll` |
-| landing    | let go, and the GPU has not finished with it                | the look after the next: until then it is still said                   | `LandingUnsaid`           |
-| lost       | its process died                                            | the next that looks drops the entry; the system took the memory back   | `DeadKept`                |
+| State      | What it is                                                  | It leaves by                                                                   | Without the rule          |
+| ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
+| free       | nobody says it                                              | a process says it may keep more, or a decoder asks                             |                           |
+| asked      | a decoder said what it needs and holds nothing yet          | held, or a no: the clip decodes in software                                    | `TakenUnsaid`             |
+| held       | taken after a look at the others that came after the asking | the clip closes, the cache lets go                                             | `KeptAtOnce`              |
+| asked back | kept for later, past a process's part                       | let go at its next look: 1/4 s with others there, at once when a decoder waits | `KeepsAll`, `FirstHasAll` |
+| landing    | let go, and the GPU has not finished with it                | the look after the next: until then it is still said                           | `LandingUnsaid`           |
+| lost       | its process died                                            | the next that looks drops the entry; the system took the memory back           | `DeadKept`                |
 
 - **What a process uses is what the system says, whoever asked for it in the process.** On NVIDIA's Linux driver that is
   NVML's figure for each process: Vulkan's leaves out what CUDA and NVDEC hold (0.5 GB with four clips). A child that
@@ -606,6 +606,11 @@ tell by itself what it may have, and a process that dies leaves one file, which 
 - **A decoder is always answered.** What fits once textures have gone waits for them; what does not fit even then is
   told no at once (`WaitsForGood`). On a card that is full what counts is the textures others do keep, not what they
   said they may: a wait for the latter ends after 1.5 s with a no. Of two that do not fit together the Studio's goes first.
+- **While a decoder waits everyone looks ten times a second**, as giving way takes three looks: asked, let go, and out of
+  use. At the pace of a quiet process it took 1.1 s, and the film stood still for it; now 0.23 s.
+- **What is not being looked at is let go of, whoever has room.** A preview paused for 2 s keeps the picture on screen and
+  its photos, not the clips' frames; an engine that only draws covers keeps nothing 1 s after its last, and of all
+  projects' such engines at most one waits for more. A clip's frame has only the sizes it is drawn from.
 - **A window shown is not refused**, so the total may pass what is filled by as much as needs grew since the last look.
   The eighth is for that.
 
