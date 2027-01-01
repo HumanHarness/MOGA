@@ -2771,7 +2771,8 @@ impl GpuRenderer for Stage {
         cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         // read before anything is tried: what grows after it is seen by the ticker
-        let full = moga_gpu::memory::Full::new(&moga_gpu::memory::Ledger::shared(), target.bytes());
+        let cost = cache.cost((width, height, view.texture().format()));
+        let full = moga_gpu::memory::Full::new(&moga_gpu::memory::Ledger::shared(), cost);
         // the frame drawn found no room to be kept
         let mut refused = false;
         gpu.layer_shed().give_back();

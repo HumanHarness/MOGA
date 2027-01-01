@@ -377,6 +377,8 @@ pub(crate) struct Disk {
     pub read_bytes: Arc<AtomicU64>,
     /// what the cache would let go of for a frame read, as it last looked ([`Disk::grant`])
     pub gives: u64,
+    /// what a frame read takes on the GPU once it is kept ([`super::FrameCache::cost`])
+    pub frame: u64,
     pub stats: DiskStats,
     store: Arc<dyn Store>,
     /// since when the film has stood as it does ([`Disk::crowded`])
@@ -606,6 +608,7 @@ impl Disk {
             pending: 0,
             read_bytes,
             gives: 0,
+            frame: 0,
             stats: DiskStats::default(),
             store: held,
             since,
@@ -860,6 +863,11 @@ impl Disk {
             && ledger.room_beside(Class::Later, bytes)
     }
 
+    /// Whether another frame may be copied back to be written.
+    pub fn write_free(&self) -> bool {
+        self.in_flight.load(Ordering::Relaxed) < IN_FLIGHT
+    }
+
     /// Whether a write a paused view put off is waited for: nothing to try until the view is woken.
     pub fn write_waits(&self) -> bool {
         self.write_slot.load(Ordering::SeqCst)
@@ -922,9 +930,12 @@ impl Disk {
     /// What a read of `raw` bytes may take. One to show ends as a frame the cache keeps, so it takes no more than the
     /// cache fills the ledger to once it lets go of `gives`. In the headroom past that, the read made the cache give
     /// back frames of the same window, and a host that asked for them again never stopped reading.
-    fn grant(ledger: &Ledger, raw: u64, gives: Option<u64>) -> Option<u64> {
+    fn grant(ledger: &Ledger, raw: u64, frame: u64, gives: Option<u64>) -> Option<u64> {
         let mut free = ledger.budget().saturating_sub(ledger.used());
         if let Some(gives) = gives {
+            if !ledger.frame_fits(frame, gives) {
+                return None;
+            }
             let held = ledger.used_beside_spare();
             free = free.min((ledger.fills_to() + gives).saturating_sub(held));
         }
@@ -949,14 +960,17 @@ impl Disk {
                 .saturating_mul(u64::from(r.size.1))
                 .saturating_mul(4);
             let gives = r.place.map(|_| self.gives);
-            let Some(bytes) = Self::grant(&self.ledger, raw, gives) else {
+            let frame = self.frame;
+            let Some(bytes) = Self::grant(&self.ledger, raw, frame, gives) else {
                 if self.pending > 0 {
                     break;
                 }
                 if let Some(wake) = self.notify.lock().unwrap().clone() {
                     let waiter = Arc::new(RoomWake {
                         ready: Default::default(),
-                        fits: Box::new(move |ledger| Self::grant(ledger, raw, gives).is_some()),
+                        fits: Box::new(move |ledger| {
+                            Self::grant(ledger, raw, frame, gives).is_some()
+                        }),
                         wake: Box::new(move || wake()),
                     });
                     self.ledger.when_room(&waiter);
@@ -971,7 +985,10 @@ impl Disk {
                 continue;
             };
             let r = self.queue.pop_front().unwrap();
-            let reservation = self.ledger.charge(Class::Ahead, bytes);
+            let reservation = match r.place {
+                Some(_) => (self.ledger).charge_read(Class::Ahead, bytes, frame),
+                None => self.ledger.charge(Class::Ahead, bytes),
+            };
             // counted before the reader can give it back
             self.read_bytes.fetch_add(bytes, Ordering::AcqRel);
             if self.reads.send((r, reservation)).is_ok() {

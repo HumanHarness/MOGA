@@ -20,10 +20,12 @@
 (*  Low, High  which of the two bounds a look goes by (both: the design)  *)
 (*  Heeds    a refusal (out of memory) lowers what may be kept            *)
 (*  Regains  what a refusal took is given back a step at a look           *)
+(*  Share    the most of them, whatever the figure leaves: whole frames   *)
+(*           stop there, the disk has the rest                            *)
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANTS Figures, MaxOther, MaxMoves, Low, High, Heeds, Regains
+CONSTANTS Figures, MaxOther, MaxMoves, Low, High, Heeds, Regains, Share
 
 VARIABLES
   figure,   \* what the system lets the process use
@@ -45,6 +47,7 @@ Less(a, b) == IF a > b THEN a - b ELSE 0
 Min(a, b) == IF a < b THEN a ELSE b
 Max(a, b) == IF a > b THEN a ELSE b
 Used == other + kept + leaving + late
+Most == Min(Share, Min(allowed, cap))
 
 TypeOK ==
   /\ figure \in Figures /\ real \in Figures
@@ -60,7 +63,7 @@ Init ==
 
 \* The caches fill to what is allowed. The device refuses what it cannot hold.
 Keep ==
-  /\ kept < Min(allowed, cap)
+  /\ kept < Most
   /\ IF Used < real
      THEN kept' = kept + 1 /\ UNCHANGED <<cap, refused>>
      ELSE /\ cap' = IF Heeds THEN kept \div 2 ELSE cap
@@ -68,7 +71,7 @@ Keep ==
   /\ UNCHANGED <<figure, other, leaving, late, gone, allowed, real, moves>>
 
 GiveWay ==
-  /\ kept > Min(allowed, cap)
+  /\ kept > Most
   /\ kept' = kept - 1 /\ leaving' = leaving + 1 /\ gone' = gone + 1
   /\ UNCHANGED <<figure, other, late, allowed, cap, real, refused, moves>>
 
@@ -103,9 +106,11 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Keep) /\ WF_vars(GiveWay) /\ WF_vars(Fi
 \* A look never lowers what is allowed below what the figure leaves beside what is not ours.
 NoOvershoot == [][Look => allowed' >= Min(allowed, Less(figure, other))]_vars
 
-\* Once nothing moves, what is kept fills what the figure leaves, and no more.
-Fair == Less(figure, other)
+\* Once nothing moves, what is kept fills what the figure leaves, up to its share, and no more.
+Fair == Min(Share, Less(figure, other))
 Settles == <>[](moves = MaxMoves => (real < figure \/ kept = Fair))
 \* What was refused is not asked for again before the next look, where a frame drawn would ask with each refresh.
-Heeded == refused => kept >= Min(allowed, cap)
+Heeded == refused => kept >= Most
+\* A share is never passed, however much the figure leaves.
+WithinShare == kept <= Share
 ================================================================================

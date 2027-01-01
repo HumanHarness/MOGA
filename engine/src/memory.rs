@@ -13,7 +13,8 @@
 //!
 //! A frame is counted at its decoded size wherever it lives (its pixels, a staging buffer, a decoder's surface), from
 //! the moment it is decoded until the last hold on it goes ([`Charge`] travels with the picture). A texture kept for
-//! later has a second limit, the figure the system gives this process on its GPU ([`video`]). The budget bounds
+//! later has a second limit, the figure the system gives this process on its GPU ([`video`]), and whole frames a third,
+//! a share of the GPU's memory ([`Ledger::size_frames`]): the disk holds them too. The budget bounds
 //! what is read ahead; what is held past it (frames still ahead after a jump back) is shed.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,6 +37,13 @@ pub const DEFAULT_BUDGET: u64 = 1 << 30;
 /// it before the caches give it back at the next draw, which took a full cache 56–64 MiB past a 1 GiB budget
 /// (BEAR-PC).
 pub const HEADROOM: u64 = 8;
+
+/// The part of the GPU's memory whole frames kept for later may take, and the most of it: past it the disk holds them.
+/// A frame played once is only ever a second play's saving. Bounded by the budget and the system's figure alone, one
+/// play of a 60 s film left 3.4 GB on a card with room (#3236).
+// sched: later via ledger
+const FRAMES_SHARE: u64 = 8;
+const FRAMES_MOST: u64 = 1 << 30;
 
 /// How pressing what a charge holds is, most first (`docs/decisions/resources.md`, priority classes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,6 +92,8 @@ pub struct Ledger {
     aside: AtomicU64,
     /// the textures kept for later, and what the GPU leaves them
     textures: Textures,
+    /// the whole frames among them
+    frames: Frames,
     #[cfg(not(target_arch = "wasm32"))]
     waiting: std::sync::Mutex<Vec<std::sync::Weak<RoomWake>>>,
 }
@@ -100,6 +110,26 @@ struct Textures {
     allowed: AtomicU64,
     /// the most of them after the device refused one ([`Ledger::refused`])
     cap: AtomicU64,
+}
+
+/// The whole frames of a ledger, a part of its textures with a limit of their own.
+#[derive(Debug)]
+struct Frames {
+    held: AtomicU64,
+    /// what the frames being read from disk will hold once they are textures
+    coming: AtomicU64,
+    /// the most of them: [`FRAMES_SHARE`] of the GPU's memory ([`video::look`]), and [`FRAMES_MOST`]
+    most: AtomicU64,
+}
+
+impl Default for Frames {
+    fn default() -> Self {
+        Self {
+            held: AtomicU64::new(0),
+            coming: AtomicU64::new(0),
+            most: AtomicU64::new(FRAMES_MOST),
+        }
+    }
 }
 
 impl Default for Textures {
@@ -166,6 +196,7 @@ impl Ledger {
             spare: AtomicU64::new(0),
             aside: AtomicU64::new(0),
             textures: Textures::default(),
+            frames: Frames::default(),
             #[cfg(not(target_arch = "wasm32"))]
             waiting: Default::default(),
         }
@@ -256,9 +287,34 @@ impl Ledger {
         self.textures.gone.load(Ordering::Acquire)
     }
 
-    /// Whether more textures are held than the GPU leaves room for.
+    /// Whether more textures are held than the GPU leaves room for, or more whole frames than they may take.
     pub fn textures_over(&self) -> bool {
-        self.textures() > self.textures.most()
+        self.textures() > self.textures.most() || self.frames() > self.frames_most()
+    }
+
+    /// Bytes of whole frames held as textures.
+    pub fn frames(&self) -> u64 {
+        self.frames.held.load(Ordering::Relaxed)
+    }
+
+    /// The most whole frames may hold.
+    pub fn frames_most(&self) -> u64 {
+        self.frames.most.load(Ordering::Relaxed)
+    }
+
+    /// Sizes the limit of the whole frames to a GPU of `memory` bytes.
+    pub fn size_frames(&self, memory: u64) {
+        let most = (memory / FRAMES_SHARE).min(FRAMES_MOST);
+        if self.frames.most.swap(most, Ordering::Relaxed) < most {
+            self.released();
+        }
+    }
+
+    /// Whether a frame of `bytes` read from disk has room among the whole frames, beside those on their way, once
+    /// `gives` of them went.
+    pub fn frame_fits(&self, bytes: u64, gives: u64) -> bool {
+        let coming = self.frames.coming.load(Ordering::Relaxed);
+        self.frames() + coming + bytes <= self.frames_most().saturating_add(gives)
     }
 
     /// The device had no memory for a texture: what is kept of them is halved, whatever the system's figure says, and
@@ -355,7 +411,7 @@ impl Ledger {
             class,
             uncovered,
             bytes,
-            texture: false,
+            of: Of::Memory,
         }
     }
 
@@ -363,7 +419,23 @@ impl Ledger {
     pub fn charge_texture(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
         self.textures.held.fetch_add(bytes, Ordering::Relaxed);
         let mut charge = self.charge(class, bytes);
-        charge.texture = true;
+        charge.of = Of::Texture;
+        charge
+    }
+
+    /// Counts a whole frame kept as a texture of `bytes`, until the charge is dropped.
+    pub fn charge_frame(self: &Arc<Self>, bytes: u64) -> Charge {
+        self.frames.held.fetch_add(bytes, Ordering::Relaxed);
+        let mut charge = self.charge_texture(Class::Later, bytes);
+        charge.of = Of::Frame;
+        charge
+    }
+
+    /// Counts `bytes` of `class` a read from disk takes, which ends as a whole frame of `frame` bytes.
+    pub fn charge_read(self: &Arc<Self>, class: Class, bytes: u64, frame: u64) -> Charge {
+        self.frames.coming.fetch_add(frame, Ordering::Relaxed);
+        let mut charge = self.charge(class, bytes);
+        charge.of = Of::Read(frame);
         charge
     }
 }
@@ -375,6 +447,8 @@ impl Ledger {
 pub struct Full {
     /// held beside the textures when it was full
     others: u64,
+    /// the layers held then: beside them the whole frames have a limit of their own
+    layers: u64,
     /// the least it could fill to since
     least: u64,
     frame: u64,
@@ -384,16 +458,25 @@ impl Full {
     /// Taken before the frame of `frame` bytes is tried, so that no growth after it is missed.
     pub fn new(ledger: &Ledger, frame: u64) -> Self {
         let others = ledger.used().saturating_sub(ledger.textures());
-        Self {
+        let layers = ledger.textures().saturating_sub(ledger.frames());
+        let mut full = Self {
             others,
-            least: ledger.fills_beside(others),
+            layers,
+            least: 0,
             frame,
-        }
+        };
+        full.least = full.fills(ledger);
+        full
+    }
+
+    fn fills(&self, ledger: &Ledger) -> u64 {
+        let whole = (self.others + self.layers).saturating_add(ledger.frames_most());
+        ledger.fills_beside(self.others).min(whole)
     }
 
     /// Whether one more frame fits than at the least so far.
     pub fn grew(&mut self, ledger: &Ledger) -> bool {
-        let now = ledger.fills_beside(self.others);
+        let now = self.fills(ledger);
         self.least = self.least.min(now);
         now - self.least >= self.frame.max(1)
     }
@@ -413,6 +496,16 @@ impl Drop for Aside {
     }
 }
 
+/// What a [`Charge`] is counted as beside its class.
+#[derive(Clone, Copy, Debug)]
+enum Of {
+    Memory,
+    Texture,
+    Frame,
+    /// what is read ends as a whole frame of so many bytes
+    Read(u64),
+}
+
 /// Bytes counted in a [`Ledger`] while this lives.
 #[derive(Debug)]
 pub struct Charge {
@@ -420,7 +513,7 @@ pub struct Charge {
     class: Class,
     uncovered: u64,
     bytes: u64,
-    texture: bool,
+    of: Of,
 }
 
 impl Charge {
@@ -435,7 +528,13 @@ impl Drop for Charge {
             .uncovered
             .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
-        if self.texture {
+        let frames = &self.ledger.frames;
+        match self.of {
+            Of::Frame => _ = frames.held.fetch_sub(self.bytes, Ordering::Relaxed),
+            Of::Read(frame) => _ = frames.coming.fetch_sub(frame, Ordering::Relaxed),
+            Of::Memory | Of::Texture => {}
+        }
+        if matches!(self.of, Of::Texture | Of::Frame) {
             // said to have gone before it is no longer held, so no reader misses it in both
             let textures = &self.ledger.textures;
             textures.gone.fetch_add(self.bytes, Ordering::Relaxed);
