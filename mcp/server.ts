@@ -30,17 +30,30 @@ type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: strin
 
 /** An outside agent's own tools: CORE, and what making a film takes besides its own file tools, so a first film needs
  * no load_tools. It changes a composition as its file (compositions/<name>.tsx, a new file a new composition), and
- * lint answers what does not compile (issue #1905). */
-const EDITOR_OUTSIDE = new Set(['list_projects', 'new_project', 'jobs', 'cancel', 'unfinished_exports', 'inbox', 'wait_feedback', 'info']);
+ * lint answers what does not compile (issue #1905). A font it names is copied in by add_font: the installed file is outside
+ * the folder a sandboxed agent may touch. */
+const EDITOR_OUTSIDE = new Set([
+  'list_projects',
+  'new_project',
+  'jobs',
+  'cancel',
+  'unfinished_exports',
+  'inbox',
+  'wait_feedback',
+  'info',
+  'add_font',
+  'list_fonts',
+  'open_sample',
+]);
 export const MCP_CORE = [...CORE, 'inbox', 'timeline', 'element_params', 'note', 'render', 'jobs', 'link'];
 
 /** These pick the project the tools after them work on. */
-const SWITCHES = new Set(['open_project', 'new_project']);
+const SWITCHES = new Set(['open_project', 'new_project', 'open_sample']);
 
 const USE_PROJECT = {
   name: 'use_project',
   description:
-    'Which project the other tools work on from now: an id from search kind project, its name, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
+    'Which project the other tools work on from now: an id from search kind project, its name, or a project folder (one with moga.json; it is remembered as opened). open_project, new_project and open_sample also switch to the project they open or make. Returns the project and its compositions.',
   inputSchema: {
     type: 'object',
     required: ['project'],
@@ -463,6 +476,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA. Hand over its browser address when it answers one (the Studio in the browser on this computer, nothing to install), else desktop (the MOGA app here); web is for a cloud project, on any computer. When a film is done, give them link { composition } with the video's path, so they can watch it and go on in the Studio.
 - The first answer that gives them a film or a change also says once, beside that link and in their language, how to review it there: press 批注 (Comment, key C) by the play bar or click something in the picture, write what to change, then press 交给 Agent (Hand to agent) and choose 外部 Agent (Outside agent), which is you. A note is only kept until they do. When they say they will review, or ask you to wait for notes, wait with run { name: "wait_feedback", input: {} } (up to 50 s a call: leave seconds out). After about three waits with nothing, stop and ask them to tell you once they have handed notes over; then read inbox. kept: n in an answer is n notes written and not handed over yet: say so.
+- A person new to MOGA learns it best on a film: theirs once it is made, or, with none yet, the sample: open_sample { lang, dir in your workspace }. Offer it once, in one line. When they say yes, give them link's browser address (or desktop), then show_in_studio { guide: "onboarding" } once they have it open: it shows them how to click something in the picture, say what to change and hand it to you. Meanwhile wait with wait_feedback, make the change they hand over, however small, and say what you changed: seeing it change is the lesson.
 - When the person asks what MOGA can do or how to do something in it, answer from studio_map { q } (each panel, what a person does there, the controls), briefly, and offer to show them: show_in_studio { tour } plays a guided tour you write in their open Studio (the desktop app, or the page \`moga serve\` serves): a few steps in their language, each pointing at one control from studio_map; press or type only to open what the next step needs, never to delete or send.
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong against the request, not what could be a little nicer.
 - Render the final video once, and change nothing after it. A render that outlasts the call answers with its job: wait with jobs { job, wait: true } (each call waits up to 45 s), never render it again. Its answer says what the file holds (playable, codec, fps, length, sound); look { media: "out/<file>.mp4", t: [...] } shows frames of it, so it needs no ffprobe or ffmpeg.`;

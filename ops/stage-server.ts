@@ -214,7 +214,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
 
 // Installed from npm, MOGA's own dependencies (the fonts) sit in a node_modules above it, not in REPO/node_modules: a
 // file there is looked for the way Node finds a package, in each folder up from REPO.
-function fromModules(f: string): string | undefined {
+export function fromModules(f: string): string | undefined {
   const inModules = path.join(REPO, 'node_modules') + path.sep;
   if (!f.startsWith(inModules) || fs.existsSync(f)) return;
   const rel = f.slice(REPO.length + 1);

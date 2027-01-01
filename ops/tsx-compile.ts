@@ -47,6 +47,8 @@ export type TsxSummary = {
   diagnostics: TsxDiagnostic[];
   words?: TsxWords[];
   files?: TsxFile[];
+  /** the font each text names (engine/format summary.rs `fonts`) */
+  fonts?: TsxFile[];
 };
 
 /** A file an element names (its src, or a grade's lut), as the source writes it (engine/format summary.rs `Named`). */

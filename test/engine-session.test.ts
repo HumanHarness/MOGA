@@ -119,6 +119,27 @@ test('stills of a project are drawn by one engine kept running', { skip }, async
   assert.ok(q.data[i + 1]! > 200 && q.data[i]! < 60, 'drawn from the edited source');
 });
 
+test('a font added to the project is drawn by the next still, and no engine is left over', { skip }, async (t) => {
+  const dir = project(t, film.replace('size={28}', 'size={28} font="Mine"'));
+  const draw = async () => {
+    const [still] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0], { outDir: out() })))!;
+    return fs.readFileSync(still!.file);
+  };
+  const before = await draw();
+  assert.deepEqual(await draw(), before);
+  fs.mkdirSync(path.join(dir, 'fonts'));
+  fs.copyFileSync(
+    path.join(import.meta.dirname, '../node_modules/@fontsource/noto-serif/files/noto-serif-latin-700-normal.woff2'),
+    path.join(dir, 'fonts/mine.woff2'),
+  );
+  fs.writeFileSync(path.join(dir, 'fonts/fonts.css'), '@font-face { font-family: "Mine"; src: url("mine.woff2"); font-weight: 400; }');
+  assert.notDeepEqual(await draw(), before);
+  assert.equal(keptEngines(), 1);
+  // taken out again: the text is back in the fallback
+  fs.rmSync(path.join(dir, 'fonts'), { recursive: true });
+  assert.deepEqual(await draw(), before);
+});
+
 test('a still asked at a width is shrunk on the GPU, in proportion', { skip }, async (t) => {
   const dir = project(t);
   const [s] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [60], { outDir: out(), width: 160 })))!;

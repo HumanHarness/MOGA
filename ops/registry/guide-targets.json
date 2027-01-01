@@ -5066,34 +5066,6 @@
       "file": "studio/features/feedback-tags.tsx"
     },
     {
-      "id": "first-time",
-      "panel": null,
-      "kind": "View",
-      "file": "studio/features/first-time.tsx"
-    },
-    {
-      "id": "first-time-no",
-      "panel": null,
-      "kind": "Button",
-      "label": {
-        "en": "No thanks",
-        "zh": "不用了"
-      },
-      "file": "studio/features/first-time.tsx",
-      "features": ["chat-starters"]
-    },
-    {
-      "id": "first-time-start",
-      "panel": null,
-      "kind": "Button",
-      "label": {
-        "en": "Show me round",
-        "zh": "带我走一遍"
-      },
-      "file": "studio/features/first-time.tsx",
-      "features": ["chat-starters"]
-    },
-    {
       "id": "flash-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -13341,6 +13313,34 @@
       "panel": "chat",
       "kind": "View",
       "file": "studio/features/feedback-panel.tsx"
+    },
+    {
+      "id": "first-time",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/first-time.tsx"
+    },
+    {
+      "id": "first-time-no",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "No thanks",
+        "zh": "不用了"
+      },
+      "file": "studio/features/first-time.tsx",
+      "features": ["chat-starters"]
+    },
+    {
+      "id": "first-time-start",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "Show me round",
+        "zh": "带我走一遍"
+      },
+      "file": "studio/features/first-time.tsx",
+      "features": ["chat-starters"]
     },
     {
       "id": "hub",

@@ -1,4 +1,5 @@
 // The preview's bridge to its stage page: loading, playback, diagnostics and picking.
+import { ready } from './stage-ready';
 import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
@@ -163,7 +164,7 @@ export const tune = (element: string, prop: string, value: unknown) => tuning().
 export const tuneAll = (over: Tuned) => tuning().tuneAll(over);
 export const untune = (written?: Promise<boolean>) => tuning().untune(written);
 
-export const ready = scoped(false);
+export { ready };
 /** The document load the current stage has finished drawing. Its measurements belong to this load. */
 export const drawnRevision = scoped(0);
 /** The stage has drawn what is shown and loads it again (an edit, a restore, an agent's change, another language or

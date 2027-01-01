@@ -81,6 +81,9 @@ export type ConvertOptions = {
   own?: TokenTree;
   /** The stylesheets a page links itself: the web build's bundled ones. */
   pageStyles?: string[];
+  /** The component pages written so far and the parameters each is given, by tag. A project's conversion passes one map
+   * for all its compositions: they share components/<tag>/, whose page declares what any of them gives it. */
+  hosted?: Map<string, Set<string>>;
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
    * project (ops/engine-history.ts versionProject) names the project's own files, by their absolute paths */
   files?: string;
@@ -665,7 +668,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   const why_ = (w: Writer, l: CompiledLayer, why: string) => w.missing.push({ id: l.id, why });
 
   /** components/<tag>/ beside the converted film, once a conversion: the page, the component's module and the host. */
-  const hosted = new Map<string, Set<string>>();
+  const hosted = o.hosted ?? new Map<string, Set<string>>();
   function hostPage(tag: string, c: Compiled, used: string[]) {
     const into = path.join(out, 'components', tag);
     const names = hosted.get(tag) ?? new Set<string>();

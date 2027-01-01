@@ -1,6 +1,7 @@
 import { examplesFor, placeTsxNotes } from '../feedback.ts';
 import { notesFor, readerFor, unreadOn, withUnread } from '../inbox.ts';
 import { repeatsIn } from './tsx-judge.ts';
+import { fontFindings } from '../tsx-fonts.ts';
 import { mediaFindings } from '../tsx-media.ts';
 import { labelFindings } from '../tsx-meta.ts';
 import { projectFindings } from '../tsx-rules.ts';
@@ -285,7 +286,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
-  issues.push(...mediaFindings(ctx.project.dir, s.files));
+  issues.push(...mediaFindings(ctx.project.dir, s.files), ...(await fontFindings(ctx.project.dir, s.fonts)));
   if (lang) issues.push(...untranslated(ctx.project, s.words ?? [], lang));
   // bad examples are failing test cases: what a person marked bad must not come back unchanged
   for (const { example: e, element } of repeatsIn(ctx.project, rel, readerFor(ctx)))

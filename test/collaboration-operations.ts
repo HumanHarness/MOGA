@@ -55,7 +55,7 @@ export const other = {
   'Account plans': 'hub_plan hub_org_ending hub_org_give hub_payments hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset track',
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
-  'Other projects': 'new_project duplicate_project',
+  'Other projects': 'new_project open_sample duplicate_project',
   'Exports and jobs':
     'pack_folder pack_layer pack_preset pack_component pack_project_package pack_media export_logs cut_still clip_stills render export_frame export_sound export_captions create_proxy proxy_demand waveform jobs cancel unfinished_exports export_project pack_project export_feedback export_item',
   'Device and Studio': [

@@ -11,6 +11,7 @@
 // - One request at a time (the engine is borrowed for the whole of each). A still that is stopped (its fiber
 //   interrupted) asks nothing more; an answer already asked for is read and dropped, so the next one reads its own.
 // - A source is loaded again only when it or a file it imports changed.
+// - A font added to the project (fonts/fonts.css) starts another engine: a running one reads the project's faces once.
 // - A width asks the engine to shrink the frame on the GPU before reading it back (`pixels` with `width`): a 640-pixel
 //   cover of a 1080p composition reads 0.9 MB, not 7.9.
 // - A composition with `<Html>` layers is not drawn here: its pages are drawn by CEF in the command line's process
@@ -28,6 +29,7 @@ import { writePng } from './png-work.ts';
 import { viewChange, workingChange } from '../runtime/engine-colours.ts';
 import type { EngineView } from './render.ts';
 import { projectWorking } from './project-working.ts';
+import { sheetStamp } from './project-fonts.ts';
 
 /** How long a project's engine is kept after its last still. */
 export const IDLE_MS = 30_000;
@@ -40,6 +42,8 @@ export type SessionStill = { frame: number; t: number; file: string; noGlyph?: s
 /** A running `moga-gpu --serve`: asked in order, answered in order. */
 type Engine = {
   pool: string;
+  /** the project's font sheet when it started: it reads the project's faces once, so another sheet takes another engine */
+  fonts: string;
   ask(req: object, bytes?: Buffer): Effect.Effect<Answer, Error>;
   permit: Semaphore.Semaphore;
   loaded: Loaded | null;
@@ -78,6 +82,7 @@ function start(dir: string, memory: string[]): Engine {
   hold(false);
   const engine: Engine = {
     pool: memory[1]!,
+    fonts: sheetStamp(dir),
     permit: Semaphore.makeUnsafe(1),
     loaded: null,
     retired: false,
@@ -142,6 +147,12 @@ const engineOf = (dir: string) =>
         letGoOfEngine(dir);
         e = undefined;
       }
+      if (e && e.fonts !== sheetStamp(dir)) {
+        // one still drawing ends with its last still
+        letGoOfEngine(dir);
+        kept.delete(dir);
+        e = undefined;
+      }
       if (!e) kept.set(dir, (e = start(dir, memory)));
       clearTimeout(e.idle);
       e.users++;
@@ -153,6 +164,7 @@ const engineOf = (dir: string) =>
         // one that ended (no engine built, a crash) draws nothing more: the next still starts another, so it is not
         // kept, nor a timer for it (#1805: each project drawn held one for IDLE_MS)
         if (e.retired) return;
+        if (kept.get(dir) !== e) return e.close();
         e.idle = setTimeout(() => {
           if (kept.get(dir) === e) kept.delete(dir);
           e.close();
