@@ -103,11 +103,11 @@ export function checkFocus(server: string, colorScheme: 'dark' | 'light', reopen
       await camera();
       await follow('card');
       await shot('change');
-      await press('playbar-undo');
+      await press('preview-undo');
       await until('跟随 kiko');
-      await press('playbar-redo');
+      await press('preview-redo');
       await until('跟随 card');
-      await press('playbar-undo');
+      await press('preview-undo');
       await until('跟随 kiko');
       // at 0.5 s orbit films: the note says this camera's focus shows only where it films
       await seek(0.5);
@@ -123,7 +123,7 @@ export function checkFocus(server: string, colorScheme: 'dark' | 'light', reopen
       await app.submit('id:' + field + '-input');
       await app.waitFor('id:camera-focus-sharp-detail', { timeout: 10000 });
       await shot('aperture-zero');
-      await press('playbar-undo');
+      await press('preview-undo');
       await app.wait(800);
       expect(app.shows('id:camera-focus-sharp-detail')).toBe(false);
       expect(reads('跟随 kiko')).toBe(true);

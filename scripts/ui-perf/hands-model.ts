@@ -71,7 +71,7 @@ const PARTS = [
   /^timeline-row-/,
   /^timeline-(?:off|keys)-[a-z]+$/,
   /^(?:playbar|playbar-key-\d+|key-chip-.*)$/,
-  /^playbar-(?:undo|redo)$/,
+  /^preview-(?:undo|redo)$/,
   /^motion-key-/,
   /^axis-(?:handle|ring)-/,
   /^curve-(?:plot|toggle)$/,

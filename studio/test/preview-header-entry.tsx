@@ -31,7 +31,7 @@ presence.of(editor).set(['林', '周', '苏', '陈', '李'].map((name, i) => ({ 
 mount(() => (
   <ScopeContext.Provider value={editor}>
     <View class="flex-1 bg-surface-container-low">
-      <Toolbar still={() => false} />
+      <Toolbar still={() => false} steps={() => true} />
     </View>
   </ScopeContext.Provider>
 ));

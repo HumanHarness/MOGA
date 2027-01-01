@@ -400,7 +400,7 @@
         "title": "播放",
         "what": "播放、暂停、循环播放，看时间，撤回和重做。"
       },
-      "controls": ["play", "loop", "clock", "playbar-undo", "playbar-redo"]
+      "controls": ["play", "loop", "clock", "preview-undo", "preview-redo"]
     },
     {
       "id": "preview-pick",
@@ -5596,10 +5596,10 @@
       "id": "hand-feedback",
       "panel": null,
       "panels": ["chat", "preview"],
-      "kind": "IconButton",
+      "kind": "Button",
       "label": {
-        "en": "Notes",
-        "zh": "批注记录"
+        "en": "Send · %{n}",
+        "zh": "发送 · %{n}"
       },
       "file": "studio/features/hand-feedback.tsx"
     },
@@ -15330,7 +15330,7 @@
     {
       "id": "comment-frame",
       "panel": "preview",
-      "kind": "IconButton",
+      "kind": "Button",
       "label": {
         "en": "Comment",
         "zh": "批注"
@@ -15650,6 +15650,12 @@
       "file": "studio/features/preview-media.tsx"
     },
     {
+      "id": "note-buttons",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/item-notes.tsx"
+    },
+    {
       "id": "open-tab",
       "panel": "preview",
       "kind": "Picker",
@@ -15860,29 +15866,7 @@
         "en": "Pause",
         "zh": "暂停"
       },
-      "file": "studio/features/preview.tsx",
-      "features": ["preview-play"]
-    },
-    {
-      "id": "playbar-redo",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Redo",
-        "zh": "重做"
-      },
-      "file": "studio/features/preview.tsx",
-      "features": ["preview-play"]
-    },
-    {
-      "id": "playbar-undo",
-      "panel": "preview",
-      "kind": "IconButton",
-      "label": {
-        "en": "Undo",
-        "zh": "撤回"
-      },
-      "file": "studio/features/preview.tsx",
+      "file": "studio/features/play-row.tsx",
       "features": ["preview-play"]
     },
     {
@@ -15952,6 +15936,17 @@
       "file": "studio/features/preview-quality-menu.tsx"
     },
     {
+      "id": "preview-redo",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Redo",
+        "zh": "重做"
+      },
+      "file": "studio/features/preview-header.tsx",
+      "features": ["preview-play"]
+    },
+    {
       "id": "preview-resolution",
       "panel": "preview",
       "kind": "Picker",
@@ -15990,6 +15985,17 @@
       "panel": "preview",
       "kind": "View",
       "file": "studio/features/preview-tools.tsx"
+    },
+    {
+      "id": "preview-undo",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Undo",
+        "zh": "撤回"
+      },
+      "file": "studio/features/preview-header.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "proxy-action",
@@ -16436,19 +16442,19 @@
       "id": "tool-row",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/play-row.tsx"
     },
     {
       "id": "tool-row-rest",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/play-row.tsx"
     },
     {
       "id": "tool-row-start",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/play-row.tsx"
     },
     {
       "id": "tsx-code",

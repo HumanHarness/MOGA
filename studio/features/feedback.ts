@@ -48,7 +48,7 @@ import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
-/** The first note of a batch was just kept: 交给 Agent says it went to no agent yet (hand-feedback.tsx). */
+/** The first note of a batch was just kept: 发送 says it went to no agent yet (hand-feedback.tsx). */
 export const keptFirst = scoped(false);
 /** How long those words stay. */
 const KEPT_SAID = 10_000;

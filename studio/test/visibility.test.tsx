@@ -40,12 +40,10 @@ const row = (app: App) => [
   ...['play', 'clock-chip', 'comment-frame', 'volume', 'loop', 'playbar'].map((id) => app.layout(`id:${id}`)!).map((r) => `${r.x},${r.y},${r.width}`),
   `tool-row ${app.layout('id:tool-row')!.height}`,
 ];
-/** The controls under the play bar on one line: the loop button level with play. */
-/** The controls on one line at a desktop's size; beside the conversation on an iPad the right group wraps under play,
- * and stays there. */
-const oneLine = (app: App, size: string) => {
+/** The controls under the play bar on one line, beside the conversation on an iPad too: the loop button level with play. */
+const oneLine = (app: App) => {
   const mid = (id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
-  return Math.abs(mid('loop') - mid('play')) < 2 === (size === 'desktop');
+  return Math.abs(mid('loop') - mid('play')) < 2;
 };
 /** The chip always floats over the play bar's right end: the play row has no room set aside for it. */
 const where = (app: App) => (app.shows('id:visibility-badge') ? 'badge' : 'row');
@@ -83,7 +81,7 @@ for (const [size, box] of Object.entries(SIZES))
       await app.staged({ timeout: 20000 });
       await quiet(app);
       expect(chip(app)).toBe(false);
-      expect(oneLine(app, size)).toBe(true);
+      expect(oneLine(app)).toBe(true);
       const before = row(app);
       await app.screenshot(out(`visibility-none-${size}-${colorScheme}`));
 
@@ -93,7 +91,7 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).not.toContain('只看：');
       expect(row(app)).toEqual(before);
-      expect(oneLine(app, size)).toBe(true);
+      expect(oneLine(app)).toBe(true);
       expect(where(app)).toBe('badge');
       await app.screenshot(out(`visibility-hidden-${size}-${colorScheme}`));
       await showAll(app);
@@ -120,7 +118,7 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).toContain('只看：');
       expect(row(app)).toEqual(before);
-      expect(oneLine(app, size)).toBe(true);
+      expect(oneLine(app)).toBe(true);
       await quiet(app);
       await app.screenshot(out(`visibility-both-${size}-${colorScheme}`));
 

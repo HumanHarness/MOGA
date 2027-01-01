@@ -29,5 +29,5 @@ test('the guide closed as its demo sends a comment: the comment does not stay', 
   await app.wait(1500);
   expect(asked('mark_example')).toBe(1);
   expect(asked('remove_example')).toBe(1);
-  expect(app.texts().some((t) => t.startsWith('交给 Agent ·'))).toBe(false);
+  expect(app.texts().some((t) => t.startsWith('发送 ·'))).toBe(false);
 }, 180000);

@@ -37,10 +37,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`feedback-hub-builtin-${colorScheme}`));
     await app.press('id:feedback-batch');
     // a note written straight in the panel, with nothing picked: it waits in the batch
-    const before = app.texts().find((x) => x.startsWith('交给 Agent · '));
+    const before = app.texts().find((x) => x.startsWith('发送 · '));
     await app.type('id:feedback-say-input', `面板里直接写的批注 ${colorScheme}`);
     await app.press('id:feedback-say-send');
-    await app.waitUntil(() => app.texts().find((x) => x.startsWith('交给 Agent · ')) !== before, { timeout: 5000 });
+    await app.waitUntil(() => app.texts().find((x) => x.startsWith('发送 · ')) !== before, { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`feedback-hub-say-${colorScheme}`));
     // / names a skill: the pick offers the library's skills alone, and it goes in as a chip (docs/decisions/feedback.md#note-skill)

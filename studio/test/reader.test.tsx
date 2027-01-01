@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.waitFor('id:composer-view-only', { timeout: 20000 });
     expect(app.shows('id:comment-frame')).toBe(false);
-    expect(app.shows('id:playbar-undo')).toBe(false);
+    expect(app.shows('id:preview-undo')).toBe(false);
     // the preview's header and the rail's cloud say it all along
     await app.waitFor('id:read-only-chip', { timeout: 20000 });
     expect(app.texts()).toContain('只能看');

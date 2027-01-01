@@ -51,6 +51,9 @@ export function Button(props: {
    * md, 40 px), its right corners extra-small against the menu half (Picker split, the same size). Not radius-full: a 9999 px corner beside a 4 px one makes the
    * renderer scale both down, and the small one goes square. */
   split?: boolean | 'end';
+  /** Its icon alone, where there is no room for its label, or with `count` beside it; the label stays its accessible name. */
+  wordless?: boolean;
+  count?: number;
   disabled?: boolean;
   onPress?: () => void;
   onPressDown?: () => void;
@@ -80,7 +83,7 @@ export function Button(props: {
       style={props.disabled ? { cursor: DISABLED } : undefined}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`max-w-full min-w-0 flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : props.size === 'lg' ? 'h-11 px-(--space-6)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`max-w-full min-w-0 flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8' : props.size === 'lg' ? 'h-11' : 'h-10'} ${props.wordless && !props.count ? (sm ? 'w-8' : props.size === 'lg' ? 'w-11' : 'w-10') : sm || props.wordless ? 'px-(--space-4)' : 'px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
       {props.icon ? (
         <View class="shrink-0">
@@ -96,11 +99,13 @@ export function Button(props: {
         </View>
       ) : null}
       {/* a label longer than the room it has (回到 and a long project's name) ends in …, the button no wider than its row */}
-      <Text
-        class={`min-w-0 shrink truncate ${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
-      >
-        {props.label}
-      </Text>
+      <If when={!props.wordless || props.count}>
+        <Text
+          class={`min-w-0 shrink truncate tabular-nums ${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
+        >
+          {props.wordless ? props.count : props.label}
+        </Text>
+      </If>
       {props.shortcut ? <KeyCap k={props.shortcut} on={v() === 'filled' ? 'primary' : 'surface'} testID={props.testID && `${props.testID}-key`} /> : null}
     </BaseButton>
   );

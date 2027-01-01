@@ -1,4 +1,4 @@
-// Clicking controls in the preview's lower half (clock input, unit switch, loop, undo) acts on the control alone
+// Clicking controls in the preview's lower half (clock input, unit switch, loop) acts on the control alone
 // and never triggers preview-below's tap-to-play; clicking empty space there still toggles playback.
 // nsh test test/preview-below-controls.test.tsx (and --target web), against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -28,8 +28,8 @@ test('clicking controls in preview-below does not trigger playback; clicking emp
   await app.wait(300);
   expect(playingNow()).toBe(false);
 
-  // Clicking other buttons in the lower row (unit toggle, loop, undo) must not start playback.
-  for (const id of ['id:clock-unit', 'id:clock-unit', 'id:loop', 'id:loop', 'id:playbar-undo']) {
+  // Clicking other buttons in the lower row (unit toggle, loop) must not start playback.
+  for (const id of ['id:clock-unit', 'id:clock-unit', 'id:loop']) {
     await app.press(id);
     await app.wait(250);
     expect(playingNow()).toBe(false);

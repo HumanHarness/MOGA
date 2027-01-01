@@ -1,15 +1,13 @@
-// How the preview plays, at the right end of its control row: how loud it is heard here (volume.tsx), real time or
+// How the preview plays, at the right end of its control row (play-row.tsx): real time or
 // every frame on the native stage (#1534), then the loop button. Split from preview.tsx.
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { choosePace, looping, realTime } from './preview-stage';
 import { nativeStageShown } from './stage-page';
-import { VolumeControl } from './volume';
 
 export function PlayOptions() {
   return (
     <>
-      <VolumeControl />
       {/* on: a track that cannot keep up holds its picture and the clock goes on; off: every frame is drawn, falling
           behind the clock rather than skip one. A track composition starts on, a layer composition off */}
       <If when={nativeStageShown()}>

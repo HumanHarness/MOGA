@@ -166,11 +166,11 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
       await shot('trace');
       await app.press('id:graph-show-trace');
       await app.waitFor('id:graph-ref-drift-twin-yaw');
-      await app.press('id:playbar-undo');
+      await app.press('id:preview-undo');
       await app.wait(2500);
       expect(app.shows('id:graph-ref-drift-twin-yaw')).toBe(false);
       await app.wait(4500);
-      await app.press('id:playbar-redo');
+      await app.press('id:preview-redo');
       await app.waitFor('id:graph-ref-drift-twin-yaw', { timeout: 15000 });
       await shot('redo');
       await app.press('id:graph-show-trace');
@@ -296,7 +296,7 @@ export function checkMapping(server: string, colorScheme: 'dark' | 'light', reop
       await ready();
       await app.waitFor('id:tsx-value-twin-yaw-key');
       await shot('flow-keys');
-      await app.press('id:playbar-undo');
+      await app.press('id:preview-undo');
       await app.waitFor('id:tsx-value-twin-yaw-binding', { timeout: 20000 });
       await app.press('id:tsx-value-twin-yaw-graph');
       await app.waitFor('id:mapping-driver');
@@ -636,7 +636,7 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
             await press('camera-orient-orbit-path');
             await shot('inactive');
             expect(app.shows('沿运动路径朝向')).toBe(true);
-            await press('playbar-undo');
+            await press('preview-undo');
             await shot('undo-target');
             expect(app.shows('对准目标')).toBe(true);
             await press('camera-orient-orbit-manual');
@@ -665,7 +665,7 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
           expect(app.shows('780.00')).toBe(true);
           await press('timeline-next-cut');
           await shot('resume');
-          await press('playbar-undo');
+          await press('preview-undo');
           await shot('undo');
           await press('timeline-blur-orbit');
           await shot('blur');
@@ -684,10 +684,10 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
           await app.wait(750);
           await shot('reorder');
           expect(app.shows('id:timeline-covered-detail-1')).toBe(true);
-          await press('playbar-undo');
+          await press('preview-undo');
           await app.drag('id:timeline-tail-detail', { x: -68, y: 0 });
           await shot('trim');
-          await press('playbar-undo');
+          await press('preview-undo');
         } else {
           await press('timeline-next-cut');
           await press('timeline-next-cut');
@@ -771,12 +771,12 @@ export function checkCameraAgent(server: string, colorScheme: 'dark' | 'light', 
     expect(app.texts()).toContain('30');
     expect(app.shows('id:graph-show-trace')).toBe(false);
     if (reopen) return;
-    await app.press('id:playbar-undo');
+    await app.press('id:preview-undo');
     await app.wait(1300);
     await shot(prefix + 'undo');
     expect(app.shows('id:timeline-head-row-orbit')).toBe(false);
     expect(app.shows('id:timeline-head-row-pivot')).toBe(false);
-    await app.press('id:playbar-redo');
+    await app.press('id:preview-redo');
     await app.waitFor('id:timeline-head-row-orbit', { timeout: 10000 });
     await shot(prefix + 'redo');
   });

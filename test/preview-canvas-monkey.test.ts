@@ -230,13 +230,13 @@ test('monkey walk: edge-to-edge canvas with inset can pan into margins and past 
   assert.ok(downRight.image.x + downRight.image.width > room.width - CANVAS_INSET.right!, 'panning right crosses right inset');
 });
 
-type Target = 'empty' | 'playbar' | 'clock-input' | 'play-btn' | 'undo-btn' | 'loop-btn' | 'key-chip' | 'curve-panel' | 'compare-bar' | 'tick' | 'visibility';
+type Target = 'empty' | 'playbar' | 'clock-input' | 'play-btn' | 'note-btn' | 'loop-btn' | 'key-chip' | 'curve-panel' | 'compare-bar' | 'tick' | 'visibility';
 const TARGETS: readonly Target[] = [
   'empty',
   'playbar',
   'clock-input',
   'play-btn',
-  'undo-btn',
+  'note-btn',
   'loop-btn',
   'key-chip',
   'curve-panel',
@@ -244,7 +244,7 @@ const TARGETS: readonly Target[] = [
   'tick',
   'visibility',
 ];
-const NON_PLAY_CONTROLS = new Set<Target>(['clock-input', 'undo-btn', 'loop-btn', 'key-chip', 'curve-panel', 'compare-bar', 'tick', 'visibility']);
+const NON_PLAY_CONTROLS = new Set<Target>(['clock-input', 'note-btn', 'loop-btn', 'key-chip', 'curve-panel', 'compare-bar', 'tick', 'visibility']);
 
 test('monkey walk: preview-below cursor and responder isolation under 10,000 randomized pointer sequences', () => {
   const TAP_SLOP = 6;
@@ -381,10 +381,7 @@ test('structural regression guards: transparent engine stage, pre-ready view han
   const belowBlock = preview.slice(preview.indexOf('testID="preview-below"') - 300, preview.indexOf('testID="preview-below"') + 40);
   assert.match(belowBlock, /cursor:\s*ARROW/, 'preview-below must use default arrow cursor, not grab');
   assert.doesNotMatch(belowBlock, /scrubCursor/, 'preview-below must not set scrubCursor');
-  assert.match(preview, /onStartShouldSetResponder=\{\(\) => true\}\s+testID="tool-row-start"/, 'tool-row-start must absorb responder');
-  assert.match(
-    preview,
-    /testID="tool-row-rest"[\s\S]{0,200}onStartShouldSetResponder=\{\(\) => true\}/,
-    'tool-row-rest inner control group must absorb responder',
-  );
+  const row = fs.readFileSync(path.join(REPO, 'studio/features/play-row.tsx'), 'utf8');
+  assert.match(row, /onStartShouldSetResponder=\{\(\) => true\}\s+testID="tool-row-start"/, 'tool-row-start must absorb responder');
+  assert.match(row, /testID="tool-row-rest"[\s\S]{0,200}onStartShouldSetResponder=\{\(\) => true\}/, 'tool-row-rest inner control group must absorb responder');
 });
