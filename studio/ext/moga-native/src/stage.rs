@@ -682,6 +682,8 @@ struct Baked {
     timeout: Duration,
     /// the server's word on what it let go of, in milliseconds since 1970 (`x-moga-let-go`); 0 for nothing yet
     let_go: AtomicU64,
+    /// since when the film has stood as it does, in milliseconds since 1970 (`x-moga-since`)
+    since: AtomicU64,
 }
 
 /// Where the frame cache keeps frames on disk: the server at `origin`.
@@ -690,6 +692,7 @@ fn baked_store(origin: &str) -> Arc<dyn Store> {
         origin: origin.to_owned(),
         timeout: Duration::from_secs(5),
         let_go: Default::default(),
+        since: Default::default(),
     })
 }
 
@@ -715,6 +718,7 @@ impl Store for Baked {
     fn put(&self, name: &str, bytes: &[u8]) -> bool {
         // The view joins this writer on destruction, including when the local server stops answering.
         match ureq::put(format!("{}/baked/engine/{name}", self.origin))
+            .header("x-moga-since", self.since.load(Relaxed).to_string())
             .config()
             .timeout_global(Some(self.timeout))
             .build()
@@ -737,6 +741,12 @@ impl Store for Baked {
     fn let_go(&self) -> Option<std::time::SystemTime> {
         let ms = self.let_go.load(Relaxed);
         (ms > 0).then(|| std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(ms))
+    }
+
+    fn stands(&self, when: std::time::SystemTime) {
+        let since = when.duration_since(std::time::SystemTime::UNIX_EPOCH);
+        self.since
+            .store(since.map_or(0, |d| d.as_millis() as u64), Relaxed);
     }
 }
 
@@ -3837,6 +3847,7 @@ mod tests {
             origin: format!("http://{}", listener.local_addr().unwrap()),
             timeout: Duration::from_millis(100),
             let_go: Default::default(),
+            since: Default::default(),
         };
         // The listener queues connections but sends no response. Close it even on regression.
         let (tx, rx) = std::sync::mpsc::channel();
@@ -3850,6 +3861,34 @@ mod tests {
         assert!(store.get("frame").is_none());
         let _ = tx.send(());
         peer.join().unwrap().unwrap();
+    }
+
+    /// With no word of it the server lets the frames about to play make room for the one just shown (#3242).
+    #[test]
+    fn a_frame_kept_says_since_when_the_film_stands_so() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let store = baked_store(&format!("http://{}", listener.local_addr().unwrap()));
+        let when = std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(1_800_000_000_123);
+        store.stands(when);
+        // sched: exempt test server
+        let peer = std::thread::spawn(move || {
+            let (mut to, _) = listener.accept().unwrap();
+            let lines = BufReader::new(to.try_clone().unwrap()).lines();
+            let head: Vec<String> = lines
+                .map_while(Result::ok)
+                .take_while(|l| !l.is_empty())
+                .collect();
+            to.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+            head
+        });
+        assert!(store.put("frame", b""));
+        let head = peer.join().unwrap();
+        assert!(
+            head.iter()
+                .any(|l| l.eq_ignore_ascii_case("x-moga-since: 1800000000123")),
+            "{head:?}"
+        );
     }
 
     /// A stage showing a film of 30 frames, drawn only when it is woken, by its own ticker too.

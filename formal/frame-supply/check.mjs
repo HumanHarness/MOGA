@@ -18,6 +18,8 @@
 //   engine/src/memory/device/admission.rs refresh and studio/ext/moga-native/src/stage.rs prepare.
 // - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
 //   ops/disk-budget.ts and engine/src/disk_room.rs.
+// - BakedFolder.tla: a film played again and again from a folder it may not fit in. It stands for ops/baked-folder.ts;
+//   test/baked-folder.test.ts walks the same over the real folder.
 // - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
@@ -135,6 +137,16 @@ const GRANT_LANDING = {
   ByDifference: 'OutOfUse violated',
 };
 
+const BAKED_FOLDER = {
+  // the design, with a film longer than the folder and with one that fits
+  BakedFolder: 'pass',
+  BakedFolderFits: 'pass',
+  // the frame used longest ago always makes room: it is the next to play, and no play finds any (before #3242)
+  UsedLongestAgo: 'UseSpared violated',
+  // what an edit left behind counts as in use too: the film as it stands now is not kept until that has rested
+  OldEditStays: 'FoundAgain violated',
+};
+
 const DISK_TOTAL = {
   // the design
   DiskTotal: 'pass',
@@ -180,5 +192,6 @@ check(here, 'FrameSupply', FRAMES, [
   { module: 'VideoMemory', expect: VIDEO_MEMORY },
   { module: 'GrantLanding', expect: GRANT_LANDING },
   { module: 'DiskTotal', expect: DISK_TOTAL },
+  { module: 'BakedFolder', expect: BAKED_FOLDER },
   { module: 'DecodeTurns', expect: TURNS },
 ]);

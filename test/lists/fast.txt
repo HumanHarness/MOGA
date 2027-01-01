@@ -17,6 +17,7 @@ test/backgrounds.test.ts
 test/bad-example.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
+test/baked-folder.test.ts
 test/baked-http.test.ts
 test/base64.test.ts
 test/bench-devices.test.ts
