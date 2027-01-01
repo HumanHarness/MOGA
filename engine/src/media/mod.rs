@@ -287,6 +287,16 @@ pub struct PictureFile {
     path: PathBuf,
 }
 
+#[cfg(test)]
+impl Picture {
+    /// As read from a picture file, not a clip's.
+    pub(crate) fn of_a_file(mut self) -> Self {
+        let (backend, path) = (native().into(), PathBuf::from("photo.png"));
+        self.file = Some(PictureFile { backend, path });
+        self
+    }
+}
+
 impl Drop for Picture {
     fn drop(&mut self) {
         // a staged picture's pixels went back when they were staged

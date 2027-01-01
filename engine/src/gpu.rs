@@ -1137,6 +1137,22 @@ impl Renderer {
         self.let_go_of_pictures();
     }
 
+    /// How many frames it has drawn.
+    pub fn drawn_frames(&self) -> u64 {
+        self.frame
+    }
+
+    /// Lets go of what only the next frame of a film that plays has a use for, when none is coming: the spare textures,
+    /// those of the frame before, and the clips', whose next frame is another picture. What else is on screen stays:
+    /// twenty photos would be uploaded again at the first move of the playhead.
+    pub fn let_go_of_passing_pictures(&mut self) {
+        let frame = self.frame;
+        self.let_go(|_, t| t.source.is_none() && t.used == frame);
+        self.spare.drain(..).for_each(discard);
+        // the device frees what nothing holds when it is polled
+        let _ = self.device.poll(wgpu::PollType::Poll);
+    }
+
     /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in
     /// RGBA16F (encoded values of the output's space) for any other.
     pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {
@@ -5586,6 +5602,58 @@ mod tests {
             "{} textures made while playing",
             seen.len()
         );
+    }
+
+    /// A film paused on a clip beside a photo: all but the photo's texture goes, and the frame is drawn again the same.
+    #[test]
+    fn a_paused_film_keeps_what_stays_on_screen_alone() {
+        let (_, device, queue) = pollster::block_on(device(None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let picture = |v: u8| {
+            let px = [v, v / 2, 255 - v, 255].repeat(128 * 128);
+            crate::media::Picture::new(128, 128, crate::media::Layout::Rgba8, px, 0)
+        };
+        let photo = std::sync::Arc::new(picture(200).of_a_file());
+        let draw = |r: &mut Renderer, clip: &std::sync::Arc<crate::media::Picture>| {
+            let at = |x: f64, picture| {
+                Op::Picture(PicturePrim {
+                    log: None,
+                    cst: None,
+                    paint: None,
+                    stroke_paint: None,
+                    transform: Affine::translate((x, 0.0)) * Affine::scale(0.25),
+                    size: [128.0, 128.0],
+                    radius: 0.0,
+                    border: 0.0,
+                    fill: [0.0; 4],
+                    stroke: [0.0; 4],
+                    opacity: 1.0,
+                    picture,
+                    uv: [1.0 / 128.0, 0.0, 0.0, 1.0 / 128.0, 0.0, 0.0],
+                    dest: [0.0, 0.0, 128.0, 128.0],
+                })
+            };
+            let prims = Prims {
+                width: 64,
+                height: 64,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                ops: vec![at(0.0, 0), at(32.0, 1)],
+                pictures: vec![clip.clone(), photo.clone()],
+                ..Default::default()
+            };
+            read_square(r, &prims, 64)
+        };
+        let mut clip = std::sync::Arc::new(picture(0));
+        let mut shown = vec![];
+        for n in 0..8 {
+            clip = std::sync::Arc::new(picture(n * 20));
+            shown = draw(&mut r, &clip);
+        }
+        assert!(r.textures.len() > 2 && !r.spare.is_empty());
+        r.let_go_of_passing_pictures();
+        assert!(r.spare.is_empty());
+        assert_eq!(r.textures.keys().collect::<Vec<_>>(), [&photo.id]);
+        assert_eq!(draw(&mut r, &clip), shown);
     }
 
     /// Many photos on screen, one leaving and one coming every third frame: each is copied once, so the spare textures

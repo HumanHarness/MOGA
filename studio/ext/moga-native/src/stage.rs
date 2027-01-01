@@ -1012,6 +1012,9 @@ impl Watched {
     }
 }
 
+/// How long a paused preview that draws nothing new keeps the textures of the frames it drew last.
+const PASSING: Duration = Duration::from_secs(2);
+
 /// How often a full cache looks whether its budget grew.
 const GROWN: Duration = Duration::from_secs(1);
 
@@ -1289,6 +1292,9 @@ pub struct Stage {
     heavy: Heavy,
     /// the film frame last drawn playing in real time, to tell a frame the clock skipped
     played: Option<i64>,
+    /// how many frames the renderer had drawn when last looked at while paused, and when that changed; the time is
+    /// None once what those frames alone had a use for has gone
+    passing: (u64, Option<Instant>),
     /// when the preview began to rest (paused, nothing asked of it): heavy seconds are filled once it has for [`REST`]
     rested: Option<Instant>,
     paused_read: PausedRead,
@@ -3211,6 +3217,23 @@ impl GpuRenderer for Stage {
         {
             ticker.by(last + Duration::from_millis(300));
         }
+        // What a playing film's next frame would take is kept a while after it stops, for one scrubbed or played on. Then
+        // it goes: four 4K clips held 1.5 GB for a play that may never come, which no other process could ask back
+        // (#3246)
+        if !self.playback.playing() {
+            let drawn = gpu.drawn_frames();
+            if self.passing.0 != drawn {
+                self.passing = (drawn, Some(begun));
+            }
+            if let Some(since) = self.passing.1 {
+                if begun >= since + PASSING {
+                    gpu.let_go_of_passing_pictures();
+                    self.passing.1 = None;
+                } else if let Some(ticker) = &self.ticker {
+                    ticker.by(since + PASSING);
+                }
+            }
+        }
         self.starting = false;
         if starting {
             let at = self.start_ready(shown_at, clock, Instant::now());
@@ -4123,6 +4146,28 @@ mod tests {
             let kept = view.fills();
             assert!((14..=16).contains(&kept), "page {page}: {kept}");
         }
+    }
+
+    /// Nothing is asked of a preview left paused, and it lets go of what it played with all the same, then sleeps.
+    #[test]
+    fn a_preview_left_paused_lets_go_by_itself() {
+        let _account = give_back::account();
+        let ledger = Arc::new(moga_gpu::memory::Ledger::new(64 << 20));
+        let mut view = Woken::new((64, 32), ledger);
+        view.stage.set_prop("playing", Some(&json!(true)));
+        for n in 0..3 {
+            view.draw(Duration::from_millis(n * 40));
+        }
+        assert!(
+            view.stage.passing.1.is_none(),
+            "while it plays they are in use"
+        );
+        view.stage.set_prop("playing", Some(&json!(false)));
+        view.until(Instant::now() + PASSING / 2);
+        assert!(view.stage.passing.1.is_some());
+        view.until(Instant::now() + PASSING);
+        assert!(view.stage.passing.1.is_none());
+        assert!(view.until(Instant::now() + PASSING) <= 1, "it sleeps");
     }
 
     /// However a person got there, by plays, pauses, seeks and asks in any order, a preview left paused fills its cache
