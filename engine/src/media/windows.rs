@@ -722,7 +722,10 @@ impl Drop for Held {
 }
 
 /// A clip's place on the GPU ([`super::places`]), given back when the clip closes or leaves it.
-type Seat = super::places::Place;
+struct Seat {
+    _place: super::places::Place,
+    memory: crate::memory::video::share::Held,
+}
 
 /// The decoders' adapter's video memory: this process's usage and the budget the system gives it, in bytes.
 fn video_memory(g: &Gpu) -> Option<(u64, u64)> {
@@ -1001,11 +1004,15 @@ fn gpu_reading(path: &Path, interpretation: Option<Source>, place: Option<Place>
                 .and_then(|t| shown_size(&t, true).ok())
                 .unwrap_or((3840, 2160));
             let bytes = u64::from(size.0) * u64::from(size.1) * 3 / 2 * KEPT;
-            if !super::places::fits(bytes, video_memory(g)) {
+            let Some(memory) = crate::memory::video::share::ask(bytes, true, || video_memory(g))
+            else {
                 return OnGpu::NoPlace;
-            }
+            };
             OnGpu::Got(Reading {
-                seat: Some(place),
+                seat: Some(Seat {
+                    _place: place,
+                    memory,
+                }),
                 ..r
             })
         }
@@ -1509,8 +1516,11 @@ impl Clip {
                 }
                 continue;
             };
-            if self.seat.is_some() && !on_video_engine(&sample) {
-                return Ok(None);
+            if let Some(seat) = &self.seat {
+                if !on_video_engine(&sample) {
+                    return Ok(None);
+                }
+                seat.memory.made();
             }
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);

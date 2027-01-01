@@ -35,7 +35,7 @@ const EVERY: Duration = Duration::from_secs(1);
 /// A holding not written for this long drops out of the display (`ops/memory-ledger.ts` `STALE_MS`).
 pub const STALE: Duration = Duration::from_secs(6 * 60 * 60);
 /// A live process rewrites its holding this often, changed or not, so it never goes stale.
-const REWRITE: Duration = Duration::from_secs(60 * 60);
+pub(super) const REWRITE: Duration = Duration::from_secs(60 * 60);
 
 /// The MOGA home, as the Node processes find it (`ops/projects.ts` `home`): `MOGA_HOME`, else `~/.moga`.
 pub fn moga_home() -> Option<PathBuf> {
@@ -66,7 +66,7 @@ pub struct Holding {
     pub at: u64,
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
@@ -182,6 +182,8 @@ pub fn account(budget: u64, what: &str) {
 pub struct Device {
     shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// wakes the thread when a decoder waits for textures kept here
+    _asked: Arc<dyn Fn() + Send + Sync>,
 }
 
 struct Shared {
@@ -269,6 +271,12 @@ impl Device {
             let shared = shared.clone();
             Arc::new(move || shared.say(|s| s.word = true))
         }));
+        let asked: Arc<dyn Fn() + Send + Sync> = {
+            let shared = shared.clone();
+            Arc::new(move || shared.say(|s| s.word = true))
+        };
+        super::video::share::on_ask(&asked);
+        super::video::set_account(Some((ledger.clone(), dir.clone(), window.is_none())));
         let what = what.to_owned();
         let thread = {
             let shared = shared.clone();
@@ -282,7 +290,11 @@ impl Device {
         if thread.is_none() {
             ledger.set_budget(0);
         }
-        Self { shared, thread }
+        Self {
+            shared,
+            thread,
+            _asked: asked,
+        }
     }
 
     /// Sizes the account's budget (bytes), as a person changes it in Settings.
@@ -339,9 +351,10 @@ fn run(
     loop {
         let now = now_ms();
         grants.refresh(ledger, dir, shared.budget.load(Ordering::Relaxed), window);
-        if looked.is_none_or(|at| at.elapsed() >= EVERY) {
+        // a decoder that waits for textures, here or in another process, is not kept waiting for the next second
+        if looked.is_none_or(|at| at.elapsed() >= EVERY) || super::video::share::wanted() {
             looked = Some(Instant::now());
-            super::video::look(ledger);
+            super::video::look();
         }
         // where there is no view to hold it, it is dropped at once and the grant goes at the next refresh
         let landing = grants.landing();
@@ -376,7 +389,7 @@ fn run(
                 || old.uncovered != holding.uncovered
                 || now.saturating_sub(old.at) >= REWRITE.as_millis() as u64
         });
-        if due && write(dir, &file, &holding).is_ok() {
+        if due && write_json(dir, &file, &holding).is_ok() {
             said = Some(holding);
         }
         let every = if grants.owes() {
@@ -397,6 +410,8 @@ fn run(
         state.word = false;
     }
     ledger.set_budget(0);
+    super::video::set_account(None);
+    super::video::share::leave();
     let _ = std::fs::remove_file(&file);
     if wants {
         let _ = std::fs::remove_file(&want);
@@ -404,7 +419,11 @@ fn run(
 }
 
 /// Writes `holding` whole: to a file of its own beside it, then renamed over it, so a reader never sees half.
-fn write(dir: &Path, file: &Path, holding: &Holding) -> std::io::Result<()> {
+pub(super) fn write_json(
+    dir: &Path,
+    file: &Path,
+    holding: &impl serde::Serialize,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let part = file.with_extension("json.part");
     std::fs::write(

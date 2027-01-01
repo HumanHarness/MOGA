@@ -3,7 +3,7 @@
 //! out what CUDA and NVDEC hold (#2104).
 
 use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 
 type Status = c_int;
 type Util = unsafe extern "C" fn(*mut c_void, *mut c_uint, *mut c_uint) -> Status;
@@ -78,108 +78,5 @@ impl Gpu {
         let mut m = MemoryInfo::default();
         // SAFETY: as in `busy`; `m` is nvml.h's struct
         (unsafe { (self.memory)(self.handle, &mut m) } == 0).then_some((m.used, m.total))
-    }
-}
-
-/// The video memory promised to clips whose decoder has not allocated its frames yet, which the driver's figure does
-/// not show: a decoder allocates on its first picture, so clips opened together would all find the same room.
-#[derive(Default)]
-pub struct Room {
-    promised: Mutex<u64>,
-}
-
-/// Memory promised to a clip, until its decoder has it or the clip goes.
-pub struct Promise {
-    room: &'static Room,
-    bytes: u64,
-}
-
-impl Drop for Promise {
-    fn drop(&mut self) {
-        *self.room.lock() -= self.bytes;
-    }
-}
-
-impl Room {
-    fn lock(&self) -> std::sync::MutexGuard<'_, u64> {
-        self.promised.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Promises `bytes`, when they fit beside what is taken and what is promised. `memory` is asked with the promises
-    /// held still: one kept in between would be in neither sum.
-    pub fn promise(
-        &'static self,
-        bytes: u64,
-        memory: impl FnOnce() -> Option<(u64, u64)>,
-    ) -> Option<Promise> {
-        let mut promised = self.lock();
-        if !super::places::fits(promised.saturating_add(bytes), memory()) {
-            return None;
-        }
-        *promised += bytes;
-        Some(Promise { room: self, bytes })
-    }
-}
-
-/// The process's: one GPU decodes every clip.
-pub fn room() -> &'static Room {
-    static ROOM: OnceLock<Room> = OnceLock::new();
-    ROOM.get_or_init(Room::default)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Clips open, get their first picture and close in any order while another program frees memory: their
-    /// decoders never allocate past what the GPU has.
-    #[test]
-    fn clips_opened_together_never_take_more_than_the_gpu_has() {
-        const TOTAL: u64 = 6000;
-        for seed in 1..=300u64 {
-            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            let mut roll = |n: u64| {
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                x % n
-            };
-            let room: &'static Room = Box::leak(Box::default());
-            let mut other = roll(4000);
-            // each clip's size, and its promise until its first picture
-            let mut clips: Vec<(u64, Option<Promise>)> = vec![];
-            let taken = |clips: &[(u64, Option<Promise>)]| -> u64 {
-                clips.iter().filter(|c| c.1.is_none()).map(|c| c.0).sum()
-            };
-            for _ in 0..200 {
-                match roll(4) {
-                    0 | 1 => {
-                        let bytes = 100 + roll(900);
-                        let used = other + taken(&clips);
-                        if let Some(p) = room.promise(bytes, || Some((used, TOTAL))) {
-                            clips.push((bytes, Some(p)));
-                        }
-                    }
-                    2 if !clips.is_empty() => {
-                        let i = roll(clips.len() as u64) as usize;
-                        clips[i].1 = None;
-                    }
-                    3 if !clips.is_empty() => {
-                        let i = roll(clips.len() as u64) as usize;
-                        clips.swap_remove(i);
-                    }
-                    _ => other = roll(other + 1),
-                }
-                assert!(other + taken(&clips) <= TOTAL, "seed {seed}");
-            }
-            drop(clips);
-            assert_eq!(*room.lock(), 0, "seed {seed}");
-        }
-    }
-
-    #[test]
-    fn a_gpu_that_does_not_say_refuses_nothing() {
-        let room: &'static Room = Box::leak(Box::default());
-        assert!(room.promise(u64::MAX / 2, || None).is_some());
     }
 }

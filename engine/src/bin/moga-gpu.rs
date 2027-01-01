@@ -878,6 +878,7 @@ fn run() -> Result<(), String> {
     let t0 = Instant::now();
     let (adapter, device, queue) = pollster::block_on(gpu::device(None))?;
     let info = adapter.get_info();
+    let _figure = moga_gpu::memory::video::watch(&device);
     let mut gpu = Renderer::new(device, queue);
     if export.path.is_some() {
         gpu.for_export();
@@ -1743,6 +1744,7 @@ fn view_program(spec: &str) -> Result<moga_gpu::ocio::Program, String> {
 fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     use moga_gpu::protocol::{self, Request, Session, Step};
     let (_, device, queue) = pollster::block_on(gpu::device(None))?;
+    let _figure = moga_gpu::memory::video::watch(&device);
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
     session.painter.draws_with(&gpu);

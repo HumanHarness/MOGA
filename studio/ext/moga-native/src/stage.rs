@@ -2215,11 +2215,7 @@ impl GpuRenderer for Stage {
         });
         moga_gpu::memory::device::on_over(&shed);
         self.shed = Some(shed);
-        let device = cx.device().clone();
-        let figure: Arc<moga_gpu::memory::video::Ask> =
-            Arc::new(move || moga_gpu::memory::video::figure(&device));
-        moga_gpu::memory::video::on_look(&figure);
-        self.figure = Some(figure);
+        self.figure = Some(moga_gpu::memory::video::watch(cx.device()));
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
