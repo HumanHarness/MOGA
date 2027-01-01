@@ -199,10 +199,13 @@ export type PackageOrigin = { package: string; version: string; hash: string; ti
 
 /**
  * Opens a project package as a new project under the MOGA home (named after it, or `name`; a taken name gets -2),
- * every file checked first. The Hub's copy keeps its video and sound apart: the project opens with the rest and they
+ * every file checked first, or in `dir`. The Hub's copy keeps its video and sound apart: the project opens with the rest and they
  * come after it (fetch_media), each from its pieces on the Hub it came from (url).
  */
-export function openProjectPackage(bytes: Uint8Array, o: { url?: string; name?: string } = {}): ProjectEntry & { later?: number; from: PackageOrigin } {
+export function openProjectPackage(
+  bytes: Uint8Array,
+  o: { url?: string; name?: string; dir?: string } = {},
+): ProjectEntry & { later?: number; from: PackageOrigin } {
   const { manifest: m, files, remote } = readAny(bytes);
   if (m.kind !== 'project') throw new Error('this package is not a project; import it into one with import_package or hub_import');
   const hub = o.url && /^https?:/.test(o.url) ? new URL(o.url).origin : '';
@@ -216,16 +219,21 @@ export function openProjectPackage(bytes: Uint8Array, o: { url?: string; name?: 
     license: m.license,
     ...(o.url ? { url: o.url } : {}),
   };
-  const entry = openFiles(files, (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'project', (dir) => {
-    const file = path.join(dir, 'moga.json');
-    const c = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-    fs.writeFileSync(file, JSON.stringify({ ...c, from }, null, 2) + '\n');
-    for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
-    if (later.length)
-      addLater(
-        dir,
-        later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
-      );
-  });
+  const entry = openFiles(
+    files,
+    (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'project',
+    (dir) => {
+      const file = path.join(dir, 'moga.json');
+      const c = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      fs.writeFileSync(file, JSON.stringify({ ...c, from }, null, 2) + '\n');
+      for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+      if (later.length)
+        addLater(
+          dir,
+          later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
+        );
+    },
+    o.dir,
+  );
   return { ...entry, ...(later.length ? { later: later.length } : {}), from };
 }

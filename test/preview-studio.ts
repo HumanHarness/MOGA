@@ -46,6 +46,7 @@ export function studio() {
   const identity = (x: unknown) => x;
   const imports = {
     scoped: signal,
+    ready: signal(false), // stage-ready.ts
     scopedLinked: identity,
     batch: (f: () => void) => f(),
     signal,

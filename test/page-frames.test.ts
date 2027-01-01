@@ -51,7 +51,7 @@ test("a page's folder is its files only: hidden ones, node_modules and the proje
   assert.equal(await pageFolderHash(dir, '../elsewhere.html'), null);
   // its frames are kept beside the preview's own, under names only
   const name = `${'ab'.repeat(16)}.rgba.z`;
-  putBakedFrame(dir, name, new Uint8Array([1, 2, 3]), false, 'pages');
+  await putBakedFrame(dir, name, new Uint8Array([1, 2, 3]), false, 'pages');
   assert.equal(fs.readFileSync(path.join(dir, 'out', 'baked', 'pages', name)).length, 3);
   assert.equal(bakedFramePath(dir, '../x.rgba.z', 'pages'), null);
   fs.rmSync(dir, { recursive: true, force: true });

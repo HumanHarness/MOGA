@@ -283,9 +283,11 @@ export const reviewed = {
   media: {
     person: [
       'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
-      'export_captions add_font clip_height clip_stills clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
+      'export_captions clip_height clip_stills clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
     ].join(' '),
     both: 'fetch_media relink_media import_file',
+    // a film an outside agent writes names fonts installed here, whose files are outside what it may read
+    external: 'add_font',
   },
   // a gesture on the preview's frame writes one of these when the hand lets go (#1801); an agent moves the camera too
   exports: { external: 'unfinished_exports' },
@@ -363,7 +365,7 @@ export const prior = {
     'export_sound export_item downloads curve_presets list_branches lookup',
     'list_feedback_tags cases media_credits source_uses missing_media taste',
     'tool_panel compare cut_still proxy_demand waveform export_project pack_project open_project',
-    'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
+    'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',
     'beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset track',
@@ -389,5 +391,5 @@ export const prior = {
     'render link history trail media_state read_document element_params timeline search find_silence',
     'control_bake_target camera_rig lint export_frame look show_in_studio studio_map',
   ].join(' '),
-  external: 'new_project jobs cancel info list_projects',
+  external: 'new_project open_sample jobs cancel info list_projects list_fonts',
 } satisfies Access;

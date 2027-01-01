@@ -1,4 +1,4 @@
-// The onboarding's first task, the rail's panels: the pointer names them, drags the library's switch out to the right
+// The onboarding's last task, the rail's panels: the pointer names them, drags the library's switch out to the right
 // of the preview (it opens there), presses it (it flashes where it is) and points at Search, which finds what is in the
 // library. Once the task is over the library goes away again.
 import { expect, open, test } from 'nsh/test';
@@ -11,20 +11,27 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`onboarding: the rail's panels (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.setup': 'done', 'moga.seen-version': '9.9.9' },
+      storage: {
+        'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
+        'moga.ask-analytics': 'off',
+        'moga.settings': ZH,
+        'moga.setup': 'done',
+        'moga.seen-version': '9.9.9',
+      },
       width: 1440,
       height: 900,
       colorScheme,
       network: 'live',
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    await app.waitFor('id:explore-open-sample', { timeout: 20000 });
-    await app.press('id:explore-open-sample');
+    await app.waitFor('id:first-time-start', { timeout: 20000 });
+    await app.press('id:first-time-start');
     await app.waitFor('id:guide-intro', { timeout: 20000 });
     await app.press('id:guide-start');
+    await app.press('id:guide-step-panels');
     await app.waitFor('id:guide-step-panels >> text:认识左边的面板', { timeout: 10000 });
     expect(app.shows('id:panel-library')).toBe(false);
-    await app.waitUntil(() => app.texts().some((t) => t.startsWith('这里是各个面板：对话、素材')), { timeout: 10000 });
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('这里是各个面板：反馈、素材')), { timeout: 10000 });
     await app.screenshot(out(`guide-panels-1-${colorScheme}`));
     // dragged out, the library opens right of the preview
     await app.waitFor('id:panel-library', { timeout: 20000 });
@@ -33,7 +40,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`guide-panels-2-${colorScheme}`));
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('搜索（⌘K')), { timeout: 15000 });
     await app.screenshot(out(`guide-panels-3-${colorScheme}`));
-    // on to the next task: the library the demo brought out is put away
-    await app.waitFor('id:guide-step-tabs >> text:预览里的标签页', { timeout: 30000 });
+    // over: the library the demo brought out is put away
+    await app.waitFor('id:guide-finish', { timeout: 30000 });
     await app.waitUntil(() => !app.shows('id:panel-library'), { timeout: 5000 });
   }, 120000);

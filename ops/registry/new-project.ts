@@ -4,6 +4,7 @@
 // close), project_cover, the picture its card shows, and project_settings, the open project's name and about. Part of the
 // operation registry (DP6): ops/registry.ts lists them in OPERATIONS at their place, so the order every surface shows
 // stays the same.
+import { convertOnOpen } from './convert-project.ts';
 import { lookOf, type Look } from '../input-look.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,9 +14,13 @@ import { Project as ProjectDir, type CoverChoice } from '../project.ts';
 import { stillOf } from '../media-read.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
+import { reportTo } from '../download.ts';
+import { fetchFromHub } from '../hub.ts';
+import { openProjectPackage } from '../project-package.ts';
 import { exclusive } from '../history.ts';
 import { tsxNames } from '../tsx-list.ts';
 import { range } from './inputs.ts';
+import { log } from '../../core/log.ts';
 import { thumbOf } from '../thumb.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
@@ -174,7 +179,7 @@ export const PROJECT_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Make a project: a new one (moga.json, compositions/, assets/, media/) holding its main composition `main` (1920×1080, 30 fps, 10 s, no element yet; titled in lang). In dir, or a folder named after it in the MOGA home. MOGA's sample project is not made here: it is the official project package @moga/sample (Chinese) or @moga/sample-en, opened with hub_import. Returns its id and its composition.",
+      "Make a project: a new one (moga.json, compositions/, assets/, media/) holding its main composition `main` (1920×1080, 30 fps, 10 s, no element yet; titled in lang). In dir, or a folder named after it in the MOGA home. MOGA's sample project is not made here: it is the official project package @moga/sample (Chinese) or @moga/sample-en, opened with open_sample. Returns its id and its composition.",
     positional: ['name'],
     run: async (ctx, i) => {
       const p = projects.newProject(i.name, i.dir);
@@ -189,6 +194,29 @@ export const PROJECT_OPERATIONS: Operation[] = [
         at,
       );
       return { ...p, composition: main.name };
+    },
+  }),
+  rpcOperation('open_sample', {
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Open MOGA's sample project, a short film with pictures, footage and music, for a person to try things on: the official package from the Marketplace, copied into dir or the MOGA home. A copy already on this computer opens again with the person's changes (the one at dir, when dir is given). Returns the project and its compositions by name (films).",
+    // the download, before anything is written; none when a copy is here already
+    prepare: async (ctx, i) => {
+      const from = projects.samplePackage(i.lang);
+      const at = i.dir ? path.resolve(i.dir) : undefined;
+      const here = projects.listProjects().find((p) => p.from?.package === from && !p.missing && (!at || p.dir === at));
+      return { here: here?.dir, got: here ? null : await fetchFromHub({ dir: at ?? projects.home() }, from, reportTo(ctx)) };
+    },
+    run: async (ctx, i, { here, got }) => {
+      const p = got ? openProjectPackage(got.bytes, { url: got.url, name: projects.sampleName(i.lang), dir: i.dir }) : projects.openProject(here!);
+      // one published or kept from before 1.0 is written as TSX here, as opening it in a window does
+      const project = new ProjectDir(p.dir);
+      await convertOnOpen({ ...ctx, project, outDir: path.join(p.dir, 'out'), opened: true }, runOperation, (m) =>
+        log('info', 'project.open', { data: { message: m } }),
+      );
+      return { ...p, films: tsxNames(project) };
     },
   }),
   rpcOperation('rename_project', {

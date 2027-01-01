@@ -130,7 +130,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
           type: 'string',
           enum: Object.keys(GUIDE_TASKS),
           description:
-            "Plays a guide instead. onboarding: a new person's tour (the panels, the tabs, picking on the frame, moving through time, a comment, the agent); in each task a pointer does it on the real Studio, then the person does it. library, preview, chat, exports: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
+            "Plays a guide instead. onboarding: a new person's tour (who makes the changes, picking on the frame, a comment, handing it to the agent, seeing the change, then time, the tabs and the panels); in each task a pointer does it on the real Studio, then the person does it. library, preview, chat, exports: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
         },
         task: {
           type: 'string',

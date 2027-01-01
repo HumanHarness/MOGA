@@ -18,6 +18,8 @@ import { onRail } from '../panels';
 import { span } from './draft';
 import { agentMode } from './agent-mode';
 import { copy } from './copy';
+import { handOpen } from './hand-open';
+import { spot } from '../ui/spot';
 import { errorWords } from './error-words';
 import { keptFirst, noteFocused, seek } from './feedback';
 
@@ -221,7 +223,7 @@ export function Batch(props: {
         </If>
       </Scroll>
       <If when={shown() === 'handed' && untold()}>
-        <View class="gap-(--space-2) rounded-(--radius) bg-secondary-container p-(--space-4)" testID="batch-nudge">
+        <View class="gap-(--space-2) rounded-(--radius) bg-secondary-container p-(--space-4)" ref={spot('batch-nudge')} testID="batch-nudge">
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-secondary-container">{tr('feedback.nudge')}</Text>
           <View class="flex-row items-center gap-(--space-3)">
             <Text class="select-text min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-on-secondary-container">
@@ -262,34 +264,33 @@ export function Batch(props: {
 
 /** 交给 Agent · n by 批注 (a green dot: an agent waits for it), or 批注记录 with nothing kept; the list opens under it. */
 export function HandFeedback() {
-  const open = signal(false);
   const start = signal<'kept' | 'handed'>('kept');
   watchListeners();
   const toggle = () => {
-    const o = !open();
+    const o = !handOpen();
     keptFirst.set(false);
     if (o) start.set(held() ? 'kept' : 'handed');
-    open.set(o);
+    handOpen.set(o);
   };
   return (
     <Popover
-      open={open()}
-      onOpenChange={({ open: o }) => open.set(o)}
+      open={handOpen()}
+      onOpenChange={({ open: o }) => handOpen.set(o)}
       placement="top"
       align="start"
       offset={6}
       margin={8}
       popupClass="rounded-(--radius-lg) bg-surface-container-high shadow-lg"
       trigger={
-        <View tooltip={<Hint off={open()}>{waiting() ? tr('feedback.waiting_hint', { who: waiter() }) : tr('feedback.hand_hint')}</Hint>}>
+        <View tooltip={<Hint off={handOpen()}>{waiting() ? tr('feedback.waiting_hint', { who: waiter() }) : tr('feedback.hand_hint')}</Hint>}>
           <If
             when={held()}
-            else={<IconButton icon="list" label={tr('feedback.batch')} variant={open() ? 'tonal' : 'standard'} onPress={toggle} testID="hand-feedback" />}
+            else={<IconButton icon="list" label={tr('feedback.batch')} variant={handOpen() ? 'tonal' : 'standard'} onPress={toggle} testID="hand-feedback" />}
           >
             <Button label={tr('feedback.hand', { n: held() })} icon="list" variant="filled" onPress={toggle} testID="hand-feedback" />
           </If>
           {/* said by the button it names, not on the snack bar, which lies over this row */}
-          <If when={keptFirst() && held() && !open()}>
+          <If when={keptFirst() && held() && !handOpen()}>
             <View
               class="absolute bottom-full left-0 mb-(--space-2) rounded-(--radius) bg-inverse-surface px-(--space-4) py-(--space-3) shadow-lg"
               style={{ width: 300, pointerEvents: 'none' }}
@@ -309,8 +310,14 @@ export function HandFeedback() {
         </View>
       }
     >
-      <If when={open()}>
-        <Batch start={start()} done={() => open.set(false)} class="gap-(--space-2) p-(--space-3)" style={{ width: 400, maxHeight: 480 }} testID="batch-popup" />
+      <If when={handOpen()}>
+        <Batch
+          start={start()}
+          done={() => handOpen.set(false)}
+          class="gap-(--space-2) p-(--space-3)"
+          style={{ width: 400, maxHeight: 480 }}
+          testID="batch-popup"
+        />
       </If>
     </Popover>
   );

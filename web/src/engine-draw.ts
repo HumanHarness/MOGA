@@ -71,7 +71,7 @@ type VideoItem = Parameters<Renderer['videosE']>[0][number];
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
 
 /** The packs' faces (engine/library/<pack>/fonts.css) and the files they name, put in the site by the build. */
-const packSheets = import.meta.glob('../../engine/library/*/fonts.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+export const packSheets = import.meta.glob('../../engine/library/*/fonts.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const packFiles = import.meta.glob('../../engine/library/*/*.{woff2,ttf,otf}', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
 const URL_SRC = /^(https?|blob|data):/;

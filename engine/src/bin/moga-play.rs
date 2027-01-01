@@ -116,6 +116,8 @@ struct App {
     cache: Option<moga_gpu::frame_cache::FrameCache>,
     /// when each play round the composition started, and the frames drawn before it
     plays: Vec<(Instant, usize)>,
+    /// drawn by `play_between_events` (macOS, with pages), not in the window's redraws
+    between_events: bool,
 }
 
 impl ApplicationHandler for App {
@@ -142,16 +144,10 @@ impl ApplicationHandler for App {
                     r.surface.configure(&r.gpu.device, &r.config);
                 }
             }
+            // `play_between_events` draws
+            WindowEvent::RedrawRequested if self.between_events => {}
             WindowEvent::RedrawRequested => {
-                if let Err(e) = self.draw() {
-                    self.error = Some(e);
-                    el.exit();
-                    return;
-                }
-                if self
-                    .start
-                    .is_some_and(|s| s.elapsed().as_secs_f64() >= self.seconds)
-                {
+                if !self.step() {
                     el.exit();
                     return;
                 }
@@ -165,6 +161,56 @@ impl ApplicationHandler for App {
 
     // CEF shuts down while the event loop still runs: after it, the system's callbacks would find no loop
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        if !self.between_events {
+            self.close_pages();
+        }
+    }
+}
+
+/// Plays with pages on macOS: draws between winit's events, never in one. A draw with pages runs CEF's message pump
+/// (`do_message_loop_work`), which also runs what winit has queued on this thread's run loop: the events that came while
+/// it was in another one. winit ends the process when such an event reaches it inside an event, and the first draw
+/// always met the events of the window being opened.
+///
+/// An event that comes in the middle of a draw finds no handler and is dropped, so the window's size is read before each.
+#[cfg(target_os = "macos")]
+fn play_between_events(mut el: EventLoop<()>, app: &mut App) {
+    use winit::platform::pump_events::{EventLoopExtPumpEvents, PumpStatus};
+    app.between_events = true;
+    while let PumpStatus::Continue = el.pump_app_events(Some(std::time::Duration::ZERO), app) {
+        app.fit();
+        if !app.step() {
+            break;
+        }
+    }
+    app.close_pages();
+}
+
+impl App {
+    /// Draws one frame: false when the play is over, its time up or a frame failed.
+    fn step(&mut self) -> bool {
+        if let Err(e) = self.draw() {
+            self.error = Some(e);
+            return false;
+        }
+        self.start
+            .is_none_or(|s| s.elapsed().as_secs_f64() < self.seconds)
+    }
+
+    /// The surface at the window's size.
+    #[cfg(target_os = "macos")]
+    fn fit(&mut self) {
+        if let Some(r) = &mut self.run {
+            let size = r.window.inner_size();
+            let (width, height) = (size.width.max(1), size.height.max(1));
+            if (r.config.width, r.config.height) != (width, height) {
+                (r.config.width, r.config.height) = (width, height);
+                r.surface.configure(&r.gpu.device, &r.config);
+            }
+        }
+    }
+
+    fn close_pages(&mut self) {
         if let Some(r) = &mut self.run
             && let Some(o) = r.gpu.outside.take()
         {
@@ -177,9 +223,7 @@ impl ApplicationHandler for App {
             self.page_reloads = Some(o.reloads());
         }
     }
-}
 
-impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<Run, String> {
         // the composition at half size unless asked, so a 4K one fits a screen; the surface is drawn at the window's
         // pixels
@@ -820,7 +864,15 @@ fn run() -> Result<(), String> {
         cache: frame_cache
             .then(|| moga_gpu::frame_cache::FrameCache::new(moga_gpu::memory::Ledger::shared())),
         plays: vec![],
+        between_events: false,
     };
+    #[cfg(target_os = "macos")]
+    if app.outside.is_some() {
+        play_between_events(el, &mut app);
+    } else {
+        el.run_app(&mut app).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
     el.run_app(&mut app).map_err(|e| e.to_string())?;
     if let Some(e) = app.error {
         return Err(e);

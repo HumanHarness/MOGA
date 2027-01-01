@@ -91,6 +91,17 @@ to nine tenths. Nothing used in the last five minutes goes, and each is looked a
 sweeps at a time; the lock of one that ended is taken over. Between two sweeps each project still keeps its own caches
 under the total, so several filled at once can pass it until the next.
 
+<a id="baked-folder"></a>
+**A film longer than its folder (#3242).** The preview's whole frames (`out/baked/engine/`) have 5 % of the disk, 2–16 GiB,
+as the frames renders painted have; before 2027-01 2 GiB whatever the disk. A film is played from its start again and
+again, so the frames used longest ago are the next to play. Letting those go, a film a little longer than the folder
+found none of itself there: on a 6 GB laptop card 12,436 of 12,438 frames were drawn again in the second play, which took
+257 s for 207 s of film. So the folder (`ops/baked-folder.ts`) does not let go of a frame used in the last five minutes,
+unless it was used only before the film's last edit (the stage says when that was, `x-moga-since`), and refuses the new
+one instead. From the second play on only what does not fit is drawn (`BakedFolder.tla`; `UsedLongestAgo`,
+`OldEditStays`). In a browser tab no one says when the film was edited and the order of use alone counts.
+The folder is counted in the process that writes it, and its names read again every half minute for what others did.
+
 **Room kept free.** 5 % of the volume, 2–10 GiB, stays free (`freeFloor`, `MOGA_DISK_FREE_MB`). A preview's frame that
 would take it is not written, by Node or by the engine (`engine/src/disk_room.rs`), and stays in memory; the sweep
 keeps the caches at nine tenths of what the volume can hold above that room, so new frames always find some. What a person waits on is written all the same: a render's

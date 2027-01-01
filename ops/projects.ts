@@ -216,6 +216,7 @@ export const MAIN_COMPOSITION = { name: 'main', title: { zh: '主合成', en: 'M
 /** The sample project's name in each language (the Studio shows the same: guide.sample_name). MOGA does not ship it:
  * it is the official project package @moga/sample (Chinese, from examples/sample) or @moga/sample-en (any other), opened
  * from the Marketplace as a copy of one's own. */
+export const samplePackage = (lang = 'en') => (lang.startsWith('zh') ? '@moga/sample' : '@moga/sample-en');
 export const sampleName = (lang = 'en') => (lang.startsWith('zh') ? 'MOGA 样例工程' : 'MOGA sample project');
 
 /** Makes an empty project. */
@@ -338,15 +339,17 @@ export function openPack(bytes: Uint8Array, name?: string): ProjectEntry {
 }
 
 /** Opens a project from its files by path (a packed project's, or the part of one read from the web), as openPack;
- * once its files are written, `before` hears the folder (open-link.ts notes there what comes later). */
-export function openFiles(files: Record<string, Uint8Array>, name?: string, before?: (dir: string) => void): ProjectEntry {
+ * once its files are written, `before` hears the folder (open-link.ts notes there what comes later). `dir`: the folder it
+ * goes in, which must not hold anything yet. */
+export function openFiles(files: Record<string, Uint8Array>, name?: string, before?: (dir: string) => void, dir?: string): ProjectEntry {
   if (!files['moga.json']) throw new Error('not a MOGA project file: it has no moga.json');
   for (const rel of Object.keys(files))
     if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`not a MOGA project file: it writes outside its folder (${rel})`);
   const base = (name || JSON.parse(new TextDecoder().decode(files['moga.json'])).name || 'project').replace(/[\\/:*?"<>|]/g, '-');
   const root = path.join(home(), 'projects');
-  let d = path.join(root, base);
-  for (let n = 2; fs.existsSync(d); n++) d = path.join(root, `${base}-${n}`);
+  let d = dir ? path.resolve(dir) : path.join(root, base);
+  if (dir && fs.existsSync(d) && fs.readdirSync(d).length) throw new Error(`${d} is not empty: give a folder that is not there yet`);
+  for (let n = 2; !dir && fs.existsSync(d); n++) d = path.join(root, `${base}-${n}`);
   for (const [rel, data] of Object.entries(files)) {
     if (rel.endsWith('/')) continue;
     const f = path.join(d, ...rel.split('/'));

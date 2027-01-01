@@ -17,6 +17,7 @@ test/backgrounds.test.ts
 test/bad-example.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
+test/baked-folder.test.ts
 test/baked-http.test.ts
 test/base64.test.ts
 test/bench-devices.test.ts
@@ -116,6 +117,7 @@ test/curve-maths.test.ts
 test/curve-presets.test.ts
 test/curve-zoom.test.ts
 test/data-motion.test.ts
+test/demo-comment.test.ts
 test/depth.test.ts
 test/descriptions-travel.test.ts
 test/design.test.ts
@@ -368,6 +370,7 @@ test/notes.test.ts
 test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
 test/on-path.test.ts
+test/open-sample.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts

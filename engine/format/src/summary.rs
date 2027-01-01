@@ -54,9 +54,12 @@ pub struct Summary<'a> {
     /// the files its elements name, as they name them: whether they are there is the host's to say
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Named>,
+    /// the font each text names: whether the project has it is the host's to say
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<Named>,
 }
 
-/// A file an element draws or plays, as its attribute names it.
+/// A file an element draws or plays, or a font it is set in, as its attribute names it.
 #[derive(Debug, Serialize)]
 pub struct Named {
     pub element: String,
@@ -64,10 +67,10 @@ pub struct Named {
     pub name: String,
 }
 
-/// Every file `nodes` and what they hold name.
-fn named(nodes: &[Node], out: &mut Vec<Named>) {
+/// What `nodes` and what they hold name in `attrs`.
+fn named(nodes: &[Node], attrs: &[&'static str], out: &mut Vec<Named>) {
     for n in nodes {
-        for attr in ["src", "lut"] {
+        for &attr in attrs {
             if let Some(Param::Fixed(Value::Str(name))) = n.props.get(attr) {
                 out.push(Named {
                     element: n.id.clone(),
@@ -76,7 +79,7 @@ fn named(nodes: &[Node], out: &mut Vec<Named>) {
                 });
             }
         }
-        named(&n.children, out);
+        named(&n.children, attrs, out);
     }
 }
 
@@ -228,15 +231,17 @@ pub fn at(c: &Comp, t: f64) -> Vec<crate::boxes::PreviewBox> {
 
 /// What a compile gives the read operations.
 pub fn summary(out: &Output) -> Summary<'_> {
-    let mut files = vec![];
+    let (mut files, mut fonts) = (vec![], vec![]);
     if let Some(c) = &out.comp {
-        named(&c.nodes, &mut files);
+        named(&c.nodes, &["src", "lut"], &mut files);
+        named(&c.nodes, &["font"], &mut fonts);
     }
     Summary {
         composition: out.comp.as_ref().map(composition),
         diagnostics: &out.diagnostics,
         words: &out.words,
         files,
+        fonts,
     }
 }
 

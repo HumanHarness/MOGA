@@ -561,7 +561,7 @@ const markedAt = (s: Selection): Selection =>
  * list_notes), `quote` also puts it in the chat's composer as a quote, `send` also sends it into the open conversation. */
 export type SayMode = 'note' | 'quote' | 'send';
 /** Saves what is being said, with what its words @-mention (kind:id), then quotes or sends it as `mode` says (a
- * boolean: send or quote, as the phone's card asks). */
+ * boolean: send or quote, as the phone's card asks). Gives the note's id. */
 export async function submit(mode: SayMode | boolean = 'quote', mentions: string[] = []) {
   const how: SayMode = mode === true ? 'send' : mode === false ? 'quote' : mode;
   const send = how === 'send';
@@ -616,6 +616,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   });
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
+  return given?.id;
 }
 // a pick no longer opens the words (docs/decisions/feedback.md#pick-toolbar): 批注 in the pick toolbar does. Nothing
 // picked any more, the words opened on it close (what was written stays in the draft)

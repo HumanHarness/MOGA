@@ -1,15 +1,15 @@
 // The engine preview's bake (runtime/engine-bake.ts, ops/engine-baked.ts): a second played too slowly is baked while
 // the preview rests and shown from its bake after; the folder keeps to its budget; the stamp follows the files.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { within, noteHeld, cacheTotal } from '../ops/disk-budget.ts';
+import { within, cacheTotal, MIB } from '../ops/disk-budget.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { baker, type Quality } from '../runtime/engine-bake.ts';
 import type { Answered, Ask } from '../runtime/engine-serve.ts';
-import { bakedFramePath, bakedStamp, namedStamp, pruneBakedFrames, putBakedFrame, usedBakedFrame } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedLetGo, bakedStamp, namedStamp, putBakedFrame, usedBakedFrame } from '../ops/engine-baked.ts';
 
 const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -180,30 +180,39 @@ test('what an earlier session baked is shown from the first play on, nothing pla
   assert.equal(read.length, 0, 'nothing is drawn for it');
 });
 
-test('baked frames are kept under their key only, within the budget, the one used longest ago going first', () => {
+/** As long from now as it takes for what other processes did to a folder to be seen. */
+function later(t: TestContext, ms = 31_000) {
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + ms);
+}
+
+test('baked frames are kept under their key only, within the budget, the one used longest ago going first', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
   assert.equal(bakedFramePath(dir, '../x.rgba.z'), null);
-  assert.throws(() => putBakedFrame(dir, 'nope.rgba.z', new Uint8Array(4)));
+  await assert.rejects(putBakedFrame(dir, 'nope.rgba.z', new Uint8Array(4)));
+  process.env.MOGA_BAKE_CACHE_MB = String(5000 / MIB);
+  t.after(() => delete process.env.MOGA_BAKE_CACHE_MB);
   const name = (n: number) => `${String(n).padStart(32, '0')}.rgba.z`;
+  const folder = path.join(dir, 'out', 'baked', 'engine');
+  fs.mkdirSync(folder, { recursive: true });
+  // what an earlier session left, more than may be kept now
   for (let n = 0; n < 10; n++) {
-    putBakedFrame(dir, name(n), new Uint8Array(1000));
-    const t = new Date(Date.now() - (10 - n) * 1000);
-    fs.utimesSync(bakedFramePath(dir, name(n))!, t, t);
+    fs.writeFileSync(path.join(folder, name(n)), new Uint8Array(1000));
+    const at = new Date(Date.now() - (10 - n) * 1000);
+    fs.utimesSync(path.join(folder, name(n)), at, at);
   }
   // frame 0, read just now, is used last
   usedBakedFrame(bakedFramePath(dir, name(0))!);
-  const r = pruneBakedFrames(dir, 5000);
-  assert.ok(r.bytes <= 4000, `${r.bytes}`);
+  assert.ok(await putBakedFrame(dir, name(10), new Uint8Array(1000)));
+  assert.deepEqual(fs.readdirSync(folder).sort(), [0, 7, 8, 9, 10].map(name));
   // when the last of those let go had been used: longer ago than any that stayed
-  assert.ok(r.newest! < fs.statSync(bakedFramePath(dir, name(7))!).mtimeMs);
-  const left = fs.readdirSync(path.join(dir, 'out', 'baked', 'engine')).sort();
-  assert.deepEqual(left, [0, 7, 8, 9].map(name));
+  assert.ok(bakedLetGo(dir)! < fs.statSync(bakedFramePath(dir, name(7))!).mtimeMs);
 });
 
-test('a frame left on its way by a writer that stopped goes when the folder is kept, one being written stays', () => {
+test('a frame left on its way by a writer that stopped goes when the folder is read, one being written stays', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
   const name = `${'1'.padStart(32, '0')}.rgba.z`;
-  putBakedFrame(dir, name, new Uint8Array(1000));
+  await putBakedFrame(dir, name, new Uint8Array(1000));
   const folder = path.join(dir, 'out', 'baked', 'engine');
   const left = path.join(folder, `${name}.1.a.part`);
   const writing = path.join(folder, `${name}.1.b.part`);
@@ -211,7 +220,8 @@ test('a frame left on its way by a writer that stopped goes when the folder is k
   fs.writeFileSync(writing, new Uint8Array(1000));
   const long = new Date(Date.now() - 10 * 60_000);
   fs.utimesSync(left, long, long);
-  pruneBakedFrames(dir, 1e9);
+  later(t);
+  await putBakedFrame(dir, name, new Uint8Array(1000));
   assert.deepEqual(fs.readdirSync(folder).sort(), [name, `${name}.1.b.part`]);
 });
 
@@ -258,30 +268,26 @@ test('stamped for the files a composition names, one replaced changes its own ve
   assert.deepEqual(namedStamp(dir, [...named, '../outside.mp4']), namedStamp(dir, named));
 });
 
-test('another process can grow a frame before its watch event reaches the next PUT', (t) => {
+test('what another process wrote to the folder counts toward its budget before long', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-burst-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'out');
   const name = (c: string) => c.repeat(32) + '.rgba.z';
   const file = (c: string) => bakedFramePath(dir, name(c))!;
-  const limit = 256 * 2 ** 20;
+  process.env.MOGA_BAKE_CACHE_MB = String(20 / MIB);
+  t.after(() => delete process.env.MOGA_BAKE_CACHE_MB);
   fs.mkdirSync(path.dirname(file('c')), { recursive: true });
-  noteHeld(out, 'footage', cacheTotal(out));
-  fs.writeFileSync(file('c'), 'c');
+  fs.writeFileSync(file('c'), '1234567890');
   fs.utimesSync(file('c'), new Date(1), new Date(1));
-  const stat = fs.statSync;
-  t.mock.method(fs, 'statSync', (p: string, ...args: unknown[]) => {
-    const s = Reflect.apply(stat, fs, [p, ...args]);
-    if (s && p === file('c')) s.size = limit - 10;
-    return s;
-  });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  assert.ok(putBakedFrame(dir, name('a'), Buffer.from('abc')));
-  execFileSync(process.execPath, ['-e', "require('fs').appendFileSync(process.argv[1],'1234567890')", file('a')], { windowsHide: true });
-  assert.ok(putBakedFrame(dir, name('b'), Buffer.from('x')));
+  assert.ok(await putBakedFrame(dir, name('a'), Buffer.from('abc')));
+  execFileSync(process.execPath, ['-e', "require('fs').writeFileSync(process.argv[1],'1234567890')", file('d')], { windowsHide: true });
+  later(t);
+  assert.ok(await putBakedFrame(dir, name('b'), Buffer.from('x')));
   assert.equal(fs.existsSync(file('c')), false);
-  assert.equal(fs.readFileSync(file('a'), 'utf8'), 'abc1234567890');
-  assert.equal(fs.readFileSync(file('b'), 'utf8'), 'x');
-  assert.equal(within(out, 'pages', limit * 2, cacheTotal(out) + limit * 2), limit * 2 - 14);
+  for (const c of ['a', 'b', 'd']) assert.ok(fs.existsSync(file(c)), c);
+  // and what the folder holds is what the caches kept after it may not take
+  const total = cacheTotal(out);
+  assert.equal(within(out, 'pages', total), total - 14);
 });
 
 test('a readback with an owed page never fills the composition cache, even when bytes arrived', async () => {

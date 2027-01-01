@@ -20,7 +20,10 @@ import { FeedbackPane, waitingCount } from './feedback-panel';
 import { answerSwitch, ChatAgentChoice, hubShown, switchAsked } from './agent-access';
 import { agentMode, setAgentMode, type AgentMode } from './agent-mode';
 import { agentWaiter, agentWaiting, watchListeners } from './hand-feedback';
+import { FirstTime } from './first-time';
+import { guide, startGuide } from './guide';
 import { hubView, type HubView } from './hub-view';
+import { incoming } from './incoming';
 
 /** The two sides as icons, their names in tooltips; one side alone has no switch. */
 function Sides() {
@@ -121,6 +124,9 @@ function Hub() {
     <View class="flex-1" testID="feedback-hub">
       {/* the first run asks which agent, wherever the person looks first */}
       <ChatAgentChoice />
+      <If when={incoming.outside && !guide()}>
+        <FirstTime here start={() => startGuide('onboarding', { at: 'agent' })} />
+      </If>
       <If when={agentMode() === 'builtin' && !switchAsked()}>
         <SwitchOffer />
       </If>

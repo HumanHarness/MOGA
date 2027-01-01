@@ -1,4 +1,4 @@
-// The onboarding: seven tasks, each shown by a pointer on the real Studio and then done by the person. A stepper across
+// The onboarding: a few tasks, each shown by a pointer on the real Studio and then done by the person. A stepper across
 // the top says where they are; a caption chip says what the pointer is doing; a tooltip beside the pointer names the
 // action (点击, 输入, 拖动, 选「…」, 松开). The pointer works the controls through their own handlers (ui/spot.ts): its
 // press is the button's press, its typing goes through the field's onChange a character at a time, its drag runs the
@@ -16,22 +16,24 @@
 import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Text, token, untracked, View } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
-import { open, panelGuide, placeOf } from '../panels';
+import { open, panelGuide } from '../panels';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Enter } from '../ui/motion';
-import { refs, windowSize } from '../ui/panel';
-import { spots, type Point } from '../ui/spot';
+import { windowSize } from '../ui/panel';
+import { spots } from '../ui/spot';
+import { agentMode } from './agent-mode';
+import { at, centre, G, inG, layers, locate, measure, playsIn, point, resolve, wait, type Rect } from './guide-where';
 import { setOnboarded } from './onboarded';
 import { isOfficialSample, openSample, sampling } from './sample';
 import { info } from '../store';
-import { here, scoped, type Win } from '../scope';
-import { guideNamed, hasGuide, prepare, remember, type Beat, type Gesture, type Guide, type Target, type Task } from './guides';
+import { ready } from './stage-ready';
+import { here } from '../scope';
+import { guideNamed, hasGuide, prepare, remember, type Beat, type Gesture, type Guide, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
 
 type Phase = 'intro' | 'demo' | 'yours' | 'done' | 'blocked' | 'finished';
 type Run = { guide: Guide; tasks: Task[]; i: number; phase: Phase; done: boolean[]; auto: boolean };
-type Rect = { x: number; y: number; w: number; h: number };
 
 export const guide = signal<Run | null>(null);
 /** What the pointer is doing, said in the caption chip. */
@@ -60,12 +62,6 @@ let cy = -60;
 /** Bumped to stop whatever is playing (skip, end, replay). */
 let token_ = 0;
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** The window the guide plays in: it shows there, and works that window's project whichever window has the focus. */
-const playsIn = signal<Win | null>(null);
-const G = () => untracked(playsIn) ?? here();
-/** Runs what the guide does to the Studio (a press, a check of what changed) in the guide's window. */
-const inG = <T,>(fn: () => T): T => G().run(fn);
 const task = () => {
   const g = guide();
   return g ? g.tasks[g.i] : undefined;
@@ -81,10 +77,11 @@ export function startGuide(name: string | Guide = 'onboarding', opts: { auto?: b
   if (guide()) leaveGuide();
   token_++;
   playsIn.set(here());
+  undrawn = false;
   const g = typeof name === 'string' ? guideNamed(name) : name;
   if (g.panel) open(g.id);
   if (g.panel || g.tour) g.enter?.();
-  else remember();
+  else remember(isOfficialSample(info()));
   const tasks = g.tasks;
   const i = Math.max(
     0,
@@ -128,7 +125,7 @@ export function endGuide() {
 /** The sample first, then the tasks start there. */
 async function withSample() {
   const w = here();
-  if (await openSample()) w.run(remember);
+  if (await openSample()) w.run(() => remember(true));
   void playTask();
 }
 
@@ -191,94 +188,27 @@ async function pressDown(hold = false) {
 }
 const letGo = () => Animated.timing(tap, { toValue: 1, duration: reduceMotion() ? 0 : 140 }).start();
 
-// ---- where things are
+// ---- playing
 
-const resolve = (t: Target | undefined) => (typeof t === 'function' ? t() : (t ?? null));
-async function measure(id: string, tries = 40): Promise<Rect | null> {
-  // the control may take a moment to mount (a panel just opened, a card coming in)
-  for (let k = 0; k < tries; k++) {
-    const s = spots(G()).get(id);
-    const m = s ? await Promise.race([s.ref.measure().catch(() => null), wait(300).then(() => null)]) : null;
-    if (m && m.bounds.size.width > 0) return { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height };
-    await wait(50);
-  }
-  return null;
-}
-const same = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
-const inside = (r: Rect, c: Rect) => r.x >= c.x - 0.5 && r.y >= c.y - 0.5 && r.x + r.w <= c.x + c.w + 0.5 && r.y + r.h <= c.y + c.h + 0.5;
-const overlap = (r: Rect, c: Rect): Rect | null => {
-  const x = Math.max(r.x, c.x);
-  const y = Math.max(r.y, c.y);
-  const w = Math.min(r.x + r.w, c.x + c.w) - x;
-  const h = Math.min(r.y + r.h, c.y + c.h) - y;
-  return w > 0 && h > 0 ? { x, y, w, h } : null;
-};
-/** Less than this of a control showing, across or down, is not enough to point at. */
-const SLIVER = 8;
-/** Where the panel `id` is drawn: its whole place, header and body (a popped-out panel has none here). */
-async function placeRect(id: string | null | undefined): Promise<Rect | null> {
-  const key = id ? inG(() => placeOf(id))?.tabs[0] : undefined;
-  const ref = key ? refs(G()).bodies.get(key) : undefined;
-  const m = ref ? await Promise.race([ref.measure().catch(() => null), wait(300).then(() => null)]) : null;
-  return m && m.bounds.size.width > 0 ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
-}
-/** Measures the control `id` (at `r` a moment ago) again until it stops moving, at least `min` times. */
-async function settled(id: string, r: Rect, min = 0): Promise<Rect> {
-  for (let k = 0; k < 20; k++) {
-    await wait(reduceMotion() ? 16 : 60);
-    const m = await measure(id, 1);
-    if (!m) return r;
-    const still = same(m, r);
-    r = m;
-    if (still && k >= min) return r;
-  }
-  return r;
-}
-/** Where a control is (`r`) and the part of it that shows (`seen`). A control scrolled out of its panel, or past the
- * end of a short one, is scrolled into view first (the scroll views around it, innermost first); what still does not
- * fit is cut at its panel's edges, so the lit place and the pointer never land on a panel next to it. `panel`: the
- * panel the control is in, when the guide knows it; a dialog's controls are over the panels and are not cut. */
-async function locate(id: string, panel?: string | null): Promise<{ r: Rect; seen: Rect } | null> {
-  let r = await measure(id);
-  if (!r) return null;
-  // what the last beat did may still be moving things (a bar for what is picked coming in above the rows)
-  r = await settled(id, r);
-  const { width, height } = windowSize.of(G())();
-  const dialog = layers.of(G())().length > 1;
-  // the panel the control is drawn in, else the one the step names
-  const mine = spots(G()).get(id)?.panel;
-  const own = dialog ? null : await placeRect(mine ?? panel);
-  const whole = { x: 0, y: 0, w: width, h: height };
-  if (!inside(r, own ?? whole)) {
-    const s = spots(G()).get(id);
-    s?.ref.reveal({ vertical: 'nearest', horizontal: 'nearest', animated: !reduceMotion() });
-    // the scroll eases there
-    r = await settled(id, r, 2);
-  }
-  // cut at the panel's edges: the one it is drawn in, or the step's if it is in that one at all (a guide's step may
-  // point at a control of another panel; revealing that one moves nothing, as it shows already)
-  const seen = overlap(r, own && (mine || overlap(r, own)) ? own : whole);
-  return seen && seen.w >= Math.min(SLIVER, r.w) && seen.h >= Math.min(SLIVER, r.h) ? { r, seen } : null;
-}
-const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-const at = (r: Rect, f: [number, number]) => ({ x: r.x + r.w * f[0], y: r.y + r.h * f[1] });
-const point = (p: { x: number; y: number }, r: Rect): Point => ({
-  locationX: p.x - r.x,
-  locationY: p.y - r.y,
-  pageX: p.x,
-  pageY: p.y,
-  modifiers: { shift: false, platform: false },
-});
 /** Time to read a caption. */
 const reading = (s: string | (() => string)) => Math.max(900, (typeof s === 'function' ? s() : s).length * 70);
 
-// ---- playing
-
+/** The film did not draw in this guide's time: its steps go on without it. */
+let undrawn = false;
 /** Plays one beat on the real Studio. A beat whose target never shows is passed over. */
 async function beat(b: Beat, t: number) {
   if (inG(() => b.skip?.())) return;
   inG(() => prepare(b));
   caption.set(b.say);
+  // the film just opened: nothing in it can be picked before it is drawn. One that does not draw is waited for once
+  if (b.film && !undrawn) {
+    for (let k = 0; k < 150 && !ready.of(G())(); k++) {
+      check(t);
+      await wait(100);
+    }
+    undrawn = !ready.of(G())();
+  }
+  check(t);
   const target = inG(() => resolve(b.do === 'drag' ? b.on : b.target));
   const g = untracked(guide);
   const found = target ? await locate(target, b.open ?? (g?.guide.panel ? g.guide.id : null)) : null;
@@ -301,7 +231,10 @@ async function beat(b: Beat, t: number) {
       await wait(160);
       check(t);
       await pressDown();
-      inG(() => (b.act ? b.act() : spots(G()).get(target!)?.press?.({ shift: b.shift })));
+      inG(() => {
+        const gave = spots(G()).get(target!)?.press?.({ shift: b.shift });
+        b.pressed?.(gave);
+      });
       await wait(Math.max(500, reading(b.say) / 2));
       break;
     }
@@ -459,7 +392,7 @@ async function playTask() {
 async function yours(t: number) {
   const k = task()!;
   const y = k.yours!;
-  inG(() => (k.after?.(), prepare(y)));
+  inG(() => prepare(y));
   // measured first, so the stepper and caption come up where they stay (high while the place is low), not under a press
   const id = inG(() => resolve(y.target));
   const g = untracked(guide);
@@ -580,7 +513,7 @@ function Spot() {
   };
 }
 
-/** The seven tasks across the top: done ones checked, the current one open with its title, the rest numbered. */
+/** The tasks across the top: done ones checked, the current one open with its title, the rest numbered. */
 function Stepper() {
   const g = () => guide()!;
   return (
@@ -677,6 +610,10 @@ function Caption() {
   );
 }
 
+/** The tour runs in the project shown: the sample, or the one an agent outside MOGA works on, which would not hear what is
+ * handed over in another (it opens the sample itself with open_sample). */
+const stays = () => isOfficialSample(info()) || agentMode() === 'mcp';
+
 /** Before the first task and after the last: what this is, and how it ends (a panel's guide or a tour: by its name). */
 function Card(props: { last: boolean }) {
   const g = () => guide()!;
@@ -714,13 +651,13 @@ function Card(props: { last: boolean }) {
             ) : (
               <>
                 <Button label={tr('guide.later')} variant="text" onPress={endGuide} testID="guide-later" />
-                <If when={!isOfficialSample(info())}>
+                <If when={!stays()}>
                   <Button label={tr('guide.here')} variant="tonal" disabled={sampling()} onPress={() => void playTask()} testID="guide-start-here" />
                 </If>
                 <Button
-                  label={isOfficialSample(info()) ? tr('settings.start') : tr('guide.open_sample')}
+                  label={stays() ? tr('settings.start') : tr('guide.open_sample')}
                   disabled={sampling()}
-                  onPress={() => void (isOfficialSample(info()) ? playTask() : withSample())}
+                  onPress={() => void (stays() ? playTask() : withSample())}
                   testID="guide-start"
                 />
               </>
@@ -800,8 +737,6 @@ const high = () => {
   return !!r && r.y + r.h / 2 > windowSize().height / 2;
 };
 
-/** The guide's open layers in this window, newest last: the window's own, then one inside each open dialog. */
-const layers = scoped<number[]>([]);
 let layerSeq = 0;
 
 /** The guide (the lit place, the pointer and its tooltip, the stepper and the caption) over the whole window while the

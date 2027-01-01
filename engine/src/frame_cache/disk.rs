@@ -37,6 +37,9 @@ pub trait Store: Send + Sync {
     fn let_go(&self) -> Option<SystemTime> {
         None
     }
+    /// The film whose frames are kept has stood as it does since `when`: a store that is full lets go of frames used
+    /// before then first, and takes no frame in place of one of this film it just used.
+    fn stands(&self, _when: SystemTime) {}
 }
 
 /// Frames kept in a folder, at most `budget` bytes of them: past it the frames used longest ago go, down to four
@@ -574,6 +577,8 @@ impl Disk {
                 }
             })
             .ok();
+        let since = SystemTime::now();
+        held.stands(since);
         Self {
             stamp: stamp.to_owned(),
             writes,
@@ -606,7 +611,7 @@ impl Disk {
             frame: 0,
             stats: DiskStats::default(),
             store: held,
-            since: SystemTime::now(),
+            since,
             refused: false,
             workers: Workers { writer, reader },
             owner: None,
@@ -1034,6 +1039,7 @@ impl Disk {
     /// The film stands differently from now on.
     pub fn stands(&mut self) {
         self.since = SystemTime::now();
+        self.store.stands(self.since);
         self.refused = false;
     }
 

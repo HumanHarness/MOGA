@@ -1,21 +1,40 @@
-// The onboarding as data: six tasks a new person learns by watching, then doing (the first, the rail's panels, only by
-// watching): the panels, the preview's tabs, picking on the frame, moving time, a comment, the agent. In each task a
+// The onboarding as data: tasks a new person learns by watching, then doing. First what MOGA is for, on one element: who
+// makes the changes (its key set up there, for the built-in agent), picking in the picture, a comment, handing it over,
+// seeing the change. Then what helps around it: moving time, the preview's tabs, the rail's panels. In each task a
 // pointer first does it on the real Studio (the beats: it moves, clicks, types, picks from a menu, drags a stretch or a box, lets a file go),
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import { active, chat, engines, examples, info, playhead, selection, shownComposition, tabs, type Selection, shownNotes } from '../store';
+import { rpc, type Chat } from '../api';
+import {
+  active,
+  chat,
+  duration,
+  engines,
+  examples,
+  info,
+  playhead,
+  refresh,
+  selection,
+  shownComposition,
+  tabs,
+  type Selection,
+  shownNotes,
+  tellError,
+} from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { compositionTab, openComposition } from './open-composition';
 import { agentMode } from './agent-mode';
 import { settingsOpen } from './settings-open';
-import { showChat } from './hub-view';
+import { handOpen } from './hand-open';
+import { errorWords } from './error-words';
+import { followDemo, type DemoComment } from './demo-comment';
 import { spots } from '../ui/spot';
-import type { Chat } from '../api';
+import { showChat } from './hub-view';
 import type { TaskId } from '../../core/guide-tasks.ts';
 import { batch } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { perScope } from '../scope';
+import { here, perScope } from '../scope';
 
 /** Something on screen, by its testID, or computed when the beat runs (the first asset there is, a free name). */
 export type Target = string | (() => string | null);
@@ -30,6 +49,8 @@ export type Needs = {
   settings?: boolean;
   /** The preview shows the film the guide began on, in its tab. */
   film?: boolean;
+  /** The list by 交给 Agent stays as the person left it. Every other beat and turn puts it away: it lies over the preview. */
+  hand?: boolean;
 };
 type Common = Needs & {
   /** What the caption says while this beat plays (a function is read again as things change). */
@@ -43,14 +64,13 @@ export type Gesture = 'swipe' | 'pinch' | 'wheel';
 export type Beat = Common &
   (
     | { do: 'point'; target: Target }
-    /** `shift`: with Shift held, as a person adds to what is picked. `act`: what the press does in the demo instead of
-     * the control's own action (the comment kept, not sent to a model). */
-    | { do: 'press'; target: Target; shift?: boolean; act?: () => void }
+    /** `shift`: with Shift held, as a person adds to what is picked. `pressed` gets what the control's action gave. */
+    | { do: 'press'; target: Target; shift?: boolean; pressed?: (gave: unknown) => void }
     | { do: 'type'; target: Target; text: string | (() => string) }
     /** A menu: the pointer clicks it and the item is picked, as the menu does. */
     | { do: 'choose'; target: Target; value: string | (() => string); item: string | (() => string) }
     /** A drag across `on` (where the pointer goes, in fractions of its box), run by the handlers of `via`. With `onto`
-     * it ends on another view instead (`to` in fractions of that one's box): a panel's rail switch dragged out. */
+     * it ends on another view instead (`to` in fractions of that one's box): a panel's rail switch dragged out.  */
     | { do: 'drag'; on: Target; via?: Target; onto?: Target; from: [number, number]; to: [number, number] }
     /** A file carried in from outside the window and let go over `target`. */
     | { do: 'drop'; target: Target; file: string; bytes: () => Uint8Array }
@@ -85,8 +105,6 @@ export type Task = {
   blocked?: () => string | null;
   /** Put back what the demo changed that the person did not ask for (a search typed, a zoom), once the task ends. */
   reset?: () => void;
-  /** Takes away what only the demo showed (the tour's sample answer) before the person's turn. */
-  after?: () => void;
 };
 
 /** A guide: the onboarding, or one panel's (its id is the panel's). `enter` sets up what the demos need (rows to show
@@ -109,15 +127,33 @@ export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);
 export const guideNamed = (name: string): Guide => GUIDES.get(name) ?? ONBOARDING_GUIDE;
 export const hasGuide = (name: string) => GUIDES.has(name);
 
-const kept = perScope(() => ({ film: '', said: 0, layout: null as LayoutSnapshot | null }));
-/** The film that was open when the guide began: the tasks that need one with something in it go back to it. */
-export const remember = () => {
-  kept().film = shownComposition() || (info()?.compositions ?? [])[0]?.name || '';
+const kept = perScope(() => ({
+  film: '',
+  at: undefined as number | null | undefined,
+  demo: null as DemoComment | null,
+  layout: null as LayoutSnapshot | null,
+}));
+/** The sample's film the tour runs on, and a second at which all it shows stands still: a title and a line under it, each
+ * an element of the film itself, on a ground of its own, so it reads in either theme. The sample's longer films place
+ * compositions in one another, where a click picks a whole scene. */
+const SAMPLE = { film: 'title-card', at: 2.6 };
+/** The film the guide runs on: the sample's own (`sample`: the project is the sample), else the one that was open when
+ * it began. The tasks that need one with something in it go back to it. */
+export const remember = (sample: boolean) => {
+  const all = info()?.compositions ?? [];
+  kept().film = (sample && all.find((c) => c.name === SAMPLE.film)?.name) || shownComposition() || all[0]?.name || '';
+  kept().at = sample && kept().film === SAMPLE.film ? SAMPLE.at : null;
 };
 /** Puts the film the guide began on in the preview, in its tab, for a beat or a turn that needs it (`film`). */
 export const showFilm = () => {
   const f = kept().film;
-  if (f && shownComposition() !== f) openComposition(f);
+  if (f && shownComposition() !== f) return openComposition(f);
+  // a film's first frame is mostly still empty, with nothing to pick: once, on to where its cover is taken from
+  // (project_cover: 40% of the way through), unless the person has moved it
+  const at = kept().at;
+  if (at === undefined || !duration()) return;
+  kept().at = undefined;
+  if (!playhead()) playhead.set(at ?? duration() * 0.4);
 };
 /** Puts on screen what a beat or a turn needs (`Needs`), before each one, so it holds however the person came to it
  * (back, skip, the stepper, Settings opened by hand in their turn). */
@@ -127,6 +163,7 @@ export const prepare = (n: Needs) =>
     // the conversation is a side of 反馈 (feedback-hub.tsx): asked for, that side comes forward
     if (n.open === 'chat') showChat();
     else if (n.open) open(n.open);
+    if (!n.hand) handOpen.set(false);
     if (n.film) showFilm();
   });
 /** The kind and name of the film's tab, as the list of tabs writes them (tabs.tsx). */
@@ -140,34 +177,43 @@ const picked = (s: Selection | null) => (s ? JSON.stringify([s.layer, s.layers, 
 /** The person works with an agent outside MOGA (DeepSeek Harness, Claude Code…), not the conversation here. */
 const outside = () => agentMode() === 'mcp';
 const ready = () => engines().find((e) => e.ok);
-/** Messages the person sent in the conversation shown (their turn in the last task: sent is enough, no answer awaited). */
+/** Messages the person sent in the conversation shown (their turn in the agent's task: sent is enough, no answer awaited). */
 const sent = () => chat()?.messages.filter((m) => m.role === 'user').length ?? 0;
 /** The tour's sample answer: the comment and a pre-written reply, shown in the conversation as the agent would answer.
  * Never sent to a model and never saved; the conversation that was open comes back once the demo is over. */
-const SAMPLE = 'guide-sample';
+const SAMPLE_CHAT = 'guide-sample';
 let before: Chat | null | undefined;
-const keepComment = () => {
-  spots().get('toolbar-send')?.press?.();
-  showSample();
-};
 const showSample = () => {
   if (before === undefined) before = chat();
   const at = new Date().toISOString();
   chat.set({
-    id: SAMPLE,
+    id: SAMPLE_CHAT,
     title: tr('guide.comment.sample_title'),
     engine: before?.engine ?? 'claude',
     messages: [
-      { id: `${SAMPLE}-q`, role: 'user', text: tr('guide.comment.text'), at },
-      { id: `${SAMPLE}-a`, role: 'agent', text: tr('guide.comment.sample_reply'), at, status: 'done' },
+      { id: `${SAMPLE_CHAT}-q`, role: 'user', text: tr('guide.comment.text'), at },
+      { id: `${SAMPLE_CHAT}-a`, role: 'agent', text: tr('guide.comment.sample_reply'), at, status: 'done' },
     ],
   });
 };
 const hideSample = () => {
-  if (before !== undefined && chat()?.id === SAMPLE) chat.set(before);
+  if (before !== undefined && chat()?.id === SAMPLE_CHAT) chat.set(before);
   before = undefined;
 };
+/** What to look at once an agent outside has the comments: the line to tell it, if it is not listening, else the film. */
+const told = () => (spots(here()).has('batch-nudge') ? 'batch-nudge' : 'stage-frame');
+/** The comments an agent has answered: a fix waits for the person's look, or it is closed. */
+const answered = () => shownNotes().filter((n) => !n.held && (n.status !== 'open' || n.review === 'waiting')).length;
 const said = () => examples().length + shownNotes().length;
+/** The demo's comment is followed from the press that sends it until it is taken back (demo-comment.ts). */
+const demoComment = (saving: unknown) => {
+  const w = here();
+  const takeBack = async (id: string) => {
+    await rpc('remove_example', { id }, w);
+    await w.run(refresh);
+  };
+  kept().demo = followDemo(saving, takeBack, (e) => w.run(() => tellError(errorWords(e), e)));
+};
 /** A task with its title and why read from `guide.<id>.*` in the language shown at the time (getters, never copied). */
 const worded = (t: Omit<Task, 'title' | 'why'>): Task =>
   Object.defineProperties(t, {
@@ -181,6 +227,131 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
   },
   tasks: (
     [
+      {
+        // who makes the changes: an agent outside MOGA, told there; or MOGA's own, whose key is put in here once
+        id: 'agent',
+        demo: [
+          { do: 'point', target: 'hub-mode', say: () => tr('guide.agent.outside'), open: 'chat', skip: () => !outside() },
+          { do: 'point', target: 'engine-pick', say: () => tr('guide.agent.pick'), open: 'chat', skip: () => outside() || !ready() },
+          { do: 'point', target: 'chat-setup', say: () => tr('guide.agent.key'), open: 'chat', skip: () => outside() || !!ready() },
+        ],
+        // asked only while nothing can answer; turning to an agent of one's own answers it too
+        get yours() {
+          if (outside() || ready()) return undefined;
+          return { say: () => tr('guide.agent.key_yours'), target: 'chat-setup', open: 'chat', done: () => outside() || !!ready() };
+        },
+      },
+      {
+        // the preview is where elements are picked: a click, a box or a loop; the toolbar says what and over which stretch
+        id: 'pick',
+        demo: [
+          { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.5, 0.45], to: [0.5, 0.45], say: () => tr('guide.pick.say1'), film: true },
+          { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.2, 0.08], to: [0.8, 0.92], say: () => tr('guide.pick.say2'), film: true },
+          { do: 'press', target: 'pick-comment', say: () => tr('guide.pick.say3') },
+          { do: 'point', target: 'selection-toolbar', say: () => tr('guide.pick.say3') },
+          { do: 'point', target: 'toolbar-range', say: () => tr('guide.pick.say4') },
+        ],
+        yours: { say: () => tr('guide.pick.say5'), target: 'stage-frame', film: true, done: () => picked(selection()) },
+        // the toolbar of what is picked would sit over the play bar the next task is about
+        reset: () => selection.set(null),
+      },
+      {
+        // 批注 on one element: picked in the picture, a verdict, a sentence, kept; it lands as a tick on the play bar
+        id: 'comment',
+        demo: [
+          { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.5, 0.45], to: [0.5, 0.45], say: () => tr('guide.comment.say1'), film: true },
+          // what the click picked comes back a moment later; where nothing was, a box picks the place instead
+          { do: 'wait', until: () => !!selection(), timeout: 2000, say: () => tr('guide.comment.say1') },
+          {
+            do: 'drag',
+            on: 'stage-frame',
+            via: 'inspector',
+            from: [0.3, 0.3],
+            to: [0.7, 0.6],
+            say: () => tr('guide.comment.say1'),
+            film: true,
+            skip: () => !!selection(),
+          },
+          { do: 'press', target: 'pick-comment', say: () => tr('guide.comment.say1') },
+          { do: 'press', target: 'toolbar-bad', say: () => tr('guide.comment.say2') },
+          {
+            do: 'type',
+            target: 'toolbar-draft',
+            text: () => tr('guide.comment.text'),
+            say: () => tr('guide.comment.say3'),
+          },
+          { do: 'press', target: 'toolbar-send', pressed: demoComment, say: () => tr('guide.comment.say4') },
+          // the save lands a moment later
+          { do: 'wait', target: 'playbar-row', until: () => kept().demo?.saved !== false, say: () => tr('guide.comment.say4') },
+          // gone before the person's turn, which counts the comments from there
+          {
+            do: 'wait',
+            target: 'playbar-row',
+            until: () => (kept().demo?.seen(), kept().demo?.gone !== false),
+            timeout: 30000,
+            say: () => tr('guide.comment.back'),
+          },
+        ],
+        reset: () => {
+          selection.set(null);
+          kept().demo?.seen();
+        },
+        yours: { say: () => tr('guide.comment.say5'), target: 'stage-frame', film: true, done: said },
+      },
+      {
+        // no agent has the comments until they are handed over: the person does it, with the comments they wrote
+        id: 'hand',
+        blocked: () => (shownNotes().some((n) => n.held) ? null : tr('guide.hand.none')),
+        demo: [{ do: 'point', target: 'hand-feedback', say: () => tr('guide.hand.say1'), film: true }],
+        yours: {
+          say: () => tr(outside() ? 'guide.hand.outside' : 'guide.hand.builtin'),
+          target: 'hand-feedback',
+          film: true,
+          done: () => shownNotes().filter((n) => !n.held).length,
+        },
+      },
+      {
+        // the change: an agent outside MOGA has the comments already, the built-in one gets them with the message sent;
+        // with nothing set up a sample answer shows what it would do (no model is called)
+        id: 'chat',
+        demo: [
+          { do: 'point', target: told, say: () => tr('guide.chat.outside'), film: true, hand: true, skip: () => !outside() },
+          { do: 'point', target: 'composer-box', say: () => tr('guide.chat.say2'), open: 'chat', skip: () => outside() || !ready() },
+          { do: 'wait', until: () => (showSample(), true), say: () => tr('guide.chat.sample'), open: 'chat', skip: () => outside() || !!ready() },
+          { do: 'point', target: 'messages', say: () => tr('guide.chat.sample'), open: 'chat', skip: () => outside() || !!ready() },
+        ],
+        reset: hideSample,
+        get yours() {
+          if (outside()) return { say: () => tr('guide.chat.outside_yours'), target: told, film: true, hand: true, done: answered };
+          return !ready() ? undefined : { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: sent };
+        },
+      },
+      {
+        // time moves in the preview: the play bar with what was said on it, and a sideways drag around the frame
+        id: 'time',
+        demo: [
+          { do: 'point', target: 'playbar-row', say: () => tr('guide.time.say1'), film: true },
+          { do: 'drag', on: 'preview-around', from: [0.03, 0.5], to: [0.35, 0.5], say: () => tr('guide.time.say2'), film: true },
+        ],
+        yours: { say: () => tr('guide.time.say3'), target: 'playbar-row', film: true, done: playhead },
+      },
+      {
+        // every composition or asset in a tab of its own; a new project starts on its empty main composition
+        id: 'tabs',
+        demo: [
+          {
+            do: 'choose',
+            target: 'open-tab',
+            value: () => filmTab().join(':'),
+            item: () => `${tr('preview.kind.composition')} · ${title()}`,
+            say: () => tr('guide.tabs.say1'),
+            open: 'preview',
+            skip: () => !kept().film,
+          },
+          { do: 'point', target: () => (kept().film ? `tab-${filmTab().join('-')}` : null), say: () => tr('guide.tabs.say2'), open: 'preview' },
+        ],
+        yours: { say: () => tr('guide.tabs.say3'), target: 'open-tab', open: 'preview', done: () => `${tabs().length}:${active()}` },
+      },
       {
         // the rail: what each switch is, that one dragged out puts its panel where it lands, that a press shows it (or
         // flashes it where it already shows), and Search, which finds what is in the library
@@ -201,9 +372,9 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
           {
             do: 'drag',
             on: 'rail-library',
-            onto: 'stage-frame',
+            onto: 'preview-around',
             from: [0.5, 0.5],
-            to: [0.88, 0.5],
+            to: [0.95, 0.5],
             say: () => tr('guide.panels.say2'),
             film: true,
             // read once as the beat starts: the panels as they were, for reset to put back
@@ -221,85 +392,6 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
           const was = kept().layout;
           kept().layout = null;
           if (was) restoreLayout(was);
-        },
-      },
-      {
-        // every composition or asset in a tab of its own; a new project starts on its empty main composition
-        id: 'tabs',
-        demo: [
-          {
-            do: 'choose',
-            target: 'open-tab',
-            value: () => filmTab().join(':'),
-            item: () => `${tr('preview.kind.composition')} · ${title()}`,
-            say: () => tr('guide.tabs.say1'),
-            open: 'preview',
-            skip: () => !kept().film,
-          },
-          { do: 'point', target: () => (kept().film ? `tab-${filmTab().join('-')}` : null), say: () => tr('guide.tabs.say2'), open: 'preview' },
-        ],
-        yours: { say: () => tr('guide.tabs.say3'), target: 'open-tab', open: 'preview', done: () => `${tabs().length}:${active()}` },
-      },
-      {
-        // the preview is where elements are picked: a click, a box or a loop; the toolbar says what and over which stretch
-        id: 'pick',
-        demo: [
-          { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.5, 0.45], to: [0.5, 0.45], say: () => tr('guide.pick.say1'), film: true },
-          { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.25, 0.25], to: [0.7, 0.7], say: () => tr('guide.pick.say2'), film: true },
-          { do: 'press', target: 'pick-comment', say: () => tr('guide.pick.say3') },
-          { do: 'point', target: 'selection-toolbar', say: () => tr('guide.pick.say3') },
-          { do: 'point', target: 'toolbar-range', say: () => tr('guide.pick.say4') },
-        ],
-        yours: { say: () => tr('guide.pick.say5'), target: 'stage-frame', film: true, done: () => picked(selection()) },
-        // the toolbar of what is picked would sit over the play bar the next task is about
-        reset: () => selection.set(null),
-      },
-      {
-        // time moves in the preview: the play bar with what was said on it, and a sideways drag around the frame
-        id: 'time',
-        demo: [
-          { do: 'point', target: 'playbar-row', say: () => tr('guide.time.say1'), film: true },
-          { do: 'drag', on: 'preview-around', from: [0.03, 0.5], to: [0.35, 0.5], say: () => tr('guide.time.say2'), film: true },
-        ],
-        yours: { say: () => tr('guide.time.say3'), target: 'playbar-row', film: true, done: playhead },
-      },
-      {
-        // 批注: the whole frame shown, a verdict, a sentence, kept; it lands as a tick on the play bar, and the tour's
-        // sample answer shows what the agent does with it (no model is called)
-        id: 'comment',
-        demo: [
-          { do: 'press', target: 'comment-frame', say: () => tr('guide.comment.say1'), film: true },
-          { do: 'wait', target: 'toolbar-draft', until: () => !!selection(), say: () => tr('guide.comment.say1') },
-          { do: 'press', target: 'toolbar-bad', say: () => tr('guide.comment.say2') },
-          {
-            do: 'type',
-            target: 'toolbar-draft',
-            text: () => ((kept().said = said()), tr('guide.comment.text')),
-            say: () => tr('guide.comment.say3'),
-          },
-          { do: 'press', target: 'toolbar-send', say: () => tr('guide.comment.say4'), act: keepComment },
-          // the save lands a moment later: the person's turn counts from after it, or the demo's own would end that turn
-          { do: 'wait', target: 'playbar-row', until: () => said() > kept().said, say: () => tr('guide.comment.say4') },
-          { do: 'point', target: 'hand-feedback', say: () => tr('guide.comment.say7'), film: true },
-          { do: 'point', target: 'messages', say: () => tr('guide.comment.say6'), open: 'chat' },
-        ],
-        after: hideSample,
-        reset: () => (hideSample(), selection.set(null)),
-        yours: { say: () => tr('guide.comment.say5'), target: 'comment-frame', film: true, done: said },
-      },
-      {
-        // the agent does the work: which one, where to say what to change; the person's own message ends it (no answer
-        // is waited for)
-        id: 'chat',
-        blocked: () => (outside() || ready() ? null : tr('guide.chat.blocked')),
-        demo: [
-          // with an agent outside MOGA the conversation is over there: only watched
-          { do: 'point', target: 'hub-mode', say: () => tr('guide.chat.outside'), open: 'chat', skip: () => !outside() },
-          { do: 'point', target: 'engine-pick', say: () => tr('guide.chat.say1'), open: 'chat', skip: outside },
-          { do: 'point', target: 'composer-box', say: () => tr('guide.chat.say2'), open: 'chat', skip: outside },
-        ],
-        get yours() {
-          return outside() ? undefined : { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: sent };
         },
       },
     ] as (Omit<Task, 'title' | 'why'> & { id: TaskId<'onboarding'> })[]

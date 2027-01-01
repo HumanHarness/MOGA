@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { bakedFramePath } from '../ops/engine-baked.ts';
-import { BAKE_BUDGET } from '../ops/disk-budget.ts';
+import { bakeBudget } from '../ops/disk-budget.ts';
 import { createHandler, listen } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -26,7 +26,8 @@ for (const inTab of [false, true])
     fs.mkdirSync(folder, { recursive: true });
     const url = `http://127.0.0.1:${port}/baked/engine/${name}`;
     const put = async () => {
-      const r = await fetch(url, { method: 'PUT', body: 'good' });
+      // the film has stood as it does since before every frame here
+      const r = await fetch(url, { method: 'PUT', body: 'good', headers: { 'x-moga-since': '1' } });
       await r.arrayBuffer();
       return r.status;
     };
@@ -38,11 +39,13 @@ for (const inTab of [false, true])
     const operations = ['prune', 'corrupt', 'same', 'partial', 'retry'] as const;
     let seed = 2279;
     const steps = [...operations, ...Array.from({ length: 30 }, () => operations[(seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % operations.length]!)];
+    let ahead = 0;
     for (const op of steps) {
       fs.rmSync(file, { force: true });
       const other = path.join(folder, 'b'.repeat(32) + '.rgba.z');
       const write = fs.writeFileSync;
-      const stat = fs.statSync;
+      const stat = fs.promises.stat;
+      const now = Date.now;
       const old = op === 'same' ? 'good' : op === 'corrupt' ? 'oops' : null;
       if (old) {
         write(file, old);
@@ -59,12 +62,15 @@ for (const inTab of [false, true])
           throw new Error('short write');
         });
       if (op === 'prune') {
-        // A newer frame fills the budget without allocating gigabytes in the test.
+        // A newer frame of the same film fills the budget without allocating gigabytes in the test. Another process
+        // wrote it: half a minute later it is seen.
         write(other, 'b');
         fs.utimesSync(other, new Date(), new Date(Date.now() + 60000));
-        t.mock.method(fs, 'statSync', (p: string, ...args: unknown[]) => {
-          const s = Reflect.apply(stat, fs, [p, ...args]);
-          if (p === other) s.size = BAKE_BUDGET;
+        ahead += 31_000;
+        t.mock.method(Date, 'now', () => now() + ahead);
+        t.mock.method(fs.promises, 'stat', async (p: string, ...args: unknown[]) => {
+          const s = await Reflect.apply(stat, fs.promises, [p, ...args]);
+          if (p === other) s.size = bakeBudget(project.dir, inTab);
           return s;
         });
       }

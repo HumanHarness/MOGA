@@ -65,10 +65,11 @@ for (const colorScheme of THEMES)
     await app.press('id:guide-step-pick');
     await litOn(app, 'stage-frame');
 
-    // Settings opened in the person's turn, then the step skipped: the next step's place (the play bar) is on screen
+    // Settings opened in the person's turn, then the step skipped: the next step's place (the frame, where a comment starts) is on screen
     await settingsInTurn(app);
     await app.press('id:guide-next');
-    await litOn(app, 'playbar');
+    await app.waitFor('id:guide-step-comment >> text:写一条批注', { timeout: 5000 });
+    await litOn(app, 'stage-frame');
     await app.screenshot(out(`guide-visible-skip-${colorScheme}`));
     await app.press('id:guide-skip');
   }, 300000);

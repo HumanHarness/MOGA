@@ -234,6 +234,7 @@ export async function convertProject(
   try {
     const packs = new Set<string>();
     const pages = new Set<string>();
+    const hosted = new Map<string, Set<string>>();
     const files = new Map<string, { text: string; owner: string }>();
     for (const name of names) {
       // written for the project's own folder, so the paths in it are project paths: its pages (pages/<composition>-<id>/)
@@ -252,6 +253,7 @@ export async function convertProject(
         from: name,
         host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         pageStyles: await previewSource?.previewStyles?.(),
+        hosted,
         ...(own ? { own: { ...sitesTokens(dir), ...own } } : {}),
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {

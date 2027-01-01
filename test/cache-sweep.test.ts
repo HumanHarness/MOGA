@@ -136,10 +136,10 @@ test('a volume short of room gets it back, from what is not in use, and a previe
   const name = '0'.repeat(32) + '.rgba.z';
   let free = freeFloor(size) + 10;
   t.mock.method(fs, 'statfsSync', () => ({ blocks: size / 4096, bavail: free / 4096, bsize: 4096 }));
-  assert.equal(putBakedFrame(a, name, new Uint8Array(11)), false);
+  assert.equal(await putBakedFrame(a, name, new Uint8Array(11)), false);
   assert.ok(!fs.existsSync(path.join(a, 'out/baked/engine', name)));
   free += 1;
-  assert.equal(putBakedFrame(a, name, new Uint8Array(11)), true);
+  assert.equal(await putBakedFrame(a, name, new Uint8Array(11)), true);
 });
 
 test('a project deleted leaves the list; one on a drive not plugged in stays on it', async () => {
