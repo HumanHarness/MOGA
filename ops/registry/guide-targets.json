@@ -403,6 +403,20 @@
       "controls": ["play", "loop", "clock", "preview-undo", "preview-redo"]
     },
     {
+      "id": "preview-full",
+      "panel": "preview",
+      "en": {
+        "title": "Full screen",
+        "what": "Watch the film over the whole screen; a press plays or pauses, Escape brings the panels back."
+      },
+      "zh": {
+        "title": "全屏预览",
+        "what": "让画面占满整个屏幕，点一下播放或暂停，按 Esc 回到原来的界面。"
+      },
+      "controls": ["preview-full", "full-picture", "full-strip", "full-play", "full-leave"],
+      "keywords": ["全屏", "看片", "fullscreen", "watch"]
+    },
+    {
       "id": "preview-pick",
       "panel": "preview",
       "en": {
@@ -834,11 +848,11 @@
       "panel": null,
       "en": {
         "title": "Panels",
-        "what": "The rail's switches open each panel; drag one out to put its panel where it lands."
+        "what": "The rail's switches open each panel; drag one out to put its panel where it lands. Right-click its blank space to choose which show, or to move the rail to the other side."
       },
       "zh": {
         "title": "面板",
-        "what": "左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。"
+        "what": "控制栏的按钮打开各个面板；拖出去可以把面板放到别的位置。在空白处点右键，可以选择显示哪些按钮，或把控制栏移到另一侧。"
       },
       "controls": ["rail-*"]
     },
@@ -1816,10 +1830,6 @@
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Text",
-      "label": {
-        "en": "It goes on with the recommended answers meanwhile; answer any time and it follows yours.",
-        "zh": "没回答的话它先按推荐的做；随时回答，它会按你的改。"
-      },
       "file": "studio/features/chat-message.tsx"
     },
     {
@@ -15396,6 +15406,42 @@
       "file": "studio/features/preview-document.tsx"
     },
     {
+      "id": "full-leave",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Exit full screen",
+        "zh": "退出全屏"
+      },
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
+      "id": "full-picture",
+      "panel": "preview",
+      "kind": "Press",
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
+      "id": "full-play",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Pause",
+        "zh": "暂停"
+      },
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
+      "id": "full-strip",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
+    },
+    {
       "id": "grid-cancel",
       "panel": "preview",
       "kind": "IconButton",
@@ -15902,6 +15948,17 @@
         "zh": "显示整个画面"
       },
       "file": "studio/features/preview-header.tsx"
+    },
+    {
+      "id": "preview-full",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Full screen",
+        "zh": "全屏预览"
+      },
+      "file": "studio/features/full-preview.tsx",
+      "features": ["preview-full"]
     },
     {
       "id": "preview-history",

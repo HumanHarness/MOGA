@@ -440,7 +440,8 @@ test("hub_items lists what packages hold one by one, a bundle's items too; hub_i
   const skills = (await run(user, 'hub_items', { kind: 'skill', query: 'prices on a card' })).items;
   assert.deepEqual(
     skills.map((i: any) => `${i.package.name} ${i.name}`),
-    ['shop-kit tag-guide'],
+    // the one that holds both words first, then the one that holds one ("Prices")
+    ['shop-kit tag-guide', 'price-kit price-kit'],
   );
   // a component package is one item, the whole package
   const whole = (await run(user, 'hub_items', { kind: 'component' })).items.filter((i: any) => i.whole);

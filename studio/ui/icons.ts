@@ -184,6 +184,8 @@ import rows3 from '../icons/rows-3.svg';
 import rows2 from '../icons/rows-2.svg';
 import frame from '../icons/frame.svg';
 import maximize from '../icons/maximize.svg';
+import maximize2 from '../icons/maximize-2.svg';
+import minimize2 from '../icons/minimize-2.svg';
 import network from '../icons/network.svg';
 import lasso from '../icons/lasso.svg';
 import tag from '../icons/tag.svg';
@@ -439,6 +441,8 @@ export const ICONS = {
   'rows-2': rows2,
   frame: frame,
   maximize: maximize,
+  'maximize-2': maximize2,
+  'minimize-2': minimize2,
   network: network,
   lasso: lasso,
   tag: tag,

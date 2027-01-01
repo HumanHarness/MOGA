@@ -14,8 +14,9 @@
 //! where it stays in cache and written out once, where packing into its pixels and staging those after cost two passes
 //! over the frame (#1822: 6 ms each for a 4K ProRes HQ frame, a sixth of its decode).
 //!
-//! Each renderer shares its device ([`share`]) and keeps its buffers; frames are staged for the device shared last, the
-//! preview's, for as long as its renderer lives. A device's own memory goes only once nothing holds it (#2936). A frame
+//! Each renderer shares its device ([`share`]) and keeps its buffers, which are the device's: the previews of two projects
+//! draw on one, and a frame staged for either is there for both. Frames are staged for the device shared last, the
+//! previews', for as long as a renderer of it lives. A device's own memory goes only once nothing holds it (#2936). A frame
 //! staged when the buffers were all in use keeps its pixels and is uploaded from them as before. A staged picture read
 //! on the CPU ([`Picture::packed`], or drawn by another renderer) is read back from its buffer ([`Staged::read`]): the
 //! preview never is, as its renderer copies on the GPU.
@@ -177,16 +178,34 @@ impl Ring {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-static SHARED: Mutex<Weak<Ring>> = Mutex::new(Weak::new());
+static SHARED: Mutex<Vec<Weak<Ring>>> = Mutex::new(Vec::new());
 
-/// The buffers of the device shared last, while its renderer keeps them.
+/// The buffers of the device shared last, of those whose renderers keep them.
 #[cfg(not(target_arch = "wasm32"))]
 fn shared() -> Option<Arc<Ring>> {
-    SHARED.lock().unwrap().upgrade()
+    SHARED.lock().unwrap().iter().rev().find_map(Weak::upgrade)
 }
 
-/// Makes `device` the one frames are staged for from now on, in the ring returned, until that is dropped.
+/// Makes `device` the one frames are staged for from now on, in the ring returned, until that is dropped. Renderers of
+/// one device get one ring: with a ring each, every clip was staged for the renderer made last, and the others read each
+/// frame back from the GPU to upload it again (#3266).
 pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
+    // held until the new one is there: two previews may open at once
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut shared = SHARED.lock().unwrap();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        shared.retain(|r| r.strong_count() > 0);
+        let of = |r: &Weak<Ring>| r.upgrade().filter(|r| r.device == *device);
+        if let Some(i) = shared.iter().position(|r| of(r).is_some()) {
+            // the last from now on
+            let ring = shared.remove(i);
+            shared.push(ring.clone());
+            if let Some(ring) = ring.upgrade() {
+                return ring;
+            }
+        }
+    }
     let ring = Arc::new(Ring {
         device: device.clone(),
         queue: queue.clone(),
@@ -197,7 +216,7 @@ pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
     });
     #[cfg(not(target_arch = "wasm32"))]
     {
-        *SHARED.lock().unwrap() = Arc::downgrade(&ring);
+        shared.push(Arc::downgrade(&ring));
     }
     ring
 }

@@ -9,7 +9,18 @@
 // MOGA wrote (written): `hash` is which package it is, copyHash what an unchanged copy of it holds.
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkFileType, contentHash, PRESET_EXT, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
+import {
+  checkFileType,
+  contentHash,
+  PRESET_EXT,
+  readAny,
+  sha,
+  skillHead,
+  SOURCE_COMPONENT,
+  SOURCE_SKILL,
+  zipPackage,
+  type SourceManifest,
+} from './package-format.ts';
 import { checkLicense } from './package-format.ts';
 import { folderFiles, importPackage, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
@@ -106,7 +117,7 @@ export function sourceStatus(p: Project): SourceStatus[] {
 export type SourceMeta = { name: string; version: string; title: string; description: string; license?: string; tags?: string[] };
 
 /**
- * A folder packed as a source package: each top-level .tsx is a component, and every other file the package may hold
+ * A folder packed as a source package: each top-level .tsx is a component (none when it is a skill alone), and every other file the package may hold
  * comes too (fonts.css, files the components import); hidden files and `skip`ped folders (a generator's) stay out.
  */
 export function packSource(
@@ -126,7 +137,7 @@ export function packSource(
       .sort();
   const components = named('.tsx');
   const presets = named(PRESET_EXT);
-  if (!components.length && !presets.length) throw new Error(`${dir} has no components (.tsx files at its top)`);
+  if (!components.length && !presets.length && !files[SOURCE_SKILL]) throw new Error(`${dir} has no components (.tsx files at its top) and no ${SOURCE_SKILL}`);
   const hashes = Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, sha(b)]));
   const manifest: SourceManifest = {
     format: 1,
@@ -155,6 +166,8 @@ export type SourceImport = {
   components: string[];
   /** the presets it holds, by their files from the project (apply_preset's preset) */
   presets?: string[];
+  /** the skill it carries, by name (search skill:<name>) */
+  skill?: string;
   /** Already here, the same: nothing was written. */
   already?: boolean;
   /** Another version of it was replaced. */
@@ -173,7 +186,8 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   const rec = sourceRecords(p)[m.name];
   const folder = path.relative(p.dir, dir).split(path.sep).join('/');
   const presets = m.presets?.length ? { presets: m.presets.map((c) => `${folder}/${c}${PRESET_EXT}`) } : {};
-  const base = { name: m.name, version: m.version, hash: m.hash, folder, components: m.components, ...presets };
+  const skill = skillHead(m, files[SOURCE_SKILL])?.name;
+  const base = { name: m.name, version: m.version, hash: m.hash, folder, components: m.components, ...presets, ...(skill ? { skill } : {}) };
   // written in a format before today's: its components come in written in today's (core/tsx-upgrade.ts)
   const today = upgradedFiles(files, m.engine);
   const copy = recorded({ name: m.name, version: m.version, hash: m.hash }, hashOf(today));

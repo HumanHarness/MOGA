@@ -6,8 +6,9 @@ import { log } from '../core/log.ts';
 import { turnGates } from '../ops/live-sync.ts';
 import type { Gate } from './turn.ts';
 
-/** What the person said (chat.ts send); message: the id it keeps (another device's ask: its id), else a new one. */
-type Said = { text: string; message?: string; refs?: unknown[]; quotes?: unknown[]; skill?: string; from?: string; reports?: unknown[] };
+/** What the person said (chat.ts send); message: the id it keeps (another device's ask: its id), else a new one. later:
+ * it waited while a turn ran, and now has a turn of its own (chat.ts). */
+type Said = { text: string; message?: string; later?: string; refs?: unknown[]; quotes?: unknown[]; skill?: string; from?: string; reports?: unknown[] };
 type Kept = { id: string; role: 'user' | 'agent'; text: string; at: string };
 
 /** The person's message as a turn gets it (chat.ts Message). messages: the conversation it joins, where a message of
@@ -15,7 +16,7 @@ type Kept = { id: string; role: 'user' | 'agent'; text: string; at: string };
 export function userMessage<S extends Said>(
   i: S,
   messages: (Kept & { status?: string; later?: string; error?: string })[] = [],
-): Kept & Partial<Pick<S, 'refs' | 'quotes' | 'skill' | 'from' | 'reports'>> {
+): Kept & { early?: true } & Partial<Pick<S, 'refs' | 'quotes' | 'skill' | 'from' | 'reports'>> {
   const { text, refs, quotes, skill, from, reports } = i;
   if (i.message) retire(messages, i.message);
   const id = i.message ?? 'm' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
@@ -32,7 +33,7 @@ export function userMessage<S extends Said>(
   };
   // nothing said of a kind is left out, as an empty list
   for (const k of ['refs', 'quotes', 'skill', 'from', 'reports'] as const) if (!m[k]?.length) delete m[k];
-  return m;
+  return i.later ? { ...m, early: true } : m;
 }
 
 /** The answer a conversation already has to this message, sent again (a home device that ran it, then crashed before

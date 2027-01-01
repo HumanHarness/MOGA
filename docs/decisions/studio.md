@@ -544,3 +544,40 @@ The first tasks are what MOGA is for, in the order a person does it: choose who 
 - **It runs where that agent can hear it.** An outside agent gets comments of the project it works on only, so for that person the tour starts in the film that is open, offered at the top of 反馈 (they come from a link and never see the Home). An agent can also open the sample (`open_sample`) and start the tour there (`show_in_studio { guide: "onboarding" }`).
 - **The demo's comment is taken back.** The pointer really keeps a comment, then the tour removes it before the person's turn. One task follows it from the press to its removal (`demo-comment.ts`), so a tour closed as it is being saved leaves nothing behind. The film can be the person's own, and an agent handed that comment would really change it.
 - **On a film where one click picks one thing.** In the sample that is `title-card`, made for the tour: a title and a line on a ground of its own, at a second when both stand still. A transparent film would show the panel behind it (document-model.md#transparent-ground), and its dark title could not be read in the dark theme. In any other film the tour moves on from the first frame, which is mostly empty, to where the cover is taken from, and waits until the film is drawn before it clicks.
+
+## 26. An outside agent's link opens a page for looking
+
+<a id="review-page"></a>
+_Accepted 2027-01-01._
+
+A person whose agent works from outside MOGA (DeepSeek Harness, Claude Code over MCP) opens the link it hands over to look at the film and say what to change. The chat with the built-in agent, the Marketplace, the timeline and the exports are not what they came for, and the page is usually a browser at the right of the agent's own window.
+
+**Decision.** A page opened from such a link (`by=agent`, [place links](hub.md#place-links)) starts as the preview alone, 批注 without the conversation ([agent mode](feedback.md#agent-mode)), the Control Rail at the right with 批注, the library and the preview on it. Panels open beside the rail. The agent asks for the whole Studio with `link`'s `mode: studio`, for a person who edits by hand.
+
+- **A starting point, not a smaller Studio.** Nothing is taken away: the rail's blank space puts every switch back, the header's menu turns the built-in agent on, and each panel opens as it does anywhere.
+- **It keeps its own layout.** Where panels are, the rail's side, order and switches are kept under keys of their own (`layoutKey`), so what a person arranges on such a page never moves their Studio, and a Studio they arranged never fills such a page. The first run's questions about the look and the layout wait for the Studio itself.
+- **The desktop app keeps its window.** A `moga://` link from an outside agent turns on 批注 alone for that project and leaves the layout: the window is one the person already works in.
+
+Enforced by: `reviewing` and `layoutKey` in `studio/features/incoming.ts`, `REVIEW` in `studio/panels.tsx`. `studio/test/review-page.test.tsx`, `test/place-link.test.ts`.
+
+## 27. The Control Rail sits at either side of the window
+
+<a id="rail-side"></a>
+_Accepted 2027-01-01._
+
+The right-click menu of the rail's blank space moves it to the window's other side; its hints and lists then open towards the window, and a panel opened for the first time goes to the rail's side. The side is kept on the device for every window, as the rail's order is. Where panels already are does not change: a person moving the rail asks for the rail to move.
+
+Enforced by: `studio/features/rail-side.ts`. `studio/test/review-page.test.tsx`.
+
+## 28. The preview over the whole screen is for watching
+
+<a id="full-preview"></a>
+_Accepted 2027-01-01._
+
+The preview header's full-screen button (Shift+F) shows the film on black as large as the screen takes it, with a strip at its foot that goes while the film plays and the pointer rests. Escape, the strip's button or the system's own way out brings back the panels as they were.
+
+- **Nothing is picked there.** A press on the picture plays and pauses, as in a player. To comment on what was seen, Escape leaves the playhead where it is.
+- **The system's full screen goes with it.** The desktop's through the window, a browser's through the page. A browser that refuses (one built into an agent's app may) leaves the film filling the page, which still works.
+- **The stage is not drawn again.** The kept preview takes the window's room; the canvas's zoom is put aside and comes back.
+
+Enforced by: `studio/features/full-screen.ts`, `studio/features/full-preview.tsx`. `studio/test/review-page.test.tsx`.

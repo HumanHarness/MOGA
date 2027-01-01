@@ -34,6 +34,7 @@ import { LookNote } from './graph-look';
 import { lookingAt } from './held-mapping';
 import { tsxShown } from './stage-page';
 import { failed, refreshSlow, ready } from './preview-stage';
+import { FullPreviewButton } from './full-preview';
 
 /** Undo and redo the project's last change, as their keys do; their keys on hover. */
 function Steps() {
@@ -59,8 +60,9 @@ function Steps() {
   );
 }
 
-/** `steps`: undo and redo show (never while the project is only viewed, a take is recorded or a source is edited). */
-export function Toolbar(props: { still: () => boolean; steps: () => boolean }) {
+/** `steps`: undo and redo show (never while the project is only viewed, a take is recorded or a source is edited);
+ * `film`: what shows plays, so it can take the whole screen. */
+export function Toolbar(props: { still: () => boolean; steps: () => boolean; film: () => boolean }) {
   const still = props.still;
   const frame = () => !!tsxShown() && !still();
   const picking = () => frame() && !comparing();
@@ -72,11 +74,16 @@ export function Toolbar(props: { still: () => boolean; steps: () => boolean }) {
       title={tr('panel.preview')}
       handle={PREVIEW}
       end={() => (
-        <If when={canExport()}>
-          <View class="ml-(--space-2)">
-            <ExportButton />
-          </View>
-        </If>
+        <>
+          <If when={props.film()}>
+            <FullPreviewButton />
+          </If>
+          <If when={canExport()}>
+            <View class="ml-(--space-2)">
+              <ExportButton />
+            </View>
+          </If>
+        </>
       )}
       footer={(close) => (
         <View class="gap-(--space-2)">

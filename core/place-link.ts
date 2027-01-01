@@ -9,6 +9,8 @@
 //   element=<TSX path> & attr=<input>   focus a composition's node or its input
 //   compare=<JSON>                two to four saved compositions in order, pinned to versions
 //   t=<seconds>                  where the playhead stands
+//   by=agent                     handed over by an agent outside MOGA: the page opens for looking and commenting
+//   mode=studio                  with by=agent: the whole Studio instead
 // Anything else in the address is left alone. Every value is checked here, since anyone can make a link.
 
 import type { ComparisonSource } from './history.ts';
@@ -57,6 +59,8 @@ export type Place = {
   t?: number;
   /** Handed over by an agent that works with MOGA from outside it, so the Studio opens for such an agent. */
   outside?: boolean;
+  /** With `outside`, the whole Studio as the person laid it out, instead of a page for looking and commenting. */
+  mode?: 'studio';
 };
 
 /** The desktop app's scheme (studio/nsh.json "schemes"): moga://open?<place>. */
@@ -68,7 +72,7 @@ const CLOUD = /^pj[a-z2-7]{20}$/;
 const LOCAL = /^p[0-9a-f]{10}$/;
 const VERSION = /^[A-Za-z0-9_-]{1,64}$/;
 const TAB_KEYS = { c: 'composition', r: 'reference' } as const;
-const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't', 'element', 'attr', 'compare', 'by'];
+const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't', 'element', 'attr', 'compare', 'by', 'mode'];
 /** A name a tab shows: a composition's name, a reference's path. Never empty, never a line break. */
 const fine = (s: string | null): s is string => !!s && s.length <= 512 && ![...s].some((ch) => ch.charCodeAt(0) < 32);
 
@@ -139,7 +143,10 @@ export function parsePlace(href: string | null | undefined): Place {
   }
   const t = Number(q.get('t'));
   if (q.has('t') && Number.isFinite(t) && t >= 0) out.t = +t.toFixed(3);
-  if (q.get('by') === 'agent') out.outside = true;
+  if (q.get('by') === 'agent') {
+    out.outside = true;
+    if (q.get('mode') === 'studio') out.mode = 'studio';
+  }
   return out;
 }
 
@@ -160,7 +167,10 @@ export function placeHref(base: string, p: Place): string {
   }
   if (p.diff) u.searchParams.set('diff', p.diff.from ? `${p.diff.from}..${p.diff.to}` : p.diff.to);
   if (p.t !== undefined) u.searchParams.set('t', String(+p.t.toFixed(3)));
-  if (p.outside) u.searchParams.set('by', 'agent');
+  if (p.outside) {
+    u.searchParams.set('by', 'agent');
+    if (p.mode) u.searchParams.set('mode', p.mode);
+  }
   return u.href;
 }
 

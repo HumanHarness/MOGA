@@ -20,6 +20,7 @@ import { bring } from './media-state';
 import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
+import { railInward } from './rail-side';
 import { localLine, localWord } from './local-copy';
 import {
   busy,
@@ -164,7 +165,7 @@ export function RailCloud() {
       <Popover
         open={open()}
         onOpenChange={({ open: o }) => toggle(o)}
-        placement="right"
+        placement={railInward()}
         align="end"
         offset={8}
         margin={8}
@@ -178,7 +179,7 @@ export function RailCloud() {
             tooltip={
               open() ? undefined : (
                 <Tooltip
-                  placement="right"
+                  placement={railInward()}
                   delay={600}
                   disabled={carrying()}
                   class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"

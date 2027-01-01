@@ -42,10 +42,11 @@ import { t as tr } from 'nsh/i18n';
 import { carrying } from './carrying';
 
 /** A panel's block. `id` (else the panel it is drawn in) lets it flash when its rail switch is pressed while it shows. */
-export function Panel(props: { children?: JSX.Element; testID?: string; id?: string }) {
+/** `square`: it fills the window to its corners (the preview over the whole screen). */
+export function Panel(props: { children?: JSX.Element; testID?: string; id?: string; square?: boolean }) {
   const id = props.id ?? InPanel();
   return (
-    <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-low" testID={props.testID}>
+    <View class={`flex-1 overflow-hidden bg-surface-container-low ${props.square ? '' : 'rounded-(--radius-lg)'}`} testID={props.testID}>
       {props.children}
       {id ? <Flash id={id} /> : null}
     </View>

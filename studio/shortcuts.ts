@@ -19,7 +19,8 @@ import { quoteLayers, quoteSelection } from './features/said-moment';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { heardKeyboard } from './ui/keyboard';
-import { pressSwitch, railPanels } from './panels';
+import { isOpen, pressSwitch, PREVIEW, railPanels } from './panels';
+import { leaveFullPreview, toggleFullPreview } from './features/full-screen';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
@@ -555,6 +556,7 @@ export const ACTIONS: Action[] = [
       // a gesture on the frame (a camera drag or the wheel's dolly, the transform box's drag, a stroke, a marquee) is
       // let go first, writing nothing, then the pick (docs/decisions/timeline.md §7.6; features/frame-gesture.ts)
       if (edgePreview().blur() || cancelGesture()) return;
+      if (leaveFullPreview()) return;
       // the words opened on a pick close first, leaving the pick
       if (finishPen()) return;
       if (subject()) subject.set(null);
@@ -605,6 +607,16 @@ export const ACTIONS: Action[] = [
         },
       ] satisfies Action[])
     : []),
+  {
+    // the preview over the whole screen, and back (full-screen.ts)
+    id: 'full-preview',
+    get label() {
+      return tr('preview.full_screen');
+    },
+    run: () => {
+      if (free() && isOpen(PREVIEW)) toggleFullPreview();
+    },
+  },
   {
     id: 'new-composition',
     get label() {

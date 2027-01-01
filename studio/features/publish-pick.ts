@@ -10,9 +10,9 @@ export type Picked = { kind: Kind; name: string; title: string; detail: string; 
 
 /** The library kinds a bundle carries (ops/bundles.ts contentsOf): a colour look is a media row under media/luts/. */
 const BUNDLED = new Set(['composition', 'component', 'skill', 'rule', 'token', 'media']);
-/** MOGA's own skills and the rules a style brings show in every library, and are nobody's to publish (their detail
- * says so, as the server writes it). */
-const NOT_OWN = /^(技能 · MOGA 自带|规则 · 风格)/;
+/** MOGA's own skills, those a package brought and the rules a style brings show in the library, and are not this
+ * project's to publish (their detail says so, as the server writes it). */
+const NOT_OWN = /^(技能 · (MOGA 自带|来自素材包)|规则 · 风格)/;
 export const publishable = (r: { kind: string; detail?: string; project?: unknown }) =>
   !r.project && !isSourceComponent(r) && BUNDLED.has(r.kind) && !NOT_OWN.test(r.detail ?? '');
 

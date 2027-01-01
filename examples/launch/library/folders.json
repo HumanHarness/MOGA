@@ -5,7 +5,6 @@
     "component:countdown-flip": "launch",
     "component:logo-draw": "launch",
     "component:name-reveal": "launch",
-    "component:url-reveal": "launch",
-    "skill:launch": "launch"
+    "component:url-reveal": "launch"
   }
 }

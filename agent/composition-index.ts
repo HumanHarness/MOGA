@@ -4,6 +4,7 @@ import type { Project } from '../ops/project.ts';
 import { flattenTokens } from '../core/core.ts';
 import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 import { denseTree, overview } from './tsx-read.ts';
+import { LOOK_FIRST } from './project-now.ts';
 import { labelOf, POINT_STYLE } from './tsx-pointed.ts';
 import { tsxElements, tsxWhere } from '../ops/tsx-where.ts';
 
@@ -68,10 +69,12 @@ function tsxNow(project: Project, name: string, src: string, pointed: boolean): 
 /** Whether a message quotes or mentions something beyond the composition the person is on (indexFor). */
 export const isPointed = (m: { quotes?: unknown[]; refs?: { focus?: boolean }[] }) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
 
-/** What every message on a composition carries by itself: the composition as it is now and, for an engine told nothing of
- * them beforehand (`lists`), the presets and colour roles to pick from. */
+/** What every message on a composition carries by itself: the composition as it is now (an empty one with how making
+ * something starts) and, for an engine told nothing of them beforehand (`lists`), the presets and colour roles to pick from. */
 export const alwaysPart = (project: Project, name: string, pointed: boolean, lists: boolean) =>
-  compositionNow(project, name, pointed) + (lists ? '\n' + pickLists(project) : '');
+  compositionNow(project, name, pointed) +
+  (!pointed && tsxSummary(project, name).elements === 0 ? `\nIt is empty. ${LOOK_FIRST} it here.` : '') +
+  (lists ? '\n' + pickLists(project) : '');
 
 /** The composition the person is on, as it is at this message (tsxNow); nothing when it is not there. */
 export function compositionNow(project: Project, name: string, pointed = false): string {

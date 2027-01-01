@@ -1,7 +1,6 @@
 // The product UI components (examples/product-ui, the @moga/product-ui bundle): each folder builds alone with the same
 // ui.ts, every schema is valid with its keyable props marked, the pointer arrives where and when it is told, typing is
-// steady and the same every render, and the library folder packs into one bundle of the eight components and their
-// guide. No browser; scene CI renders them (examples/product-ui/golden).
+// steady and the same every render, and the library folder packs into one bundle of the eight components. No browser; scene CI renders them (examples/product-ui/golden).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -70,8 +69,8 @@ test('typing the address: in order, about 14 a second, the same every render', (
   assert.equal(typedAt(26, 1.234), typedAt(26, 1.234));
 });
 
-test('the library folder packs as one bundle: eight components and their guide', () => {
+test('the library folder packs as one bundle: eight components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'product-ui');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:product-ui']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });

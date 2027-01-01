@@ -401,6 +401,16 @@ library.detail.skill_builtin:
   de: 'Skill · in MOGA enthalten'
   fr: 'Compétence · intégrée à MOGA'
   pt: 'Habilidade · incluída no MOGA'
+library.detail.skill_package:
+  en: 'Skill · from a package'
+  zh: '技能 · 来自素材包'
+  zh-Hant: '技能 · 來自素材包'
+  ja: 'スキル · パッケージから'
+  ko: '스킬 · 패키지에서 가져옴'
+  es: 'Habilidad · de un paquete'
+  de: 'Skill · aus einem Paket'
+  fr: 'Compétence · d’un paquet'
+  pt: 'Habilidade · de um pacote'
 library.detail.skill_project:
   en: 'Skill · this project'
   zh: '技能 · 这个工程的'

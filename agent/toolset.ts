@@ -39,12 +39,15 @@ const INSTEAD: Record<string, string> = {
   ...Object.fromEntries(
     (
       'browse list_compositions list_tokens list_motion list_packages list_styles list_notes list_examples list_references ' +
-      'missing_references list_media find_media list_codebases list_presets hub_search hub_outdated used_in'
+      'missing_references list_media find_media list_codebases list_presets hub_outdated used_in'
     )
       .split(' ')
       .map((n) => [n, 'search']),
   ),
   ...Object.fromEntries('lookup get_example read_item recall_feedback'.split(' ').map((n) => [n, 'search with ref'])),
+  hub_search: 'search kind hub_package',
+  hub_items: 'search kind hub_item',
+  hub_info: 'search with ref hub_package:<name>',
   source_uses: 'search kind media with filter.uses',
   missing_media: 'search kind media with filter.missing',
   media_credits: 'search kind media with filter.credits',
@@ -78,7 +81,7 @@ export const AREAS: [string, string[]][] = [
   ['Text', ['convert_text']],
   ['Animation', ['bake_control', 'control_bake_target', 'save_preset']],
   ['Inspect', ['timeline', 'element_params', 'read_document']],
-  ['Media', ['import_file', 'fetch_media', 'relink_media', 'media_state', 'describe', 'transcribe', 'transcript']],
+  ['Media', ['import_file', 'hub_import', 'fetch_media', 'relink_media', 'media_state', 'describe', 'transcribe', 'transcript']],
   ['Sync', ['sync_state']],
   ['Feedback', ['note', 'trail', 'inbox']],
   ['Versions', ['history', 'link']],

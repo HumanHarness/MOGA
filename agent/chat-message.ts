@@ -71,4 +71,6 @@ export type Message = Failure & {
   quick?: boolean;
   /** Sent while a turn ran (held.ts): waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
   later?: Later;
+  /** It waited while a turn ran and then had a turn of its own: written before the reply above it was finished. */
+  early?: true;
 };

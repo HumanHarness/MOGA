@@ -1,8 +1,10 @@
 // What the Hub lists (DP14): a package's card, as search, details and favorites show it, and the rankings that search
 // and the items list (items.ts) order packages by.
 import { avatarUrl, type Row } from './base.ts';
+import { SOURCE_SKILL } from '../ops/package-format.ts';
 import { manifestTags } from '../ops/tags.ts';
 import { thumbFile } from '../ops/thumb-file.ts';
+import { askedFor } from '../ops/search-words.ts';
 
 /** A bundle's items counted by kind (a media package's by type), and the folder it was packed from; a layer package's layers; a project's compositions, components and media
  * counted, with its compositions' names (the cover's first). */
@@ -18,7 +20,11 @@ const bundleOf = (r: Row) => {
     return { contents, compositions: m.compositions ?? [] };
   }
   // a layer package (kind source): how many layers it brings, each its own item under kind layer (items.ts)
-  if (r.kind === 'source' && r.manifest) return { contents: { layer: (JSON.parse(String(r.manifest)) as { components?: string[] }).components?.length ?? 0 } };
+  // and the skill that teaches an agent to use them
+  if (r.kind === 'source' && r.manifest) {
+    const m = JSON.parse(String(r.manifest)) as { components?: string[]; files?: Record<string, string> };
+    return { contents: { ...(m.components?.length ? { layer: m.components.length } : {}), ...(m.files?.[SOURCE_SKILL] ? { skill: 1 } : {}) } };
+  }
   if ((r.kind !== 'bundle' && r.kind !== 'media') || !r.manifest) return {};
   const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string; media?: { type?: string } }[] };
   const contents: Record<string, number> = {};
@@ -131,4 +137,30 @@ function describedOf(manifest: unknown): { described?: string } {
   } catch {
     return {};
   }
+}
+
+/** Most words of a search that count, and most ways of saying each: D1 takes 100 bound values a query. */
+const MOST_WORDS = 8;
+const MOST_WAYS = 7;
+const BREAKS = ['-', '/', '@', '_', '.', ',', ':', ';', '(', ')', '"', "'", '\n'];
+const plain = (s: string) =>
+  BREAKS.reduce((t, c) => t.replaceAll(c, ' '), s.toLowerCase())
+    .replace(/ +/g, ' ')
+    .trim();
+const HAN = /\p{Script=Han}/u;
+
+/** How many of a search's words a text holds, as SQL over `fields` (SQL text expressions), with its bound values: a
+ * sentence finds what holds any of its words, and what holds most of them comes first (order by it, then the ranking).
+ * A word is found by the start of a word of the text ("launch" finds launches, "ui" not build), a Chinese one anywhere,
+ * and by any word that asks for the same (ops/search-words.ts). No words: 1, everything. */
+export function wordsHeld(q: string, fields: string[]): { sql: string; binds: string[] } {
+  const asked = askedFor(q)
+    .map((ways) => [...new Set(ways.map(plain).filter(Boolean))].slice(0, MOST_WAYS))
+    .filter((ways) => ways.length)
+    .slice(0, MOST_WORDS);
+  if (!asked.length) return { sql: '1', binds: [] };
+  const joined = `' ' || ${fields.map((f) => `coalesce(${f}, '')`).join(` || ' ' || `)}`;
+  const text = BREAKS.reduce((t, c) => `replace(${t}, ${c === '\n' ? 'char(10)' : `'${c.replace("'", "''")}'`}, ' ')`, `lower(${joined})`);
+  const held = asked.map((ways) => `(${ways.map(() => 'instr(t, ?) > 0').join(' OR ')})`).join(' + ');
+  return { sql: `(SELECT ${held} FROM (SELECT ${text} AS t))`, binds: asked.flat().map((w) => (HAN.test(w) ? w : ` ${w}`)) };
 }

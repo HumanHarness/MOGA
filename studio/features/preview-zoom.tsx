@@ -74,10 +74,10 @@ export const overPreview = signal(false);
 let canvasOff: () => boolean = () => true;
 /** The pointer moved over the frame a moment ago (`STILL_MS`): while it plays, the chip shows only then, so a zoomed-in
  * film plays with nothing over its corner. */
-const stirred = signal(false);
+export const stirred = signal(false);
 const STILL_MS = 1500;
 let stillTimer: ReturnType<typeof setTimeout> | undefined;
-function stir() {
+export function stir() {
   stirred.set(true);
   clearTimeout(stillTimer);
   stillTimer = setTimeout(() => stirred.set(false), STILL_MS);
@@ -118,15 +118,15 @@ export function spaceUp() {
 /**
  * The preview's canvas over a body of `room` points: where the frame and the part of it drawn are (`shown`), and the
  * handlers for the canvas and for the body around it. `off` says when there is nothing to zoom (nothing shown, or
- * compare mode's two frames).
+ * compare mode's two frames); `whole`, that the frame shows whole for now, whatever its kept view.
  */
-export function previewZoom(room: () => Size, off: () => boolean, inset?: Inset) {
+export function previewZoom(room: () => Size, off: () => boolean, inset?: Inset, whole: () => boolean = () => false) {
   canvasOff = off;
   const film = () => ({
     width: previewFormat()?.width ?? 16,
     height: previewFormat()?.height ?? 9,
   });
-  const view = () => (kept().of === shownNow() ? kept().view : WHOLE);
+  const view = () => (!whole() && kept().of === shownNow() ? kept().view : WHOLE);
   const shown = computed(() => frame(room(), film(), view(), inset));
   // on a web view's page, a pinch, a wheel or a pan moves the picture the stage last drew (`held`), scaled and moved as
   // it goes; only once the hand rests (ZOOM_REST_MS, fingers off) is the stage told, and draws the frame sharp at the

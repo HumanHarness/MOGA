@@ -1,6 +1,6 @@
 # Guides to making films
 
-Advice on how to make a kind of film. Read what is useful to you and leave the rest: MOGA does not hold a film to any of it, and the agent does not read it on its own.
+Advice on how to make a kind of film. Read what is useful to you and leave the rest: MOGA does not hold a film to any of it. Each is also a skill on the Marketplace: when one fits what you ask for, the agent offers it, and reads it once you say yes.
 
 - [Write a brief](brief.md): for a new film that starts from a line or two: the one idea, the format, the exact words, the look, and sections with times.
 - [Make a promo](promo.md): for a promo, ad, launch film, app demo, event teaser, logo reveal or kinetic type.
@@ -19,7 +19,7 @@ Advice on how to make a kind of film. Read what is useful to you and leave the r
 
 ## Let the agent follow one
 
-Save what you agree with, in your own words, as `skills/<name>/SKILL.md` in your project:
+Import its skill from the Marketplace (`@moga/promo`, `@moga/explainer`, …), or save what you agree with, in your own words, as `skills/<name>/SKILL.md` in your project:
 
 ```markdown
 ---

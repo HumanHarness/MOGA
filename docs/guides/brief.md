@@ -25,7 +25,7 @@ Write the one idea as one sentence: what the viewer should feel, understand or r
 | people or animals that act                                           | character  | [characters](characters.md) |
 | music, a beat, narration, sound effects                              | sound-led  | [sound](sound.md)           |
 
-To remake a reference video, type `/fork` in a conversation.
+To remake a reference video, import Remake a reference video (`@moga/fork`) from the Marketplace and type `/fork` in a conversation.
 
 ## 3. Defaults when nothing is said
 

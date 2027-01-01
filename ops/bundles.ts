@@ -79,7 +79,7 @@ const keyOf = (i: { kind: string; name: string }) => `${i.kind}:${i.name}`;
 /** Where a colour look lives in a project, and in a bundle; a library files it as the media file it is. */
 const lutPath = (name: string) => `media/luts/${name}.cube`;
 // a video is filed as the library lists it, a reference (videos are footage one also learns from): media/<path> either way
-const filedAs = (i: { kind: BundleKind; name: string }): Item =>
+export const filedAs = (i: { kind: BundleKind; name: string }): Item =>
   i.kind === 'lut'
     ? { kind: 'media', name: lutPath(i.name) }
     : i.kind === 'media'

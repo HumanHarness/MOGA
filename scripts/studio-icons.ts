@@ -197,6 +197,8 @@ export const ICONS = [
   'rows-2',
   'frame',
   'maximize',
+  'maximize-2',
+  'minimize-2',
   'network',
   'lasso',
   'tag',

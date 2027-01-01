@@ -1,5 +1,6 @@
 // Project packages (FR1.2): a whole project's compositions and what they need, packed as one package (kind "project",
-// package-format.ts) for MOGA Hub's market, and opened as a new project of its own, never merged into one.
+// package-format.ts) for MOGA Hub's market, and opened as a new project of its own (project-items.ts takes
+// single items of one into another project).
 // Packing takes the project's documents (moga.json without this computer's paths, TASTE.md, its tokens, compositions,
 // assets, locales), its own components, skills, code rules and colour looks, how its library files them, and the media
 // its compositions use. It leaves out, and says so: renders, chats, the version history, golden frames, documents,

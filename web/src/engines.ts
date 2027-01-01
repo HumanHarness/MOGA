@@ -60,7 +60,7 @@ function pictures(result: unknown, dir: string): Image[] {
     }));
 }
 
-function registryTools(projectDir: string): Tools {
+function registryTools(projectDir: string, by?: { chat: string; message: string }): Tools {
   if (!bound) throw new Error('MOGA has not started in this tab yet');
   const { registry, ctx } = bound;
   return {
@@ -74,7 +74,7 @@ function registryTools(projectDir: string): Tools {
       if (refused) return { ok: false, text: refused };
       try {
         const c = ctx(projectDir);
-        const result = await registry.run(name, input, { ...c, surface: 'mcp', lintAtEnd: true });
+        const result = await registry.run(name, input, { ...c, surface: 'mcp', lintAtEnd: true, ...(name === 'hub_import' && by ? { by } : {}) });
         return {
           ok: true,
           text: JSON.stringify(result),
@@ -139,7 +139,10 @@ const api: Engine = {
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
       { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },
-      joinTools(joinTools(registryTools(i.projectDir), webFiles(i)), askTools(i)),
+      joinTools(
+        joinTools(registryTools(i.projectDir, i.conversation && i.turn ? { chat: i.conversation, message: i.turn } : undefined), webFiles(i)),
+        askTools(i),
+      ),
       { ...i, system: i.system + WEB_NOTE },
       on,
     );
