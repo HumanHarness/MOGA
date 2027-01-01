@@ -31,13 +31,23 @@ function folder(t: TestContext, frames: number) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const at = path.join(dir, 'out', 'baked', 'engine');
-  let since = now;
+  let since: number | undefined = now;
+  let locked: (name: string) => boolean = () => false;
+  const rm = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (f: string, o?: fs.RmOptions) => {
+    if (locked(path.basename(f))) throw Object.assign(new Error('in use'), { code: 'EBUSY' });
+    rm(f, o);
+  });
   return {
     at,
     held: () => (fs.existsSync(at) ? fs.readdirSync(at) : []),
     pass: (ms: number) => (now += ms),
     now: () => now,
     edited: () => (since = ++now),
+    /** The writer no longer says since when the film stands so, as a browser tab's does not; or does again. */
+    unsaid: (un: boolean) => (since = un ? undefined : now),
+    /** Which files cannot be removed: open in a reader, on Windows. */
+    lock: (which: (name: string) => boolean) => (locked = which),
     /** Shows a frame, 33 ms after the one before: from the disk, or drawn and then offered to it. */
     async show(edit: number, frame: number) {
       now += 33;
@@ -83,6 +93,25 @@ test('frames the sweep of all the caches let go leave their room at once', async
   assert.equal(f.held().length, 80);
 });
 
+test('frames that cannot be removed are passed over, and with none that can the new one is not kept', async (t) => {
+  for (const unsaid of [true, false]) {
+    const f = folder(t, 20);
+    f.unsaid(unsaid);
+    for (let n = 0; n < 20; n++) await f.show(1, n);
+    f.pass(IN_USE_MS);
+    f.lock((n) => n !== name(1, 7));
+    await f.show(1, 20);
+    assert.ok(!f.held().includes(name(1, 7)) && f.held().includes(name(1, 20)));
+    f.pass(IN_USE_MS);
+    f.lock(() => true);
+    await f.show(1, 21);
+    assert.ok(!f.held().includes(name(1, 21)));
+    assert.equal(f.held().length, 20);
+    f.lock(() => false);
+    t.mock.restoreAll();
+  }
+});
+
 test('frames shown, edits, rests and another process in a random order: the budget holds, and nothing in use goes', async (t) => {
   const f = folder(t, 30);
   let seed = 3242;
@@ -91,12 +120,18 @@ test('frames shown, edits, rests and another process in a random order: the budg
   /** when each frame of the film as it stands was used last */
   let used = new Map<string, number>();
   let others = 0;
+  let said = true;
+  let locked = false;
   for (let step = 0; step < 3000; step++) {
     const op = random(60);
     if (op === 0) {
       edit++;
       used = new Map();
-      f.edited();
+      said = random(3) > 0;
+      if (said) f.edited();
+      else f.unsaid(true);
+      locked = random(3) === 0;
+      f.lock(() => locked && random(2) === 0);
     } else if (op === 1) f.pass(random(2 * IN_USE_MS));
     else if (op === 2 && fs.existsSync(f.at)) {
       // another window of the project keeps a frame, or the sweep of all the caches lets one go
@@ -111,9 +146,9 @@ test('frames shown, edits, rests and another process in a random order: the budg
       const before = new Set(f.held());
       const found = await f.show(edit, frame);
       const held = new Set(f.held());
-      for (const n of before) if (!held.has(n)) assert.ok(f.now() - (used.get(n) ?? 0) >= IN_USE_MS, `step ${step}: ${n} was in use`);
+      for (const n of before) if (said && !held.has(n)) assert.ok(f.now() - (used.get(n) ?? 0) >= IN_USE_MS, `step ${step}: ${n} was in use`);
       if (held.has(name(edit, frame))) used.set(name(edit, frame), f.now());
-      assert.ok(found || held.has(name(edit, frame)) || held.size >= 30 - others, `step ${step}: room, and a frame not kept`);
+      assert.ok(locked || found || held.has(name(edit, frame)) || held.size >= 30 - others, `step ${step}: room, and a frame not kept`);
     }
     // what others wrote is seen within half a minute
     if (op === 1) {

@@ -89,8 +89,10 @@ export class BakedFolder {
     const over = () => this.bytes - (this.frames.get(name)?.size ?? 0) + size > budget;
     if (size > budget) return false;
     let gone = 0;
+    // those that stay after all go to the end of what is walked here, and would come round again
+    let stayed = 0;
     for (const [oldest, known] of this.frames) {
-      if (!over() || gone >= GO_AT_ONCE) break;
+      if (!over() || gone >= GO_AT_ONCE || stayed >= GO_AT_ONCE) break;
       if (oldest === name) continue;
       const spared = (used: number) => used >= since && Date.now() - used < IN_USE_MS;
       const file = path.join(this.dir, oldest);
@@ -103,12 +105,14 @@ export class BakedFolder {
       if (spared(known.used)) break;
       if (st.mtimeMs > known.used && spared(st.mtimeMs)) {
         this.set(oldest, { size: st.size, used: st.mtimeMs });
+        stayed++;
         continue;
       }
       try {
         fs.rmSync(file, { force: true });
       } catch {
         this.use(oldest); // being read, on Windows
+        stayed++;
         continue;
       }
       this.drop(oldest);
