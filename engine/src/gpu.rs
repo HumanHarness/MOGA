@@ -2549,11 +2549,7 @@ impl Renderer {
         let mut copies = 0;
         // every picture's copies, conversions and mip chain
         let mut on = Recording::new(&self.device);
-        let halvings = if self.export {
-            halvings(prims)
-        } else {
-            HashMap::new()
-        };
+        let halvings = halvings(prims);
         if self.export {
             // Its next frame's pictures are made in the textures of this one's. Kept as long as a preview keeps them, 40
             // clips of 4K, a quarter as large on screen, held 120 of them and 1.3 GB (#3177).
@@ -2575,10 +2571,12 @@ impl Renderer {
             // one that let go of its pixels has them for as long as this takes
             let again = pic.whole().map_err(|e| e.to_string())?;
             let whole = again.as_ref().unwrap_or(pic);
+            // A preview keeps photos whole: one scrubbed or zoomed would be decoded again. A clip's next frame is another
+            // picture in any case: ten of four 4K clips, each with its chain, were 1.5 GB (#3246)
+            let clip = pic.file.is_none();
             if let Some(halved) = halved
-                && (pic.file.is_some() || halved > 0)
+                && (if clip { halved > 0 } else { self.export })
             {
-                let clip = pic.file.is_none();
                 // One size more than it needs, short of the whole: a picture that grows has its file decoded once for
                 // every fourfold, not for every size it grows through. A film of 100 photos zooming in decoded each 3.6
                 // times (#3026). A clip's next frame is another picture.
@@ -5549,7 +5547,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Four clips playing, each a new picture every frame drawn at a quarter size (a copy and its mip chain each): once
+    /// Four clips playing, each a new picture every frame drawn at an eighth of its size: once
     /// playing, every frame's textures come from the spare ones the frame two before let go, so no new texture is made
     /// and none waits for a collector to be freed (on WebGPU a dropped one held its memory until then).
     #[test]
@@ -5608,6 +5606,9 @@ mod tests {
                     .all(|t| t.mip_level_count() > 1 || t.width() == 128),
                 "frame {frame}: another texture"
             );
+            // only the sizes a clip is drawn from are kept of it: one copy and one chain serve all four (#3246)
+            let whole = all.iter().filter(|t| t.width() == 128).count();
+            assert!(whole <= 2, "frame {frame}: {whole} whole");
             if frame >= 4 {
                 assert!(r.spare.len() <= 8, "frame {frame}: {} spare", r.spare.len());
                 for t in all {
@@ -5617,9 +5618,9 @@ mod tests {
                 }
             }
         }
-        // two frames of four pictures live, a copy and a mip chain each, and the eight let go two frames before
+        // two frames of four pictures live, the four let go two frames before, and the copy and chain all are made in
         assert!(
-            seen.len() <= 24,
+            seen.len() <= 14,
             "{} textures made while playing",
             seen.len()
         );
