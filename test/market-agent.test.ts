@@ -15,6 +15,8 @@ import { publish } from '../ops/hub.ts';
 import { packSource } from '../ops/source-packages.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 import { skillsFor } from '../agent/skills.ts';
+import { agreedTo } from '../agent/import-consent.ts';
+import type { Message } from '../agent/chat-message.ts';
 import { PACKS } from '../scripts/official-package.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -108,6 +110,84 @@ test('a package opened by ref says what it holds; importing it brings its skill,
   fs.rmSync(path.join(ctx.project.dir, 'skills/callouts'), { recursive: true });
   fs.rmSync(path.join(ctx.project.dir, 'packages/@moga/callouts'), { recursive: true });
   assert.ok(!has());
+});
+
+/** A turn of an agent that offers callouts, then tries to import it, as the in-app engines do; what it heard back. */
+async function offering(ctx: Context, chat: string, heard: { answer?: string; import?: string; prompts: string[] }) {
+  const { ENGINES } = await import('../agent/engines.ts');
+  ENGINES.claude = {
+    ...ENGINES.claude,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      heard.prompts.push(i.prompt);
+      const by = { chat: i.conversation!, message: i.turn! };
+      if (heard.prompts.length === 1) heard.answer = (await i.question!([OFFER]))[OFFER.question];
+      heard.import = await registry.run('hub_import', { name: '@moga/callouts@2.0.0' }, { ...ctx, by }).then(
+        () => 'imported',
+        (e: Error) => e.message,
+      );
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  return run(ctx, 'chat_send', { chat, text: 'explain our delivery' });
+}
+const OFFER = { question: 'Use marked words and steps?', options: [{ label: 'Use them', description: 'Callouts (@moga/callouts)' }, { label: 'Go without' }] };
+
+test('an offer nobody answers brings nothing in, and a yes that comes later does', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  const was = process.env.MOGA_QUESTION_MS;
+  process.env.MOGA_QUESTION_MS = '50';
+  try {
+    for (const [late, lands] of [
+      ['Go without', false],
+      ['Use them', true],
+    ] as const) {
+      const ctx = fresh();
+      const chat = (await run(ctx, 'new_chat', { engine: 'claude' })).id;
+      const heard: Parameters<typeof offering>[2] = { prompts: [] };
+      await offering(ctx, chat, heard);
+      assert.match(heard.answer!, /not answered yet: bring nothing in/);
+      assert.match(heard.import!, /has not said yes to @moga\/callouts/);
+      assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'packages/@moga/callouts')));
+      const ask = ctx.chats.get(chat).messages.at(-1)!.asks![0]!.id;
+      heard.import = undefined;
+      await run(ctx, 'answer_agent', { chat, ask, allow: true, answers: { [OFFER.question]: late } });
+      for (let k = 0; k < 250 && !heard.import; k++) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(heard.import === 'imported', lands, `${late}: ${heard.import}`);
+      assert.equal(fs.existsSync(path.join(ctx.project.dir, 'packages/@moga/callouts')), lands);
+    }
+  } finally {
+    ENGINES.claude = real;
+    if (was === undefined) delete process.env.MOGA_QUESTION_MS;
+    else process.env.MOGA_QUESTION_MS = was;
+  }
+});
+
+test('what the person did is what counts as a yes to a package', () => {
+  const at = '';
+  const asked = (answer?: string, options = OFFER.options): Message[] => [
+    {
+      id: 'a',
+      role: 'agent',
+      text: '',
+      at,
+      asks: [{ id: 'q', tool: 'ask_person', questions: [{ ...OFFER, options }], ...(answer ? { allow: true, answers: { [OFFER.question]: answer } } : {}) }],
+    },
+  ];
+  const says = (text: string, from?: Message['from']): Message => ({ id: 'u', role: 'user', text, at, ...(from ? { from } : {}) });
+  const yes = (m: Message[]) => agreedTo(m, '@moga/callouts');
+  assert.ok(yes(asked('Use them')));
+  assert.ok(!yes(asked('Go without')));
+  assert.ok(!yes([...asked(), says('make the title blue')]), 'another message is no answer to the card');
+  // the option that goes without it names it too: which was meant cannot be told
+  assert.ok(!yes(asked('Go without', [OFFER.options[0]!, { label: 'Go without', description: 'no @moga/callouts' }])));
+  assert.ok(yes([says('use @moga/callouts')]));
+  assert.ok(!yes([says('use @moga/callouts', 'orchestrator')]));
+  assert.ok(!yes([says('use @moga/callouts-more')]), 'another package');
+  // an engine with no card asks in words
+  assert.ok(yes([{ id: 'a', role: 'agent', text: 'Shall I use @moga/callouts?', at }, says('好')]));
 });
 
 test('a package whose skill has front matter that is no YAML is still read', () => {

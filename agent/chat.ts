@@ -618,8 +618,7 @@ export class Chats {
               if (ms.length) flush(true);
               return ms.map((m) => this.compose(c, m)).join('\n\n') || undefined;
             },
-            // what the agent asks the person: their picks, or after a few seconds what it recommends (ask.ts); an answer
-            // after that goes to it as their message (steered in, or a turn of its own)
+            // their picks, or after a few seconds what it recommends (ask.ts); a later answer goes to it as their message
             question: (questions) =>
               new Promise<Answers>((resolve) => {
                 const id = newId('q');
@@ -804,8 +803,9 @@ export class Chats {
     const said = answers && Object.keys(answers).length ? answers : undefined;
     const marked = (m: Message) => (m.asks = m.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x)));
     marked(q.reply);
-    // answered after its turn ended (it went on with what it recommended): kept on the message as it is saved
-    if (!this.running.has(chat)) this.save({ ...this.get(chat), messages: this.get(chat).messages.map((m) => (m.id === q.reply.id ? (marked(m), m) : m)) });
+    // kept before the agent goes on: its tools run in another process and read it there (import-consent.ts)
+    if (this.running.has(chat)) this.save(this.held.running(chat) as Chat);
+    else this.save({ ...this.get(chat), messages: this.get(chat).messages.map((m) => (m.id === q.reply.id ? (marked(m), m) : m)) });
     q.answer(allow, said);
     log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow, answers: said ? Object.keys(said).length : 0 } });
     const live = this.live.get(chat);

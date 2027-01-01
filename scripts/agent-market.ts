@@ -44,7 +44,7 @@ const BRIEFS = [
 ];
 const RUNS = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a))) || 1;
 
-type Run = { calls: { tool: string; input: string }[]; asked: Question[]; input: number };
+type Run = { calls: { tool: string; input: string }[]; asked: Question[]; input: number; chats: Chats };
 const runs = new Map<string, Run>();
 ENGINES.deepseek.turn = (i, on) => {
   const m = runs.get(i.projectDir)!;
@@ -53,7 +53,11 @@ ENGINES.deepseek.turn = (i, on) => {
     ...i,
     question: async (qs: Question[]) => {
       m.asked.push(...qs);
-      return Object.fromEntries(qs.map((q) => [q.question, q.options[0]!.label]));
+      const answers = question(qs);
+      // as the card answers it, so the conversation keeps what the person said yes to (agent/import-consent.ts)
+      const ask = m.chats.get(i.conversation!).messages.at(-1)!.asks!.at(-1)!.id;
+      m.chats.answer(i.conversation!, ask, true, Object.fromEntries(qs.map((q) => [q.question, q.options[0]!.label])));
+      return answers;
     },
   };
   const base = joinTools(joinTools(mcpTools(i), fileTools(i)), askTools(asking ?? i));
@@ -74,9 +78,9 @@ ENGINES.deepseek.turn = (i, on) => {
 async function first(text: string) {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-market-')), 'p');
   await registry.run('new_project', { name: '新项目', dir, lang: /[a-z]{4}/.test(text) ? 'en' : 'zh' }, { surface: 'http' } as Context);
-  const m: Run = { calls: [], asked: [], input: 0 };
-  runs.set(dir, m);
   const chats = new Chats(new Project(dir), REPO);
+  const m: Run = { calls: [], asked: [], input: 0, chats };
+  runs.set(dir, m);
   const t0 = Date.now();
   const { reply } = await chats
     .send({ chat: chats.create('deepseek').id, text })

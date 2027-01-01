@@ -4,6 +4,8 @@
 // (engines.ts answers it through TurnInput.question); the API engines get ask_person, run here in the turn's process.
 // Asking never holds the work up: with no answer after a few seconds the agent goes on with the option it recommends,
 // and an answer the person gives later reaches it as their next message (steered into the turn, or a turn of its own).
+// An offer of a Marketplace package is the exception: with no answer it goes on without it (import-consent.ts).
+import { offersPackage } from '../core/package-offer.ts';
 import type { Tools } from './api-chat.ts';
 import type { Answers, Question, TurnInput } from './turn.ts';
 
@@ -44,18 +46,25 @@ const schema = {
   },
 };
 export const ASK_DESCRIPTION =
-  'Ask the person before you go on, when their request leaves open something that changes the whole film and that you cannot tell from it, the project or its taste: length, aspect, look, language, a voice or music. One call, one to four questions, each with two to four options they tap (they may also answer in their own words or skip). Ask once at the start, not about what you can decide well yourself (palette, easing, layout), and never in place of doing the work. Put the option you recommend first: if the person has not answered within a few seconds you go on with it, and their answer, if it comes, reaches you later as a message.';
+  'Ask the person before you go on, when their request leaves open something that changes the whole film and that you cannot tell from it, the project or its taste: length, aspect, look, language, a voice or music. One call, one to four questions, each with two to four options they tap (they may also answer in their own words or skip). Ask once at the start, not about what you can decide well yourself (palette, easing, layout), and never in place of doing the work. Put the option you recommend first: if the person has not answered within a few seconds you go on with it, and their answer, if it comes, reaches you later as a message. Offering a package from the Marketplace is the exception: with no answer you go on without it. Write its name (@scope/name) in the option that uses it and in no option that goes without it.';
 
 /** How long a question waits for the person before the agent goes on with what it recommends (MOGA_QUESTION_MS). */
 export const questionMs = () => Number(process.env.MOGA_QUESTION_MS ?? 5000);
-/** The answers when the person has not answered yet: each question's first option, the one the agent recommends. */
+/** The answers when the person has not answered yet: each question's first option, the one the agent recommends; to an
+ * offer of a package, none (silence is no yes to someone else's package). */
 export const recommended = (qs: Question[]): Answers =>
   Object.fromEntries(
-    qs.map((q) => [q.question, `${q.options[0]!.label} (your recommendation: the person has not answered yet; their answer may still come as a message)`]),
+    qs.map((q) => [
+      q.question,
+      offersPackage(q)
+        ? '(not answered yet: bring nothing in and go on without it; if they say yes later, it comes as a message, and then you bring it in)'
+        : `${q.options[0]!.label} (your recommendation: the person has not answered yet; their answer may still come as a message)`,
+    ]),
   );
+const LATE = 'My answer to your earlier question (follow it where it differs from what you chose):';
 /** A late answer, as the person's message to the agent that asked. */
-export const lateAnswer = (qs: Question[], a: Answers) =>
-  `My answer to your earlier question (follow it where it differs from what you chose):\n\n${answersText(qs, a)}`;
+export const lateAnswer = (qs: Question[], a: Answers) => `${LATE}\n\n${answersText(qs, a)}`;
+export const isLateAnswer = (text: string) => text.startsWith(LATE);
 
 /** The questions in a call, as asked: anything malformed is an error the agent reads and fixes. */
 export function questionsOf(input: unknown): Question[] {

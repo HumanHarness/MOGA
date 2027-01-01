@@ -46,6 +46,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/types.ts`
   - `core/error-code.ts`
   - `core/chat-ref.ts`
+  - `core/package-offer.ts`
   - `core/labels.ts`
   - `ops/labels.ts`
   - `core/props.ts`

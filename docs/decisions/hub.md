@@ -609,7 +609,7 @@ Decided 2027-01-01, from the owner's ask ([#3259](https://github.com/HumanHarnes
 
 - **One search.** `search { kind: "hub_package" | "hub_item" }` is the same tool the project is searched with, so an agent holds no second list of tools for the Marketplace; `hub_import` is the one it gains. Packages the engine cannot use yet without conversion (components and 0.x bundles) are left out unless asked for.
 - **Words, not a phrase.** The Hub finds a package by any of the words asked, and by their synonyms in Chinese and English (`ops/search-words.ts`), most words held first and then the order asked for. A phrase match found nothing for a sentence a beginner writes.
-- **The question is `ask_person`'s.** In a chat left alone it goes on with its first option after its countdown, as every question there does. An import can be undone.
+- **Silence is no yes.** A package is someone else's text, which the agent then follows. Every other question `ask_person` puts up goes on with its first option after a few seconds; one that names a package goes on without it, and the card says so. `hub_import` from an agent in a MOGA conversation checks this itself (`agent/import-consent.ts`): it runs only when the person picked an option that names the package, answered such a question in their own words, or wrote its name in a message. A yes that comes late counts the same. An outside agent asks in its own app, under that app's permissions.
 - **Measured.** `pnpm bench:market` gives a real model three beginners' briefs and one that needs nothing from the Marketplace, and records whether it looked, offered, imported and used what it imported.
 
 Enforced by [an agent on the Marketplace](../../test/market-agent.test.ts) and [the Hub's search](../../test/hub.test.ts).

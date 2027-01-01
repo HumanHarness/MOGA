@@ -15,6 +15,7 @@ import { LICENSES, readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
 import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
+import { needConsent } from '../../agent/import-consent.ts';
 import { openFile } from './open-package.ts';
 import { publishWithThumbs, setCover, setItemCovers } from '../hub-covers.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
@@ -275,7 +276,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on. A source package (kind source: components in the engine's format) is written whole into packages/<name>/ and recorded in moga.json packages under its name; compositions import its components by name (`import Card from '@moga/callouts/arrow-note.tsx'`), and its skill, when it has one (skill), says how: search { ref: \"skill:<name>\" }. A project package (kind project) opens as a new project of its own (as: its name), every file checked first, and the answer is that project (opened: true, its id to open it by), this one unchanged; with items it is not opened: those compositions, media, colour looks and skills come into this project with what they use, recorded as a bundle's are.",
     mutates: true,
     positional: ['name'],
-    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, { ...reportTo(ctx), items: i.items, convert: convertItem(ctx.convertReady) }),
+    prepare: (ctx, i) => {
+      needConsent(ctx.chats, ctx.by, i.name);
+      return hub.fetchFromHub(ctx.project, i.name, { ...reportTo(ctx), items: i.items, convert: convertItem(ctx.convertReady) });
+    },
     run: (ctx, i, fetched: hub.HubFetch) =>
       hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items, convert: convertItem(ctx.convertReady) }),
   }),

@@ -56,6 +56,7 @@
         "core/types.ts",
         "core/error-code.ts",
         "core/chat-ref.ts",
+        "core/package-offer.ts",
         "core/labels.ts",
         "ops/labels.ts",
         "core/props.ts",
