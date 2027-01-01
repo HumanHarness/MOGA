@@ -19,7 +19,8 @@ export const MIB_PER_GIB = 1024;
 /** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
 export const NOW_RESERVE_GIB = 0.25;
 const file = () => path.join(home(), 'settings.json');
-const read = (): { memory?: number } => {
+/** What a person set for the whole device, in the MOGA home. */
+export const readSettings = (): { memory?: number; videoMemory?: number } => {
   try {
     return JSON.parse(fs.readFileSync(file(), 'utf8'));
   } catch {
@@ -29,16 +30,20 @@ const read = (): { memory?: number } => {
 
 /** The cap a person set, in GiB; 0 when MOGA decides. */
 export const memoryCap = (): number => {
-  const m = Number(read().memory);
+  const m = Number(readSettings().memory);
   return m > 0 ? m : 0;
 };
+
+/** Writes one of those settings and keeps the others; undefined takes it out. */
+export function writeSetting(name: 'memory' | 'videoMemory', value: number | undefined): void {
+  fs.mkdirSync(home(), { recursive: true });
+  writeFileAtomic(file(), JSON.stringify({ ...readSettings(), [name]: value }, null, 2) + '\n');
+}
 
 /** Sets the cap (GiB; 0: MOGA decides). */
 export function setMemoryCap(gib: number): number {
   const m = gib > 0 ? gib : 0;
-  fs.mkdirSync(home(), { recursive: true });
-  const { memory: _, ...rest } = read() as Record<string, unknown>;
-  writeFileAtomic(file(), JSON.stringify(m ? { ...rest, memory: m } : rest, null, 2) + '\n');
+  writeSetting('memory', m || undefined);
   return m;
 }
 

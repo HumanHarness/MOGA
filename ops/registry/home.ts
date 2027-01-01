@@ -9,6 +9,7 @@ import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
 import { memoryState, setMemoryCap } from '../memory.ts';
 import { memoryInUse, poolState } from '../memory-lease.ts';
+import { setVideoMemoryCap, videoMemoryState } from '../video-memory.ts';
 import { cachesHeld, emptyCaches } from '../cache-sweep.ts';
 import { recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
@@ -31,8 +32,8 @@ export const HOME_OPERATIONS: Operation[] = [
   rpcOperation('memory', {
     fr: 'FR1',
     description:
-      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window). `available` is the GiB the device has free now; below `reserve`, nothing more is lent until memory is back. `pool` is the GiB the work of this process beside the engines (ffmpeg, proxies, speech) borrows from, and `held` what it holds now, so jobs running at once share one budget. `in_use` is the GiB every MOGA process on the device holds now: `preview` the Studio's windows, `engines` exports and baking, `rest` the others, `total` all of it, and `spare` the part kept for later, which goes when something needs it.",
-    run: () => ({ ...memoryState(), ...poolState(), in_use: memoryInUse() }),
+      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window). `available` is the GiB the device has free now; below `reserve`, nothing more is lent until memory is back. `pool` is the GiB the work of this process beside the engines (ffmpeg, proxies, speech) borrows from, and `held` what it holds now, so jobs running at once share one budget. `in_use` is the GiB every MOGA process on the device holds now: `preview` the Studio's windows, `engines` exports and baking, `rest` the others, `total` all of it, and `spare` the part kept for later, which goes when something needs it. `video` is the same of the GPU's own memory: `cap` the GiB a person set for all of MOGA (0: what the GPU has), `total` what the GPU has, `in_use` what MOGA uses of it and `spare` the part kept for later; only `cap` while nothing draws, and on a GPU that works in the computer's memory, which is counted above.",
+    run: () => ({ ...memoryState(), ...poolState(), in_use: memoryInUse(), video: videoMemoryState() }),
   }),
   rpcOperation('set_memory', {
     writes: true,
@@ -44,6 +45,18 @@ export const HOME_OPERATIONS: Operation[] = [
     run: (_ctx, i) => {
       setMemoryCap(i.gib);
       return memoryState();
+    },
+  }),
+  rpcOperation('set_video_memory', {
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "Cap the GPU memory MOGA may use on this device, in GiB (0: what the GPU has), for all its windows, previews and exports together. Under a low cap fewer drawn frames are kept for a second play, and clips that do not fit decode on the processor. What is open takes it within a second. A GPU that works in the computer's memory has no cap of its own: set_memory's holds there. Kept in the MOGA home; returns what memory answers as `video`.",
+    positional: ['gib'],
+    run: (_ctx, i) => {
+      setVideoMemoryCap(i.gib);
+      return videoMemoryState();
     },
   }),
   rpcOperation('caches', {

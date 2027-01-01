@@ -386,37 +386,70 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
   },
 }));
 const MEMORY_CAPS = [0, 2, 4, 8, 16];
-/** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
-function MemoryPick() {
-  const cap = signal<number | null>(null);
-  const use = signal<Awaited<ReturnType<typeof read>>['in_use'] | null>(null);
+const gb = (n: number) => `${n.toFixed(1)} GB`;
+/** What MOGA may use of this device's memory and of its GPU's, and uses now (ops/memory.ts, ops/video-memory.ts). */
+function MemoryRows() {
+  const state = signal<Awaited<ReturnType<typeof read>> | null>(null);
   const read = () => rpc('memory', {});
-  void read().then((m) => (cap.set(m.cap), use.set(m.in_use)));
+  const look = () => void read().then((m) => state.set(m));
+  look();
   // what is held moves as things run: read again while the page is shown
-  const timer = setInterval(() => void read().then((m) => use.set(m.in_use)), 2000);
+  const timer = setInterval(look, 2000);
   cleanup(() => clearInterval(timer));
-  const gb = (n: number) => `${n.toFixed(1)} GB`;
   const line = () => {
-    const u = use();
+    const u = state()?.in_use;
     if (!u) return '';
     const parts = { total: gb(u.total), preview: gb(u.preview), engines: gb(u.engines), rest: gb(u.rest) };
     const now = tr('settings.memory_in_use', parts);
     return u.spare ? `${now}${tr('settings.memory_spare', { spare: gb(u.spare) })}` : now;
   };
-  const items = MEMORY_CAPS.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
+  const videoLine = () => {
+    const v = state()?.video;
+    if (!v?.total) return '';
+    const now = tr('settings.video_memory_in_use', { used: gb(v.in_use ?? 0), total: gb(v.total) });
+    return v.spare ? `${now}${tr('settings.memory_spare', { spare: gb(v.spare) })}` : now;
+  };
+  // a GPU with its own memory that MOGA draws on; one that works in the computer's has no limit of its own
+  const total = computed(() => state()?.video.total ?? 0);
+  return (
+    <>
+      <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
+        <MemoryPick cap={() => state()?.cap} onPick={(gib) => rpc('set_memory', { gib })} caps={MEMORY_CAPS} line={line} testID="settings-memory" />
+      </Row>
+      {() =>
+        total() ? (
+          <Row title={tr('settings.video_memory')} body={tr('settings.video_memory_body')}>
+            <MemoryPick
+              cap={() => state()?.video.cap}
+              onPick={(gib) => rpc('set_video_memory', { gib })}
+              caps={MEMORY_CAPS.filter((g) => g < total())}
+              line={videoLine}
+              testID="settings-video-memory"
+            />
+          </Row>
+        ) : null
+      }
+    </>
+  );
+}
+/** A limit in GB, and what is used of it. */
+function MemoryPick(p: { cap: () => number | undefined; onPick: (gib: number) => Promise<unknown>; caps: number[]; line: () => string; testID: string }) {
+  // what was picked, until the engine says it
+  const picked = signal<number | null>(null);
+  const items = p.caps.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
   return (
     <View class="gap-(--space-3)">
       <Segmented
-        value={String(cap() ?? 0)}
+        value={String(picked() ?? p.cap() ?? 0)}
         onChange={(v) => {
-          cap.set(Number(v));
-          void rpc('set_memory', { gib: Number(v) });
+          picked.set(Number(v));
+          void p.onPick(Number(v));
         }}
         items={items}
-        testID="settings-memory"
+        testID={p.testID}
       />
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="settings-memory-use">
-        {line()}
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={`${p.testID}-use`}>
+        {p.line()}
       </Text>
     </View>
   );
@@ -486,11 +519,7 @@ export function Page(props: { id: Section }) {
             <LanguagePick testID="settings-ui-lang" />
           </Row>
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
-          {WEB ? null : (
-            <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
-              <MemoryPick />
-            </Row>
-          )}
+          {WEB ? null : <MemoryRows />}
           {/* a tab's caches are in the browser's own storage, kept to its limit there */}
           {WEB ? null : (
             <Row title={tr('settings.caches')} body={tr('settings.caches_body')}>

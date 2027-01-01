@@ -39,8 +39,15 @@ const AGAIN: Duration = Duration::from_millis(25);
 /// What a process says of itself.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Entry {
-    /// the GPU it draws on
+    /// the GPU it draws on, and all the memory that has
     card: String,
+    #[serde(default)]
+    total: u64,
+    /// bytes it uses in all, and those of them in textures it keeps: for Settings (`ops/video-memory.ts`)
+    #[serde(default)]
+    used: u64,
+    #[serde(default)]
+    kept: u64,
     /// bytes it needs, with what its decoders ask for
     need: u64,
     /// bytes of textures it let go lately, which the GPU may be at yet: in `later`, not in `need`
@@ -95,6 +102,8 @@ struct State {
     /// what the system says this process uses, but for the textures it keeps, at the last look
     rest: u64,
     going: u64,
+    kept: u64,
+    total: u64,
     said: Option<Entry>,
     holds: Vec<Hold>,
     next: u64,
@@ -198,8 +207,17 @@ impl State {
             return;
         };
         let at = super::super::device::now_ms();
+        // a decoder whose surfaces are made and in no figure of this process
+        let held = self
+            .holds
+            .iter()
+            .filter(|h| !h.counts && h.made != Made::No);
+        let held: u64 = held.map(|h| h.bytes).sum();
         let entry = Entry {
             card: place.card.clone(),
+            total: self.total,
+            used: self.rest.saturating_add(held).saturating_add(self.kept),
+            kept: self.kept,
             need: self.need(),
             going: self.going,
             later,
@@ -287,6 +305,7 @@ impl Party {
             set.unwrap_or(total).min(total)
         });
         (s.rest, s.going) = (rest.1, rest.0 - rest.1);
+        (s.total, s.kept) = (total, kept);
         let coming = s.holds.iter().filter(|h| h.made != Made::Yes);
         let coming: u64 = coming.map(|h| h.bytes).sum();
         for h in &mut s.holds {
