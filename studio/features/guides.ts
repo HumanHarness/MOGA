@@ -49,7 +49,7 @@ export type Needs = {
   settings?: boolean;
   /** The preview shows the film the guide began on, in its tab. */
   film?: boolean;
-  /** The list by 交给 Agent stays as the person left it. Every other beat and turn puts it away: it lies over the preview. */
+  /** The list by 发送 stays as the person left it. Every other beat and turn puts it away: it lies over the preview. */
   hand?: boolean;
 };
 type Common = Needs & {

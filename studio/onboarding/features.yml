@@ -187,7 +187,7 @@ features:
     panel: preview
     en: { title: 'Play', what: 'Play and pause, loop, see the time, undo and redo.' }
     zh: { title: '播放', what: '播放、暂停、循环播放，看时间，撤回和重做。' }
-    controls: [play, loop, clock, playbar-undo, playbar-redo]
+    controls: [play, loop, clock, preview-undo, preview-redo]
   - id: preview-pick
     panel: preview
     en: { title: 'Pick on the frame', what: 'Click an element on the frame to pick it, or draw round a part; choose what a click does.' }

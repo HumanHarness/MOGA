@@ -5,9 +5,7 @@ import { previewFormat } from './preview-format';
 // a stretch of time. Circling a region stays for what is not one component.
 import { DEFAULT_ICON } from '../ui/labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
-import { Button, IconButton } from '../ui/button';
-import { step } from './undo-step';
-import { withKeys } from '../key-store';
+import { Button } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
@@ -16,8 +14,8 @@ import { frameLayout, noteFrame } from './pick-toolbar';
 import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
 import { WEB } from '../api';
-import { activeTab, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, shownComposition, timeline, duration } from '../store';
-import { CommentButton, StillPane } from './item-notes';
+import { activeTab, info, reference, mediaFile, docItem, playhead, playing, quote, selection, shownComposition, timeline, duration } from '../store';
+import { StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
 import { layerSource } from './source-button';
@@ -39,13 +37,10 @@ import { TabSide } from './tab-column';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { ExitCompare, RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
-import { HandFeedback } from './hand-feedback';
-import { SnapToggle } from './param-keys';
-import { CurveArea, CurveToggle } from './curve-area';
+import { CurveArea } from './curve-area';
 import { ARROW, dragCursor, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
-import { PlayOptions } from './play-options';
-import { Clock } from './preview-clock';
+import { PlayRow } from './play-row';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { LASSO_STEP, Marquee, MarqueeHits, framePath, marqueePath, Outline, outlineBox, pickTool } from './preview-pick';
@@ -74,7 +69,7 @@ import { CopyNote } from './preview-copy-note';
 import { LinearProgress } from '../ui/progress';
 import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
-import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
+import { pointerTake, TakeBar, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
 import { tsxShown, stageHtml } from './stage-page';
 import { tsxFormat, tsxState } from './tsx-open';
@@ -575,14 +570,10 @@ const FRAME_TOP = 16;
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
 const CANVAS_INSET = { top: FRAME_TOP, left: FRAME_LEFT, right: FRAME_RIGHT };
-/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
-const ROW_WORDS = 480;
 
 export function PreviewPane() {
   const take = pointerTake();
   const recording = () => take.active() && !comparing() && !layerSource() && !!tsxShown();
-  const jump = signal('');
-  const rowWidth = signal(0);
   /** The right group's free room at its left (its controls sit at its right end). */
   // the upper preview area: the canvas fills it edge-to-edge while fitted 1× starts inset by CANVAS_INSET
   const fullRoom = signal({ width: 0, height: 0 });
@@ -615,7 +606,7 @@ export function PreviewPane() {
   const below = dragTime(frameWidth, () => showing() && !recording(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
-      <Toolbar still={still} />
+      <Toolbar still={still} steps={() => showing() && !recording() && !layerSource() && !viewOnlyNow()} />
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
@@ -704,60 +695,7 @@ export function PreviewPane() {
                   </View>
                   {/* the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
                   <CurveArea />
-                  {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
-                  heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
-                  <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
-                    <View class="flex-row items-center gap-(--space-3)" onStartShouldSetResponder={() => true} testID="tool-row-start">
-                      <IconButton
-                        icon={playing() ? 'pause' : 'play'}
-                        label={playing() ? tr('preview.pause') : tr('preview.play')}
-                        variant="filled"
-                        onPress={() => playing.set(!playing())}
-                        testID="play"
-                      />
-                      <If when={tsxShown() && !comparing() && ready()}>
-                        <TakeButton tool={take} />
-                      </If>
-                      {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}
-                      <If when={(shownComposition() || noteOn()) && !viewOnlyNow()}>
-                        <CommentButton words={rowWidth() >= ROW_WORDS} />
-                      </If>
-                      {/* the batch of notes for the person's own agent, handed over at once (hand-feedback.tsx) */}
-                      <If when={!viewOnlyNow()}>
-                        <HandFeedback />
-                      </If>
-                      {/* undo and redo the project's last change, as their keys do (none where it only views); their keys on hover */}
-                      <If when={!viewOnlyNow()}>
-                        <View class="flex-row items-center gap-(--space-1)">
-                          <IconButton
-                            icon="undo-2"
-                            label={tr('shortcut.undo')}
-                            hint={withKeys(tr('shortcut.undo'), 'undo')}
-                            onPress={() => void step('undo')}
-                            testID="playbar-undo"
-                          />
-                          <IconButton
-                            icon="redo-2"
-                            label={tr('shortcut.redo')}
-                            hint={withKeys(tr('shortcut.redo'), 'redo')}
-                            onPress={() => void step('redo')}
-                            testID="playbar-redo"
-                          />
-                        </View>
-                      </If>
-                    </View>
-                    <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
-                      <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)" onStartShouldSetResponder={() => true}>
-                        {/* keyframes over the track: snapping time to them on and off (param-keys.tsx) */}
-                        <SnapToggle />
-                        {/* the curve area under the track opened and shut (curve-area.tsx) */}
-                        <CurveToggle />
-                        <Clock jump={jump()} onJump={jump.set} />
-                        {/* how loud it is heard here (never what is exported), and looping */}
-                        <PlayOptions />
-                      </View>
-                    </View>
-                  </View>
+                  <PlayRow take={take} />
                 </View>
               </If>
             </View>

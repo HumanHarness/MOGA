@@ -83,13 +83,13 @@ for (const colorScheme of THEMES)
     await app.screenshot(out(`onboarding-3-demo-${colorScheme}`));
     await turn(app, 'comment');
     // the demo's comment is gone again: an agent gets only what the person wrote
-    expect(app.texts().some((t) => t.startsWith('交给 Agent ·'))).toBe(false);
+    expect(app.texts().some((t) => t.startsWith('发送 ·'))).toBe(false);
     await app.screenshot(out(`onboarding-3-yours-${colorScheme}`));
     await app.keyboard.press('c');
     await openWords(app, 5000);
     await app.type('id:toolbar-draft', '标题再大一点');
     await app.press('id:toolbar-send');
-    await app.waitUntil(() => app.texts().includes('交给 Agent · 1'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('发送 · 1'), { timeout: 5000 });
 
     // 4: nothing has gone to an agent until the person hands it over
     await turn(app, 'hand');

@@ -1,7 +1,7 @@
 // 批注 on every kind of library item, not only a composition (ops/note-on.ts), each as a composition takes it where it
 // has the same thing to point at: a reference video at the playhead, over a stretch and in a circled part of its frame;
 // a sound, which has the preview a video has (its card where the frame would be), at the playhead and over a stretch;
-// a picture, with no time, whole from the row under it (批注 and 交给 Agent only) or in a part a box circles on it, with no time
+// a picture, with no time, whole from the row under it (批注 and 发送 only) or in a part a box circles on it, with no time
 // chips and no thumbs (a mark keeps a frame).
 // nsh test --target web test/item-notes.test.tsx, against a seeded demo (node scripts/studio-seed.ts) served on 8790,
 // with media/poster.png and media/beat.mp3 added to it.
@@ -27,7 +27,7 @@ async function comment(app: App, text: string, shot: string) {
   await app.wait(1200);
 }
 
-/** Opens a comment from 交给 Agent's list, then closes the list (Esc), leaving its card open. */
+/** Opens a comment from 发送's list, then closes the list (Esc), leaving its card open. */
 async function openFromBatch(app: App, text: string) {
   await app.press('id:hand-feedback');
   await app.waitFor(`id:batch-list >> label:${text}`, { timeout: 5000 });
@@ -72,7 +72,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(1200);
     await app.keyboard.press('Escape');
 
-    // a picture: whole, from the row under it (批注 and 交给 Agent only, as a video's row); no time and no thumbs
+    // a picture: whole, from the row under it (批注 and 发送 only, as a video's row); no time and no thumbs
     await app.keyboard.press('F7');
     await app.waitFor('id:item-notes', { timeout: 10000 });
     expect(app.shows('id:hand-feedback')).toBe(true);
@@ -88,7 +88,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:toolbar-draft', onPicture);
     await app.keyboard.press('enter');
     await app.wait(1200);
-    // the toolbar stays on the picture for the next thing to say: Esc lets it go; 交给 Agent lists the comment, its row opens it
+    // the toolbar stays on the picture for the next thing to say: Esc lets it go; 发送 lists the comment, its row opens it
     await app.keyboard.press('Escape');
     await app.waitUntil(() => !app.shows('id:toolbar-draft'), { timeout: 3000 });
     await openFromBatch(app, onPicture);

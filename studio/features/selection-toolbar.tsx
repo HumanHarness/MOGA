@@ -73,7 +73,7 @@ const SIZE = TOUCH ? 'lg' : 'sm';
 const WORDS_H = 'lg';
 
 /** What the toolbar's send does with the words: it keeps the note in the batch the person hands an agent at once, by
- * 交给 Agent under the play bar (hand-feedback.tsx), the built-in one or one of their own over MCP. */
+ * 发送 under the play bar (hand-feedback.tsx), the built-in one or one of their own over MCP. */
 const say = (m: SayMode, mentions: string[]) => submit(m, mentions);
 
 /** The levels that are only time: the range bar shows them. */

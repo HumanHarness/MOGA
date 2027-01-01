@@ -76,13 +76,13 @@ export function checkFollow(server: string, colorScheme: 'dark' | 'light', reope
         await number('camera-follow-duration-cam', '0.8');
         await shot('spring');
         // undo the lag, then the bounce, then redo both: one write each
-        await press('playbar-undo');
-        await press('playbar-undo');
+        await press('preview-undo');
+        await press('preview-undo');
         await app.wait(700);
         expect(app.shows('id:' + bounce)).toBe(true);
         await shot('undone');
-        await press('playbar-redo');
-        await press('playbar-redo');
+        await press('preview-redo');
+        await press('preview-redo');
         await app.wait(700);
         await app.keyboard.press('f11');
         await app.wait(900);
