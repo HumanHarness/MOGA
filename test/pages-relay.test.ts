@@ -2,7 +2,7 @@
 // reads them, and each framed answer comes back whole; a page server that stops fails the ask waiting on it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frame, PAGE_IDLE_MS, pageServer, releaseIdlePages, stoppedWhy } from '../server/pages.ts';
+import { frame, PAGE_IDLE_MS, pageServer, projectPages, releaseIdlePages, stoppedWhy } from '../server/pages.ts';
 
 // a stand-in page server: for each ask, a frame of its pages' keys and one byte per page
 const STAND_IN = `
@@ -259,6 +259,56 @@ test('page asks answered in parts, left and cut off in any order, never hear ano
     await s.close();
   }
   assert.ok(seen.heard > 10 && seen.left > 5 && seen.cut > 2 && seen.whole > 5, JSON.stringify(seen));
+});
+
+// a stand-in that takes its time to say what a page draws (`parts`), until told to stop, and draws pages at once
+const TAKES_LONG = IN_PARTS.replace(
+  'if (!ask.gone)',
+  `if (ask.parts) {
+      const mine = ask;
+      const end = Date.now() + mine.each;
+      const wait = () => {
+        if (!queue.length && Date.now() < end) return setTimeout(wait, 1);
+        say(queue.length ? { error: 'left' } : { parts: mine.parts });
+        ask = undefined;
+        step();
+      };
+      return wait();
+    }
+    if (!ask.gone)`,
+);
+
+/** People point at place after place while the preview draws: whatever order asks come, leave and end in, the preview's
+ * pages never wait for them, the last place asked answers for itself, and the ones before it are let go at once. */
+test('the preview draws while pages are asked what they draw, and a newer ask does not wait for the one it replaces', async () => {
+  let seed = 3247;
+  const r = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % n;
+  };
+  const pages = projectPages(() => pageServer(process.execPath, ['-e', TAKES_LONG], process.cwd()));
+  const LONG = 60_000; // longer than the test: waited for by nobody
+  try {
+    let asking: { left: AbortController; answer: Promise<unknown> } | undefined;
+    for (let i = 0; i < 60; i++) {
+      asking?.left.abort();
+      const last = asking?.answer;
+      const left = new AbortController();
+      const long = r(3) > 0;
+      const answer = pages.asked.ask({ parts: [i], each: long ? LONG : r(4) }, { part() {}, left: left.signal }).then(
+        (b) => read(b).json,
+        (e: Error) => ({ error: e.message }),
+      );
+      for (let n = r(3); n > 0; n--) assert.deepEqual(read(await pages.draws.ask({ pages: [`${i}.${n}`] })).json.pages, [`${i}.${n}`]);
+      await last;
+      if (!long) assert.deepEqual(await answer, { parts: [i] });
+      asking = { left, answer };
+    }
+    asking!.left.abort();
+    await asking!.answer;
+  } finally {
+    await pages.close();
+  }
 });
 
 test('an ask in parts is timed out by silence, not by how long all its parts take', async () => {

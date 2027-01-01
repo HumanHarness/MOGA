@@ -378,20 +378,20 @@ export function createHandler(
         const pages = pagesFor(project.dir);
         const waiting = pages && pagesWaiting();
         const ask = JSON.parse(Buffer.concat(chunks).toString() || '{}') as { parts?: unknown };
+        const left = new AbortController();
+        res.on('close', () => left.abort());
         // what a page draws in one place: words, not pictures
         if (ask.parts) {
-          const said = waiting || (await pages?.ask(ask).catch((e: Error) => frame({ error: e.message })));
+          const said = waiting || (await pages?.asked.ask(ask, { part() {}, left: left.signal }).catch((e: Error) => frame({ error: e.message })));
           return json(res, 200, said ? spoken(said) : { error: 'no moga-gpu built with --features cef: a page cannot be asked what it draws' });
         }
         // sent as they come: each page frame is wanted as soon as it is drawn
-        const left = new AbortController();
-        res.on('close', () => left.abort());
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
         const hearing = { part: (b: Buffer) => void res.write(b), left: left.signal };
         const answer = waiting
           ? waiting
           : pages
-            ? await pages.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
+            ? await pages.draws.ask(ask, hearing).catch((e: Error) => frame({ error: e.message }))
             : frame({
                 error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing',
               });

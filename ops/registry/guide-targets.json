@@ -16084,6 +16084,12 @@
       "file": "studio/features/proxy-controls.tsx"
     },
     {
+      "id": "reading-page",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/preview-outlines.tsx"
+    },
+    {
       "id": "real-time",
       "panel": "preview",
       "kind": "IconButton",

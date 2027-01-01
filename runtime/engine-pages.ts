@@ -575,13 +575,24 @@ export function pageDrawer(url: (src: string) => string, shim: string, bound?: V
     return run;
   };
 
-  /** What the page draws in `w.area` at its frame, in JSON: for a drawer whose `shim` has the picker after the clock. */
-  const parts = (w: PageWanted & { area: NonNullable<PageWanted['area']> }, budget: number): Promise<string> => {
+  /** What the page draws in `w.area` at its frame, in JSON: for a drawer whose `shim` has the picker after the clock. Once
+   * nobody waits for it (`left`) it is given up, and the next one is asked at once. */
+  const parts = (w: PageWanted & { area: NonNullable<PageWanted['area']> }, budget: number, left?: AbortSignal): Promise<string> => {
     const run = chain.then(async () => {
-      const said = await one(w, budget);
-      if (typeof said === 'string') return said;
-      said.close();
-      throw new Error('the page gave a picture');
+      if (left?.aborted) throw new Error(letGo);
+      const leave = () => {
+        const p = pages.get(w.key);
+        if (p) drop(p);
+      };
+      left?.addEventListener('abort', leave);
+      try {
+        const said = await one(w, budget);
+        if (typeof said === 'string') return said;
+        said.close();
+        throw new Error('the page gave a picture');
+      } finally {
+        left?.removeEventListener('abort', leave);
+      }
     });
     chain = run.catch(() => {});
     return run;

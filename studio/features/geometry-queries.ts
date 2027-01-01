@@ -20,8 +20,8 @@ export type GeometryReply = Partial<Hit> & {
   values?: Record<string, unknown>;
   /** a `point`'s: the scene under it in the filming camera's space (core/pick-under.ts `pointUnder`) */
   point?: Point3 | null;
-  /** a `parts`': what the page draws there, and where each of them is on the frame (core/page-parts.ts) */
-  parts?: { inPage: InPage; at: Region[] } | null;
+  /** a `parts`': what each page asked draws there, and where each of them is on the frame (core/page-parts.ts) */
+  parts?: ({ inPage: InPage; at: Region[] } | null)[];
   /** a `poses`': where each camera stands at the frames asked (core/viewpoint.ts `CameraPoses`) */
   poses?: CameraPoses;
 };
@@ -34,7 +34,7 @@ export function geometryQueries<T extends { type: string; seq?: number }>(late =
   let sequence = 0;
   let tail: Promise<unknown> = Promise.resolve();
   let pending: { type: string; seq: number; finish: (result: T | null) => void } | undefined;
-  function ask(type: string, send: (seq: number) => boolean): Promise<T | null> {
+  function ask(type: string, send: (seq: number) => boolean, wait = late): Promise<T | null> {
     const owner = generation;
     const run = () => {
       if (owner !== generation) return null;
@@ -44,7 +44,7 @@ export function geometryQueries<T extends { type: string; seq?: number }>(late =
           pending = undefined;
           resolve(result);
         };
-        const timer = setTimeout(() => finish(null), type === 'pick' || type === 'point' ? 1500 : late);
+        const timer = setTimeout(() => finish(null), type === 'pick' || type === 'point' ? 1500 : wait);
         const seq = ++sequence;
         pending = { type, seq, finish };
         try {
@@ -59,14 +59,16 @@ export function geometryQueries<T extends { type: string; seq?: number }>(late =
     tail = answer;
     return answer;
   }
+  /** Drops what is asked and queued for a newer ask, which goes at once. */
+  function reset() {
+    generation++;
+    pending?.finish(null);
+  }
   return {
     ask,
     receive(m: T) {
       if (pending && pending.seq === m.seq && pending.type === m.type) pending.finish(m);
     },
-    reset() {
-      generation++;
-      pending?.finish(null);
-    },
+    reset,
   };
 }

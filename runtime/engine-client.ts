@@ -3,7 +3,7 @@
 // (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
 // (runtime/engine-serve.ts), behind the same calls.
 import { serveEngine, type Answered, type Ask, type At, type DrawPages, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
-import { inPage, type PageUnder } from '../core/page-parts.ts';
+import { inPage, type PageUnder, type Said } from '../core/page-parts.ts';
 import { pageFolder } from './engine-page-frames.ts';
 import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 import { threeFiles } from './page-files.ts';
@@ -21,8 +21,9 @@ export type EngineClient = {
   /** Draw a Hub item's pages from `files` (path to base64) only, before it is imported. */
   marketPages?(files: Record<string, string>): void;
   /** What the page an `<Html>` element draws has in `area` (frame pixels; no size: a point) at `at`
-   * (docs/decisions/html-pages.md#picking-what-a-page-draws); null where it draws none. */
-  parts(element: string, at: At, area: [number, number, number, number]): Promise<ReturnType<typeof inPage> | null>;
+   * (docs/decisions/html-pages.md#picking-what-a-page-draws); null where it draws none
+   * or cannot be asked yet. `left` ends it once nobody waits for it. */
+  parts(element: string, at: At, area: [number, number, number, number], left?: AbortSignal): Promise<ReturnType<typeof inPage>>;
   /** Where the engine runs: in its worker, or on this page. */
   where: 'worker' | 'page';
 };
@@ -65,10 +66,10 @@ export async function openEngine(
   type Asking = (req: Ask) => Promise<{ answer: unknown }>;
   const partsBy =
     (ask: Asking): EngineClient['parts'] =>
-    async (element, at, area) => {
+    async (element, at, area, left) => {
       const under = (await ask({ op: 'page', id: element, at, area })).answer as PageUnder<PageWanted> | null;
       if (!under || engineOpts.pages === 'none') return null;
-      let said: unknown;
+      let said: Said;
       if (engineOpts.pages === 'canvas') {
         const picking = await (scripts ??= ask({ op: 'pageScripts' }).then(({ answer }) => {
           const { shim, pick } = answer as { shim: string; pick: string };
@@ -77,8 +78,9 @@ export async function openEngine(
         picker ??= pageDrawer(pageUrl(engineOpts.pageBase), picking, undefined, { ...(market ? { ...shipped(), files: market } : own()), picks: true });
         clearTimeout(quiet);
         try {
-          said = JSON.parse(await picker.parts({ ...under.wanted, area: under.area }, PICK_MS));
+          said = JSON.parse(await picker.parts({ ...under.wanted, area: under.area }, PICK_MS, left));
         } finally {
+          clearTimeout(quiet);
           quiet = setTimeout(unpick, PICK_MS);
         }
       } else {
@@ -86,12 +88,11 @@ export async function openEngine(
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ pages: [under.wanted], parts: under.area }),
+          signal: left,
         });
         said = await r.json();
       }
-      const error = (said as { error?: string }).error;
-      if (error) throw new Error(error);
-      return inPage(element, under, said as Parameters<typeof inPage>[2]);
+      return inPage(element, under, said);
     };
   const cancel = () => {
     background?.dispose();

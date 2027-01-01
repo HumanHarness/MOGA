@@ -65,6 +65,8 @@ pub const LATE: u32 = 0xfffe;
 const LOST: u32 = 0xfffd;
 /// How long a page asked what it draws has to say so, once it is at the frame.
 const PARTS_LIMIT: Duration = Duration::from_secs(5);
+/// Why a page asked for what it draws was given up.
+const LEFT: &str = "nobody waits for it";
 /// What a browser made to be asked what its page draws carries to its page's process.
 const PICKS: &str = "picks";
 /// How long an export waits, once a page shows [`FAILED`] or [`LATE`], for the message that says why.
@@ -1658,7 +1660,7 @@ impl Cef {
         }
     }
 
-    fn wait_loaded(id: i32, limit: Duration) -> Result<(), String> {
+    fn wait_loaded(id: i32, limit: Duration, left: &mut dyn FnMut() -> bool) -> Result<(), String> {
         let start = Instant::now();
         loop {
             let (load, loss) = PAGES.with_borrow(|p| {
@@ -1675,6 +1677,9 @@ impl Cef {
             }
             if start.elapsed() > limit {
                 return Err("the page did not load".into());
+            }
+            if left() {
+                return Err(LEFT.into());
             }
             do_message_loop_work();
         }
@@ -1847,8 +1852,14 @@ impl Cef {
         true
     }
 
-    /// The page `key` at exactly `request`'s frame, its picture in `target`.
-    fn exact(&mut self, key: &Key, request: &Request, target: &Target) -> Result<Got, String> {
+    /// The page `key` at exactly `request`'s frame, its picture in `target`; given up once nobody waits (`left`).
+    fn exact(
+        &mut self,
+        key: &Key,
+        request: &Request,
+        target: &Target,
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<Got, String> {
         let mut start = Instant::now();
         let n = frame_of(request);
         let marker = marker_of(n);
@@ -1867,9 +1878,9 @@ impl Cef {
         let state = super::page_state(request).to_string();
         // the page at the frame: loaded, sent there, and its picture wanted. The ask it was sent as, and whether it was
         // at that frame already, which changes nothing in the page: an export then asks for a repaint
-        let mut send = |page: &mut Page| {
+        let mut send = |page: &mut Page, left: &mut dyn FnMut() -> bool| {
             page.go_back(n, &mut self.reloads);
-            Self::wait_loaded(id, Duration::from_secs(20))?;
+            Self::wait_loaded(id, Duration::from_secs(20), left)?;
             let again = page.at == n;
             page.send(n, rate_of(request), &state);
             let ask = page.asks;
@@ -1884,7 +1895,7 @@ impl Cef {
             });
             Ok::<_, String>((ask, again))
         };
-        let (mut ask, mut again) = send(page)?;
+        let (mut ask, mut again) = send(page, left)?;
         let host = page.browser.host().ok_or("the page has no host")?;
         let mut lost = false;
         let result = loop {
@@ -1903,6 +1914,9 @@ impl Cef {
             if done {
                 break Ok(Got::Fresh);
             }
+            if left() {
+                break Err(LEFT.into());
+            }
             if let Some(loss) = PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.loss)) {
                 if lost {
                     break Err(format!("frame {n}: {}", loss.again()));
@@ -1910,7 +1924,7 @@ impl Cef {
                 lost = true;
                 // it steps to the frame from its beginning
                 start = Instant::now();
-                (ask, again) = send(page)?;
+                (ask, again) = send(page, left)?;
                 continue;
             }
             if seen == FAILED || seen == LATE {
@@ -2088,10 +2102,15 @@ impl OutsideRenderer for Cef {
                 do_message_loop_work();
             }
         }
-        self.exact(&key, request, target)
+        self.exact(&key, request, target, &mut || false)
     }
 
-    fn parts(&mut self, request: &Request, area: [f64; 4]) -> Result<String, String> {
+    fn parts(
+        &mut self,
+        request: &Request,
+        area: [f64; 4],
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<String, String> {
         let key = self.open(request.src, request.css, request.scale, true)?;
         let page = self.pages.get_mut(&key).unwrap();
         page.used = self.frames;
@@ -2100,7 +2119,7 @@ impl OutsideRenderer for Cef {
             .css
             .map(|v| ((v as f32 * request.scale) as u32).max(1));
         let target = Target::Pixels(super::Pixels::new(size[0], size[1]));
-        self.exact(&key, request, &target)?;
+        self.exact(&key, request, &target, left)?;
         let page = self.pages.get_mut(&key).unwrap();
         let asked = page.asks;
         let frame = page.browser.main_frame().ok_or("the page is gone")?;

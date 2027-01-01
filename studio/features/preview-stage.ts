@@ -64,7 +64,7 @@ export const st = perScope(() => ({
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   geometry: geometryQueries<GeometryReply>(),
   /** What pages draw somewhere: a page seeks to the moment first, which the frame's own queries do not wait for. */
-  pages: geometryQueries<GeometryReply>(PAGE_MS),
+  pages: geometryQueries<GeometryReply>(),
   queryTab: '',
   queryView: 0,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
@@ -662,17 +662,23 @@ export function stageOwner() {
   const view = own.queryView;
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
-export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point' | 'poses' | 'parts', args: object) {
+export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point' | 'poses', args: object) {
+  return sent('geometry', type, args);
+}
+function sent(queue: 'geometry' | 'pages', type: string, args: object, wait?: number) {
   const w = here();
   const own = st();
   const current = stageOwner();
-  return (type === 'parts' ? own.pages : own.geometry)
-    .ask(type, (seq) =>
-      w.run(() => {
-        if (!current() || !own.web || !untracked(ready) || comparing()) return false;
-        post({ type, seq, ...args });
-        return true;
-      }),
+  return own[queue]
+    .ask(
+      type,
+      (seq) =>
+        w.run(() => {
+          if (!current() || !own.web || !untracked(ready) || comparing()) return false;
+          post({ type, seq, ...args });
+          return true;
+        }),
+      wait,
     )
     .then((answer) => (current() ? answer : null));
 }
@@ -688,9 +694,14 @@ export async function hit(t: number, region: Region, to?: number, path?: [number
   return m && { scene: m.scene ?? '', layers: m.layers ?? [], boxes: m.boxes ?? {}, ...(m.codeLayers ? { codeLayers: m.codeLayers } : {}) };
 }
 
-/** What the page an Html element shows draws in an area of the frame at t, in composition pixels (no size: a point), as
- * the page says (docs/decisions/html-pages.md#picking-what-a-page-draws); null: not a page, or nothing there. */
-export const partsAt = async (layer: string, region: Region, t: number) => (await measure('parts', { layer, region, t }))?.parts ?? null;
+/** What the pages those Html elements show draw in an area of the frame at t, in composition pixels (no size: a point),
+ * as the pages say (docs/decisions/html-pages.md#picking-what-a-page-draws), one answer for each: null for what is not a
+ * page or cannot be asked yet. Null for all when they did not answer in time, or a newer ask took this one's place:
+ * only the last place pointed at is waited for. */
+export async function partsAt(layers: string[], region: Region, t: number, wait = PAGE_MS) {
+  st().pages.reset();
+  return (await sent('pages', 'parts', { layers, region, t }, wait))?.parts ?? null;
+}
 
 /** What is drawn nearest to the picked elements at this frame or the ends of a note's stretch. */
 export async function near(layers: string[], max?: number, at?: { from: number; to?: number }) {

@@ -425,8 +425,14 @@ pub trait OutsideRenderer {
 
     /// What `request`'s page draws in `area` ([x, y, w, h] in its own pixels; no size: a point) at its time, as the page
     /// says it ([`PICK`]), in JSON. Asked of a page of its own: the one drawn is left where it is.
-    fn parts(&mut self, request: &Request, area: [f64; 4]) -> Result<String, String> {
-        let _ = (request, area);
+    /// Given up once `left` says that nobody waits for it.
+    fn parts(
+        &mut self,
+        request: &Request,
+        area: [f64; 4],
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<String, String> {
+        let _ = (request, area, left);
         Err("this renderer does not say what a page draws".into())
     }
 

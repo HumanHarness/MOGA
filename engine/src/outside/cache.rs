@@ -493,7 +493,12 @@ impl OutsideRenderer for Cached {
         Ok(got)
     }
 
-    fn parts(&mut self, request: &Request, area: [f64; 4]) -> Result<String, String> {
+    fn parts(
+        &mut self,
+        request: &Request,
+        area: [f64; 4],
+        left: &mut dyn FnMut() -> bool,
+    ) -> Result<String, String> {
         let files = self.files_of(request.src);
         let inner = self.inner.as_mut().map_err(|error| error.clone())?;
         // a page kept open since before an edit still says what it was opened from
@@ -502,7 +507,7 @@ impl OutsideRenderer for Cached {
         {
             inner.edited(request.src);
         }
-        inner.parts(request, area)
+        inner.parts(request, area, left)
     }
 
     fn pump(&mut self, budget: Duration, first: bool) {

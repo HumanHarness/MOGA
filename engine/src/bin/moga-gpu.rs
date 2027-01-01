@@ -2047,7 +2047,16 @@ fn pages(
                 mode: moga_gpu::outside::Mode::Export,
                 ..page_request(w)
             };
-            let said = (cef.parts(&request, area))
+            let mut left = || {
+                use std::sync::mpsc::TryRecvError;
+                match asks.try_recv() {
+                    Ok(message) => next = Some(message),
+                    Err(TryRecvError::Empty) => return false,
+                    Err(TryRecvError::Disconnected) => {}
+                }
+                true
+            };
+            let said = (cef.parts(&request, area, &mut left))
                 .and_then(|said| serde_json::from_str(&said).map_err(|e| e.to_string()))
                 .unwrap_or_else(|e| serde_json::json!({ "error": e }));
             cef.end_frame();

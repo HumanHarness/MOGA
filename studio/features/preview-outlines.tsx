@@ -3,7 +3,8 @@ import { previewFormat } from './preview-format';
 // picked ones (solid) where the stage draws them now, the others' picks on this composition (presence-stage.tsx), what
 // just changed, what is lit, and what a circled region holds at the frame shown (set by preview.tsx as the playhead
 // moves).
-import { computed } from 'nsh';
+import { computed, Text, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import { drawnBoxes } from '../../core/preview-boxes.ts';
 import { partName, type PagePart } from '../../core/page-parts.ts';
 import { transformShown } from './held-transform';
@@ -12,10 +13,12 @@ import { scoped } from '../scope';
 import { playhead, selection } from '../store';
 import { Box } from '../ui/pick-box';
 import type { IconName } from '../ui/icons';
+import { CircularProgress } from '../ui/progress';
 import { LitOnStage } from './feedback-lit';
 import { picksOf } from './feedback';
 import { hovered } from './element-hover';
 import { elementIcon, layerName } from './labels';
+import { readingPage } from './page-pick';
 import { pickLabels } from './pick-labels';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { UnitsOnStage } from './preview-units';
@@ -26,6 +29,24 @@ export const PART_ICON: Record<PagePart['is'], IconName> = { html: 'globe', thre
 
 /** What a circled region holds at the frame shown, by element. */
 export const regionNow = scoped<Record<string, Region>>({});
+
+/** Says at the place pointed at in a page that the page is being read, until it answers (page-pick.ts). */
+function Reading(p: { at: Region; k: number; frame: { w: number; h: number } }) {
+  // under the place, and on the frame
+  const left = () => Math.max(0, Math.min(p.at.x, p.frame.w - 140 / p.k)) * p.k;
+  const top = () => Math.max(0, Math.min((p.at.y + p.at.h) * p.k + 6, p.frame.h * p.k - 20));
+  return (
+    <View
+      class="absolute h-5 flex-row items-center gap-(--space-1) rounded-(--radius-sm) bg-surface-container-high px-(--space-2)"
+      style={{ left: left(), top: top(), pointerEvents: 'none' }}
+      accessibilityLiveRegion="polite"
+      testID="reading-page"
+    >
+      <CircularProgress size={14} />
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground">{tr('preview.reading_page')}</Text>
+    </View>
+  );
+}
 
 /** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
  * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
@@ -104,6 +125,9 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
       {(partsShown() ?? []).map(({ part, at }) => (
         <Box box={at} name={partName(part)} icon={PART_ICON[part.is]} strong k={k()} frame={frame()} area={props.area} tab={pickLabels()} testID="page-part" />
       ))}
+      <If when={readingPage()}>
+        <Reading at={readingPage()!} k={k()} frame={frame()} />
+      </If>
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch; a
           picked one is outlined above where the stage draws it now (moved by a drag too), so not again where it was, and one a person took out of it is not outlined */}
       {Object.entries(regionNow())

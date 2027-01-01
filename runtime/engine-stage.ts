@@ -108,6 +108,8 @@ function applyView(m: Msg) {
 }
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
+/** The pages asked last what they draw, until they are asked again. */
+let asked: AbortController | undefined;
 let cacheSeq: number | undefined;
 const projectRoot = stageRoot();
 // A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
@@ -635,14 +637,22 @@ async function handle(m: Msg) {
     else frames.push(await drawnAt(typeof m.t === 'number' ? m.t : t));
     return reply({ type: 'hit', seq: m.seq, ...regionOf(frames, r, path, { codeLayers, locked }) });
   }
-  if (m.type === 'parts' && m.region && m.layer) {
-    // what the page draws there, asked of the page itself: it may have a long way to step to its frame
+  if (m.type === 'parts' && m.region) {
+    // what pages draw there, asked of the pages themselves: one may have a long way to step to its frame, so the last
+    // ones asked are given up for these
+    asked?.abort();
+    const { signal } = (asked = new AbortController());
     const r = m.region;
-    const got = await e.parts(m.layer, at(typeof m.t === 'number' ? m.t : t), [r.x, r.y, r.w, r.h]).catch((err: Error) => {
-      console.warn(`moga: html ${m.layer}: ${err.message}`);
-      return null;
-    });
-    return reply({ type: 'parts', seq: m.seq, parts: got });
+    const t1 = at(typeof m.t === 'number' ? m.t : t);
+    const parts = await Promise.all(
+      (m.layers ?? []).map((layer) =>
+        e.parts(layer, t1, [r.x, r.y, r.w, r.h], signal).catch((err: Error) => {
+          if (!signal.aborted) console.warn(`moga: html ${layer}: ${err.message}`);
+          return null;
+        }),
+      ),
+    );
+    return reply({ type: 'parts', seq: m.seq, parts });
   }
   if (m.type === 'values') {
     const wants = m.wants ?? [];

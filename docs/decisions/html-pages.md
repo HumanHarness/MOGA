@@ -192,6 +192,12 @@ and a second. A person now points inside it, and what they point at goes with th
 - **It is a snapshot.** `inPage` on a note holds the page's file, the region in the page's own pixels and the parts as
   they were when it was written. An edit to the page does not update it, and it is never an address to follow.
 
+- **Asking never holds up the preview.** Stepping the copy to a late frame takes seconds and a page server answers one ask
+  at a time, so on the desktop the asks go to a process of their own (`projectPages`, server/pages.ts), released after
+  30 s without one. Only the last place pointed at is waited for: a newer one drops the one before it, in the page too. The
+  preview says it is reading at the place pointed at, and a double click that has no answer in 6 s opens the page's tab,
+  as it does where nothing is drawn.
+
 The element stays named as it was (`codeLayers`), and a client that does not know `inPage` still reads the note.
 
 Measured on two 30 s pages written by models (six scenes of SVG; a three.js film), 12 changes, two models twice, 48 runs
@@ -199,7 +205,7 @@ each way, with a comment that says only "this": the circle alone was done right 
 third of the input tokens (10.7k against 31.7k), 65% less cost and 5 s instead of 14. Saying in words what is meant did
 as well (46 of 48), which is the work this saves the person. On short pages (8 s) the parts made no difference.
 
-Enforced by: `test/page-parts.test.ts` (the web's pages), `engine/tests/outside_cef.rs`
+Enforced by: `test/page-parts.test.ts` (the web's pages), `test/pages-relay.test.ts` (asks beside the preview's), `engine/tests/outside_cef.rs`
 (`the_page_server_says_what_a_page_draws_in_a_place`), `test/pointing-words.test.ts` (an agent reads it).
 
 ## 6. For agents

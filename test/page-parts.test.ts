@@ -85,6 +85,29 @@ test('a page says what it draws in a place, by element, object or line of code',
       },
       { src, frame, areas, scripts },
     )) as (Omit<PagePart, 'box'> & { box: number[] })[][];
+  // one that nobody waits for any more does not hold up the next, however far its frame is
+  const after = await page.evaluate(
+    async ({ scripts }) => {
+      const d = pageDrawer((s) => new URL('project/' + s, document.baseURI).href, scripts, undefined, { picks: true });
+      const w = { key: 'a', src: 'pages/draws.html', fps: 30, css: [640, 360] as [number, number], scale: 1, width: 640, height: 360, owed: true };
+      const area: [number, number, number, number] = [250, 90, 140, 100];
+      const left = new AbortController();
+      const far = d.parts({ ...w, t: 30_000, frame: 900_000, area }, 60_000, left.signal).then(
+        () => 'answered',
+        () => 'left',
+      );
+      await new Promise((r) => setTimeout(r, 1000));
+      left.abort();
+      try {
+        const next = JSON.parse(await d.parts({ ...w, t: 1, frame: 30, area }, 20_000)).parts.length as number;
+        return [await far, next];
+      } finally {
+        d.dispose();
+      }
+    },
+    { scripts },
+  );
+  assert.deepEqual(after, ['left', 1]);
   const names = (parts: { name: string }[]) => parts.map((p) => p.name);
 
   const [card, word, both, circle] = await ask('pages/card.html', 3, [

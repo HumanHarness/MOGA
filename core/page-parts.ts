@@ -72,13 +72,18 @@ export const inPageField = {
 
 /** What the engine answers for a page under an area (`page`, engine/src/protocol.rs). */
 export type PageUnder<Wanted = object> = { wanted: Wanted & { src: string }; area: [number, number, number, number]; to: number[] };
-type Said = { parts: (Omit<PagePart, 'box'> & { box: [number, number, number, number] })[]; more?: number };
+/** What a page answers; without `parts`, why it cannot now: `error`, or `waiting` while Chromium is still coming. */
+export type Said = { parts?: (Omit<PagePart, 'box'> & { box: [number, number, number, number] })[]; more?: number; error?: string; waiting?: string };
 
 const boxOf = ([x, y, w, h]: [number, number, number, number]): Box => ({ x, y, w, h });
 const tenth = (v: number) => Math.round(v * 10) / 10;
 
-/** The page's answer for `element`, as it is kept; `at`: each part's box on the frame, for outlining it. */
-export function inPage(element: string, under: PageUnder, said: Said): { inPage: InPage; at: Box[] } {
+/** The page's answer for `element`, as it is kept; `at`: each part's box on the frame, for outlining it; null when the
+ * page cannot be asked yet. */
+export function inPage(element: string, under: PageUnder, said: Said): { inPage: InPage; at: Box[] } | null {
+  if (said.error) throw new Error(said.error);
+  const { parts } = said;
+  if (!parts) return null;
   const on = (b: [number, number, number, number]) => {
     const m = under.to;
     const points = [
@@ -101,10 +106,10 @@ export function inPage(element: string, under: PageUnder, said: Said): { inPage:
       element,
       page: under.wanted.src,
       region: boxOf(under.area.map(tenth) as [number, number, number, number]),
-      parts: said.parts.map((p) => ({ ...p, box: boxOf(p.box) })),
+      parts: parts.map((p) => ({ ...p, box: boxOf(p.box) })),
       ...(said.more ? { more: said.more } : {}),
     },
-    at: said.parts.map((p) => on(p.box)),
+    at: parts.map((p) => on(p.box)),
   };
 }
 

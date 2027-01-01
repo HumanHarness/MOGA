@@ -623,6 +623,19 @@ fn the_page_server_says_what_a_page_draws_in_a_place() {
     stdin.write_all(&framed(&ask, &[])).unwrap();
     stdin.flush().unwrap();
     let said = read_framed(&mut stdout).expect("an answer").0;
+    // far on, it takes minutes to get there: told that nobody waits, it answers the next ask, back where it was
+    let mut far = ask.clone();
+    (far["pages"][0]["t"], far["pages"][0]["frame"]) = (20_000.0.into(), 600_000.into());
+    let stop = serde_json::json!({ "stop": true });
+    for message in [&far, &stop, &ask] {
+        stdin.write_all(&framed(message, &[])).unwrap();
+        stdin.flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let left = read_framed(&mut stdout).expect("an answer").0;
+    assert_eq!(left["error"], "nobody waits for it", "{left}");
+    let again = read_framed(&mut stdout).expect("an answer").0;
+    assert_eq!(again, said);
     drop(stdin);
     let _ = child.wait();
     let parts = said["parts"].as_array().unwrap_or_else(|| panic!("{said}"));
