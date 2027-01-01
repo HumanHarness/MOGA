@@ -132,20 +132,20 @@ function swapUsed(): number {
   return Number(powershell('(Get-CimInstance Win32_PageFileUsage | Measure-Object CurrentUsage -Sum).Sum') || NaN);
 }
 
-/** The memory a process and everything it started hold, in MiB. On Linux a page two processes share counts in each, so it
- * is never less than what they take. On macOS the GPU's memory is the computer's own and counts too. */
-function treeMiB(root: number): number {
+/** The memory processes and everything they started hold, each process counted once, in MiB. On Linux a page two of them
+ * share counts in each, so it is never less than what they take. On macOS the GPU's memory is the computer's own and
+ * counts too. */
+function treeMiB(...roots: number[]): number {
   if (windows) {
     try {
-      let bytes = 0;
-      for (const row of windows.windowsTree(root).values()) bytes += row.bytes;
-      return bytes / 2 ** 20;
+      const mine = new Map(roots.flatMap((root) => [...windows.windowsTree(root)]));
+      return [...mine.values()].reduce((sum, row) => sum + row.bytes, 0) / 2 ** 20;
     } catch {
       return 0; // it has just ended
     }
   }
   const rows = lines(said('ps', ['-A', '-o', 'pid=,ppid=,rss='])).map((l) => l.split(/\s+/).map(Number) as [number, number, number]);
-  const mine = new Set([root]);
+  const mine = new Set(roots);
   for (let grew = true; grew;) {
     grew = false;
     for (const [pid, parent] of rows)
@@ -550,7 +550,7 @@ export function studioPlays(log: string) {
 /** The Studio's memory while a person opens a project, plays it and closes it again: before, at most, and after. */
 async function watch(o: { pids: number[]; project: string; seconds: number; add: (row: Row) => void }) {
   const swap = swapUsed();
-  const held = () => o.pids.reduce((sum, pid) => sum + treeMiB(pid), 0);
+  const held = () => treeMiB(...o.pids);
   const gone = () => o.pids.filter((pid) => !treeMiB(pid));
   if (gone().length) throw new Error(`no process ${gone().join(', ')}`);
   const before = held();
