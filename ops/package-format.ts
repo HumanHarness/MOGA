@@ -20,7 +20,7 @@
 // A project package is a whole project's compositions and what they need: { format: 1, kind: "project", name, version,
 // title, description, license, compositions: [<name>, …] (the cover's first), files, remote?, hash }, its files under
 // project/ at the paths they take in a project (moga.json, TASTE.md, compositions/…, components/…, media/…). It is
-// never imported into a project: it opens as a new one (project-package.ts).
+// never merged whole into a project: it opens as a new one (project-package.ts), or gives single items (project-items.ts).
 // A media package is pictures, video and sound only: a bundle's shape ({ format: 1, kind: "media", …, folder, items,
 // files, remote?, hash }) whose items are all media, its files under media-package/ at media/<path>, each item with
 // what it is (media: type, use, duration, size, loop, credit…, media-meta.ts), under an open media licence. The Hub
@@ -30,7 +30,8 @@
 // [<file name without .tsx>, …], tags?, files, hash }, its files under source/ at their paths in the package's folder
 // (<component>.tsx, what they import, fonts.css); a preset shared as a file is one too, `presets` naming its
 // <name>.layer.tsx, which a layer takes instead of placing. It is kept whole in a project's packages/<name>/ and imported there by
-// name (`import Card from '@moga/motion/title-card.tsx'`), never copied into the project's own components; the Hub
+// name (`import Card from '@moga/motion/title-card.tsx'`), never copied into the project's own components; a SKILL.md
+// at its top teaches an agent to use it. The Hub
 // lists it only when asked (kind source), as a MOGA from before it refuses one.
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
@@ -254,6 +255,9 @@ export type SourceManifest = {
 };
 /** A source package's component: the file name a composition imports, without .tsx. */
 export const SOURCE_COMPONENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** The skill that teaches an agent to use a source package, at its top: read from there as one of the project's
+ * (agent/skills.ts), so it comes and goes with the package. */
+export const SOURCE_SKILL = 'SKILL.md';
 /** What a preset's file ends with, in a project and in a package. */
 export const PRESET_EXT = '.layer.tsx';
 /** The format versions a source package may say it is written in. */
@@ -659,6 +663,25 @@ export type PackageItem = {
   layer?: { duration: number; fps: number };
 };
 
+/** One line of a skill's front matter, without its quotes ('' when it has none). */
+function frontMatter(text: string, key: 'name' | 'description'): string {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+  const line = new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(front)?.[1] ?? '';
+  return line
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .slice(0, 500);
+}
+
+/** The skill a source package carries (SOURCE_SKILL), by the name it goes by in a project: its own, else the
+ * package's. Undefined when it carries none. */
+export function skillHead(m: Pick<SourceManifest, 'name'>, file: Uint8Array | undefined): { name: string; description: string } | undefined {
+  if (!file) return undefined;
+  const text = new TextDecoder().decode(file);
+  const name = frontMatter(text, 'name');
+  return { name: SKILL_NAME.test(name) ? name : m.name.split('/').at(-1)!, description: frontMatter(text, 'description') };
+}
+
 /** A source package's component as the Hub lists it: a layer, with its length and frame rate (its meta.preview, which
  * pack_layer writes as JSON) and its package's title when it is the package's one layer. */
 function layerItem(m: SourceManifest, name: string, file: Uint8Array | undefined): PackageItem {
@@ -687,8 +710,12 @@ function layerItem(m: SourceManifest, name: string, file: Uint8Array | undefined
 export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): PackageItem[] {
   // a project is listed whole, never item by item; a source package by its components (their file names)
   if (m.kind === 'project') return [];
-  // a source package's components are layers: a layer package's one, or an official pack's each (its own clock)
-  if (m.kind === 'source') return m.components.map((c) => layerItem(m, c, files[`${c}.tsx`]));
+  // a source package's components are layers: a layer package's one, or an official pack's each (its own clock), beside
+  // the skill that says how to use them
+  if (m.kind === 'source') {
+    const skill = skillHead(m, files[SOURCE_SKILL]);
+    return [...m.components.map((c) => layerItem(m, c, files[`${c}.tsx`])), ...(skill ? [{ kind: 'skill' as const, title: skill.name, ...skill }] : [])];
+  }
   const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
   const json = (rel: string): Record<string, unknown> => {
     try {
@@ -708,8 +735,7 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
       const s = json(m.kind === 'component' ? 'schema.json' : `components/${i.name}/schema.json`);
       [title, description] = [str(s.title), str(s.description)];
     } else if (i.kind === 'skill') {
-      const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text(`skills/${i.name}/SKILL.md`))?.[1] ?? '';
-      description = str(/^description:\s*(.*)$/m.exec(front)?.[1]?.replace(/^["']|["']$/g, ''));
+      description = frontMatter(text(`skills/${i.name}/SKILL.md`), 'description');
     } else if (i.kind === 'rule') {
       const r = json(`taste/${i.name}.json`);
       description = str(r.because) || str(/description:\s*(['"`])(.*?)\1/.exec(text(`lint/${i.name}.ts`))?.[2]);

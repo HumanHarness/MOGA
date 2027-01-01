@@ -1830,10 +1830,6 @@
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Text",
-      "label": {
-        "en": "It goes on with the recommended answers meanwhile; answer any time and it follows yours.",
-        "zh": "没回答的话它先按推荐的做；随时回答，它会按你的改。"
-      },
       "file": "studio/features/chat-message.tsx"
     },
     {

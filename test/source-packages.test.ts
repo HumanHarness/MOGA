@@ -42,10 +42,7 @@ test('a folder of components in the engine format packs as a source package', ()
   assert.equal(read.manifest.hash, manifest.hash);
   // each component's file, and with it the parts it places, in the folder named after it
   const files = Object.keys(read.files);
-  assert.deepEqual(
-    files.filter((f) => !f.includes('/')).sort(),
-    manifest.components.map((c) => `${c}.tsx`),
-  );
+  assert.deepEqual(files.filter((f) => !f.includes('/')).sort(), ['SKILL.md', ...manifest.components.map((c) => `${c}.tsx`)]);
   const parts = files.filter((f) => f.includes('/'));
   assert.ok(parts.includes('chapter-card/stage.tsx'));
   assert.deepEqual(

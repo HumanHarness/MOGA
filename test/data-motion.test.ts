@@ -1,7 +1,7 @@
 // The data motion components (examples/data-motion, the @moga/data-motion bundle): each folder builds alone with the
 // same data.ts, every schema is valid with its keyable props marked, hand-written data parses as a person means it,
 // counts land on the value as written, reels land on their digits, and the library folder packs into one bundle of
-// the six components and their guide. No browser; scene CI renders them (examples/data-motion/golden).
+// the six components. No browser; scene CI renders them (examples/data-motion/golden).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -109,8 +109,8 @@ test('it leaves so it is gone at the element end, or after its hold', () => {
   assert.equal(leaveAt({ duration: 2.5 }, 2, 0), 3.5);
 });
 
-test('the library folder packs as one bundle: six components and their guide', () => {
+test('the library folder packs as one bundle: six components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'data-motion');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:data-motion']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });

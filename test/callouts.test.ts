@@ -1,7 +1,7 @@
 // The callout components (examples/callouts, the @moga/callouts bundle): each folder builds alone with the same
 // note.ts, every schema is valid with its keyable props marked, marks are found in order and keep the text whole,
 // strokes are the same every render, steps and items parse as written, the flow runs once in order, arrows leave the
-// note toward the target, and the library folder packs into one bundle of the five components and their guide.
+// note toward the target, and the library folder packs into one bundle of the five components.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -89,8 +89,8 @@ test('items sit round the hub clockwise from the top; an arrow leaves the note t
   assert.match(d, /^M0\.0,0\.0 Q50\.0,0\.0 100\.0,0\.0$/);
 });
 
-test('the library folder packs as one bundle: five components and their guide', () => {
+test('the library folder packs as one bundle: five components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'callouts');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:callouts']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });

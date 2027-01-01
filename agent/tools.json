@@ -36,6 +36,7 @@
     "show_in_studio": "Showing the person a guided tour of the Studio, or a composition or asset in it, happens in their open Studio window; no file edit can do it (PR 2019 and 2116, agreed by VeReach).",
     "add_captions": "Captions of a cut recording need every word's time worked out through each clip's offset, speed and place, which an agent writing them by hand gets wrong (issue 1871, agreed by VeReach).",
     "transcribe": "Writing down what is said in a video or sound needs a speech model run over its sound, which no file edit can do; an agent cuts speech and captions it by the words (issue 1871, agreed by VeReach).",
+    "hub_import": "Bringing in a Marketplace package the person said yes to downloads it, checks every file and records it, which no file edit can do; a beginner does not know what is there, so the agent looks, asks and brings it in (issue 3259, asked for by Vain).",
     "transcript": "Reading what transcribe wrote a stretch at a time: the whole file of a long recording is more than a turn can hold (issue 1871, agreed by VeReach)."
   }
 }

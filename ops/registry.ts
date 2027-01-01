@@ -122,6 +122,8 @@ import { LINK_REFERENCE } from './registry/link-reference.ts';
 import { footageIn, importFootage } from './registry/footage-folder.ts';
 import { asksNoProject } from './registry/no-project.ts';
 import { searchAlone } from './registry/search-alone.ts';
+import { hubRows } from './registry/search-hub.ts';
+import { skillRows } from './registry/skill-rows.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -143,6 +145,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   note: { op: () => 'list_notes' },
   computer_file: { op: () => 'find_media' },
   hub_package: { op: () => 'hub_search' },
+  hub_item: { op: () => 'hub_items' },
   example: { op: () => 'list_examples' },
   feedback: { op: () => 'list_examples' },
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
@@ -184,6 +187,8 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
       }, not ${unknown.join(', ')}`,
     );
   const q = String(i.q ?? '').trim();
+  // the Marketplace: short rows an agent offers from, best first (the Hub did the matching)
+  if (kind === 'hub_package' || kind === 'hub_item') return (await hubRows(ctx, kind, i)).map((row) => ({ ...row, kind }));
   const asks = ['q', 'query', 'words'].find((k) => k in props);
   const input: In = {
     ...l.fixed,
@@ -1255,15 +1260,7 @@ const LISTED: Operation[] = [
           ...(c.missing ? { gone: true } : {}),
         });
       // skills are part of the library too: what "/name" asks the agent to do, MOGA's own and the project's
-      for (const k of ctx.chats.skills())
-        rows.push({
-          kind: 'skill',
-          name: k.name,
-          title: '/' + k.name,
-          detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
-          folder: folderOf('skill', k.name),
-          tags: [],
-        });
+      rows.push(...skillRows(ctx.chats.skills(), folderOf));
       // the project's lint rules are 素材 too: code logic lint runs (TASTE.md rules:), each with the cases it came from
       const taste = ctx.project.taste();
       for (const r of taste.rules) {

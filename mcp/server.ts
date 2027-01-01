@@ -16,6 +16,7 @@ import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { AGENT_OPS, CORE, LOAD, OUTSIDE_OPS, RUN, catalog, notForAgents, batchSchema, cameraDiscovery } from '../agent/toolset.ts';
 import { CAMERA_GUIDE, MODE_CAMERA, MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
+import { MARKETPLACE } from '../agent/design-system.ts';
 import { checkedInput } from '../ops/registry/coerce.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
@@ -453,7 +454,8 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Draw any outline with <Path d="…"> relative to x,y. Keyframe d with matching anchors or use <Morph> for different outlines. convert_path turns a static Rect, Ellipse, Star or Polygon into a Path.
-- Build in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:html-page"] }. Guides: ${guides}.
+- Build in a few large calls, not many small ones. An empty project holds nothing to find: do not list its templates, tokens or examples. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:html-page"] }. Guides: ${guides}.
+- ${MARKETPLACE} Ask with your own question tool, or in your reply when you have none. This works before a project is picked, except hub_import.
 - The person's own footage, pictures and music are on this computer: find them with search { kind: "computer_file", q: "coffee", filter: { dir: "/Users/me/Desktop", kind: "video" } } (no q: newest first; no dir: the home folder; a word that finds nothing may not be in the name, so list without q), see up to 16 at once with look { file: [paths] } to choose, then import_file { path } each one you use, or a whole folder of footage. A video is linked where it is and never copied (leave copy out). Its answer has src, which a composition writes as it is. All but import_file work before a project is picked. What is in the project already: search { kind: ["reference", "media"] }.
 - In TSX use blend="overlay" or blend="softLight" on a layer or Group. On a colour key, colorSpace:"oklab" or "lch" changes the segment into that key, including matching gradient stops. Omit it for premultiplied sRGB. If look reports unsupportedGlyphs for CBDT or OpenType-SVG, choose a COLR or outline font.
 - Unknown keyframe fields fail TSX lint. For a position tangent in pixels write path: { out: [40, 0] } or path: { in: [-40, 0] }. Top-level out and in control timing for a segment ending with ease: "bezier". See search { ref: "skill:elements" } for font and render diagnostics.

@@ -16,6 +16,7 @@ import type { Convert } from './bundle-compositions.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { importSource, sourceRecords, sourceStatus, type SourceImport } from './source-packages.ts';
 import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
+import { projectItems, takeItems } from './project-items.ts';
 import { openProjectPackage, type PackageOrigin } from './project-package.ts';
 import { placeholderOf } from './placeholder.ts';
 import { download, downloadGroup, type Download } from './download.ts';
@@ -238,7 +239,8 @@ export async function itemsFor(
   p: Project,
   o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; offset?: number; sort?: HubSort } = {},
 ) {
-  const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30) });
+  // source: an official pack's skill too, which an older MOGA cannot read
+  const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30), source: '1' });
   if (o.offset) qs.set('offset', String(o.offset));
   if (o.kind) qs.set('kind', o.kind);
   // with no kind, every item this MOGA imports: a media package's too
@@ -255,7 +257,7 @@ export async function itemsFor(
       const rec = bundles[i.package.name];
       const key = `${i.kind}:${i.name}`;
       // an item imported under another tag (its own was taken here) is filed by that tag
-      const here = i.kind === 'layer' ? !!sources[i.package.name] : i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
+      const here = i.package.kind === 'source' ? !!sources[i.package.name] : i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
       // what hub_import takes to bring just this one in
       const ref = i.whole ? i.package.name : `${i.package.name} --items ${i.kind}:${i.name}`;
       // a layer, once imported, goes into a composition with add_elements { items: [{ package: place }] }
@@ -269,9 +271,19 @@ export async function itemsFor(
 export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`, { headers: authed() });
 
 /** One package as info gives it, with what this project has of it: the package (imported, as search says) and, of a
- * bundle's items, each one brought in (imported), and what hub_import takes to bring just that one in (import). */
+ * bundle's or a project's items, each one brought in (imported), and what hub_import takes to bring just that one in
+ * (import; a source package's layer or skill comes with its package). */
 export async function infoFor(p: Project, name: string) {
-  const { items, ...r } = await info(name);
+  const { items: listed, ...r } = await info(name);
+  // a project package is listed whole: what it holds is in its manifest
+  const m = r.kind === 'project' && r.version ? await manifestOf(r.name, r.version) : undefined;
+  const items =
+    m?.compositions && !listed?.length
+      ? projectItems(
+          { files: m.files, compositions: m.compositions, remote: m.remote },
+          (rel) => `${hubUrl()}/v1/items/${m.hash}/media/${encodeURIComponent(rel)}/file`,
+        )
+      : listed;
   const rec = bundleRecords(p)[r.name];
   const own = Object.entries(records(p)).find(([, x]) => x.name === r.name);
   const source = sourceRecords(p)[r.name];
@@ -289,7 +301,8 @@ export async function infoFor(p: Project, name: string) {
       ? {
           items: items.map((i) => {
             const key = `${i.kind}:${i.name}`;
-            return { ...i, import: `${r.name} --items ${key}`, ...(rec?.items[rec.as?.[key] ?? key] ? { imported: true } : {}) };
+            const here = r.kind === 'source' ? source : rec?.items[rec.as?.[key] ?? key];
+            return { ...i, import: r.kind === 'source' ? r.name : `${r.name} --items ${key}`, ...(here ? { imported: true } : {}) };
           }),
         }
       : {}),
@@ -356,11 +369,12 @@ export function keepBuilds(projectDir: string, built: [string, string, string][]
   }
 }
 /** Downloads a version from the Hub (download.ts: progress, resumed after a dropped connection, retried, cancellable)
- * and checks it is that version: every file's hash and the package hash it is listed under. */
+ * and checks it is that version: every file's hash and the package hash it is listed under. Items of a project package
+ * (items) come as a bundle of just those, with only the media they use (project-items.ts). */
 export async function fetchFromHub(
   p: Pick<Project, 'dir'>,
   ref: string,
-  o: { onProgress?: (d: Download) => void; signal?: AbortSignal } = {},
+  o: { onProgress?: (d: Download) => void; signal?: AbortSignal; items?: string[]; convert?: Convert } = {},
 ): Promise<HubFetch> {
   const { name, version } = parseRef(ref);
   const pkg = await info(name);
@@ -374,10 +388,11 @@ export async function fetchFromHub(
   // the package and its media's pieces are many downloads: one entry for all of them (hub:<name>), told as one, so a
   // bar shows how far the whole has got instead of starting over with each piece. Its size is the package's and its
   // media's, read from the version's manifest beside the package's download; until then it is not known.
+  const some = pkg.kind === 'project' && !!o.items?.length;
   const all = downloadGroup(`hub:${name}`, `${name}@${v.version}`, null, { project: dir, signal: o.signal, onProgress: o.onProgress });
   const sizeOf = (remote: Remote | undefined) => (typeof v.size === 'number' && v.size > 0 ? v.size : 0) + mediaSize(remote ?? {});
   void call<{ remote?: Remote }>(`/v1/packages/${enc(name)}/${encodeURIComponent(v.version)}`, { headers: authed() })
-    .then((m) => all.total(sizeOf(m.remote)))
+    .then((m) => !some && all.total(sizeOf(m.remote)))
     .catch(() => {});
   /** A part's bytes as they come, into the whole. */
   const counted = () => {
@@ -404,23 +419,37 @@ export async function fetchFromHub(
     // a bundle's video and sound are kept apart on the Hub, in pieces: fetched one by one, each checked, then put back
     const { remote } = readAny(bytes);
     // the package is in: its own size is now known for certain, and its media's from it
-    all.total(Math.max(bytes.length, typeof v.size === 'number' ? v.size : 0) + mediaSize(remote));
+    const sized = (media: Remote) => all.total(Math.max(bytes.length, typeof v.size === 'number' ? v.size : 0) + mediaSize(media));
     const pieces = new Map<string, Uint8Array>();
-    for (const [rel, r] of Object.entries(remote))
-      for (const [i, h] of r.chunks.entries())
-        if (!pieces.has(h))
-          pieces.set(
-            h,
-            await download(`${hubUrl()}/v1/chunks/${h}?package=${encodeURIComponent(v.hash)}`, {
-              label: `${name}@${v.version}: ${rel}`,
-              project: dir,
-              key: `hub-${h.slice(7, 39)}`,
-              size: Math.min(CHUNK, r.size - i * CHUNK),
-              sha256: h,
-              onProgress: counted(),
-              signal: all.signal,
-            }),
-          );
+    const fetchPieces = async (media: Remote) => {
+      sized(media);
+      for (const [rel, r] of Object.entries(media))
+        for (const [i, h] of r.chunks.entries())
+          if (!pieces.has(h))
+            pieces.set(
+              h,
+              await download(`${hubUrl()}/v1/chunks/${h}?package=${encodeURIComponent(v.hash)}`, {
+                label: `${name}@${v.version}: ${rel}`,
+                project: dir,
+                key: `hub-${h.slice(7, 39)}`,
+                size: Math.min(CHUNK, r.size - i * CHUNK),
+                sha256: h,
+                onProgress: counted(),
+                signal: all.signal,
+              }),
+            );
+    };
+    if (some) {
+      const media = async (rels: string[]) => {
+        const used = Object.fromEntries(rels.map((rel) => [rel, remote[rel]!]));
+        await fetchPieces(used);
+        return Object.fromEntries(rels.map((rel) => [rel, Buffer.concat(used[rel]!.chunks.map((h) => pieces.get(h)!))]));
+      };
+      const bundle = await takeItems(bytes, o.items!, { convert: o.convert, media });
+      all.end();
+      return { bytes: bundle, url, builds: await hubBuilds(hubUrl(), bytes) };
+    }
+    await fetchPieces(remote);
     all.end();
     return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url, builds: await hubBuilds(hubUrl(), bytes) };
   } catch (e) {
@@ -443,7 +472,7 @@ export async function importFetched(
 ): Promise<ImportResult | BundleImport | ProjectOpened | SourceImport> {
   const kind = readAny(bytes).manifest.kind;
   if (kind === 'project') {
-    if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
+    if (o.replace) throw new Error('a project opens whole as a new project; replace is for what goes into this one (items)');
     return { ...openProjectPackage(bytes, { url, name: o.as }), opened: true };
   }
   if (kind === 'source') {
@@ -467,7 +496,7 @@ export async function importFromHub(
   ref: string,
   o: { as?: string; replace?: boolean; items?: string[]; convert?: Convert } = {},
 ): Promise<ImportResult | BundleImport | ProjectOpened | SourceImport> {
-  return importFetched(p, await fetchFromHub(p, ref), o);
+  return importFetched(p, await fetchFromHub(p, ref, { items: o.items, convert: o.convert }), o);
 }
 
 export type Outdated = {
@@ -480,6 +509,8 @@ export type Outdated = {
   modified?: boolean;
   takenDown?: string;
   bundle?: boolean;
+  /** Items taken from a project package: hub_import <name> with these items updates them (without, it opens the project). */
+  items?: string[];
   /** The project itself, opened from this project package (moga.json from): tag is empty, and hub_import <name> opens
    * the newer one as a new project, never over this one. The Hub's newest has another version, or the same version
    * with other content (hash). */
@@ -518,7 +549,8 @@ export async function outdated(p: Project, o: { project?: boolean } = {}): Promi
     const mine = pkg.versions.find((v) => v.version === s.version);
     const latest = pkg.version ?? null;
     const down = mine?.state === 'yanked' ? (mine.reason ?? 'taken down') : undefined;
-    if (latest !== s.version || down) out.push({ ...s, latest, ...(down ? { takenDown: down } : {}) });
+    const items = 'bundle' in s && pkg.kind === 'project' ? { items: Object.keys(bundleRecords(p)[s.name]!.items) } : {};
+    if (latest !== s.version || down) out.push({ ...s, ...items, latest, ...(down ? { takenDown: down } : {}) });
   }
   return out;
 }
@@ -740,4 +772,5 @@ export function nextVersion(versions: string[]): string {
 }
 
 /** The manifest of one version (its files' hashes). */
-export const manifestOf = (name: string, version: string) => call<{ files: Record<string, string>; hash: string }>(`/v1/packages/${enc(name)}/${version}`);
+export const manifestOf = (name: string, version: string) =>
+  call<{ files: Record<string, string>; hash: string; compositions?: string[]; remote?: Remote }>(`/v1/packages/${enc(name)}/${version}`);

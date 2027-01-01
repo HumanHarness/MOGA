@@ -1,7 +1,7 @@
 // The transition components (examples/transitions, the @moga/transitions bundle): each folder builds alone with the
 // same cover.ts, every schema is valid with progress keyable, the cover is full at the middle of the element (where
 // the cut goes) and gone at both ends, a keyed progress wins over the clock, and the library folder packs into one
-// bundle of the six components and their guide. No browser; scene CI renders them (examples/transitions/golden).
+// bundle of the six components. No browser; scene CI renders them (examples/transitions/golden).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,9 +72,9 @@ test('tiles ripple from the point given; ink drops are seeded', () => {
   assert.notDeepEqual(dropsOf(9, 7), dropsOf(9, 8));
 });
 
-test('the library folder packs as one bundle: six components and their guide', () => {
+test('the library folder packs as one bundle: six components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'transitions');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:transitions']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });
 

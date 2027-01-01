@@ -1,7 +1,7 @@
 // The launch components (examples/launch, the @moga/launch bundle): each folder builds alone with the same launch.ts,
 // every schema is valid, a claim splits into its phrases, a countdown ticks and flips in order, a name's reels end on
 // its own letters and are the same every render, an address types one character at a time, a view box parses, and
-// the library folder packs into one bundle of the five components and their guide.
+// the library folder packs into one bundle of the five components.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -75,8 +75,8 @@ test('an address types one character at a time; a view box parses or falls back'
   assert.deepEqual(viewOf('nope'), [0, 0, 100, 100]);
 });
 
-test('the library folder packs as one bundle: five components and their guide', () => {
+test('the library folder packs as one bundle: five components', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'launch');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:launch']);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), TAGS.map((t) => `component:${t}`).sort());
   assert.deepEqual(skipped, []);
 });

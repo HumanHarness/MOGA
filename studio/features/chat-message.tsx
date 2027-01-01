@@ -50,6 +50,7 @@ import { Later, waits, withdrawMessage } from './held';
 import { copy } from './copy';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { limitText } from './model-limit';
+import { offersPackage } from '../../core/package-offer';
 
 /** A reply its model's service refused: rate limited or its quota used up, said plainly, with when to try again; the
  * service's own words and the log reference under it. */
@@ -419,7 +420,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
       </View>
       <If when={open()}>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="ask-goes-on">
-          {tr('chat.questions_go_on')}
+          {qs.some(offersPackage) ? tr('chat.questions_go_on_without') : tr('chat.questions_go_on')}
         </Text>
       </If>
       {qs.map((q, n) => (

@@ -26,7 +26,7 @@ import { itemUrl } from './registry.ts';
 import { cors, fail, hexBytes, imageType, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
 import { MAX_THUMB, thumbFile } from '../ops/thumb-file.ts';
 import { may } from './who.ts';
-import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
+import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, wordsHeld, type Ranking } from './listing.ts';
 
 /** A media item's type in SQL: as its manifest says, else from its name's extension (a bundle's media packed before
  * media said what they are, or without ffmpeg), so the type filters find it. */
@@ -35,7 +35,8 @@ const TYPE_OF = `coalesce(json_extract(j.value, '$.media.type'), CASE ${Object.e
   .join(' ')} END)`;
 
 export async function items(env: Env, u: URL): Promise<Response> {
-  const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
+  const f = (k: string) => `json_extract(j.value, '$.${k}')`;
+  const held = wordsHeld(u.searchParams.get('q') ?? '', [f('name'), f('title'), f('description'), f('tags'), 'p.name', 'p.title']);
   const kind = u.searchParams.get('kind') ?? '';
   if (kind && !(ITEM_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is one of ${ITEM_KINDS.join(', ')}`);
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
@@ -48,45 +49,24 @@ export async function items(env: Env, u: URL): Promise<Response> {
   const media = u.searchParams.get('media') === '1' ? '1' : '';
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
-  const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const r = rankedJoin(sort);
-  const f = (k: string) => `lower(coalesce(json_extract(j.value, '$.${k}'), '')) LIKE ? ESCAPE '\\'`;
+  // an official pack's skill, for a MOGA that reads one in a source package
+  const source = u.searchParams.get('source') === '1' ? '1' : '';
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}${r.cols}, j.value AS item
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}${r.cols}, j.value AS item, ${held.sql} AS held
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      JOIN json_each(coalesce(v.items, '[]')) j
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
-       AND (p.kind != 'source' OR ? = 'layer')
+       AND (p.kind != 'source' OR ? = 'layer' OR (? = '1' AND json_extract(j.value, '$.kind') = 'skill'))
        AND (? = '' OR ${TYPE_OF} = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
-       AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
+       AND held > 0
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
-     ORDER BY ${ORDER[sort]}, p.name, j.key LIMIT ? OFFSET ?`,
+     ORDER BY held DESC, ${ORDER[sort]}, p.name, j.key LIMIT ? OFFSET ?`,
   )
-    .bind(
-      ...r.binds,
-      kind,
-      kind,
-      kind,
-      media,
-      kind,
-      type,
-      type,
-      use,
-      use,
-      q,
-      like,
-      like,
-      like,
-      like,
-      like,
-      like,
-      ...(sort === 'rising' ? [RISING_FLOOR] : []),
-      limit,
-      offset,
-    )
+    .bind(...held.binds, ...r.binds, kind, kind, kind, media, kind, source, type, type, use, use, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
   return json({
     sort,

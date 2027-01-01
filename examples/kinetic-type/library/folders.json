@@ -5,7 +5,6 @@
     "component:keyword-captions": "kinetic-type",
     "component:kinetic-line": "kinetic-type",
     "component:type-writer": "kinetic-type",
-    "component:word-swap": "kinetic-type",
-    "skill:kinetic-type": "kinetic-type"
+    "component:word-swap": "kinetic-type"
   }
 }

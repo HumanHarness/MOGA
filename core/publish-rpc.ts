@@ -72,7 +72,7 @@ export const publishInputs = {
         type: 'array',
         items: { type: 'string' },
         description:
-          "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
+          "A bundle or a project package: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max; a project's composition:launch, media:music/calm.mp3) or a name only one item has. A composition brings the media, components and compositions it uses. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
       },
     },
   },
@@ -170,6 +170,8 @@ export type SourceImport = {
   hash: string;
   folder: string;
   components: string[];
+  presets?: string[];
+  skill?: string;
   already?: boolean;
   replaced?: { version: string; modified: boolean };
 };

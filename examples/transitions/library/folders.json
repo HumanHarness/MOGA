@@ -6,7 +6,6 @@
     "component:shape-reveal": "transitions",
     "component:tile-dissolve": "transitions",
     "component:whip-blur": "transitions",
-    "component:wipe-panels": "transitions",
-    "skill:transitions": "transitions"
+    "component:wipe-panels": "transitions"
   }
 }

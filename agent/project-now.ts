@@ -10,6 +10,11 @@ import { MAIN_COMPOSITION } from '../ops/projects.ts';
 import { mediaKind } from '../ops/references.ts';
 import { tsxNames, tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 
+/** What a first request to make something starts with: a person who has made nothing yet does not know what the
+ * Marketplace has for it (issue #3259, the system prompt's Marketplace part says how to offer it). */
+export const LOOK_FIRST =
+  'To make something (not a shape or two they described exactly), first search the Marketplace once with a few words of what it is (search { kind: "hub_package", q }), then ask what is open and offer what fits, in one call (ask_person), then build';
+
 /** How many compositions a message names; the rest are counted. */
 const NAMED = 20;
 
@@ -39,14 +44,14 @@ export function projectNow(project: Project): string {
     return `${head}
 This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${title !== MAIN_COMPOSITION.name ? ` (the person sees its title "${title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}, in compositions/${MAIN_COMPOSITION.name}.tsx. It is empty and this is all of it:
 ${tsx.trimEnd()}
-${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
+${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no media file or frame either, so there is nothing in it to look at, list, search or read, ${MAIN_COMPOSITION.name} included.
+Answer a greeting or a question in words. ${LOOK_FIRST} it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
 </project-now>`;
   }
   if (!comps.length && !media)
     return `${head}
-This project is new and empty: no composition, asset, media file or frame yet, so there is nothing to look at, list, search or read. Do not explore it.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: write compositions/<name>.tsx (skill:elements has the shape).
+This project is new and empty: no composition, asset, media file or frame yet, so there is nothing in it to look at, list, search or read. Do not explore it.
+Answer a greeting or a question in words. ${LOOK_FIRST} it: write compositions/<name>.tsx (skill:elements has the shape).
 </project-now>`;
   const lines = comps.slice(0, NAMED).map((name) => {
     const t = tsxSummary(project, name);

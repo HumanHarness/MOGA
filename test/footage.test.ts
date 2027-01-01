@@ -28,12 +28,12 @@ test('six clips, each with a composition that renders it for ten seconds at 1080
   }
 });
 
-test('the library folder files every clip and the guide, and the guide names every clip', () => {
+test('the library folder files every clip, and the guide in its package names every clip', () => {
   const lib = JSON.parse(fs.readFileSync(path.join(DIR, 'library/folders.json'), 'utf8'));
-  assert.deepEqual(Object.keys(lib.items).sort(), [...clips.map((c) => `media:media/footage/${c}.mp4`), 'skill:footage'].sort());
+  assert.deepEqual(Object.keys(lib.items).sort(), clips.map((c) => `media:media/footage/${c}.mp4`).sort());
   assert.ok(Object.values(lib.items).every((f) => f === pack.folder));
-  const guide = fs.readFileSync(path.join(DIR, 'skills/footage/SKILL.md'), 'utf8');
-  for (const c of clips) assert.match(guide, new RegExp(`\`${c}\\.mp4\``));
+  const guide = fs.readFileSync(path.join(DIR, '../../engine/library/footage/SKILL.md'), 'utf8');
+  for (const c of clips) assert.match(guide, new RegExp(`\`${c}\``));
   assert.ok(fs.existsSync(path.join(DIR, pack.cover!)));
 });
 

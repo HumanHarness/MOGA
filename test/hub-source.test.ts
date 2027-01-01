@@ -56,8 +56,8 @@ test("an official bundle's next version may be a source package under the same n
   const found = (await (await fetch(`${base}/v1/packages?q=kit-port&kind=source`)).json()) as {
     packages: { name: string; kind: string; contents?: Record<string, number> }[];
   };
-  // its card counts the components it brings
-  assert.deepEqual(found.packages[0]?.contents, { layer: 5 });
+  // its card counts the components it brings, and the skill that says how to use them
+  assert.deepEqual(found.packages[0]?.contents, { layer: 5, skill: 1 });
   assert.deepEqual(
     found.packages.map((p) => [p.name, p.kind]),
     [['@moga/kit-port', 'source']],

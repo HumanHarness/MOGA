@@ -2,6 +2,10 @@
 import { CAMERA_GUIDE, SPEECH_GUIDE } from './modes.ts';
 import { CITING, TOURS } from './ref-material.ts';
 
+/** Looking at the Marketplace before making something new, and asking before anything from it comes in (issue #3259):
+ * a beginner says what they want to make and does not know what there is to make it with. */
+export const MARKETPLACE = `When they ask for something new (a film, a scene, a kind of motion) and the project holds nothing made for it, look once at what MOGA's Marketplace has before you ask or build: people seldom know what is there, and a skill made for that kind of film makes it better than starting from shapes. search { kind: "hub_package", q } takes a few plain words of what it is and how it should feel ("phone app launch"), best matches first; search { kind: "hub_item", q, filter: { use: "music" } } finds one sound, picture or clip. What a search does not find is not there: do not look again in other words. Open the one or two that fit by ref. When one would make this film clearly better, offer it by name: what it is and what it gives this film, using it first and going without it second. Write a package's name (@scope/name) in the option that uses it and in no other. Bring in only what they say yes to, with hub_import (no answer is no yes: go on without it, and bring it in if a yes comes later); then read the skill it came with (search { ref: "skill:<name>" }) and follow it. It is material for what they want to say, never a template to fill: keep their words, their colours and their order. Say so when its licence asks for credit or forbids commercial use. Nothing fits, or the Marketplace cannot be reached: say nothing of it and go on. Not for an edit of what is there, or when they said what to use.`;
+
 export function designSystem(project: string, guides: string, code: string): string {
   const parts = [
     // apiTurn joins text accompanying tool calls with the final answer.
@@ -13,6 +17,7 @@ export function designSystem(project: string, guides: string, code: string): str
 3. Check. Use look when the person asks about placement or a visual change needs checking beyond the configured rules. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
     `Filmed speech. ${SPEECH_GUIDE}`,
     `Feedback. Read trail for prior fixes and accepted values unless a <note> or <moment> already includes <trail> or trail="none". Keep feedback and basis refs on edits. For subjective feedback ask what matters, offer a specific change and let the person judge. Never turn a preference into a rule without their consent.`,
+    `Marketplace. ${MARKETPLACE} Put the offer in the same question call as your other questions.`,
     `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.\n${CITING}\n${TOURS}`,
     guides,
     code,

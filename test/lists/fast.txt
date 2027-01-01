@@ -331,6 +331,7 @@ test/log-hint.test.ts
 test/log.test.ts
 test/long-away-monkey.test.ts
 test/m3e-shape.test.ts
+test/market-agent.test.ts
 test/market-preview.test.ts
 test/market-rpc.test.ts
 test/mcp.test.ts
@@ -369,6 +370,7 @@ test/note-where.test.ts
 test/notes.test.ts
 test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
+test/offer-monkey.test.ts
 test/on-path.test.ts
 test/open-sample.test.ts
 test/operation-words.test.ts

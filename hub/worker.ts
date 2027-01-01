@@ -87,7 +87,7 @@ import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
 import { curvePresetRoute } from './curve-presets.ts';
 import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
-import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
+import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, wordsHeld, type Ranking } from './listing.ts';
 import { projectRoute } from './projects.ts';
 import { chunkSizes, touchPieces } from './ledger.ts';
 import { carryRoute } from './carry-over.ts';
@@ -102,7 +102,6 @@ import { owned, remove, setListed, yank } from './takedown.ts';
 import { rekeyRoute, sealRoute } from './at-rest.ts';
 import { keyringRoute } from './keyring.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
-import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
 import { projectsMcpRoute } from './mcp-projects.ts';
@@ -119,7 +118,14 @@ import { componentResponse } from './builds.ts';
 export type { D1, Env, R2 } from './base.ts';
 
 async function search(env: Env, u: URL): Promise<Response> {
-  const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
+  const held = wordsHeld(u.searchParams.get('q') ?? '', [
+    'p.name',
+    'p.title',
+    'p.description',
+    'p.tag',
+    "(SELECT group_concat(tag, ' ') FROM package_tags WHERE name = p.name)",
+    "(SELECT group_concat(coalesce(json_extract(j.value, '$.description'), ''), ' ') FROM json_each(coalesce(v.items, '[]')) j)",
+  ]);
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
   // with no kind, components and bundles: a MOGA from before projects and media were packages never sees one; all is
@@ -128,39 +134,20 @@ async function search(env: Env, u: URL): Promise<Response> {
   if (kind && kind !== 'all' && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is all or one of ${PACKAGE_KINDS.join(', ')}`);
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
-  const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const r = rankedJoin(sort);
   const tagged = tagWhere(u);
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}${r.cols}
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}${r.cols}, ${held.sql} AS held
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media', 'source') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
-       OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
-       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?)
-       OR EXISTS (SELECT 1 FROM json_each(coalesce(v.items, '[]')) j WHERE lower(coalesce(json_extract(j.value, '$.description'), '')) LIKE ? ESCAPE '\\'))
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media', 'source') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END)
+       AND held > 0
        ${tagged.sql}
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
-     ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
+     ORDER BY held DESC, ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(
-      ...r.binds,
-      kind,
-      kind,
-      kind,
-      q,
-      like,
-      like,
-      like,
-      like,
-      normaliseTag(q),
-      like,
-      ...tagged.binds,
-      ...(sort === 'rising' ? [RISING_FLOOR] : []),
-      limit,
-      offset,
-    )
+    .bind(...held.binds, ...r.binds, kind, kind, kind, ...tagged.binds, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }

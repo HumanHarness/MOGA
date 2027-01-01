@@ -91,7 +91,7 @@ export function compositionFiles(dir: string, name: string): Files {
 }
 
 /** `files` written into a new temp folder, for the time `use` takes. */
-async function unpacked<T>(files: Files, use: (dir: string) => T | Promise<T>): Promise<T> {
+export async function unpacked<T>(files: Files, use: (dir: string) => T | Promise<T>): Promise<T> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-composition-'));
   try {
     for (const [rel, b] of Object.entries(files)) {

@@ -1341,6 +1341,16 @@ chat.questions_go_on:
   de: 'Bis dahin macht es mit den empfohlenen Antworten weiter; antworte jederzeit, dann folgt es deiner.'
   fr: 'En attendant, il continue avec les réponses recommandées ; réponds quand tu veux et il suivra la tienne.'
   pt: 'Enquanto isso segue com as respostas recomendadas; responda quando quiser e ele segue a sua.'
+chat.questions_go_on_without:
+  en: 'It goes on meanwhile, and imports nothing until you say yes; answer any time.'
+  zh: '没回答的话它先往下做，你同意前不会导入素材；随时都能回答。'
+  zh-Hant: '沒回答的話它先往下做，你同意前不會匯入素材；隨時都能回答。'
+  ja: '答えがなければ先に進めますが、同意するまで素材は読み込みません。いつでも答えられます。'
+  ko: '답이 없으면 먼저 진행하지만, 동의하기 전에는 아무것도 가져오지 않습니다. 언제든 답할 수 있습니다.'
+  es: 'Mientras tanto sigue, y no importa nada hasta que digas que sí; responde cuando quieras.'
+  de: 'Bis dahin macht es weiter und importiert nichts, bevor du zustimmst; antworte jederzeit.'
+  fr: 'En attendant, il continue et n’importe rien sans ton accord ; réponds quand tu veux.'
+  pt: 'Enquanto isso segue, e não importa nada até você concordar; responda quando quiser.'
 chat.limit_rate:
   en: '%{model} is rate limited'
   zh: '%{model} 触发了限流'
